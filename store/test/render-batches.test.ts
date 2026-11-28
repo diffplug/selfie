@@ -3,6 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import {
   imageInsertStatement,
   initStoreSchema,
+  STORE_SCHEMA_VERSION,
+  StoreSchemaError,
   decisionsThatCount,
   newestRenders,
   RenderBatches,
@@ -564,17 +566,37 @@ describe("RenderBatches", () => {
   });
 
   describe("schema", () => {
-    it("refuses the text-SHA schema before writing a binary commit", async () => {
-      await sql.batch([
-        { sql: "DROP TABLE commits" },
-        { sql: "CREATE TABLE commits (key INTEGER PRIMARY KEY, sha TEXT NOT NULL UNIQUE)" },
-        { sql: "INSERT INTO commits(sha) VALUES (?1)", params: [SHA_A] },
-      ]);
-      await expect(initStoreSchema(sql)).rejects.toThrow(/no such column: sha_bytes/);
-      expect(await sql.run({ sql: "SELECT sha FROM commits" })).toEqual([{ sha: SHA_A }]);
+    it("gives a new store this schema version, and opens it again", async () => {
+      expect(await sql.run({ sql: "SELECT only, version FROM schema_version" })).toEqual([{ only: 1, version: STORE_SCHEMA_VERSION }]);
+      await initStoreSchema(sql);
+      expect(await sql.run({ sql: "SELECT version FROM schema_version" })).toEqual([{ version: STORE_SCHEMA_VERSION }]);
     });
 
-    it("adds its tables to a store that holds only images, and can run again", async () => {
+    it("refuses a store from before schema versions, and changes nothing in it", async () => {
+      const elsewhere = await createTempStore();
+      try {
+        await elsewhere.sql.batch([
+          { sql: "DROP TABLE schema_version" },
+          { sql: "DROP TABLE commits" },
+          { sql: "CREATE TABLE commits (key INTEGER PRIMARY KEY, sha TEXT NOT NULL UNIQUE)" },
+          { sql: "INSERT INTO commits(sha) VALUES (?1)", params: [SHA_A] },
+        ]);
+        const refused = await initStoreSchema(elsewhere.sql).catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(StoreSchemaError);
+        expect(refused).toMatchObject({ found: null, newer: false });
+        expect(await elsewhere.sql.run({ sql: "SELECT sha FROM commits" })).toEqual([{ sha: SHA_A }]);
+        expect(await elsewhere.sql.run({ sql: "SELECT version FROM schema_version" })).toEqual([]);
+      } finally {
+        await elsewhere.destroy();
+      }
+    });
+
+    it("refuses a store from a newer Selfie", async () => {
+      await sql.run({ sql: "UPDATE schema_version SET version = ?1", params: [STORE_SCHEMA_VERSION + 1] });
+      await expect(initStoreSchema(sql)).rejects.toMatchObject({ name: "StoreSchemaError", found: STORE_SCHEMA_VERSION + 1, newer: true });
+    });
+
+    it("adds any of its tables that are missing, and can run again", async () => {
       const elsewhere = await createTempStore();
       try {
         await elsewhere.sql.batch(

@@ -86,11 +86,11 @@
 
 **Commit keys.** Parent edges repeat two keys, and batches and decisions also carry a commit key in their rows and indexes. In a separate fixture using hex digests, 20,000 commits, one batch and ten decisions per commit, and 19,999 parent edges, SQLite-assigned integer keys used 18.29 MB across the database. Using 53-bit digest prefixes with a full-hash check and no text index used 20.55 MB. Writing the referencing rows took 393 ms with assigned keys and 844 ms with prefixes (five-run local medians). Ancestry walks already compare integer keys.
 
-The commit SHA index names the binary column explicitly. Setup on an older `commits` table fails at that index, before a writer can split one commit across text and binary rows. An images-only database has no commit table and gets the current schema.
-
 **Composite primary keys.** A render page walks the stories of one batch, and a history lookup walks the decisions of one environment and commit. `WITHOUT ROWID` stores the rows in those primary-key trees, so a range scan can retrieve the row contents directly. The reverse index on `commit_parents` serves a different walk, from a commit to the descendants whose statuses may need updating.
 
 **Batch IDs as bytes.** A decision's batch was measured at 15.32 MB as text and 11.20 MB as bytes ([Size of the batch ID](#decisions)). A batch's own ID is in `render_batches` and again in its unique index, so it's held the same way, and one ID has one form wherever the store keeps it.
+
+**A schema version, from the start.** Without one, a store set up by an older Selfie was found only by a statement failing on a column it lacked, which says nothing of what to do, and finds nothing if the change was to a column's type. D1 refuses `PRAGMA user_version`, so the version is a one-row table. A store that already had tables when versions came in can't be told apart from a damaged one, so it counts as older, which every store then was. The check is a request before setup's, since a request that fails partway would have set up some tables first.
 
 **Strict tables.** SQLite otherwise keeps a value of any type in any column, so a hex SHA bound where bytes were meant, or a time sent as text, would be stored and then match nothing. `STRICT` can't be added to a table that exists, only by rebuilding it, so every table has it from the start. It ran in the workerd tests, on D1's engine.
 

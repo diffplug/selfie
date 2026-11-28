@@ -384,8 +384,8 @@ describe("D1RestAdapter replay against a real SQL engine", () => {
     const store = new Store({ codec: sharpCodec, sql, blob: temp.blob });
     const { hash: imageHash, key } = await store.putImage(pngOf(image(1)));
     expect(await store.lookupKey(imageHash)).toBe(key);
-    // Schema setup, the put's lookup and insert, and the final lookup each replay once.
-    expect(requests()).toBe(8);
+    // Schema setup's two requests, the put's lookup and insert, and the final lookup each replay once.
+    expect(requests()).toBe(10);
   });
 
   it("resends everything the render model sends, so a lost response never fails it", async () => {

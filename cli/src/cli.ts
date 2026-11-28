@@ -9,7 +9,7 @@ import { gitUserEmail, resolveCommit } from "./git.ts";
 import { selfieHome } from "./paths.ts";
 import { compareAsReviewed, openProject, type Project } from "./project.ts";
 import { renderBatch, review, replyToNote, runBuild } from "./review.ts";
-import { summarizeBatch } from "selfie-store";
+import { StoreSchemaError, summarizeBatch } from "selfie-store";
 import { pull, push, requireRemote, type Fetch } from "./sync.ts";
 import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "selfie-ui/notes";
 import { awaitFeedback, notesForAgent } from "./notes.ts";
@@ -155,8 +155,13 @@ async function withProject(context: Context, work: (project: Project) => Promise
     }
   } catch (error) {
     // Nothing migrates a store yet: docs/specs/store.md -> Open questions.
-    if (/no such column|has no column named/.test((error as Error).message)) {
-      throw new SelfieError("old-store", `This project's store.db under ${selfieHome(context.env)} is from an older Selfie. For the binary Git SHA upgrade, follow https://github.com/diffplug/selfie/blob/main/OPERATIONS.md#resetting-a-project-store to preserve local notes and republish batches. If all local data is disposable, delete it and render again. (${(error as Error).message})`);
+    const where = `This project's store.db under ${selfieHome(context.env)}`;
+    if (error instanceof StoreSchemaError && error.newer) {
+      throw new SelfieError("newer-store", `${where} was set up by a newer Selfie. Update Selfie to use it. (${error.message})`);
+    }
+    // A missing column is one of the CLI's own tables from before a change to it.
+    if (error instanceof StoreSchemaError || /no such column|has no column named/.test((error as Error).message)) {
+      throw new SelfieError("old-store", `${where} is from an older Selfie. To keep its batches and notes, follow https://github.com/diffplug/selfie/blob/main/OPERATIONS.md#resetting-a-project-store. If all local data is disposable, delete it and render again. (${(error as Error).message})`);
     }
     throw error;
   }

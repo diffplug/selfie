@@ -128,6 +128,7 @@ What differs from what's approved isn't what a commit changed: a default branch 
 Source of truth: `CREATE_BATCH_TABLES` in `store/src/core/render-batches.ts`, `initStoreSchema` in `store/src/core/store.ts`.
 
 ```sql
+schema_version(only PK = 1, version)
 environments(key PK, id UNIQUE)
 stories(key PK, id UNIQUE)
 commits(key PK, sha_bytes BLOB)
@@ -145,7 +146,8 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 
 - **Must declare every table `STRICT`**, so a value of the wrong type is refused rather than kept (rationale).
 - **Must leave out the CLI's local table** (`docs/specs/cli.md` → Recording only if necessary): it's in a local `store.db`, not this schema, and D1 doesn't have it.
-- **Must only add missing tables and indexes during setup**, in one request. A store holding only images can be opened. A store with the old text `commits.sha` column must fail setup and be recreated (rationale).
+- **Must keep the store's schema version in `schema_version`, and check it before setting anything up**, in a request of its own: a store with none of these tables gets this version, `STORE_SCHEMA_VERSION`, and one at any other version, or with some of them and no version, is refused with `StoreSchemaError`, and left as it was (rationale). Nothing migrates a store yet (`docs/specs/store.md` → Open questions).
+- **Must then only add missing tables and indexes**, in one request.
 - **Must store a Git commit SHA as its 20 SHA-1 bytes or 32 SHA-256 bytes, and exchange it as full lowercase hex.** (rationale)
 - **Must store a batch's ID, and the one it reused, as 16 bytes, and exchange each as a lowercase, hyphenated UUID**, as a decision's batch is (rationale).
 - **Must declare a foreign key wherever a row's parent is always written first and held here**, as `→` shows above, so a store refuses an orphan instead of holding one (rationale).

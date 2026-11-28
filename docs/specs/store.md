@@ -143,4 +143,4 @@ Source of truth: `store/src/adapters/r2.ts`; tests in `store/test/workerd/r2.wor
 ### Open questions
 
 - **Removing what's kept.** Nothing removes a kept image or built Storybook, so a local store only grows, by what a built Storybook changes. Decide what may go, since a batch or a decision can still refer to it.
-- **Schema migrations.** How a schema change reaches every project database, and how the app treats a database still on the older schema. Current setup and compatibility: `docs/specs/renders.md` → Schema.
+- **Schema migrations.** How a schema change reaches every project database. A store holds its schema version, and one at an older version is refused (`docs/specs/renders.md` → Schema), so a migration has what it needs to find one, but nothing migrates a store yet.
