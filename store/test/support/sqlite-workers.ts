@@ -1,9 +1,9 @@
 import { Worker } from "node:worker_threads";
-import type { ImageRow, ParamMode } from "./sql-params.ts";
+import type { ParamMode } from "./sql-params.ts";
 
 export interface WorkerInput {
   readonly path: string;
-  readonly rows: readonly ImageRow[];
+  readonly rows: readonly string[];
   readonly mode: ParamMode;
   readonly parties: number;
   readonly barrier: SharedArrayBuffer;
@@ -18,7 +18,7 @@ export interface WorkerOutput {
 /** Runs each workload on its own thread and connection, starting them together. */
 export function runInsertWorkers(
   path: string,
-  workloads: readonly (readonly ImageRow[])[],
+  workloads: readonly (readonly string[])[],
   mode: ParamMode,
 ): Promise<WorkerOutput[]> {
   const barrier = new SharedArrayBuffer(4);

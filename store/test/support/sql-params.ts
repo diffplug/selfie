@@ -6,15 +6,9 @@ import type { SqlAdapter, SqlRow } from "../../src/core/index.ts";
  */
 export type ParamMode = "number" | "string";
 
-/** One row to insert into `images`: an image's hash, and that hash truncated to 53 bits. */
-export interface ImageRow {
-  readonly hash: string;
-  readonly truncated: number;
-}
-
-/** A valid image hash, distinct for each number. */
-export function hashOf(n: number): string {
-  return n.toString(16).padStart(64, "0");
+/** A valid SHA-256 with a chosen 53-bit prefix and a distinct suffix. */
+export function hashOf(n: number, prefix = n): string {
+  return ((BigInt(prefix) << 203n) | BigInt(n)).toString(16).padStart(64, "0");
 }
 
 /** The key from an image insert's rows. Throws rather than asserts, since worker threads use this too. */

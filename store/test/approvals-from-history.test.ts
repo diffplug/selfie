@@ -159,7 +159,7 @@ describe("on a store", () => {
   const finished = async (gitSha: string, stories: Record<string, number>) => {
     const entries = Object.entries(stories);
     const hashes = entries.map(([, image]) => hashOf(image));
-    await temp.sql.batch(entries.map(([, image]) => imageInsertStatement(hashOf(image), image)));
+    await temp.sql.batch(entries.map(([, image]) => imageInsertStatement(hashOf(image))));
     const batch = await batches.beginBatch({ gitSha, environment: ENV, scale: 1, viewport: { width: 1200, height: 900 }, dirty: false, branch: "topic" });
     await batches.recordRenders(batch.id, entries.map(([story], at) => ({ story, imageHash: hashes[at]! })));
     await batches.finishBatch(batch.id, entries.length);
@@ -198,7 +198,7 @@ describe("on a store", () => {
     const [BASE, FEATURE, MERGE, LATER, FOLLOWUP] = ["a".repeat(40), "b".repeat(40), "c".repeat(40), "d".repeat(40), "f".repeat(40)] as const;
     const on = async (gitSha: string, branch: string, stories: Record<string, number>) => {
       const entries = Object.entries(stories);
-      await temp.sql.batch(entries.map(([, image]) => imageInsertStatement(hashOf(image), image)));
+      await temp.sql.batch(entries.map(([, image]) => imageInsertStatement(hashOf(image))));
       const batch = await batches.beginBatch({ gitSha, environment: ENV, scale: 1, viewport: { width: 1200, height: 900 }, dirty: false, branch });
       await batches.recordRenders(batch.id, entries.map(([story, image]) => ({ story, imageHash: hashOf(image) })));
       await batches.finishBatch(batch.id, entries.length);

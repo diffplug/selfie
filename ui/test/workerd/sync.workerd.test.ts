@@ -11,7 +11,7 @@ import { createSyncApi, type SyncAccess } from "../../src/server/sync.ts";
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
 const SHA = "a".repeat(40);
-const NEXT_SHA = "b".repeat(40);
+const NEXT_SHA = "00abcdef".repeat(8);
 const ENV = "container-linux-arm64-0123456789abcdef";
 const FIRST = "11111111-1111-4111-8111-111111111111";
 const SECOND = "22222222-2222-4222-8222-222222222222";

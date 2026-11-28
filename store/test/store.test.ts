@@ -4,6 +4,8 @@ import {
   Blobs,
   encodePam,
   ImageDecodeError,
+  imageInsertStatement,
+  type SqlStatement,
   Sql,
   sha256,
   ImageHashMismatchError,
@@ -41,7 +43,7 @@ describe("Store", () => {
   const failingInserts = () =>
     new Sql({
       execute: (statements) =>
-        statements[0]!.sql.startsWith("SELECT")
+        !statements[0]!.sql.startsWith("INSERT")
           ? Promise.resolve([[]])
           : Promise.reject(new Error("sql down")),
     });
@@ -205,10 +207,7 @@ describe("Store", () => {
     it("reports a row with no bytes rather than treating it as absent", async () => {
       const store = newStore();
       const hash = "ab".repeat(32);
-      await temp.sql.run({
-        sql: "INSERT INTO images(key, hash) VALUES (CAST(?1 AS INTEGER), ?2)",
-        params: [5, hash],
-      });
+      await temp.sql.run(imageInsertStatement(hash));
       await expect(store.getImage(hash)).rejects.toThrow("no bytes");
     });
   });
@@ -242,8 +241,8 @@ describe("Store", () => {
         codec: sharpCodec,
         sql: new Sql({
           execute: async (statements) => {
-            if (statements[0]!.sql.startsWith("SELECT")) {
-              requests.push(`lookup ${statements[0]!.params!.length}`);
+            if (!statements[0]!.sql.startsWith("INSERT")) {
+              requests.push(`lookup ${Object.keys(JSON.parse(String(statements[0]!.params![0]))).length}`);
               return [[]];
             }
             requests.push(`insert ${statements.length}`);
@@ -296,10 +295,10 @@ describe("Store", () => {
     });
 
     it("looks up only what's new, and inserts a repeat once", async () => {
-      const seen: { sql: string; params: number }[] = [];
+      const seen: SqlStatement[] = [];
       const counting = new Sql({
         execute: (statements) => {
-          seen.push(...statements.map(({ sql, params = [] }) => ({ sql, params: params.length })));
+          seen.push(...statements);
           return temp.connect().batch(statements);
         },
       });
@@ -309,8 +308,9 @@ describe("Store", () => {
       const stored = await store.putImages([file(1), file(2), file(2)]);
       expect(stored[0]).toEqual(first);
       expect(stored[1]).toEqual(stored[2]);
-      expect(seen.map(({ sql }) => sql.slice(0, 6))).toEqual(["SELECT", "INSERT"]);
-      expect(seen[0]!.params).toBe(2);
+      expect(seen).toHaveLength(2);
+      expect(Object.keys(JSON.parse(String(seen[0]!.params![0])))).toHaveLength(2);
+      expect(seen[1]!.sql).toMatch(/^INSERT INTO images/);
     });
 
     it("decodes a whole group before writing any of it", async () => {
@@ -419,6 +419,13 @@ describe("Store", () => {
       expect(await store.missingImages([...absent.slice(0, 120), hash, ...absent.slice(120)])).toEqual(absent);
       expect(await store.missingImages([hash])).toEqual([]);
       expect(await store.missingImages([])).toEqual([]);
+    });
+
+    it("confirms all hashes when several share a positive or zero prefix", async () => {
+      const store = storeWith({ 1: 500, 2: 500, 3: 0 });
+      const [first, collision, zero] = await store.putImages([file(1), file(2), file(3)]);
+      const absent = [first!.hash, zero!.hash].map((hash) => hash.slice(0, -2) + "ff");
+      expect(await store.missingImages([collision!.hash, absent[0]!, first!.hash, zero!.hash, absent[1]!])).toEqual(absent);
     });
 
     it("refuses what isn't a hash", async () => {

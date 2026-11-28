@@ -10,7 +10,6 @@ import {
   hashOf,
   insertedKey,
   withParamMode,
-  type ImageRow,
   type ParamMode,
 } from "../support/sql-params.ts";
 
@@ -23,7 +22,7 @@ export interface SqlTestDatabase {
    * each workload's keys in order. The factory must make the statements really
    * overlap and prove it, since these tests pass trivially if they run in turn.
    */
-  insertConcurrently(workloads: ImageRow[][], mode: ParamMode): Promise<number[][]>;
+  insertConcurrently(workloads: string[][], mode: ParamMode): Promise<number[][]>;
   destroy(): Promise<void>;
 }
 
@@ -41,11 +40,11 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
     let sql: Sql;
 
     const connect = async () => new Sql(withParamMode(await database.connect(), mode));
-    const insert = async (row: ImageRow) => {
-      return insertedKey(await sql.run(imageInsertStatement(row.hash, row.truncated)));
+    const insert = async (hash: string) => {
+      return insertedKey(await sql.run(imageInsertStatement(hash)));
     };
     const allRows = () => sql.run({ sql: "SELECT key, hash FROM images ORDER BY key DESC" });
-    const insertConcurrently = (workloads: ImageRow[][]) =>
+    const insertConcurrently = (workloads: string[][]) =>
       database.insertConcurrently(workloads, mode);
 
     beforeEach(async () => {
@@ -160,68 +159,67 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
 
     describe("image insert", () => {
       it("assigns the truncated value as the key when it is unclaimed", async () => {
-        expect(await insert({ hash: hashOf(1), truncated: 12345 })).toBe(12345);
+        expect(await insert(hashOf(1, 12345))).toBe(12345);
       });
 
       it("accepts both ends of the positive range", async () => {
-        expect(await insert({ hash: hashOf(1), truncated: 1 })).toBe(1);
-        expect(await insert({ hash: hashOf(2), truncated: MAX_KEY })).toBe(MAX_KEY);
+        expect(await insert(hashOf(1, 1))).toBe(1);
+        expect(await insert(hashOf(2, MAX_KEY))).toBe(MAX_KEY);
       });
 
       it("stores the key as an integer and the hash as text", async () => {
-        await insert({ hash: hashOf(1), truncated: 7 });
+        await insert(hashOf(1, 7));
         const rows = await sql.run({ sql: "SELECT typeof(key) AS k, typeof(hash) AS h FROM images" });
         expect(rows).toEqual([{ k: "integer", h: "text" }]);
       });
 
       it("assigns monotonic negative keys from -1 when the value is claimed", async () => {
-        expect(await insert({ hash: hashOf(1), truncated: 500 })).toBe(500);
-        expect(await insert({ hash: hashOf(2), truncated: 500 })).toBe(-1);
-        expect(await insert({ hash: hashOf(3), truncated: 500 })).toBe(-2);
+        expect(await insert(hashOf(1, 500))).toBe(500);
+        expect(await insert(hashOf(2, 500))).toBe(-1);
+        expect(await insert(hashOf(3, 500))).toBe(-2);
       });
 
       it("assigns a negative key when the truncated value is 0", async () => {
-        expect(await insert({ hash: hashOf(1), truncated: 0 })).toBe(-1);
-        expect(await insert({ hash: hashOf(2), truncated: 0 })).toBe(-2);
+        expect(await insert(hashOf(1, 0))).toBe(-1);
+        expect(await insert(hashOf(2, 0))).toBe(-2);
         const keys = await sql.run({ sql: "SELECT key FROM images WHERE key = 0" });
         expect(keys).toEqual([]);
       });
 
       it("shares one negative sequence across different collisions", async () => {
-        await insert({ hash: hashOf(1), truncated: 10 });
-        await insert({ hash: hashOf(2), truncated: 20 });
-        expect(await insert({ hash: hashOf(3), truncated: 10 })).toBe(-1);
-        expect(await insert({ hash: hashOf(4), truncated: 20 })).toBe(-2);
-        expect(await insert({ hash: hashOf(5), truncated: 0 })).toBe(-3);
+        await insert(hashOf(1, 10));
+        await insert(hashOf(2, 20));
+        expect(await insert(hashOf(3, 10))).toBe(-1);
+        expect(await insert(hashOf(4, 20))).toBe(-2);
+        expect(await insert(hashOf(5, 0))).toBe(-3);
       });
 
       it("returns the existing key on reinsert, positive or negative", async () => {
-        await insert({ hash: hashOf(1), truncated: 500 });
-        await insert({ hash: hashOf(2), truncated: 500 });
-        await insert({ hash: hashOf(3), truncated: 0 });
-        expect(await insert({ hash: hashOf(1), truncated: 500 })).toBe(500);
-        expect(await insert({ hash: hashOf(2), truncated: 500 })).toBe(-1);
-        expect(await insert({ hash: hashOf(3), truncated: 0 })).toBe(-2);
+        await insert(hashOf(1, 500));
+        await insert(hashOf(2, 500));
+        await insert(hashOf(3, 0));
+        expect(await insert(hashOf(1, 500))).toBe(500);
+        expect(await insert(hashOf(2, 500))).toBe(-1);
+        expect(await insert(hashOf(3, 0))).toBe(-2);
         expect(await allRows()).toHaveLength(3);
       });
 
       it("does not spend a negative key on a reinsert", async () => {
-        await insert({ hash: hashOf(1), truncated: 500 });
-        await insert({ hash: hashOf(2), truncated: 500 });
-        await insert({ hash: hashOf(2), truncated: 500 });
-        expect(await insert({ hash: hashOf(3), truncated: 500 })).toBe(-2);
+        await insert(hashOf(1, 500));
+        await insert(hashOf(2, 500));
+        await insert(hashOf(2, 500));
+        expect(await insert(hashOf(3, 500))).toBe(-2);
       });
 
-      it("returns the existing key whatever truncated value arrives with the hash", async () => {
-        expect(await insert({ hash: hashOf(1), truncated: 500 })).toBe(500);
-        expect(await insert({ hash: hashOf(2), truncated: 600 })).toBe(600);
-        expect(await insert({ hash: hashOf(1), truncated: 600 })).toBe(500);
+      it("stores images and built Storybooks without a secondary index", async () => {
+        expect(await sql.run({ sql: "PRAGMA index_list(images)" })).toEqual([]);
+        expect(await sql.run({ sql: "PRAGMA index_list(built_storybooks)" })).toEqual([]);
       });
 
       it("sees rows written by another connection", async () => {
         const other = await connect();
-        expect(insertedKey(await other.run(imageInsertStatement(hashOf(1), 500)))).toBe(500);
-        expect(await insert({ hash: hashOf(2), truncated: 500 })).toBe(-1);
+        expect(insertedKey(await other.run(imageInsertStatement(hashOf(1, 500))))).toBe(500);
+        expect(await insert(hashOf(2, 500))).toBe(-1);
       });
     });
 
@@ -240,14 +238,14 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
       };
 
       /** Every worker got one key per image, and the table holds exactly those. */
-      const expectOneKeyPerImage = async (workloads: ImageRow[][], results: number[][]) => {
+      const expectOneKeyPerImage = async (workloads: string[][], results: number[][]) => {
         const keyOf = new Map<string, number>();
         workloads.forEach((rows, w) => {
-          rows.forEach((row, i) => {
+          rows.forEach((hash, i) => {
             const key = results[w]?.[i];
             if (key === undefined) throw new Error("Missing key");
-            if (keyOf.has(row.hash)) expect(key).toBe(keyOf.get(row.hash));
-            keyOf.set(row.hash, key);
+            if (keyOf.has(hash)) expect(key).toBe(keyOf.get(hash));
+            keyOf.set(hash, key);
           });
         });
         const stored = await allRows();
@@ -258,15 +256,15 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
 
       it("gives every connection the same key for the same image", async () => {
         const workloads = Array.from({ length: WORKERS }, () =>
-          Array.from({ length: 50 }, () => ({ hash: hashOf(1), truncated: 500 })),
+          Array.from({ length: 50 }, () => hashOf(1, 500)),
         );
         const results = await insertConcurrently(workloads);
         const keyOf = await expectOneKeyPerImage(workloads, results);
-        expect(keyOf.get(hashOf(1))).toBe(500);
+        expect(keyOf.get(hashOf(1, 500))).toBe(500);
       });
 
       it("gives colliding images one positive key and gapless negative keys", async () => {
-        const images = Array.from({ length: 50 }, (_, i) => ({ hash: hashOf(i + 1), truncated: 500 }));
+        const images = Array.from({ length: 50 }, (_, i) => hashOf(i + 1, 500));
         const workloads = Array.from({ length: WORKERS }, (_, w) => shuffled(images, w + 1));
         const results = await insertConcurrently(workloads);
         const keyOf = await expectOneKeyPerImage(workloads, results);
@@ -275,7 +273,7 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
       });
 
       it("gives images with truncated value 0 only negative keys", async () => {
-        const images = Array.from({ length: 20 }, (_, i) => ({ hash: hashOf(i + 1), truncated: 0 }));
+        const images = Array.from({ length: 20 }, (_, i) => hashOf(i + 1, 0));
         const workloads = Array.from({ length: WORKERS }, (_, w) => shuffled(images, w + 1));
         const results = await insertConcurrently(workloads);
         const keyOf = await expectOneKeyPerImage(workloads, results);
@@ -285,11 +283,7 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
       });
 
       it("handles a mix of distinct, colliding, and repeated images", async () => {
-        const images = Array.from({ length: 200 }, (_, i) => ({
-          hash: hashOf(i + 1),
-          // Every value is shared by up to four images, so most inserts contend on a claim.
-          truncated: 1000 + Math.floor(i / 4),
-        }));
+        const images = Array.from({ length: 200 }, (_, i) => hashOf(i + 1, 1000 + Math.floor(i / 4)));
         const workloads = Array.from({ length: WORKERS }, (_, w) => shuffled(images, w + 1));
         const results = await insertConcurrently(workloads);
         const keyOf = await expectOneKeyPerImage(workloads, results);

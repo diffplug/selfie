@@ -22,6 +22,26 @@ The app keeps its data in three places:
 
 From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets.
 
+### Resetting a project store
+
+The release with binary Git SHAs and decision batch UUIDs changes both D1 and the CLI's SQLite schema. To keep published batches and approvals, use a machine that still has their local store and the previous CLI.
+
+1. Take the old Worker offline. Run the SQL below on each project D1 database, then deploy the new Worker. The reset discards batch history, decisions, and image and built Storybook metadata. The Worker recreates the tables on first use. The image and Storybook bytes in R2 can be reused.
+2. Once the new Worker is serving, use the **previous CLI and its intact local store** to run `selfie push <batch-id>` for each finished, clean batch you want to republish. Use credentials with decision permission to include approvals and rejections. A push made before the D1 reset would be erased by step 1.
+3. After those pushes succeed, stop local Selfie processes and run the same SQL on each affected `$SELFIE_HOME/<slug>/store.db` (default `~/.config/selfie/<slug>/store.db`). Then use the upgraded CLI. To restore published decisions reachable from HEAD, run `selfie pull`. Run `selfie review` to record a fresh local batch. If all old batch history is disposable, skip step 2.
+
+```sql
+DROP TABLE IF EXISTS decisions;
+DROP TABLE IF EXISTS renders;
+DROP TABLE IF EXISTS commit_parents;
+DROP TABLE IF EXISTS render_batches;
+DROP TABLE IF EXISTS commits;
+DROP TABLE IF EXISTS images;
+DROP TABLE IF EXISTS built_storybooks;
+```
+
+The table reset preserves local notes and `render_keys`. Their old batch IDs may refer to discarded batches. Deleting the whole `store.db` also deletes the notes and render keys.
+
 ## Logs
 
 `selfie-app` keeps what it logs in Workers Logs (`[observability]` in `ui/wrangler.toml`), for 3 days on the Workers Free plan and 7 on Paid: in the dashboard, **Workers & Pages → selfie-app → Logs**. It doesn't keep a line for every request, only what the code logs, which is mostly errors.

@@ -82,7 +82,7 @@ export function describeBatchContract(
       batches = new RenderBatches({ sql });
       await initStoreSchema(sql);
       await sql.batch(
-        Array.from({ length: 12 }, (_, i) => imageInsertStatement(hashOf(i + 1), 1000 + i)),
+        Array.from({ length: 12 }, (_, i) => imageInsertStatement(hashOf(i + 1))),
       );
 
       const first = await batches.beginBatch({ gitSha: SHA_0, environment: "shared", scale: 1, viewport: { width: 1200, height: 900 }, dirty: false, });
@@ -121,6 +121,35 @@ export function describeBatchContract(
 
     afterAll(async () => {
       await database?.destroy();
+    });
+
+    it("keeps Git SHAs as 20 or 32 bytes and returns full lowercase hex", async () => {
+      const short = "00abcdef".repeat(5);
+      const long = short + "fedcba".repeat(4);
+      await batches.recordCommits([{ sha: long, parents: [short] }]);
+      const options = { environment: "binary-shas", scale: 1, viewport: { width: 800, height: 600 }, dirty: false };
+      for (const gitSha of [short, long]) {
+        const batch = await batches.beginBatch({ ...options, gitSha });
+        expect((await batches.finishBatch(batch.id, 0)).gitSha).toBe(gitSha);
+        expect((await batches.batchesAt(gitSha, options.environment)).map(({ id }) => id)).toEqual([batch.id]);
+      }
+      const sql = new Sql(withParamMode(database.connect(), mode));
+      expect(await sql.run({
+        sql: "SELECT typeof(sha_bytes) AS kind, length(sha_bytes) AS bytes FROM commits WHERE sha_bytes IN (unhex(?1), unhex(?2)) ORDER BY bytes",
+        params: [short, long],
+      })).toEqual([{ kind: "blob", bytes: 20 }, { kind: "blob", bytes: 32 }]);
+      expect((await batches.batchesReaching(short, options.environment, 1)).map(({ gitSha }) => gitSha)).toEqual([long]);
+    });
+
+    it("holds a remote decision's batch UUID as 16 bytes and returns the canonical ID", async () => {
+      const batchId = "00112233-4455-6677-8899-aabbccddeeff";
+      const placed = { ...ON, batchId, story: "remote", imageHash: null, decision: "approved" as const, actor: "jo", at: 1 };
+      await batches.mergeDecisions("binary-uuid", [placed]);
+      const sql = new Sql(withParamMode(database.connect(), mode));
+      expect(await sql.run({
+        sql: "SELECT typeof(batch_uuid) AS kind, hex(batch_uuid) AS bytes FROM decisions WHERE environment_key = (SELECT key FROM environments WHERE id = 'binary-uuid')",
+      })).toEqual([{ kind: "blob", bytes: "00112233445566778899AABBCCDDEEFF" }]);
+      expect(await batches.decisionsAt("binary-uuid", [ON.gitSha])).toEqual([placed]);
     });
 
     it("gives each difference its state, and counts what is unchanged", async () => {

@@ -3,15 +3,15 @@
 // bytes, and a file goes from upload to a browser as it's kept. See docs/specs/store.md -> Built Storybooks.
 import type { Blobs } from "./blob.ts";
 import { gunzip, gzip } from "./gzip.ts";
-import { insertHashKeyStatement } from "./hash-keys.ts";
-import { assertImageHash, fromHex, isImageHash, sha256, toHex, truncateHash } from "./image-hash.ts";
+import { insertHashKeyStatement, lookupHashKeyStatement } from "./hash-keys.ts";
+import { assertImageHash, isImageHash, sha256, toHex } from "./image-hash.ts";
 import type { Sql } from "./sql.ts";
 
 export const CREATE_BUILT_STORYBOOK_TABLES: readonly string[] = [
   // A row says every file is kept, since it's written last. Its key works as an image's does.
   `CREATE TABLE IF NOT EXISTS built_storybooks (
   key INTEGER PRIMARY KEY,
-  hash TEXT NOT NULL UNIQUE
+  hash TEXT NOT NULL
 )`,
 ];
 
@@ -44,8 +44,8 @@ export class BuiltStorybooks {
   /** Whether every file of this built Storybook is here, from the table alone. Never true of one that's only partly written. */
   async has(build: string): Promise<boolean> {
     assertImageHash(build);
-    const rows = await this.#sql.run({ sql: "SELECT 1 AS found FROM built_storybooks WHERE hash = ?1", params: [build], idempotent: true });
-    return rows.length > 0;
+    const [row] = await this.#sql.run(lookupHashKeyStatement("built_storybooks", build));
+    return row?.key != null;
   }
 
   /** Keeps a file, gzipped, if it isn't here already, and says what to call it: the hash of its bytes as built. */
@@ -92,7 +92,7 @@ export class BuiltStorybooks {
       const manifest: StorybookManifest = Object.fromEntries(files.map(({ path, fileHash }) => [path, fileHash]));
       await this.#blob.put(manifestBlobKey(build), new TextEncoder().encode(JSON.stringify(manifest)));
     }
-    await this.#sql.run(insertHashKeyStatement("built_storybooks", build, truncateHash(fromHex(build))));
+    await this.#sql.run(insertHashKeyStatement("built_storybooks", build));
   }
 
   /**
@@ -126,9 +126,11 @@ export class BuiltStorybooks {
   /** Says which kept built Storybook rendered a batch. Refuses a batch or a built Storybook this store doesn't hold. */
   async recordBatchStorybook(batchId: string, build: string): Promise<void> {
     assertImageHash(build);
+    const lookup = lookupHashKeyStatement("built_storybooks", build);
     const rows = await this.#sql.run({
-      sql: "UPDATE render_batches SET storybook_key = s.key FROM built_storybooks s WHERE s.hash = ?2 AND render_batches.id = ?1 RETURNING id",
-      params: [batchId, build],
+      sql: `UPDATE render_batches SET storybook_key = found.key FROM (${lookup.sql}) found
+WHERE render_batches.id = ?3 AND found.key IS NOT NULL RETURNING id`,
+      params: [...lookup.params, batchId],
       idempotent: true,
     });
     if (rows.length === 0) throw new RangeError(`This store doesn't hold both batch ${batchId} and built Storybook ${build}`);

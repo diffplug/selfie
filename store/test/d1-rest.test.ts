@@ -353,7 +353,6 @@ describe("D1RestAdapter replay against a real SQL engine", () => {
   async function losingResponses(shouldLose: (request: number) => boolean) {
     temp = await createTempStore();
     const engine = temp.connect();
-    const sent: SqlStatement[] = [];
     let requests = 0;
     const adapter = new D1RestAdapter({
       accountId: "a",
@@ -362,38 +361,37 @@ describe("D1RestAdapter replay against a real SQL engine", () => {
       sleep: async () => {},
       fetch: async (_, init) => {
         const { batch } = JSON.parse(String(init?.body)) as { batch: SqlStatement[] };
-        sent.push(...batch);
         const rows = await engine.batch(batch);
         if (shouldLose(requests++)) throw new TypeError("fetch failed");
         return ok(...rows);
       },
     });
-    return { sql: new Sql(adapter), sent, requests: () => requests };
+    return { sql: new Sql(adapter), requests: () => requests };
   }
 
   it("keeps one key and spends no negative key when an image insert is replayed", async () => {
     const { sql, requests } = await losingResponses((request) => request < 2);
-    expect(await sql.run(imageInsertStatement(hashOf(1), 500))).toEqual([{ key: 500 }]);
+    expect(await sql.run(imageInsertStatement(hashOf(1, 500)))).toEqual([{ key: 500 }]);
     expect(requests()).toBe(3);
-    expect(await sql.run(imageInsertStatement(hashOf(2), 500))).toEqual([{ key: -1 }]);
-    expect(await sql.run(imageInsertStatement(hashOf(3), 500))).toEqual([{ key: -2 }]);
+    expect(await sql.run(imageInsertStatement(hashOf(2, 500)))).toEqual([{ key: -1 }]);
+    expect(await sql.run(imageInsertStatement(hashOf(3, 500)))).toEqual([{ key: -2 }]);
   });
 
   it("marks everything the store sends as idempotent, so a lost response never fails it", async () => {
     // Every first try of each statement loses its response.
-    const { sql, sent } = await losingResponses((request) => request % 2 === 0);
+    const { sql, requests } = await losingResponses((request) => request % 2 === 0);
     await initStoreSchema(sql);
     const store = new Store({ codec: sharpCodec, sql, blob: temp.blob });
     const { hash: imageHash, key } = await store.putImage(pngOf(image(1)));
     expect(await store.lookupKey(imageHash)).toBe(key);
-    // Twice each: the schema's 14 statements, and the put's lookup, insert, and lookup.
-    expect(sent).toHaveLength(34);
+    // Schema setup, the put's lookup and insert, and the final lookup each replay once.
+    expect(requests()).toBe(8);
   });
 
   it("resends everything the render model sends, so a lost response never fails it", async () => {
     const { sql } = await losingResponses((request) => request % 2 === 0);
     await initStoreSchema(sql);
-    await sql.run(imageInsertStatement(hashOf(1), 500));
+    await sql.run(imageInsertStatement(hashOf(1)));
     const batches = new RenderBatches({ sql });
     const environment = "env";
     const gitSha = "a".repeat(40);

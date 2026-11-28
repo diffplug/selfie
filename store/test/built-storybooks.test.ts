@@ -117,6 +117,8 @@ describe("BuiltStorybooks", () => {
     await keep(colliding, { "index.html": "two" });
     expect(await keyOf(first)).toBe(truncateHash(fromHex(first)));
     expect(await keyOf(colliding)).toBe(-1);
+    await builds.recordBatchStorybook(batch, colliding);
+    expect(await builds.storybookOfBatch(batch)).toBe(colliding);
     await keep(first, { "index.html": "again" });
     expect(await keyOf(first)).toBe(truncateHash(fromHex(first)));
   });

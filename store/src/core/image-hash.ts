@@ -22,6 +22,11 @@ export function truncateHash(digest: Uint8Array): number {
   return value * 32 + (digest[6]! >>> 3);
 }
 
+/** The same 53-bit prefix from hex: 13 whole digits, then the high bit of the next digit. */
+export function truncateHexHash(hash: string): number {
+  return Number.parseInt(hash.slice(0, 13), 16) * 2 + (Number.parseInt(hash[13]!, 16) >>> 3);
+}
+
 export function toHex(digest: Uint8Array): string {
   let hex = "";
   for (const byte of digest) {
