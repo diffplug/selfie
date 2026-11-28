@@ -146,7 +146,7 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 
 - **Must declare every table `STRICT`**, so a value of the wrong type is refused rather than kept (rationale).
 - **Must leave out the CLI's local table** (`docs/specs/cli.md` → Recording only if necessary): it's in a local `store.db`, not this schema, and D1 doesn't have it.
-- **Must keep the store's schema version in `schema_version`, and check it before setting anything up**, in a request of its own: a store with none of these tables gets this version, `STORE_SCHEMA_VERSION`, and one at any other version, or with some of them and no version, is refused with `StoreSchemaError`, and left as it was (rationale).
+- **Must keep the store's schema version in `schema_version`, and check it before setting anything up**, in a request of its own: a store with none of these tables gets this version, `STORE_SCHEMA_VERSION`, and one at any other version, or with some of them and no version, is refused with `StoreSchemaError`, with nothing added but an empty `schema_version` (rationale).
 - **Must then only add missing tables and indexes**, in one request.
 - **Must store a Git commit SHA as its 20 SHA-1 bytes or 32 SHA-256 bytes, and exchange it as full lowercase hex.** (rationale)
 - **Must store a batch ID as 16 bytes, and exchange it as a lowercase, hyphenated UUID**: a batch's own, the one it reused, and a decision's (rationale).

@@ -573,7 +573,7 @@ describe("RenderBatches", () => {
       expect(await sql.run({ sql: "SELECT version FROM schema_version" })).toEqual([{ version: STORE_SCHEMA_VERSION }]);
     });
 
-    it("refuses a store from before schema versions, and changes nothing in it", async () => {
+    it("refuses a store from before schema versions, adding nothing but an empty version table", async () => {
       const elsewhere = await createTempStore();
       try {
         await elsewhere.sql.batch([
