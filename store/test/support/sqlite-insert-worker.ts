@@ -23,8 +23,8 @@ if (Atomics.add(gate, 0, 1) + 1 === parties) {
 
 const startedAt = performance.timeOrigin + performance.now();
 const keys: number[] = [];
-for (const row of rows) {
-  keys.push(insertedKey(await sql.run(imageInsertStatement(row.hash, row.truncated))));
+for (const hash of rows) {
+  keys.push(insertedKey(await sql.run(imageInsertStatement(hash))));
 }
 const finishedAt = performance.timeOrigin + performance.now();
 

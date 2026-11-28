@@ -17,10 +17,7 @@ describe("SqliteAdapter across threads", () => {
   // Guards the contract's concurrency tests: they prove nothing unless the
   // workers are really running at the same time.
   it("runs the workers' inserts at the same time", async () => {
-    const images = Array.from({ length: 300 }, (_, i) => ({
-      hash: hashOf(i + 1),
-      truncated: 500,
-    }));
+    const images = Array.from({ length: 300 }, (_, i) => hashOf(i + 1, 500));
     const outputs = await runInsertWorkers(temp.path, [images, images, images, images], "number");
     const latestStart = Math.max(...outputs.map((output) => output.startedAt));
     const earliestFinish = Math.min(...outputs.map((output) => output.finishedAt));

@@ -2,15 +2,13 @@ import type { Blobs } from "./blob.ts";
 import { chunks, mapConcurrently } from "./chunks.ts";
 import {
   assertImageHash,
-  fromHex,
   SHA256_BYTES,
   sha256,
   toHex,
-  truncateHash,
   type HashFunction,
 } from "./image-hash.ts";
 import { checkImageFile, decodeImage, webpToKeep, type ImageCodec } from "./image-file.ts";
-import { insertHashKeyStatement, missingImages } from "./hash-keys.ts";
+import { imageKeysStatement, insertHashKeyStatement, lookupHashKeyStatement, missingImages } from "./hash-keys.ts";
 import { encodePam, type RawImage } from "./pam.ts";
 import { CREATE_BATCH_TABLES } from "./render-batches.ts";
 import { CREATE_BUILT_STORYBOOK_TABLES } from "./built-storybooks.ts";
@@ -18,27 +16,18 @@ import type { Sql, SqlStatement } from "./sql.ts";
 
 const CREATE_IMAGES_TABLE = `CREATE TABLE IF NOT EXISTS images (
   key INTEGER PRIMARY KEY,
-  hash TEXT NOT NULL UNIQUE
+  hash TEXT NOT NULL
 )`;
 
-const SELECT_IMAGE_KEY = "SELECT key FROM images WHERE hash = ?1";
-
-// Each group's lookup and each group's inserts are one request on D1, whose API limit
-// every project shares. A group this size stays far inside what real D1 was measured
-// to accept in one batch, and its lookup fits the limit of 100 bound parameters.
+// Bound each group of blob writes and SQL inserts sent in one request.
 const IMAGES_PER_GROUP = 100;
 
-const findKeysStatement = (hashes: readonly string[]): SqlStatement => ({
-  sql: `SELECT key, hash FROM images WHERE hash IN (${hashes.map((_, i) => `?${i + 1}`).join(", ")})`,
-  params: hashes,
-  idempotent: true,
-});
 // Encoding is most of a first review. Each one holds a whole image, so this also bounds memory.
 const BLOBS_AT_ONCE = 4;
 
-/** The insert statement for one image, given its hash and its truncated hash. */
-export function imageInsertStatement(hash: string, truncated: number): SqlStatement {
-  return insertHashKeyStatement("images", hash, truncated);
+/** The insert statement for one image, given its full hash. */
+export function imageInsertStatement(hash: string): SqlStatement {
+  return insertHashKeyStatement("images", hash);
 }
 
 /**
@@ -107,7 +96,7 @@ export class ReceivingStore {
     // Bytes first, as ever, so a row always means the bytes exist.
     const blobKey = imageBlobKey(hash);
     if (!(await this.blob.has(blobKey))) await this.blob.put(blobKey, file);
-    const [row] = await this.sql.run(imageInsertStatement(hash, truncateHash(fromHex(hash))));
+    const [row] = await this.sql.run(imageInsertStatement(hash));
     return { hash, key: checkedKey(row?.key) };
   }
 
@@ -120,14 +109,8 @@ export class ReceivingStore {
   /** This store's key for an image hash, or null if the image is not stored. */
   async lookupKey(hash: string): Promise<number | null> {
     assertImageHash(hash);
-    // By the full hash, never by truncated value: a colliding image must not
-    // resolve to the key of the image that claimed that value first.
-    const [row] = await this.sql.run({
-      sql: SELECT_IMAGE_KEY,
-      params: [hash],
-      idempotent: true,
-    });
-    return row === undefined ? null : (row.key as number);
+    const [row] = await this.sql.run(lookupHashKeyStatement("images", hash));
+    return row?.key == null ? null : checkedKey(row.key);
   }
 
   /**
@@ -184,13 +167,13 @@ export class Store extends ReceivingStore {
 
   async #putGroup(files: readonly Uint8Array[], expectedHash?: string): Promise<StoredImage[]> {
     const hashes: string[] = [];
-    const firstByHash = new Map<string, { file: Uint8Array; digest: Uint8Array }>();
+    const firstByHash = new Map<string, Uint8Array>();
     for (const file of files) {
       const digest = await this.#digestOf(file);
       const hash = toHex(digest);
       if (expectedHash !== undefined && hash !== expectedHash) throw new ImageHashMismatchError(hash, expectedHash);
       hashes.push(hash);
-      if (!firstByHash.has(hash)) firstByHash.set(hash, { file, digest });
+      if (!firstByHash.has(hash)) firstByHash.set(hash, file);
     }
 
     // A row means the bytes exist, since they are always written first.
@@ -198,14 +181,12 @@ export class Store extends ReceivingStore {
     const missing = [...firstByHash].filter(([hash]) => !keys.has(hash));
 
     // Bytes first: a failure here or later can orphan bytes, but can never leave a row without them.
-    await mapConcurrently(missing, BLOBS_AT_ONCE, async ([hash, { file }]) => {
+    await mapConcurrently(missing, BLOBS_AT_ONCE, async ([hash, file]) => {
       const blobKey = imageBlobKey(hash);
       if (!(await this.blob.has(blobKey))) await this.blob.put(blobKey, await this.#fileToKeep(file, hash));
     });
     if (missing.length > 0) {
-      const statements = missing.map(([hash, { digest }]) =>
-        imageInsertStatement(hash, truncateHash(digest)),
-      );
+      const statements = missing.map(([hash]) => imageInsertStatement(hash));
       const results = await this.sql.batch(statements);
       results.forEach((rows, i) => keys.set(missing[i]![0], checkedKey(rows[0]?.key)));
     }
@@ -230,8 +211,8 @@ export class Store extends ReceivingStore {
 
   /** The key of each of these distinct hashes that has a row. */
   async #findKeys(hashes: readonly string[]): Promise<Map<string, number>> {
-    const rows = await this.sql.run(findKeysStatement(hashes));
-    return new Map(rows.map((row) => [row.hash as string, checkedKey(row.key)]));
+    const rows = await this.sql.run(imageKeysStatement(hashes));
+    return new Map(rows.filter((row) => row.key !== null).map((row) => [row.hash as string, checkedKey(row.key)]));
   }
 
   /**

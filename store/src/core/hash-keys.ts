@@ -1,39 +1,63 @@
 import { chunks, STATEMENTS_PER_REQUEST } from "./chunks.ts";
+import { truncateHexHash } from "./image-hash.ts";
 import type { Sql, SqlStatement } from "./sql.ts";
 
 // As one bound parameter.
 const HASHES_PER_STATEMENT = 1_000;
 
-/**
- * Gives a hash its key in `images` or `built_storybooks`: its truncated value, or if that's taken, or
- * 0, the next negative key. One statement, so concurrent inserts of the same or colliding hashes cannot
- * interleave. The CASTs make a string parameter behave like a number: without them a string '0' gets
- * key 0. Numbered parameters because D1 does not support named ones. Idempotent: a second batch hits
- * ON CONFLICT and returns the key the first assigned. See `docs/specs/store.md` -> Image keys.
- *
- * A future delete must handle this: the next negative key is derived from the lowest key present, so
- * deleting the row holding it would let that key be reused.
- */
-export const insertHashKeyStatement = (table: "images" | "built_storybooks", hash: string, truncated: number): SqlStatement => ({
-  sql: `INSERT INTO ${table}(key, hash)
-SELECT CASE WHEN CAST(?1 AS INTEGER) = 0 OR EXISTS(SELECT 1 FROM ${table} WHERE key = CAST(?1 AS INTEGER))
-            THEN (SELECT MIN(COALESCE(MIN(key), 0), 0) - 1 FROM ${table})
-            ELSE CAST(?1 AS INTEGER) END, ?2
-WHERE true
-ON CONFLICT(hash) DO UPDATE SET hash = excluded.hash
+type HashTable = "images" | "built_storybooks";
+
+// The caller joins the row at the hash prefix as 'candidate'. Only an occupied prefix or zero
+// can have a matching negative row. SQLite evaluates CASE lazily, so ordinary hits and misses
+// each cost one primary-key probe.
+export function resolvedHashKey(table: HashTable, hash: string, prefix: string): string {
+  return `CASE WHEN candidate.hash = ${hash} THEN candidate.key
+    WHEN candidate.key IS NOT NULL OR ${prefix} = 0 THEN
+      (SELECT collision.key FROM ${table} collision WHERE collision.key < 0 AND collision.hash = ${hash})
+    END`;
+}
+
+export function lookupHashKeyStatement(table: HashTable, hash: string) {
+  return {
+    sql: `SELECT ${resolvedHashKey(table, "?2", "CAST(?1 AS INTEGER)")} AS key
+FROM (SELECT 1) LEFT JOIN ${table} candidate ON candidate.key = ?1`,
+    params: [truncateHexHash(hash), hash],
+    idempotent: true,
+  } satisfies SqlStatement;
+}
+
+/** Choose and claim the key in one statement. A replay returns the same positive or negative key. */
+export function insertHashKeyStatement(table: HashTable, hash: string): SqlStatement {
+  const prefix = "CAST(?1 AS INTEGER)";
+  return {
+    sql: `INSERT INTO ${table}(key, hash) VALUES (
+  CASE WHEN ${prefix} > 0 AND NOT EXISTS (
+    SELECT 1 FROM ${table} WHERE key = ?1 AND hash <> ?2
+  ) THEN ${prefix}
+  ELSE COALESCE((SELECT key FROM ${table} WHERE key < 0 AND hash = ?2),
+                (SELECT COALESCE(MIN(key), 0) - 1 FROM ${table} WHERE key < 0)) END, ?2)
+ON CONFLICT(key) DO UPDATE SET hash = excluded.hash
 RETURNING key`,
-  params: [truncated, hash],
-  idempotent: true,
-});
+    params: [truncateHexHash(hash), hash],
+    idempotent: true,
+  };
+}
+
+export function imageKeysStatement(hashes: readonly string[], missingOnly = false): SqlStatement {
+  const key = resolvedHashKey("images", "j.key", "j.value");
+  return {
+    sql: `SELECT j.key AS hash${missingOnly ? "" : `, ${key} AS key`}
+FROM json_each(?1) j LEFT JOIN images candidate ON candidate.key = j.value
+${missingOnly ? `WHERE (${key}) IS NULL` : ""}`,
+    params: [JSON.stringify(Object.fromEntries(hashes.map((hash) => [hash, truncateHexHash(hash)])))],
+    idempotent: true,
+  };
+}
 
 /** Which of these images this store doesn't hold, each once, in the order given. */
 export async function missingImages(sql: Sql, hashes: readonly string[]): Promise<string[]> {
   const distinct = [...new Set(hashes)];
-  const statements = chunks(distinct, HASHES_PER_STATEMENT).map((group) => ({
-    sql: "SELECT j.value AS hash FROM json_each(?1) j LEFT JOIN images i ON i.hash = j.value WHERE i.key IS NULL",
-    params: [JSON.stringify(group)],
-    idempotent: true,
-  }));
+  const statements = chunks(distinct, HASHES_PER_STATEMENT).map((group) => imageKeysStatement(group, true));
   const missing = new Set<string>();
   for (const request of chunks(statements, STATEMENTS_PER_REQUEST)) {
     for (const rows of await sql.batch(request)) for (const row of rows) missing.add(row.hash as string);

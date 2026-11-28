@@ -108,7 +108,7 @@ describe("RenderBatches", () => {
     sql = new Sql(adapter);
     clock = 1_000;
     batches = new RenderBatches({ sql, now: () => clock++ });
-    await sql.batch(Array.from({ length: 40 }, (_, i) => imageInsertStatement(hashOf(i + 1), i + 1)));
+    await sql.batch(Array.from({ length: 40 }, (_, i) => imageInsertStatement(hashOf(i + 1))));
   });
 
   afterEach(async () => {
@@ -494,9 +494,9 @@ describe("RenderBatches", () => {
     });
 
     it("compares images with colliding truncated hashes by their full hash", async () => {
-      const a = hashOf(50_001);
-      const b = hashOf(50_002);
-      await sql.batch([imageInsertStatement(a, 500), imageInsertStatement(b, 500)]);
+      const a = hashOf(50_001, 500);
+      const b = hashOf(50_002, 500);
+      await sql.batch([imageInsertStatement(a), imageInsertStatement(b)]);
       const baseline = await recordBatch(SHA_A, [{ story: "x", imageHash: a }]);
       const head = await recordBatch(SHA_B, [{ story: "x", imageHash: b }]);
       expect(await statesOf(head.id, baseline.id)).toEqual({ x: "changed" });
@@ -582,7 +582,7 @@ describe("RenderBatches", () => {
             sql: `DROP TABLE ${table}`,
           })),
         );
-        await elsewhere.sql.run(imageInsertStatement(hashOf(1), 1));
+        await elsewhere.sql.run(imageInsertStatement(hashOf(1)));
         await initStoreSchema(elsewhere.sql);
         await initStoreSchema(elsewhere.sql);
         const model = new RenderBatches({ sql: elsewhere.sql });
@@ -686,7 +686,7 @@ describe("RenderBatches", () => {
     it("refuses a row whose batch or image isn't here, as D1 does", async () => {
       const sql = new Sql(adapter);
       await expect(sql.run({ sql: "INSERT INTO renders(batch_key, story_key, failure) VALUES (424242, 424242, 'boom')" })).rejects.toThrow(/FOREIGN KEY/);
-      await expect(sql.run({ sql: "INSERT INTO decisions(environment_key, commit_key, story_key, image_key, rejected, decided_at, actor_key, batch_id) VALUES (424242, 424242, 424242, 0, 0, 1, 424242, 'x')" })).rejects.toThrow(/FOREIGN KEY/);
+      await expect(sql.run({ sql: "INSERT INTO decisions(environment_key, commit_key, story_key, image_key, rejected, decided_at, actor_key, batch_uuid) VALUES (424242, 424242, 424242, 0, 0, 1, 424242, zeroblob(16))" })).rejects.toThrow(/FOREIGN KEY/);
       const batch = await recordBatch(SHA_A, [rendered("a", 1)]);
       const [{ key }] = (await sql.run({ sql: "SELECT key FROM render_batches WHERE id = ?1", params: [batch.id] })) as [{ key: number }];
       await sql.run({ sql: "INSERT INTO stories(id) VALUES ('never-rendered')" });

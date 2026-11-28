@@ -1,6 +1,6 @@
 import { chunks, STATEMENTS_PER_REQUEST } from "./chunks.ts";
-import { missingImages } from "./hash-keys.ts";
-import { assertImageHash } from "./image-hash.ts";
+import { missingImages, resolvedHashKey } from "./hash-keys.ts";
+import { assertImageHash, truncateHexHash } from "./image-hash.ts";
 import type { Sql, SqlRow, SqlStatement } from "./sql.ts";
 
 /**
@@ -56,7 +56,7 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   rejected INTEGER NOT NULL CHECK (rejected IN (0, 1)),
   decided_at INTEGER NOT NULL,
   actor_key INTEGER NOT NULL REFERENCES actors(key),
-  batch_id TEXT NOT NULL,
+  batch_uuid BLOB NOT NULL CHECK (typeof(batch_uuid) = 'blob' AND length(batch_uuid) = 16),
   PRIMARY KEY (environment_key, commit_key, story_key, image_key)
 ) WITHOUT ROWID`,
   "CREATE INDEX IF NOT EXISTS decisions_by_image ON decisions(environment_key, story_key, image_key)",
@@ -193,7 +193,7 @@ ${BATCH_PAGE_TAIL}`;
 
 // A commit at a time, each of which is a range of the primary key. A commit this store has never heard of finds nothing.
 // What `toPlacedDecision` reads, of a row of `d` and its commit `c`.
-const PLACED_DECISION = `SELECT s.id AS story, i.hash AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, d.batch_id, lower(hex(c.sha_bytes)) AS git_sha`;
+const PLACED_DECISION = `SELECT s.id AS story, i.hash AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha`;
 const NAMES_OF_DECISION = `CROSS JOIN actors a ON a.key = d.actor_key
 CROSS JOIN stories s ON s.key = d.story_key
 LEFT JOIN images i ON i.key = d.image_key`;
@@ -289,28 +289,28 @@ const jsonRows = (parameter: string, columns: readonly string[]) => `v(${columns
 
 // A row with a hash the images table lacks, or a finished batch, matches nothing, so the
 // statement returns too few rows, which is how `recordRenders` knows.
-const RECORD_RENDERS = `WITH ${jsonRows("?2", ["story", "image_hash", "failure", "viewport_width", "viewport_height"])}
+const RECORD_RENDERS = `WITH ${jsonRows("?2", ["story", "image_hash", "image_prefix", "failure", "viewport_width", "viewport_height"])}
 INSERT INTO renders(batch_key, story_key, image_key, failure, viewport_width, viewport_height)
-SELECT r.key, s.key, i.key, v.failure, v.viewport_width, v.viewport_height
-FROM render_batches r CROSS JOIN v CROSS JOIN stories s ON s.id = v.story LEFT JOIN images i ON i.hash = v.image_hash
-WHERE r.id = ?1 AND r.finished_at IS NULL AND (v.image_hash IS NULL OR i.key IS NOT NULL)
+SELECT r.key, s.key, ${resolvedHashKey("images", "v.image_hash", "v.image_prefix")} AS resolved_key, v.failure, v.viewport_width, v.viewport_height
+FROM render_batches r CROSS JOIN v CROSS JOIN stories s ON s.id = v.story LEFT JOIN images candidate ON candidate.key = v.image_prefix
+WHERE r.id = ?1 AND r.finished_at IS NULL AND (v.image_hash IS NULL OR resolved_key IS NOT NULL)
 ON CONFLICT(batch_key, story_key) DO UPDATE SET
   image_key = excluded.image_key, failure = excluded.failure,
   viewport_width = excluded.viewport_width, viewport_height = excluded.viewport_height
 RETURNING 1 AS written`;
 
 // A decision with no image is on a story being gone, which is held as an image key of 0.
-const UPSERT_DECISION = `WITH ${jsonRows("?2", ["story", "image_hash", "sha", "rejected", "decided_at", "actor", "batch_id"])}
-INSERT INTO decisions(environment_key, commit_key, story_key, image_key, rejected, decided_at, actor_key, batch_id)
-SELECT ${environmentKey("?1")}, c.key, s.key, COALESCE(i.key, 0), v.rejected, v.decided_at, a.key, v.batch_id
+const UPSERT_DECISION = `WITH ${jsonRows("?2", ["story", "image_hash", "image_prefix", "sha", "rejected", "decided_at", "actor", "batch_id"])}
+INSERT INTO decisions(environment_key, commit_key, story_key, image_key, rejected, decided_at, actor_key, batch_uuid)
+SELECT ${environmentKey("?1")}, c.key, s.key, COALESCE(${resolvedHashKey("images", "v.image_hash", "v.image_prefix")}, 0), v.rejected, v.decided_at, a.key, unhex(v.batch_id, '-')
 FROM v
 CROSS JOIN commits c ON c.sha_bytes = unhex(v.sha)
 CROSS JOIN stories s ON s.id = v.story
 CROSS JOIN actors a ON a.name = v.actor
-LEFT JOIN images i ON i.hash = v.image_hash
+LEFT JOIN images candidate ON candidate.key = v.image_prefix
 WHERE true
 ON CONFLICT(environment_key, commit_key, story_key, image_key) DO UPDATE SET
-  rejected = excluded.rejected, decided_at = excluded.decided_at, actor_key = excluded.actor_key, batch_id = excluded.batch_id`;
+  rejected = excluded.rejected, decided_at = excluded.decided_at, actor_key = excluded.actor_key, batch_uuid = excluded.batch_uuid`;
 const MERGE_DECISION = `${UPSERT_DECISION}
 WHERE (excluded.decided_at, excluded.rejected) > (decisions.decided_at, decisions.rejected)`;
 
@@ -874,7 +874,10 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
       ...nameStatements("stories", decisions.map(({ story }) => story)),
       ...chunks(decisions, DECISIONS_PER_STATEMENT).map((group) => ({
         sql: upsert,
-        params: [environment, JSON.stringify(group.map(({ story, imageHash, gitSha, decision, at, actor, batchId }) => [story, imageHash, gitSha, decision === "rejected" ? 1 : 0, at, actor, batchId]))],
+        params: [environment, JSON.stringify(group.map(({ story, imageHash, gitSha, decision, at, actor, batchId }) => [
+          story, imageHash, imageHash === null ? null : truncateHexHash(imageHash),
+          gitSha, decision === "rejected" ? 1 : 0, at, actor, batchId,
+        ]))],
         idempotent: true,
       })),
     ];
@@ -947,7 +950,10 @@ function recordStatements(batchId: string, renders: readonly RecordedRender[]): 
     ...chunks(renders, RENDERS_PER_STATEMENT).map((group) => ({
       statement: {
         sql: RECORD_RENDERS,
-        params: [batchId, JSON.stringify(group.map(({ story, imageHash, failure, viewport }) => [story, imageHash ?? null, failure === undefined ? null : cleanMessage(failure), viewport?.width ?? null, viewport?.height ?? null]))],
+        params: [batchId, JSON.stringify(group.map(({ story, imageHash, failure, viewport }) => [
+          story, imageHash ?? null, imageHash === undefined ? null : truncateHexHash(imageHash),
+          failure === undefined ? null : cleanMessage(failure), viewport?.width ?? null, viewport?.height ?? null,
+        ]))],
         idempotent: true,
       },
       rows: group.length,
@@ -999,17 +1005,21 @@ function toBatch(row: SqlRow): RenderBatch {
   };
 }
 
-// The same order as `DECISION_ON_RENDER` and the merge rule: latest first, then `rejected` before `approved`.
+function uuidFromHex(hex: string): string {
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 const toPlacedDecision = (row: SqlRow): PlacedDecision => ({
   story: row.story as string,
   imageHash: row.image_hash as string | null,
   decision: row.decision as DecisionKind,
   actor: row.actor as string,
   at: row.decided_at as number,
-  batchId: row.batch_id as string,
+  batchId: uuidFromHex(row.batch_hex as string),
   gitSha: row.git_sha as string,
 });
 
+// The same order as `DECISION_ON_RENDER` and the merge rule: latest first, then `rejected` before `approved`.
 const newestFirst = (a: PlacedDecision, b: PlacedDecision) => b.at - a.at || b.decision.localeCompare(a.decision);
 
 /**

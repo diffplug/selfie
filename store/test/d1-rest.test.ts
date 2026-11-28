@@ -371,10 +371,10 @@ describe("D1RestAdapter replay against a real SQL engine", () => {
 
   it("keeps one key and spends no negative key when an image insert is replayed", async () => {
     const { sql, requests } = await losingResponses((request) => request < 2);
-    expect(await sql.run(imageInsertStatement(hashOf(1), 500))).toEqual([{ key: 500 }]);
+    expect(await sql.run(imageInsertStatement(hashOf(1, 500)))).toEqual([{ key: 500 }]);
     expect(requests()).toBe(3);
-    expect(await sql.run(imageInsertStatement(hashOf(2), 500))).toEqual([{ key: -1 }]);
-    expect(await sql.run(imageInsertStatement(hashOf(3), 500))).toEqual([{ key: -2 }]);
+    expect(await sql.run(imageInsertStatement(hashOf(2, 500)))).toEqual([{ key: -1 }]);
+    expect(await sql.run(imageInsertStatement(hashOf(3, 500)))).toEqual([{ key: -2 }]);
   });
 
   it("marks everything the store sends as idempotent, so a lost response never fails it", async () => {
@@ -391,7 +391,7 @@ describe("D1RestAdapter replay against a real SQL engine", () => {
   it("resends everything the render model sends, so a lost response never fails it", async () => {
     const { sql } = await losingResponses((request) => request % 2 === 0);
     await initStoreSchema(sql);
-    await sql.run(imageInsertStatement(hashOf(1), 500));
+    await sql.run(imageInsertStatement(hashOf(1)));
     const batches = new RenderBatches({ sql });
     const environment = "env";
     const gitSha = "a".repeat(40);

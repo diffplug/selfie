@@ -9,7 +9,7 @@ import { describeSqlContract } from "./contract/sql-contract.ts";
 import type { D1Harness } from "./support/d1-harness.ts";
 import { d1Harness } from "./support/real-d1.ts";
 import { pngOf } from "./support/png-builder.ts";
-import { hashOf, insertedKey, withParamMode, type ImageRow } from "./support/sql-params.ts";
+import { hashOf, insertedKey, withParamMode } from "./support/sql-params.ts";
 import { createTempStore } from "./support/temp-store.ts";
 import { sharpCodec } from "../src/adapters/sharp-codec.ts";
 
@@ -44,13 +44,13 @@ describe.skipIf(!ENABLED)("real D1 (opt-in: pnpm test:d1)", () => {
       insertConcurrently: async (workloads, mode) => {
         const { result, peak } = await measureOverlap(() =>
           Promise.all(
-            workloads.map(async (rows: ImageRow[]) => {
+            workloads.map(async (rows: string[]) => {
               const sql = new Sql(withParamMode(connect(), mode));
               const keys: number[] = [];
               for (let i = 0; i < rows.length; i += INSERTS_PER_REQUEST) {
                 const chunk = rows.slice(i, i + INSERTS_PER_REQUEST);
                 const batch = await sql.batch(
-                  chunk.map((row) => imageInsertStatement(row.hash, row.truncated)),
+                  chunk.map(imageInsertStatement),
                 );
                 keys.push(...batch.map((rows) => insertedKey(rows)));
               }
@@ -84,14 +84,14 @@ describe.skipIf(!ENABLED)("real D1 (opt-in: pnpm test:d1)", () => {
       const WORKERS = 4;
       const PER_WORKER = 5;
       const owners = new Map<number, number>();
-      await new Sql(harness.connect()).run(imageInsertStatement(hashOf(1), 500));
+      await new Sql(harness.connect()).run(imageInsertStatement(hashOf(1, 500)));
 
       const { peak } = await harness.measureOverlap(async () => {
         await Promise.all(
           Array.from({ length: WORKERS }, async (_, worker) => {
             const sql = new Sql(harness.connect());
             for (let i = 0; i < PER_WORKER; i++) {
-              const statement = imageInsertStatement(hashOf(100 * (worker + 1) + i), 500);
+              const statement = imageInsertStatement(hashOf(100 * (worker + 1) + i, 500));
               owners.set(insertedKey(await sql.run(statement)), worker);
             }
           }),
@@ -116,7 +116,7 @@ describe.skipIf(!ENABLED)("real D1 (opt-in: pnpm test:d1)", () => {
           return response;
         }),
       );
-      const rows = await sql.run(imageInsertStatement(hashOf(1), 500));
+      const rows = await sql.run(imageInsertStatement(hashOf(1, 500)));
       expect(insertedKey(rows)).toBe(500);
       expect(lost).toBe(2);
       const stored = await new Sql(harness.connect()).run({ sql: "SELECT key FROM images" });
