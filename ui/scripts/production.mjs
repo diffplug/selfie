@@ -47,7 +47,7 @@ async function cloudflare(path) {
 
 /** Every R2 bucket `wrangler.toml` binds. */
 function bucketNames() {
-  const names = [...readFileSync("wrangler.toml", "utf8").matchAll(/^bucket_name = "([^"]+)"$/gm)].map(([, name]) => name);
+  const names = [...readFileSync("wrangler.toml", "utf8").matchAll(/^\s*bucket_name\s*=\s*["']([^"']+)["']/gm)].map(([, name]) => name);
   if (names.length === 0) throw new Error("wrangler.toml binds no R2 bucket.");
   return names;
 }

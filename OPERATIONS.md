@@ -93,7 +93,7 @@ Done once, in this order.
 ### 3. Cloudflare
 
 1. Add `selfieusercontent.com` as a zone, and point its registrar's nameservers at Cloudflare.
-2. Create the R2 bucket, with its `r2.dev` access left off (`docs/specs/access.md` → Serving images): `pnpm --dir ui exec wrangler r2 bucket create selfie-blobs --location wnam`.
+2. Create the R2 bucket, with its `r2.dev` access left off (`docs/specs/access.md` → Who can do what): `pnpm --dir ui exec wrangler r2 bucket create selfie-blobs --location wnam`.
 3. Create the Hyperdrive as `selfie_app`, with caching off, since a sign-out must be seen at once:
 
    ```sh
