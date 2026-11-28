@@ -1,0 +1,55 @@
+# @diffplug/selfie on npm: builds the package, tests it as installed, and publishes it, only when run by hand.
+# OPERATIONS.md says what it needs set up first.
+name: npm release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to publish, such as 0.1.0
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    # arm64, so the render check runs the pinned environment's own image.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    environment:
+      name: npm-production
+      url: https://www.npmjs.com/package/@diffplug/selfie
+    permissions:
+      contents: read
+      # npm's trusted publishing, so no npm token is kept anywhere.
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+          # A job that can publish restores no cache another job could have written.
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm npm-package "$VERSION" "$RUNNER_TEMP/package"
+      - name: Install the packed package where nothing else is, and render a story with it
+        run: |
+          (cd "$RUNNER_TEMP/package" && npm pack --pack-destination "$RUNNER_TEMP")
+          try="$RUNNER_TEMP/try"
+          mkdir "$try" && cd "$try" && npm init -y > /dev/null
+          npm install --no-audit --no-fund "$RUNNER_TEMP"/diffplug-selfie-"$VERSION".tgz
+          ./node_modules/.bin/selfie skill quickstart > /dev/null
+          cd "$GITHUB_WORKSPACE" && pnpm selfie:storybook
+          story="$(node -e 'const { entries } = require("./ui/storybook-static/index.json"); console.log(Object.values(entries).find((e) => e.type === "story").id)')"
+          "$try/node_modules/.bin/selfie" flakes --times 2 --story "$story"
+      - run: npm publish --access public
+        working-directory: ${{ runner.temp }}/package

@@ -196,3 +196,9 @@ Without leaving these out, every built Storybook hashed differently and the feat
 So the skill says to look at pictures and group first, since working down the list by story would have meant the same fix 21 times. It's why the skill's table is by symptom too.
 
 **A skill's table comes from real cases.** A list of everything that could flake reads well and sends an agent looking for causes that aren't there. Some rows came from the renderer's own design, such as what it already freezes, and those say so.
+
+## Package
+
+**JavaScript, at the same paths.** Node strips no types from a file under `node_modules`, so the TypeScript the repository runs can't be what's published. Every source file is erasable syntax only, so Node's own `stripTypeScriptTypes` makes each one JavaScript, and nothing needs a bundler. Keeping each at its path keeps what it finds from its own location: the skills beside `cli/src`, the review UI's built client at `ui/dist`, and the render worker the container mounts from beside `render/src`. The render identity hashes the renderer's own files (`docs/specs/render.md` → Render identity), so a published renderer's is its own, and a checkout's local results aren't reused by the package, or the other way round. The environment ID doesn't hash them, so their images compare.
+
+**Node 24.** The repository needs Node 26 to run TypeScript as it is. Published as JavaScript, a full `selfie review` of this repository's Storybook ran on Node 24.22.3, which is what Dormouse pins, so a project needn't change its Node to use Selfie.

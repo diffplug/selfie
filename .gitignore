@@ -9,3 +9,4 @@ ui/storybook-fixtures/
 .wrangler/
 ui/wrangler.production.toml
 .pgstencil/
+npm-package/

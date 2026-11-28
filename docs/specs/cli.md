@@ -287,6 +287,15 @@ Story IDs come from a project's built Storybook, and a manifest's paths from a d
 - **Must read a render's file only if it lies under the render directory and is a regular file, not a symlink.**
 - **Must refuse a batch ID that isn't a lowercase UUID before it reaches a path.**
 
+## Package
+
+Source of truth: `cli/scripts/npm-package.ts`, `.github/workflows/npm-release.yml`.
+
+- **Must publish as `@diffplug/selfie`, with one command, `selfie`**, holding the CLI and the parts of `store/`, `render/`, and `ui/` it runs, and none of the Worker's.
+- **Must publish each source file as the JavaScript that stripping its types leaves, at the same path with `.js` for `.ts`**, an import of a workspace package becoming a relative path, so every path a file finds from its own location holds (rationale).
+- **Must run published on Node 24 or later**, though the repository needs 26 (rationale).
+- **Must install the packed package in an empty directory, and render a story with it, before publishing**, which `npm-release.yml` does, and publish through npm's trusted publishing, so no npm token is kept anywhere (`OPERATIONS.md` → Releasing).
+
 ## Future
 
 ### Hunks

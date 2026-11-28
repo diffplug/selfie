@@ -16,6 +16,7 @@
     "test:d1": "pnpm --filter selfie-store test:d1",
     "test:d1:workerd": "pnpm --filter selfie-store test:d1:workerd",
     "typecheck": "pnpm -r typecheck",
-    "find-collision": "pnpm --filter selfie-store find-collision"
+    "find-collision": "pnpm --filter selfie-store find-collision",
+    "npm-package": "node --disable-warning=ExperimentalWarning cli/scripts/npm-package.ts"
   }
 }
