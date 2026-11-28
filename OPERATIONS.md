@@ -19,6 +19,7 @@ The app keeps its data in three places:
 ## Releasing
 
 - **The site:** merge to `main`. The workflow tests the site locally, publishes `site/public/`, and tests `https://selfie.dev`.
+- **The npm package:** run **npm release** from the Actions tab on `main` with the version, or `gh workflow run npm-release.yml --ref main -f version=<version>`. What it checks first is `docs/specs/cli.md` → Package. To build the package on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
 - **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, and that no bucket has a public URL, applies sign-in's migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
 
 From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets.
@@ -47,15 +48,13 @@ DROP TABLE IF EXISTS schema_version;
 
 The table reset preserves local notes and `render_keys`. Their old batch IDs may refer to discarded batches. Deleting the whole `store.db` also deletes the notes and render keys.
 
-### The npm package
+### Setting up the npm package
 
-To release, run **npm release** from the Actions tab on `main` with the version, or `gh workflow run npm-release.yml --ref main -f version=<version>`. It runs every test, builds the package with `pnpm npm-package`, installs the packed package in an empty directory, renders a story with it, and publishes it through npm's trusted publishing. To build it on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
+Done once:
 
-Set up once:
-
-1. On npmjs.com, the `diffplug` organization holds the package. The first version has to be published by hand, since npm only lets a package that exists trust a workflow: build it as above, then `npm login` and `npm publish --access public` in that directory.
+1. On npmjs.com, the `diffplug` organization holds the package. npm only lets a package that exists trust a workflow, so publish the first version by hand: build it as above, then `npm login` and `npm publish --access public` in that directory.
 2. In the package's settings on npmjs.com, add a trusted publisher: GitHub Actions, `diffplug/selfie`, workflow `npm-release.yml`, environment `npm-production`.
-3. Create the GitHub environment `npm-production`, limited to `main`. It holds nothing, since trusted publishing needs no token.
+3. Create the GitHub environment `npm-production`, limited to `main`.
 
 ## Logs
 
