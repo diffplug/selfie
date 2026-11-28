@@ -30,6 +30,12 @@ A color profile is why the chunk rule isn't only tidiness: it would change a has
 
 **The pixel limit.** 100,000,000 is a judgment call.
 
+## Image keys
+
+The first 53 bits fit exactly in a JavaScript number. Separate stores usually assign the same positive key, but two images with the same prefix can arrive in opposite orders. Negative keys let both stores keep both images. Only the full SHA-256 travels between them. The built Storybook table uses the same allocator with its own key space.
+
+**Cost of the full-hash index.** The current `UNIQUE(hash)` gives bulk reads a direct lookup and makes an insert retry return the existing key. In a local SQLite benchmark with 100,000 distinct SHA-256 values, the compacted image metadata table and index occupied 16.10 MB. A prototype probing the integer primary key, verifying the full hash, and checking negative keys on a collision used 8.07 MB. New inserts took 2,010 ms with the current allocator and 367 ms with the prototype. Verified point reads took 183 ms and 195 ms respectively. These are medians across five runs and exclude image decoding and blob I/O. D1 bulk missing-image checks and render writes still need measurement before adopting this layout.
+
 ## Storage
 
 **Format in the bytes, not in a column.** PNG, WebP, and JPEG XL all open with a fixed signature, so reading the first bytes needs no schema change and can't drift from what's stored. A column would need a migration ([Open questions](store.md#open-questions)), and a suffix on the blob key would make `has` check every format.

@@ -20,6 +20,8 @@ The app keeps its data in three places:
 - **The site:** merge to `main`. The workflow tests the site locally, publishes `site/public/`, and tests `https://selfie.dev`.
 - **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, and that no bucket has a public URL, applies sign-in's migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
 
+For the first release with binary Git commit SHAs, take the old Worker offline and reset each project's commit history before deploying. In each project D1 database, drop `decisions`, `renders`, `commit_parents`, `render_batches`, then `commits`, in that order. This discards batches and approvals. The new Worker creates those tables on first use. Push the batches and decisions you want to publish again.
+
 From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets.
 
 ## Logs

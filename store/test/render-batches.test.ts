@@ -564,6 +564,16 @@ describe("RenderBatches", () => {
   });
 
   describe("schema", () => {
+    it("refuses the text-SHA schema before writing a binary commit", async () => {
+      await sql.batch([
+        { sql: "DROP TABLE commits" },
+        { sql: "CREATE TABLE commits (key INTEGER PRIMARY KEY, sha TEXT NOT NULL UNIQUE)" },
+        { sql: "INSERT INTO commits(sha) VALUES (?1)", params: [SHA_A] },
+      ]);
+      await expect(initStoreSchema(sql)).rejects.toThrow(/no such column: sha_bytes/);
+      expect(await sql.run({ sql: "SELECT sha FROM commits" })).toEqual([{ sha: SHA_A }]);
+    });
+
     it("adds its tables to a store that holds only images, and can run again", async () => {
       const elsewhere = await createTempStore();
       try {

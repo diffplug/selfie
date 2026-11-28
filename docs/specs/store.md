@@ -37,7 +37,7 @@ A WebP's alpha bit is only a hint, so a file with it clear may still hold alpha,
 
 Source of truth: `store/src/core/store.ts`.
 
-- **Must assign the image's positive key when its hash truncated to the safe positive integer range is unclaimed.** The range is 1 to 2^53 − 1, and the truncated value is the hash's first 53 bits, read big-endian.
+- **Must assign the image's positive key when its hash truncated to the safe positive integer range is unclaimed.** The range is 1 to 2^53 − 1, and the truncated value is the hash's first 53 bits, read big-endian (rationale).
 - **Must assign the next monotonic negative key, starting at −1, when the truncated value is claimed by a different image or is 0.** A negative key is what marks a collision; there is no separate collision table.
 - **Never give an image the key 0**, which `decisions.image_key` holds for a story being gone.
 - **Must return the existing key when the same image is inserted again**, including an image holding a negative key.
@@ -142,4 +142,4 @@ Source of truth: `store/src/adapters/r2.ts`; tests in `store/test/workerd/r2.wor
 ### Open questions
 
 - **Removing what's kept.** Nothing removes a kept image or built Storybook, so a local store only grows, by what a built Storybook changes. Decide what may go, since a batch or a decision can still refer to it.
-- **Schema migrations.** How a schema change reaches every project database, and how the app treats a database still on the older schema. Until then a change may only add tables and indexes, through `initStoreSchema`, with one exception made before any project database existed (`docs/specs/renders.md` → Schema).
+- **Schema migrations.** How a schema change reaches every project database, and how the app treats a database still on the older schema. Current setup and compatibility: `docs/specs/renders.md` → Schema.

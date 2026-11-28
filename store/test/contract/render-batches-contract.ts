@@ -123,6 +123,24 @@ export function describeBatchContract(
       await database?.destroy();
     });
 
+    it("keeps Git SHAs as 20 or 32 bytes and returns full lowercase hex", async () => {
+      const short = "00abcdef".repeat(5);
+      const long = short + "fedcba".repeat(4);
+      await batches.recordCommits([{ sha: long, parents: [short] }]);
+      const options = { environment: "binary-shas", scale: 1, viewport: { width: 800, height: 600 }, dirty: false };
+      for (const gitSha of [short, long]) {
+        const batch = await batches.beginBatch({ ...options, gitSha });
+        expect((await batches.finishBatch(batch.id, 0)).gitSha).toBe(gitSha);
+        expect((await batches.batchesAt(gitSha, options.environment)).map(({ id }) => id)).toEqual([batch.id]);
+      }
+      const sql = new Sql(withParamMode(database.connect(), mode));
+      expect(await sql.run({
+        sql: "SELECT typeof(sha_bytes) AS kind, length(sha_bytes) AS bytes FROM commits WHERE sha_bytes IN (unhex(?1), unhex(?2)) ORDER BY bytes",
+        params: [short, long],
+      })).toEqual([{ kind: "blob", bytes: 20 }, { kind: "blob", bytes: 32 }]);
+      expect((await batches.batchesReaching(short, options.environment, 1)).map(({ gitSha }) => gitSha)).toEqual([long]);
+    });
+
     it("gives each difference its state, and counts what is unchanged", async () => {
       const { batch, renders: compared, unchangedCount } = await batches.compareWithBatch(headBatch, baseline);
       expect(batch).toMatchObject({ status: "failed", failedCount: 1 });

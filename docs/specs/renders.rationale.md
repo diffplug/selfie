@@ -44,6 +44,10 @@
 
 **Keeping no history.** A log of every decision would merge cleanly, but nothing in `selfie review` or the review UI reads one.
 
+**Merging equal timestamps.** A rejection wins a tie with an approval so both stores report the same verdict. Later decisions still let someone change their mind, though clocks on different machines can put close decisions in the wrong order. Sync attributes an incoming decision to the authenticated writer, so the actor cannot break a tie consistently. Two approvals at the same time can still leave different batch IDs at different stores. That matters because a batch excludes its own approval when choosing its reference. Two reached approvals for different images can also tie. Reversing the supplied commit order in a local fixture changed the same render from unchanged to changed.
+
+**Size of the batch ID.** A decision can arrive before its batch, so it needs a portable ID. On local SQLite 3.54.1, a compacted fixture with 20,000 SHA-1 commits and ten decisions per commit used 15.32 MB with text UUIDs and 11.20 MB with 16-byte UUIDs. Only the decision's batch ID representation varied. This measures storage. The cost of returning UUID text on reads is still open.
+
 ## Approvals
 
 **History, not a promoted set.** Asking someone to accept a batch on a clean default branch made them render again after a merge, to end up with what they'd already approved. Working it out from history asks nothing at a merge, since a batch there finds the approvals its branch brought.
@@ -78,6 +82,14 @@
 
 ## Schema
 
+**Commit digests.** A SHA-1 takes 20 bytes and a SHA-256 takes 32. Git and sync already supply lowercase hex. Converting the incoming value with `unhex` lets SQLite seek directly on the indexed BLOB. For 20,000 SHA-1 commits, the compacted table and unique index used 1.95 MB with hex text, 1.43 MB with unpadded Base64, and 1.15 MB with raw bytes. Batched inserts from hex took 9.4, 10.7, and 9.6 ms respectively on local SQLite. These figures cover commit identities only.
+
+**Commit keys.** Parent edges repeat two keys, and batches and decisions also carry a commit key in their rows and indexes. In a separate fixture using hex digests, 20,000 commits, one batch and ten decisions per commit, and 19,999 parent edges, SQLite-assigned integer keys used 18.29 MB across the database. Using 53-bit digest prefixes with a full-hash check and no text index used 20.55 MB. Writing the referencing rows took 393 ms with assigned keys and 844 ms with prefixes (five-run local medians). Ancestry walks already compare integer keys.
+
+The commit SHA index names the binary column explicitly. Setup on an older `commits` table fails at that index, before a writer can split one commit across text and binary rows. An images-only database has no commit table and gets the current schema.
+
+**Composite primary keys.** A render page walks the stories of one batch, and a history lookup walks the decisions of one environment and commit. `WITHOUT ROWID` stores the rows in those primary-key trees, so a range scan can retrieve the row contents directly. The reverse index on `commit_parents` serves a different walk, from a commit to the descendants whose statuses may need updating.
+
 **Foreign keys, before there's data.** Nothing in the store deletes yet, and every write already goes through a path that writes parents first, so these catch only bugs for now. What they're for is retention: once a batch can be deleted, they're what stop one going while something points at it. SQLite can't add a foreign key to an existing table, so waiting would mean rebuilding tables in a migration, where today it's an edit to their `CREATE` statements. Inserting 10,000 renders took 9 ms with checks and 8 ms without, in one local run. They haven't run on real D1, only on its engine in the Worker tests.
 
 ## Requests
@@ -98,9 +110,11 @@ D1's docs say a database runs one query at a time, so a batch this size holds up
 
 **Finding a decision by its image.** A decision's primary key starts with its commit, so a lookup by story and image needs `decisions_by_image`. With no statistics SQLite picks the primary key anyway, by environment alone, and calling that a `SEARCH` hides it from a check for scans. At 100,000 decisions a page of 500 renders took 2,080 ms that way and 0.8 ms with the index named, in one local run, and 0.7 ms at 499,800. `ANALYZE` also fixes the plan, but nothing runs it. Real D1 hasn't run `INDEXED BY`, so its plan there is unproven.
 
+Many decisions on one image have a different cost. With 1,000 decisions on the same story and image across commits, the named-baseline query took 69 ms for one changed render. A prototype ordering the index by decision time, verdict and commit after the existing lookup columns, then selecting the first row, took 0.11 ms (seven-run local medians). Both returned the same decision on this fixture. Equal-time ordering across stores is a separate question ([Decisions](#decisions)).
+
 **Request size.** A 10,000 render batch is 205 statements and 1.27 MB with 30 character story IDs, against the store's 2,000 statement batch (`store.rationale.md` → D1 REST adapter). 400 statements is a judgment call inside what was measured. A failure-heavy request grows with the 2,000 character limit, and at its worst, 400 statements of 49 failures at that length, would be about 39 MB. That size was not tested.
 
-**Page size.** Pages of 5,000 rows, at about 290 bytes a row and 1.44 MB a page, returned without trouble. No larger page was tested, and D1's docs state no limit on a response.
+**Page size.** Pages of 5,000 rows, at about 290 bytes a row and 1.44 MB a page, returned without trouble. Cloudflare caps a query result at 50 MB. Render pages have a row limit, but `decisionsAt` and `compareReached` read the entire reached decision history before the application reduces it. In a local fixture, 5,000 stories approved at 70 commits produced 350,000 decisions with 66.1 MB of string values alone. Only 10,000 decisions survived the sync cutoff. [D1 limits](https://developers.cloudflare.com/d1/platform/limits/)
 
 **Schema on D1.** `WITHOUT ROWID`, `UPDATE ... FROM`, `WITH ... INSERT`, and `RETURNING` from an upsert all ran on real D1.
 
@@ -111,7 +125,3 @@ D1's docs say a database runs one query at a time, so a batch this size holds up
 - **Writes.** D1 lists $1.00 per million rows written, so about $30 a month. It also lists the first 50 million a month as included on the paid plan, so a project this size alone pays nothing until others use up that allowance.
 - **Storage.** About 1.37 GB a month assumes about 46 bytes a row. Local SQLite measured 39 bytes a row by file growth with 30 character story IDs, which would be 1.17 GB a month and about 256 days to the limit. D1's own overhead was not measured.
 - **The limit.** D1's docs list 10 GB per database on the paid plan and 500 MB on the free plan, as checked 2026-11. On the free plan this rate reaches the limit in about 11 days.
-
-## Decisions
-
-**How two stores agree.** A decision is the only thing that two stores can hold differently, since images are named by their hash and a finished batch never changes. Latest wins, which needs no schema change, since each row already holds its time, actor, and decision. A tie has to come out the same in either order, so a rejection beats an approval, since that's the mistake that's cheaper to make. The author isn't compared: a decision's author can differ between stores, since the cloud names who pushed it, so comparing it could hand a decision to someone who only re-pushed it. Clocks can differ, which only matters if two people decide on one image within that difference.

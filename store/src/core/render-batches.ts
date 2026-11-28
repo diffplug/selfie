@@ -12,7 +12,8 @@ import type { Sql, SqlRow, SqlStatement } from "./sql.ts";
 export const CREATE_BATCH_TABLES: readonly string[] = [
   "CREATE TABLE IF NOT EXISTS environments (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE)",
   "CREATE TABLE IF NOT EXISTS stories (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE)",
-  "CREATE TABLE IF NOT EXISTS commits (key INTEGER PRIMARY KEY, sha TEXT NOT NULL UNIQUE)",
+  "CREATE TABLE IF NOT EXISTS commits (key INTEGER PRIMARY KEY, sha_bytes BLOB NOT NULL CHECK (length(sha_bytes) IN (20, 32))) STRICT",
+  "CREATE UNIQUE INDEX IF NOT EXISTS commits_by_sha ON commits(sha_bytes)",
   "CREATE TABLE IF NOT EXISTS actors (key INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)",
   `CREATE TABLE IF NOT EXISTS render_batches (
   key INTEGER PRIMARY KEY,
@@ -93,14 +94,14 @@ export const isBatchId = (value: string) => BATCH_ID.test(value);
 const MAX_REACHED_COMMITS = 1_000;
 
 // Subqueries rather than joins, since a `RETURNING` can't join.
-const BATCH_COLUMNS = `id, (SELECT sha FROM commits WHERE key = commit_key) AS git_sha,
+const BATCH_COLUMNS = `id, (SELECT lower(hex(sha_bytes)) FROM commits WHERE key = commit_key) AS git_sha,
   (SELECT id FROM environments WHERE key = environment_key) AS environment,
   started_at, finished_at, failed_count, dirty, story_filter, reused_from_batch, scale, viewport_width, viewport_height, branch`;
 
 const SELECT_BATCH = `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE id = ?1`;
 
 const BATCH_KEY = "(SELECT key FROM render_batches WHERE id = ?1)";
-const commitKey = (sha: string) => `(SELECT key FROM commits WHERE sha = ${sha})`;
+const commitKey = (sha: string) => `(SELECT key FROM commits WHERE sha_bytes = unhex(${sha}))`;
 const environmentKey = (id: string) => `(SELECT key FROM environments WHERE id = ${id})`;
 
 // The key of a finished batch named by ?2, only ever in the batch's own environment.
@@ -192,7 +193,7 @@ ${BATCH_PAGE_TAIL}`;
 
 // A commit at a time, each of which is a range of the primary key. A commit this store has never heard of finds nothing.
 // What `toPlacedDecision` reads, of a row of `d` and its commit `c`.
-const PLACED_DECISION = `SELECT s.id AS story, i.hash AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, d.batch_id, c.sha AS git_sha`;
+const PLACED_DECISION = `SELECT s.id AS story, i.hash AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, d.batch_id, lower(hex(c.sha_bytes)) AS git_sha`;
 const NAMES_OF_DECISION = `CROSS JOIN actors a ON a.key = d.actor_key
 CROSS JOIN stories s ON s.key = d.story_key
 LEFT JOIN images i ON i.key = d.image_key`;
@@ -200,7 +201,7 @@ LEFT JOIN images i ON i.key = d.image_key`;
 // A commit at a time, each of which is a range of the primary key. A commit this store has never heard of finds nothing.
 const DECISIONS_AT = `${PLACED_DECISION}
 FROM json_each(?2) j
-CROSS JOIN commits c ON c.sha = j.value
+CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)
 CROSS JOIN decisions d ON d.environment_key = ${environmentKey("?1")} AND d.commit_key = c.key
 ${NAMES_OF_DECISION}`;
 
@@ -258,7 +259,7 @@ const AGAINST_BASE_REACHED = Object.fromEntries(
 ) as ReturnType<typeof againstBatch>;
 
 // A commit this store has never heard of has no batch to leave out, and no key, which no commit is given as 0.
-const BASE_AMONG = newestOfBranchWhere("?1", environmentKey("?2"), `COALESCE(${commitKey("?3")}, 0)`, "SELECT c.key FROM json_each(?4) j CROSS JOIN commits c ON c.sha = j.value");
+const BASE_AMONG = newestOfBranchWhere("?1", environmentKey("?2"), `COALESCE(${commitKey("?3")}, 0)`, "SELECT c.key FROM json_each(?4) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)");
 
 // ?2 names the baseline: a batch for `AGAINST_BATCH`, and the default branch for `AGAINST_BASE_REACHED`.
 const comparedPage = (against: ReturnType<typeof againstBatch>, batchId: string, baseline: string, after: string, includeUnchanged: boolean): SqlStatement => ({
@@ -274,7 +275,7 @@ const removedPage = (against: ReturnType<typeof againstBatch>, batchId: string, 
 
 const rendersPage = (batchId: string, after: string): SqlStatement => ({ sql: READ_RENDERS_PAGE, params: [batchId, after, ROWS_PER_PAGE], idempotent: true });
 
-const COMMITS_OF_BRANCH = `SELECT DISTINCT c.sha AS git_sha FROM render_batches r JOIN commits c ON c.key = r.commit_key
+const COMMITS_OF_BRANCH = `SELECT DISTINCT lower(hex(c.sha_bytes)) AS git_sha FROM render_batches r JOIN commits c ON c.key = r.commit_key
 WHERE r.branch = ?1 AND r.environment_key = ${environmentKey("?2")} AND r.started_at BETWEEN CAST(?3 AS INTEGER) AND CAST(?4 AS INTEGER)`;
 
 const COUNT_RENDERS = `SELECT COUNT(*) AS total FROM renders
@@ -303,7 +304,7 @@ const UPSERT_DECISION = `WITH ${jsonRows("?2", ["story", "image_hash", "sha", "r
 INSERT INTO decisions(environment_key, commit_key, story_key, image_key, rejected, decided_at, actor_key, batch_id)
 SELECT ${environmentKey("?1")}, c.key, s.key, COALESCE(i.key, 0), v.rejected, v.decided_at, a.key, v.batch_id
 FROM v
-CROSS JOIN commits c ON c.sha = v.sha
+CROSS JOIN commits c ON c.sha_bytes = unhex(v.sha)
 CROSS JOIN stories s ON s.id = v.story
 CROSS JOIN actors a ON a.name = v.actor
 LEFT JOIN images i ON i.hash = v.image_hash
@@ -313,13 +314,14 @@ ON CONFLICT(environment_key, commit_key, story_key, image_key) DO UPDATE SET
 const MERGE_DECISION = `${UPSERT_DECISION}
 WHERE (excluded.decided_at, excluded.rejected) > (decisions.decided_at, decisions.rejected)`;
 
-const NAME_COLUMNS = { environments: "id", stories: "id", commits: "sha", actors: "name" } as const;
+const NAME_COLUMNS = { environments: "id", stories: "id", commits: "sha_bytes", actors: "name" } as const;
 
 /** Gives these their keys, if they have none. Safe to send again, and writes nothing for a name already here. */
 function nameStatements(table: keyof typeof NAME_COLUMNS, names: readonly string[]): SqlStatement[] {
   const column = NAME_COLUMNS[table];
+  const value = table === "commits" ? "unhex(value)" : "value";
   return chunks([...new Set(names)], NAMES_PER_STATEMENT).map((group) => ({
-    sql: `INSERT INTO ${table}(${column}) SELECT value FROM json_each(?1) WHERE true ON CONFLICT(${column}) DO NOTHING`,
+    sql: `INSERT INTO ${table}(${column}) SELECT ${value} FROM json_each(?1) WHERE true ON CONFLICT(${column}) DO NOTHING`,
     params: [JSON.stringify(group)],
     idempotent: true,
   }));
@@ -792,8 +794,8 @@ ORDER BY started_at DESC, key DESC`,
       ...chunks(edges, NAMES_PER_STATEMENT).map((group) => ({
         sql: `INSERT INTO commit_parents(commit_key, parent_key)
 SELECT c.key, p.key FROM json_each(?1) j
-CROSS JOIN commits c ON c.sha = json_extract(j.value, '$[0]')
-CROSS JOIN commits p ON p.sha = json_extract(j.value, '$[1]')
+CROSS JOIN commits c ON c.sha_bytes = unhex(json_extract(j.value, '$[0]'))
+CROSS JOIN commits p ON p.sha_bytes = unhex(json_extract(j.value, '$[1]'))
 WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
         params: [JSON.stringify(group)],
         idempotent: true,
