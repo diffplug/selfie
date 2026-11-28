@@ -79,7 +79,7 @@ A decision is an approval or a rejection, by an actor, at the time it is recorde
 
 - **Must record a decision against a render's name, an image hash or a removal, and the commit and batch it was made on.** A removal is a decision with no image, stored as an image key of 0, which [no image is ever given](store.md#image-keys). **Must store its originating batch UUID as 16 raw bytes and exchange it as a lowercase, hyphenated UUID** (rationale).
 - **Must keep one decision per name, hash, and commit, the one most recently recorded.** There is no history of replaced decisions.
-- **Must merge a decision from another store by its own time, latest first, then `rejected` before `approved`, and never by who made it**, so two stores reach one verdict whichever order they hear in, a person changing their mind still works, and sending a decision twice changes nothing. It keeps its commit and batch there, so history reaches it as it would here (rationale).
+- **Must merge decisions for the same name, image hash or removal, and commit by decision time, with rejection winning an equal-time tie.** When the incoming time and verdict both match, the stored decision keeps its actor and batch. Replaying a decision changes nothing (rationale).
 - **Must refuse every decision in a request if any names an image this store doesn't hold**, with `unknown-image`, as a render already must, so a decision can hold the image's key (rationale). Sync sends a batch's images before its decisions (`docs/specs/sync.md` → Pushing and pulling).
 
 ## Approvals
@@ -169,6 +169,8 @@ Open:
 
 - **Squash and rebase merges.** Out of scope for now. Supporting them would need a commit's history to also reach the commits of any pull request merged at one of its ancestors, and a pull request tied to its merge commit when it merges.
 - **Known limit: history stops at 1,000 commits.** A story whose newest approval is further back has no reference, and reads as added. It's accepted for now, and a cache will replace it. Only approvals count, so this starts to matter 1,000 commits after a project's first approval, however long its history was before that.
+- **Equal-time approvals.** Two approvals of the same image at the same commit in the same millisecond can leave stores with different originating batch IDs. A batch excludes its own approval, so this can change its reference. When approvals of different images tie in reachable history, commit order can also change the reference. A portable tie-break is deferred.
+- **Decision history size on D1.** `decisionsAt` and `compareReached` read reachable decisions before reducing them. When one query result exceeds D1's 50 MB limit, sync or comparison can fail. Bounding those queries is deferred.
 - Whether the reference needs a derived table for the cloud. Locally it doesn't (rationale). If it does, that table can always be rebuilt, and is never a source of truth.
 - A shallow clone can't walk its history, so CI needs a full clone.
 - An approval on a branch with no commits of its own lands on a commit the default branch also has, so it counts there too.

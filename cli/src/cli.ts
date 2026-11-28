@@ -156,7 +156,7 @@ async function withProject(context: Context, work: (project: Project) => Promise
   } catch (error) {
     // Nothing migrates a store yet: docs/specs/store.md -> Open questions.
     if (/no such column|has no column named/.test((error as Error).message)) {
-      throw new SelfieError("old-store", `This project's store.db under ${selfieHome(context.env)} is from an older Selfie, and nothing migrates it yet, so delete it and render again. (${(error as Error).message})`);
+      throw new SelfieError("old-store", `This project's store.db under ${selfieHome(context.env)} is from an older Selfie. For the binary Git SHA upgrade, follow https://github.com/diffplug/selfie/blob/main/OPERATIONS.md#resetting-a-project-store to preserve local notes and republish batches. If all local data is disposable, delete it and render again. (${(error as Error).message})`);
     }
     throw error;
   }
