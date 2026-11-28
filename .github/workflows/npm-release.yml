@@ -41,6 +41,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm build:ui && pnpm npm-package "$VERSION" "$RUNNER_TEMP/package"
-      - run: pnpm selfie:storybook && cli/scripts/check-npm-package.sh "$RUNNER_TEMP/package"
+      - run: pnpm selfie:storybook
+      # Built on 26, checked on the Node the package promises: docs/specs/cli.md -> Package.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: cli/scripts/check-npm-package.sh "$RUNNER_TEMP/package"
       - run: npm publish --access public
         working-directory: ${{ runner.temp }}/package
