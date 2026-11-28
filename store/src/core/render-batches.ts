@@ -10,11 +10,11 @@ import type { Sql, SqlRow, SqlStatement } from "./sql.ts";
  * module takes or returns names each by its own text. See `docs/specs/renders.md` -> Schema.
  */
 export const CREATE_BATCH_TABLES: readonly string[] = [
-  "CREATE TABLE IF NOT EXISTS environments (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE)",
-  "CREATE TABLE IF NOT EXISTS stories (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE)",
+  "CREATE TABLE IF NOT EXISTS environments (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE) STRICT",
+  "CREATE TABLE IF NOT EXISTS stories (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE) STRICT",
   "CREATE TABLE IF NOT EXISTS commits (key INTEGER PRIMARY KEY, sha_bytes BLOB NOT NULL CHECK (length(sha_bytes) IN (20, 32))) STRICT",
   "CREATE UNIQUE INDEX IF NOT EXISTS commits_by_sha ON commits(sha_bytes)",
-  "CREATE TABLE IF NOT EXISTS actors (key INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)",
+  "CREATE TABLE IF NOT EXISTS actors (key INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE) STRICT",
   `CREATE TABLE IF NOT EXISTS render_batches (
   key INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,
@@ -31,7 +31,7 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   viewport_height INTEGER NOT NULL,
   branch TEXT,
   storybook_key INTEGER REFERENCES built_storybooks(key)
-)`,
+) STRICT`,
   "CREATE INDEX IF NOT EXISTS batches_by_commit ON render_batches(commit_key, environment_key, started_at)",
   "CREATE INDEX IF NOT EXISTS batches_by_branch ON render_batches(branch, environment_key, started_at)",
   `CREATE TABLE IF NOT EXISTS renders (
@@ -44,7 +44,7 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   PRIMARY KEY (batch_key, story_key),
   CHECK (image_key IS NOT NULL OR failure IS NOT NULL),
   CHECK ((viewport_width IS NULL) = (viewport_height IS NULL))
-) WITHOUT ROWID`,
+) STRICT, WITHOUT ROWID`,
   // By commit first, since what history reaches is read a commit at a time. An image key of 0, which no
   // image is ever given, is a decision on a story being gone, so that column can't be a foreign key. Its
   // batch may never have come here, so that stays an ID.
@@ -58,14 +58,14 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   actor_key INTEGER NOT NULL REFERENCES actors(key),
   batch_uuid BLOB NOT NULL CHECK (typeof(batch_uuid) = 'blob' AND length(batch_uuid) = 16),
   PRIMARY KEY (environment_key, commit_key, story_key, image_key)
-) WITHOUT ROWID`,
+) STRICT, WITHOUT ROWID`,
   "CREATE INDEX IF NOT EXISTS decisions_by_image ON decisions(environment_key, story_key, image_key)",
   // Which commits came before which, for a server with no Git to ask. Only ever added to, by whoever pushes.
   `CREATE TABLE IF NOT EXISTS commit_parents (
   commit_key INTEGER NOT NULL REFERENCES commits(key),
   parent_key INTEGER NOT NULL REFERENCES commits(key),
   PRIMARY KEY (commit_key, parent_key)
-) WITHOUT ROWID`,
+) STRICT, WITHOUT ROWID`,
   // The other way, from a commit to those whose history holds it.
   "CREATE INDEX IF NOT EXISTS commit_parents_by_parent ON commit_parents(parent_key, commit_key)",
 ];
@@ -101,6 +101,8 @@ const BATCH_COLUMNS = `id, (SELECT lower(hex(sha_bytes)) FROM commits WHERE key 
 const SELECT_BATCH = `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE id = ?1`;
 
 const BATCH_KEY = "(SELECT key FROM render_batches WHERE id = ?1)";
+// A hash kept as bytes, as the lowercase hex that leaves the store. `hex` makes a missing one '', so it's NULL again.
+const hexOrNull = (column: string) => `NULLIF(lower(hex(${column})), '')`;
 const commitKey = (sha: string) => `(SELECT key FROM commits WHERE sha_bytes = unhex(${sha}))`;
 const environmentKey = (id: string) => `(SELECT key FROM environments WHERE id = ${id})`;
 
@@ -125,8 +127,8 @@ const DECISION_WORD = "CASE d.rejected WHEN 1 THEN 'rejected' WHEN 0 THEN 'appro
 /** A comparison's statements, of the batch named by ?1 against the one whose key `baselineKey` reads, with any condition `and` adds. */
 const againstBatch = (baselineKey: string, and = "") => ({
   // `gs` joins before the images so that a row left out never reads them.
-  comparedPage: `SELECT rs.story_key, s.id AS story, i.hash AS image_hash, rs.failure,
-  gi.hash AS golden_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at
+  comparedPage: `SELECT rs.story_key, s.id AS story, ${hexOrNull("i.hash")} AS image_hash, rs.failure,
+  ${hexOrNull("gi.hash")} AS golden_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at
 FROM render_batches r
 CROSS JOIN renders rs ON rs.batch_key = r.key
 LEFT JOIN renders gs ON gs.batch_key = ${baselineKey} AND gs.story_key = rs.story_key
@@ -139,7 +141,7 @@ WHERE r.id = ?1${and} AND rs.story_key > CAST(?3 AS INTEGER)
     OR rs.image_key IS NOT gs.image_key)
 ORDER BY rs.story_key
 LIMIT CAST(?4 AS INTEGER)`,
-  removedPage: `SELECT gs.story_key, s.id AS story, gi.hash AS golden_hash
+  removedPage: `SELECT gs.story_key, s.id AS story, ${hexOrNull("gi.hash")} AS golden_hash
 FROM renders gs
 JOIN images gi ON gi.key = gs.image_key
 JOIN stories s ON s.key = gs.story_key
@@ -177,14 +179,14 @@ const BATCH_PAGE_TAIL = `WHERE r.id = ?1 AND rs.story_key > CAST(?2 AS INTEGER)
 ORDER BY rs.story_key
 LIMIT CAST(?3 AS INTEGER)`;
 
-const READ_BATCH_PAGE = `SELECT rs.story_key, s.id AS story, i.hash AS image_hash, rs.failure, rs.viewport_width, rs.viewport_height
+const READ_BATCH_PAGE = `SELECT rs.story_key, s.id AS story, ${hexOrNull("i.hash")} AS image_hash, rs.failure, rs.viewport_width, rs.viewport_height
 FROM render_batches r
 CROSS JOIN renders rs ON rs.batch_key = r.key
 LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN stories s ON s.key = rs.story_key
 ${BATCH_PAGE_TAIL}`;
 
-const READ_RENDERS_PAGE = `SELECT rs.story_key, s.id AS story, i.hash AS image_hash, rs.failure
+const READ_RENDERS_PAGE = `SELECT rs.story_key, s.id AS story, ${hexOrNull("i.hash")} AS image_hash, rs.failure
 FROM render_batches r
 CROSS JOIN renders rs ON rs.batch_key = r.key
 LEFT JOIN images i ON i.key = rs.image_key
@@ -193,7 +195,7 @@ ${BATCH_PAGE_TAIL}`;
 
 // A commit at a time, each of which is a range of the primary key. A commit this store has never heard of finds nothing.
 // What `toPlacedDecision` reads, of a row of `d` and its commit `c`.
-const PLACED_DECISION = `SELECT s.id AS story, i.hash AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha`;
+const PLACED_DECISION = `SELECT s.id AS story, ${hexOrNull("i.hash")} AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha`;
 const NAMES_OF_DECISION = `CROSS JOIN actors a ON a.key = d.actor_key
 CROSS JOIN stories s ON s.key = d.story_key
 LEFT JOIN images i ON i.key = d.image_key`;

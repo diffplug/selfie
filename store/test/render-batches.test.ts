@@ -602,7 +602,7 @@ describe("RenderBatches", () => {
     const seedMany = (start: number, count: number) => {
       const db = new DatabaseSync(temp.path);
       try {
-        const insert = db.prepare("INSERT OR IGNORE INTO images(key, hash) VALUES (?, ?)");
+        const insert = db.prepare("INSERT OR IGNORE INTO images(key, hash) VALUES (?, unhex(?))");
         db.exec("BEGIN");
         for (let i = start; i < start + count; i++) insert.run(i, hashOf(i));
         db.exec("COMMIT");

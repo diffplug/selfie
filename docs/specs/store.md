@@ -42,6 +42,7 @@ Source of truth: `store/src/core/hash-keys.ts` and `store/src/core/store.ts`.
 - **Never give an image the key 0**, which `decisions.image_key` holds for a story being gone.
 - **Must return the existing key when the same image is inserted again**, including an image holding a negative key.
 - **Must look up the hash by integer primary key and confirm the full hash.** Only a zero prefix or a prefix held by another hash needs a search among negative keys. **Never maintain a separate index on the full hash** (rationale).
+- **Must keep the full hash as its 32 bytes, in `images(key, hash)` and `built_storybooks(key, hash)`, and take and return it as lowercase hex**, as a commit's SHA is (`docs/specs/renders.md` → Schema).
 - **Never reuse or reassign an image key within a store.** The store has no delete. The next negative key derives from the lowest key present, so a delete must not let that key be reused.
 - **Must insert each image in a single SQL statement, with no read-then-write across statements**, so concurrent inserts of the same or colliding images leave one key per image, without relying on batch atomicity.
 

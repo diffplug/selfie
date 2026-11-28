@@ -90,6 +90,8 @@ The commit SHA index names the binary column explicitly. Setup on an older `comm
 
 **Composite primary keys.** A render page walks the stories of one batch, and a history lookup walks the decisions of one environment and commit. `WITHOUT ROWID` stores the rows in those primary-key trees, so a range scan can retrieve the row contents directly. The reverse index on `commit_parents` serves a different walk, from a commit to the descendants whose statuses may need updating.
 
+**Strict tables.** SQLite otherwise keeps a value of any type in any column, so a hex SHA bound where bytes were meant, or a time sent as text, would be stored and then match nothing. `STRICT` can't be added to a table that exists, only by rebuilding it, so every table has it from the start. It ran in the workerd tests, on D1's engine.
+
 **Foreign keys, before there's data.** Nothing in the store deletes yet, and every write already goes through a path that writes parents first, so these catch only bugs for now. What they're for is retention: once a batch can be deleted, they're what stop one going while something points at it. SQLite can't add a foreign key to an existing table, so waiting would mean rebuilding tables in a migration, where today it's an edit to their `CREATE` statements. Inserting 10,000 renders took 9 ms with checks and 8 ms without, in one local run. They haven't run on real D1, only on its engine in the Worker tests.
 
 ## Requests

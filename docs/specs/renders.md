@@ -142,6 +142,7 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
   INDEX commit_parents_by_parent(parent_key, commit_key)
 ```
 
+- **Must declare every table `STRICT`**, so a value of the wrong type is refused rather than kept (rationale).
 - **Must leave out the CLI's local table** (`docs/specs/cli.md` → Recording only if necessary): it's in a local `store.db`, not this schema, and D1 doesn't have it.
 - **Must only add missing tables and indexes during setup**, in one request. A store holding only images can be opened. A store with the old text `commits.sha` column must fail setup and be recreated (rationale).
 - **Must store a Git commit SHA as its 20 SHA-1 bytes or 32 SHA-256 bytes, and exchange it as full lowercase hex.** (rationale)

@@ -11,9 +11,9 @@ type HashTable = "images" | "built_storybooks";
 // can have a matching negative row. SQLite evaluates CASE lazily, so ordinary hits and misses
 // each cost one primary-key probe.
 export function resolvedHashKey(table: HashTable, hash: string, prefix: string): string {
-  return `CASE WHEN candidate.hash = ${hash} THEN candidate.key
+  return `CASE WHEN candidate.hash = unhex(${hash}) THEN candidate.key
     WHEN candidate.key IS NOT NULL OR ${prefix} = 0 THEN
-      (SELECT collision.key FROM ${table} collision WHERE collision.key < 0 AND collision.hash = ${hash})
+      (SELECT collision.key FROM ${table} collision WHERE collision.key < 0 AND collision.hash = unhex(${hash}))
     END`;
 }
 
@@ -32,10 +32,10 @@ export function insertHashKeyStatement(table: HashTable, hash: string): SqlState
   return {
     sql: `INSERT INTO ${table}(key, hash) VALUES (
   CASE WHEN ${prefix} > 0 AND NOT EXISTS (
-    SELECT 1 FROM ${table} WHERE key = ?1 AND hash <> ?2
+    SELECT 1 FROM ${table} WHERE key = ?1 AND hash <> unhex(?2)
   ) THEN ${prefix}
-  ELSE COALESCE((SELECT key FROM ${table} WHERE key < 0 AND hash = ?2),
-                (SELECT COALESCE(MIN(key), 0) - 1 FROM ${table} WHERE key < 0)) END, ?2)
+  ELSE COALESCE((SELECT key FROM ${table} WHERE key < 0 AND hash = unhex(?2)),
+                (SELECT COALESCE(MIN(key), 0) - 1 FROM ${table} WHERE key < 0)) END, unhex(?2))
 ON CONFLICT(key) DO UPDATE SET hash = excluded.hash
 RETURNING key`,
     params: [truncateHexHash(hash), hash],

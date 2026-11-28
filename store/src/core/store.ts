@@ -16,8 +16,8 @@ import type { Sql, SqlStatement } from "./sql.ts";
 
 const CREATE_IMAGES_TABLE = `CREATE TABLE IF NOT EXISTS images (
   key INTEGER PRIMARY KEY,
-  hash TEXT NOT NULL
-)`;
+  hash BLOB NOT NULL CHECK (length(hash) = 32)
+) STRICT`;
 
 // Bound each group of blob writes and SQL inserts sent in one request.
 const IMAGES_PER_GROUP = 100;

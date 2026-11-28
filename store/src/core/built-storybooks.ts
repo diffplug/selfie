@@ -11,8 +11,8 @@ export const CREATE_BUILT_STORYBOOK_TABLES: readonly string[] = [
   // A row says every file is kept, since it's written last. Its key works as an image's does.
   `CREATE TABLE IF NOT EXISTS built_storybooks (
   key INTEGER PRIMARY KEY,
-  hash TEXT NOT NULL
-)`,
+  hash BLOB NOT NULL CHECK (length(hash) = 32)
+) STRICT`,
 ];
 
 
@@ -139,7 +139,7 @@ WHERE render_batches.id = ?3 AND found.key IS NOT NULL RETURNING id`,
   /** The kept built Storybook that rendered a batch, if there is one. */
   async storybookOfBatch(batchId: string): Promise<string | null> {
     const [row] = await this.#sql.run({
-      sql: "SELECT s.hash FROM render_batches r JOIN built_storybooks s ON s.key = r.storybook_key WHERE r.id = ?1",
+      sql: "SELECT lower(hex(s.hash)) AS hash FROM render_batches r JOIN built_storybooks s ON s.key = r.storybook_key WHERE r.id = ?1",
       params: [batchId],
       idempotent: true,
     });
