@@ -17,7 +17,7 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   "CREATE TABLE IF NOT EXISTS actors (key INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE) STRICT",
   `CREATE TABLE IF NOT EXISTS render_batches (
   key INTEGER PRIMARY KEY,
-  id TEXT NOT NULL UNIQUE,
+  id BLOB NOT NULL UNIQUE CHECK (length(id) = 16),
   commit_key INTEGER NOT NULL REFERENCES commits(key),
   environment_key INTEGER NOT NULL REFERENCES environments(key),
   started_at INTEGER NOT NULL,
@@ -25,7 +25,7 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   failed_count INTEGER,
   dirty INTEGER NOT NULL CHECK (dirty IN (0, 1)),
   story_filter TEXT,
-  reused_from_batch TEXT,
+  reused_from_batch BLOB CHECK (length(reused_from_batch) = 16),
   scale REAL NOT NULL,
   viewport_width INTEGER NOT NULL,
   viewport_height INTEGER NOT NULL,
@@ -93,23 +93,24 @@ export const isBatchId = (value: string) => BATCH_ID.test(value);
 // As `git rev-list` is asked for: see `docs/specs/renders.md` -> Scope: approvals-sync.
 const MAX_REACHED_COMMITS = 1_000;
 
-// Subqueries rather than joins, since a `RETURNING` can't join.
-const BATCH_COLUMNS = `id, (SELECT lower(hex(sha_bytes)) FROM commits WHERE key = commit_key) AS git_sha,
-  (SELECT id FROM environments WHERE key = environment_key) AS environment,
-  started_at, finished_at, failed_count, dirty, story_filter, reused_from_batch, scale, viewport_width, viewport_height, branch`;
-
-const SELECT_BATCH = `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE id = ?1`;
-
-const BATCH_KEY = "(SELECT key FROM render_batches WHERE id = ?1)";
-// A hash kept as bytes, as the lowercase hex that leaves the store. `hex` makes a missing one '', so it's NULL again.
+// Bytes kept for a hash or an ID, as the lowercase hex that leaves the store. `hex` makes a missing one '', so it's NULL again.
 const hexOrNull = (column: string) => `NULLIF(lower(hex(${column})), '')`;
+
+// Subqueries rather than joins, since a `RETURNING` can't join.
+const BATCH_COLUMNS = `lower(hex(id)) AS id_hex, (SELECT lower(hex(sha_bytes)) FROM commits WHERE key = commit_key) AS git_sha,
+  (SELECT id FROM environments WHERE key = environment_key) AS environment,
+  started_at, finished_at, failed_count, dirty, story_filter, ${hexOrNull("reused_from_batch")} AS reused_hex, scale, viewport_width, viewport_height, branch`;
+
+const SELECT_BATCH = `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE id = unhex(?1, '-')`;
+
+const BATCH_KEY = "(SELECT key FROM render_batches WHERE id = unhex(?1, '-'))";
 const commitKey = (sha: string) => `(SELECT key FROM commits WHERE sha_bytes = unhex(${sha}))`;
 const environmentKey = (id: string) => `(SELECT key FROM environments WHERE id = ${id})`;
 
 // The key of a finished batch named by ?2, only ever in the batch's own environment.
 const NAMED_BATCH_KEY = `(SELECT b.key FROM render_batches b
-  WHERE b.id = ?2 AND b.finished_at IS NOT NULL
-    AND b.environment_key = (SELECT environment_key FROM render_batches WHERE id = ?1))`;
+  WHERE b.id = unhex(?2, '-') AND b.finished_at IS NOT NULL
+    AND b.environment_key = (SELECT environment_key FROM render_batches WHERE id = unhex(?1, '-')))`;
 
 // A story and image can have a decision per commit. What reads one without history in hand wants the
 // newest, latest first, and at the same moment a rejection, then by commit so that one row wins.
@@ -136,7 +137,7 @@ LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN images gi ON gi.key = gs.image_key
 ${DECISION_ON_RENDER}
 LEFT JOIN stories s ON s.key = rs.story_key
-WHERE r.id = ?1${and} AND rs.story_key > CAST(?3 AS INTEGER)
+WHERE r.id = unhex(?1, '-')${and} AND rs.story_key > CAST(?3 AS INTEGER)
   AND (CAST(?5 AS INTEGER) = 1 OR rs.failure IS NOT NULL
     OR rs.image_key IS NOT gs.image_key)
 ORDER BY rs.story_key
@@ -172,10 +173,10 @@ FROM (
   FROM renders
   WHERE batch_key = ${BATCH_KEY}
 ) AS c
-WHERE render_batches.id = ?1 AND c.total = CAST(?3 AS INTEGER)
+WHERE render_batches.id = unhex(?1, '-') AND c.total = CAST(?3 AS INTEGER)
 RETURNING ${BATCH_COLUMNS}`;
 
-const BATCH_PAGE_TAIL = `WHERE r.id = ?1 AND rs.story_key > CAST(?2 AS INTEGER)
+const BATCH_PAGE_TAIL = `WHERE r.id = unhex(?1, '-') AND rs.story_key > CAST(?2 AS INTEGER)
 ORDER BY rs.story_key
 LIMIT CAST(?3 AS INTEGER)`;
 
@@ -209,7 +210,7 @@ ${NAMES_OF_DECISION}`;
 
 // What a batch's commit reaches, walked by key, so that a long history's SHAs never leave the database.
 const REACH_OF_BATCH = `WITH RECURSIVE reach(key) AS (
-  SELECT commit_key FROM render_batches WHERE id = ?1
+  SELECT commit_key FROM render_batches WHERE id = unhex(?1, '-')
   UNION
   SELECT p.parent_key FROM reach CROSS JOIN commit_parents p ON p.commit_key = reach.key
   LIMIT ${MAX_REACHED_COMMITS}
@@ -238,7 +239,7 @@ LIMIT CAST(?3 AS INTEGER)`;
 const DECISIONS_REACHED = `${REACH_OF_BATCH}
 ${PLACED_DECISION}
 FROM reach r
-CROSS JOIN decisions d ON d.environment_key = (SELECT environment_key FROM render_batches WHERE id = ?1) AND d.commit_key = r.key
+CROSS JOIN decisions d ON d.environment_key = (SELECT environment_key FROM render_batches WHERE id = unhex(?1, '-')) AND d.commit_key = r.key
 CROSS JOIN commits c ON c.key = d.commit_key
 ${NAMES_OF_DECISION}`;
 
@@ -248,7 +249,7 @@ WHERE branch = ${branch} AND finished_at IS NOT NULL AND environment_key = ${env
 ORDER BY started_at DESC LIMIT 1`;
 
 const baseReached = (columns?: string) =>
-  newestOfBranchWhere("?2", "(SELECT environment_key FROM render_batches WHERE id = ?1)", "(SELECT commit_key FROM render_batches WHERE id = ?1)", "SELECT key FROM reach", columns);
+  newestOfBranchWhere("?2", "(SELECT environment_key FROM render_batches WHERE id = unhex(?1, '-'))", "(SELECT commit_key FROM render_batches WHERE id = unhex(?1, '-'))", "SELECT key FROM reach", columns);
 
 const BASE_REACHED = `${REACH_OF_BATCH}
 ${baseReached()}`;
@@ -295,7 +296,7 @@ const RECORD_RENDERS = `WITH ${jsonRows("?2", ["story", "image_hash", "image_pre
 INSERT INTO renders(batch_key, story_key, image_key, failure, viewport_width, viewport_height)
 SELECT r.key, s.key, ${resolvedHashKey("images", "v.image_hash", "v.image_prefix")} AS resolved_key, v.failure, v.viewport_width, v.viewport_height
 FROM render_batches r CROSS JOIN v CROSS JOIN stories s ON s.id = v.story LEFT JOIN images candidate ON candidate.key = v.image_prefix
-WHERE r.id = ?1 AND r.finished_at IS NULL AND (v.image_hash IS NULL OR resolved_key IS NOT NULL)
+WHERE r.id = unhex(?1, '-') AND r.finished_at IS NULL AND (v.image_hash IS NULL OR resolved_key IS NOT NULL)
 ON CONFLICT(batch_key, story_key) DO UPDATE SET
   image_key = excluded.image_key, failure = excluded.failure,
   viewport_width = excluded.viewport_width, viewport_height = excluded.viewport_height
@@ -597,7 +598,7 @@ export class RenderBatches {
     const rows = await this.#sql.run({
       sql: `SELECT s.id AS story, rs.viewport_width, rs.viewport_height
 FROM render_batches r CROSS JOIN renders rs ON rs.batch_key = r.key JOIN stories s ON s.key = rs.story_key
-WHERE r.id = ?1 AND rs.viewport_width IS NOT NULL`,
+WHERE r.id = unhex(?1, '-') AND rs.viewport_width IS NOT NULL`,
       params: [batchId],
       idempotent: true,
     });
@@ -991,7 +992,7 @@ function toBatch(row: SqlRow): RenderBatch {
   const failedCount = row.failed_count as number | null;
   const finishedAt = row.finished_at as number | null;
   return {
-    id: row.id as string,
+    id: uuidFromHex(row.id_hex as string),
     gitSha: row.git_sha as string,
     environment: row.environment as string,
     status: finishedAt === null ? "recording" : failedCount === 0 ? "complete" : "failed",
@@ -1000,7 +1001,7 @@ function toBatch(row: SqlRow): RenderBatch {
     failedCount,
     dirty: row.dirty === 1,
     storyFilter: row.story_filter === null ? null : (JSON.parse(row.story_filter as string) as StoryFilter),
-    reusedFromBatch: row.reused_from_batch as string | null,
+    reusedFromBatch: row.reused_hex === null ? null : uuidFromHex(row.reused_hex as string),
     scale: row.scale as number,
     viewport: viewportOf(row),
     branch: row.branch as string | null,
@@ -1203,7 +1204,7 @@ function insertBatchStatements({ id, gitSha, environment, startedAt, dirty, stor
     {
       // Sql binds no nulls, so an empty string stands for one.
       sql: `INSERT INTO render_batches(id, commit_key, environment_key, started_at, dirty, story_filter, reused_from_batch, scale, branch, viewport_width, viewport_height)
-VALUES (?1, ${commitKey("?2")}, ${environmentKey("?3")}, CAST(?4 AS INTEGER), CAST(?5 AS INTEGER), NULLIF(?6, ''), NULLIF(?7, ''), ?8, NULLIF(?9, ''), CAST(?10 AS INTEGER), CAST(?11 AS INTEGER))
+VALUES (unhex(?1, '-'), ${commitKey("?2")}, ${environmentKey("?3")}, CAST(?4 AS INTEGER), CAST(?5 AS INTEGER), NULLIF(?6, ''), unhex(NULLIF(?7, ''), '-'), ?8, NULLIF(?9, ''), CAST(?10 AS INTEGER), CAST(?11 AS INTEGER))
 ON CONFLICT(id) DO NOTHING`,
       params: [id, gitSha, environment, startedAt, dirty ? 1 : 0, storyFilter === null ? "" : JSON.stringify(storyFilter), reusedFromBatch ?? "", scale, branch ?? "", viewport.width, viewport.height],
       idempotent: true,

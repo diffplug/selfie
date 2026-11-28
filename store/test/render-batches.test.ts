@@ -688,7 +688,7 @@ describe("RenderBatches", () => {
       await expect(sql.run({ sql: "INSERT INTO renders(batch_key, story_key, failure) VALUES (424242, 424242, 'boom')" })).rejects.toThrow(/FOREIGN KEY/);
       await expect(sql.run({ sql: "INSERT INTO decisions(environment_key, commit_key, story_key, image_key, rejected, decided_at, actor_key, batch_uuid) VALUES (424242, 424242, 424242, 0, 0, 1, 424242, zeroblob(16))" })).rejects.toThrow(/FOREIGN KEY/);
       const batch = await recordBatch(SHA_A, [rendered("a", 1)]);
-      const [{ key }] = (await sql.run({ sql: "SELECT key FROM render_batches WHERE id = ?1", params: [batch.id] })) as [{ key: number }];
+      const [{ key }] = (await sql.run({ sql: "SELECT key FROM render_batches WHERE id = unhex(?1, '-')", params: [batch.id] })) as [{ key: number }];
       await sql.run({ sql: "INSERT INTO stories(id) VALUES ('never-rendered')" });
       await expect(sql.run({ sql: "INSERT INTO renders(batch_key, story_key, image_key) VALUES (CAST(?1 AS INTEGER), (SELECT key FROM stories WHERE id = 'never-rendered'), 424242)", params: [key] })).rejects.toThrow(/FOREIGN KEY/);
     });

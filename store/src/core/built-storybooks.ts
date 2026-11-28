@@ -129,7 +129,7 @@ export class BuiltStorybooks {
     const lookup = lookupHashKeyStatement("built_storybooks", build);
     const rows = await this.#sql.run({
       sql: `UPDATE render_batches SET storybook_key = found.key FROM (${lookup.sql}) found
-WHERE render_batches.id = ?3 AND found.key IS NOT NULL RETURNING id`,
+WHERE render_batches.id = unhex(?3, '-') AND found.key IS NOT NULL RETURNING 1`,
       params: [...lookup.params, batchId],
       idempotent: true,
     });
@@ -139,7 +139,7 @@ WHERE render_batches.id = ?3 AND found.key IS NOT NULL RETURNING id`,
   /** The kept built Storybook that rendered a batch, if there is one. */
   async storybookOfBatch(batchId: string): Promise<string | null> {
     const [row] = await this.#sql.run({
-      sql: "SELECT lower(hex(s.hash)) AS hash FROM render_batches r JOIN built_storybooks s ON s.key = r.storybook_key WHERE r.id = ?1",
+      sql: "SELECT lower(hex(s.hash)) AS hash FROM render_batches r JOIN built_storybooks s ON s.key = r.storybook_key WHERE r.id = unhex(?1, '-')",
       params: [batchId],
       idempotent: true,
     });
