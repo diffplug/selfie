@@ -9,6 +9,8 @@ import { RenderError } from "./storybook.ts";
 import type { WorkerEvent, WorkerJob, WorkerRuntime, WorkerStoryResult } from "./worker/protocol.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
+// `worker.ts` from source, and `worker.js` as published: `docs/specs/cli.md` -> Package.
+const WORKER = `worker${path.extname(fileURLToPath(import.meta.url))}`;
 const PLAYWRIGHT_ROOT = path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json"));
 const NODE_ARGS = ["--disable-warning=ExperimentalWarning"];
 
@@ -117,7 +119,7 @@ export function containerArgs(
     runner.image,
     "node",
     ...NODE_ARGS,
-    `${CONTAINER_ROOT}/src/worker/worker.ts`,
+    `${CONTAINER_ROOT}/src/worker/${WORKER}`,
   ];
 }
 
@@ -149,7 +151,7 @@ export function runWorker(run: WorkerRun): Promise<WorkerOutcome> {
   const child =
     runner.kind === "container"
       ? spawn("docker", containerArgs(runner, containerName, run.buildDir, run.outDir), { stdio: "pipe" })
-      : spawn(process.execPath, [...NODE_ARGS, path.join(PACKAGE_ROOT, "src", "worker", "worker.ts")], {
+      : spawn(process.execPath, [...NODE_ARGS, path.join(PACKAGE_ROOT, "src", "worker", WORKER)], {
           stdio: "pipe",
         });
   const job: WorkerJob =

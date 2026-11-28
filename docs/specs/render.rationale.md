@@ -93,6 +93,10 @@ The reverse was left out too, for the same complexity: retrying a story that doe
 
 **Play failures.** Storybook 11's bundle sets `throwPlayFunctionExceptions: false`. On a play failure it then runs the `errored` phase, logs the error, and continues to `completed`, so an `errored` check depends on when it polls. 2 of dormouse's 541 stories do this, and both report `play` errors.
 
+## Render identity
+
+**The renderer's own files.** The identity hashes the files beside `identity.ts`, so a change to the renderer's code, which can change pixels, is a new identity. A published package's renderer is JavaScript, not the TypeScript of a checkout (`docs/specs/cli.md` → Package), so its identity is its own, and a checkout's local results aren't reused by the package, or the other way round. The environment ID hashes none of them, so their images compare.
+
 ## A story's viewport
 
 **A new load, not a resize.** Polling every 1 ms on Dormouse's Storybook 11.0.0-alpha.8, 2026-11, the loaded story first appeared with the phase already `rendering`, so a resize can't get ahead of the mount, and would land at a different point in it from one render to the next. Resizing once the story finished would be steady, but its play function would have run at the wrong size, and whatever read the window as it mounted would keep what it read. It costs one more page load, only for a story that declares a size. A new context as well as a new page, since the first load can be stopped anywhere in writing to storage.

@@ -17,3 +17,10 @@ jobs:
       - uses: ./.github/actions/selfie
         with:
           upload-token: ${{ secrets.SELFIE_UPLOAD_TOKEN }}
+      # The render above built the Storybook, so the npm package is checked against it on every push.
+      - run: pnpm build:ui && pnpm npm-package 0.0.0-ci "$RUNNER_TEMP/package"
+      # Built on 26, checked on the Node the package promises: docs/specs/cli.md -> Package.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: cli/scripts/check-npm-package.sh "$RUNNER_TEMP/package"

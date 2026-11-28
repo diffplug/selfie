@@ -1,10 +1,11 @@
 # Operations
 
-Selfie has two deployments, both in Cloudflare account `0a95e814ccf2b6a95d2dc3bea0a4a2b4`:
+Selfie has three deployments, the site and the app in Cloudflare account `0a95e814ccf2b6a95d2dc3bea0a4a2b4`:
 
 | What | Where | Source | Deployed by |
 |---|---|---|---|
 | The landing page | `selfie.dev`, Pages project `selfie-landing` | `site/` | `.github/workflows/site.yml`, on every push to `main` that touches `site/` |
+| The npm package | `@diffplug/selfie` on npm | `cli/`, `store/`, `render/`, `ui/` | `.github/workflows/npm-release.yml`, run by hand |
 | The app | `app.selfie.dev`, Worker `selfie-app`, with built Storybooks on `selfieusercontent.com` and a redirect from `hackathon.selfie.dev` | `ui/`, `store/` | `.github/workflows/app-production.yml`, run by hand |
 
 `lib.selfie.dev`, `kdoc.selfie.dev`, and `pydoc.selfie.dev` belong to the earlier library ([diffplug/selfie-lib](https://github.com/diffplug/selfie-lib)), on their own Pages projects. Never move them here.
@@ -18,6 +19,7 @@ The app keeps its data in three places:
 ## Releasing
 
 - **The site:** merge to `main`. The workflow tests the site locally, publishes `site/public/`, and tests `https://selfie.dev`.
+- **The npm package:** run **npm release** from the Actions tab on `main` with the version, or `gh workflow run npm-release.yml --ref main -f version=<version>`. What it checks first is `docs/specs/cli.md` → Package. To build the package on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
 - **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, and that no bucket has a public URL, applies sign-in's migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
 
 From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets.
@@ -45,6 +47,14 @@ DROP TABLE IF EXISTS schema_version;
 ```
 
 The table reset preserves local notes and `render_keys`. Their old batch IDs may refer to discarded batches. Deleting the whole `store.db` also deletes the notes and render keys.
+
+### Setting up the npm package
+
+Done once:
+
+1. On npmjs.com, the `diffplug` organization holds the package. npm only lets a package that exists trust a workflow, so publish the first version by hand: build it as above, then `npm login` and `npm publish --access public` in that directory.
+2. In the package's settings on npmjs.com, add a trusted publisher: GitHub Actions, `diffplug/selfie`, workflow `npm-release.yml`, environment `npm-production`.
+3. Create the GitHub environment `npm-production`, limited to `main`.
 
 ## Logs
 
