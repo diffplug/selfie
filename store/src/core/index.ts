@@ -61,6 +61,8 @@ export {
   ImageHashMismatchError,
   imageInsertStatement,
   initStoreSchema,
+  STORE_SCHEMA_VERSION,
+  StoreSchemaError,
   ReceivingStore,
   Store,
   type StoredImage,

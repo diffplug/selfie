@@ -5,6 +5,7 @@ export type SelfieErrorCode =
   | "bad-config"
   | "no-config"
   | "old-store"
+  | "newer-store"
   | "build-failed"
   | "no-stories"
   | "head-moved"

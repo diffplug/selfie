@@ -42,6 +42,7 @@ Source of truth: `store/src/core/hash-keys.ts` and `store/src/core/store.ts`.
 - **Never give an image the key 0**, which `decisions.image_key` holds for a story being gone.
 - **Must return the existing key when the same image is inserted again**, including an image holding a negative key.
 - **Must look up the hash by integer primary key and confirm the full hash.** Only a zero prefix or a prefix held by another hash needs a search among negative keys. **Never maintain a separate index on the full hash** (rationale).
+- **Must keep the full hash as its 32 bytes, in `images(key, hash)` and `built_storybooks(key, hash)`, and take and return it as lowercase hex**, as a commit's SHA is (`docs/specs/renders.md` → Schema).
 - **Never reuse or reassign an image key within a store.** The store has no delete. The next negative key derives from the lowest key present, so a delete must not let that key be reused.
 - **Must insert each image in a single SQL statement, with no read-then-write across statements**, so concurrent inserts of the same or colliding images leave one key per image, without relying on batch atomicity.
 
@@ -142,4 +143,4 @@ Source of truth: `store/src/adapters/r2.ts`; tests in `store/test/workerd/r2.wor
 ### Open questions
 
 - **Removing what's kept.** Nothing removes a kept image or built Storybook, so a local store only grows, by what a built Storybook changes. Decide what may go, since a batch or a decision can still refer to it.
-- **Schema migrations.** How a schema change reaches every project database, and how the app treats a database still on the older schema. Current setup and compatibility: `docs/specs/renders.md` → Schema.
+- **Schema migrations.** How a schema change reaches every project database, which a store's schema version can find (`docs/specs/renders.md` → Schema).

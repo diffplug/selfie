@@ -75,7 +75,7 @@ describe.skipIf(!ENABLED)("real D1 renders (opt-in: pnpm test:d1:render-batches)
       const group = hashes.slice(i, i + 49);
       imageStatements.push({
         sql: `INSERT INTO images(key, hash) VALUES ${group
-          .map((_, j) => `(CAST(?${2 * j + 1} AS INTEGER), ?${2 * j + 2})`)
+          .map((_, j) => `(CAST(?${2 * j + 1} AS INTEGER), unhex(?${2 * j + 2}))`)
           .join(", ")}`,
         params: group.flatMap((hash, j) => [5_000_000 + i + j, hash]),
       });

@@ -141,6 +141,18 @@ export function describeBatchContract(
       expect((await batches.batchesReaching(short, options.environment, 1)).map(({ gitSha }) => gitSha)).toEqual([long]);
     });
 
+    it("keeps a batch's ID and the one it reused as 16 bytes, and returns each as its UUID", async () => {
+      const options = { gitSha: ON.gitSha, environment: "binary-ids", scale: 1, viewport: { width: 800, height: 600 }, dirty: false };
+      const first = await batches.finishBatch((await batches.beginBatch(options)).id, 0);
+      const reusing = await batches.beginBatch({ ...options, reusedFromBatch: first.id });
+      expect(await batches.getBatch(reusing.id)).toMatchObject({ id: reusing.id, reusedFromBatch: first.id });
+      const sql = new Sql(withParamMode(database.connect(), mode));
+      expect(await sql.run({
+        sql: "SELECT typeof(id) AS kind, length(id) AS bytes, length(reused_from_batch) AS reused FROM render_batches WHERE id = unhex(?1, '-')",
+        params: [reusing.id],
+      })).toEqual([{ kind: "blob", bytes: 16, reused: 16 }]);
+    });
+
     it("holds a remote decision's batch UUID as 16 bytes and returns the canonical ID", async () => {
       const batchId = "00112233-4455-6677-8899-aabbccddeeff";
       const placed = { ...ON, batchId, story: "remote", imageHash: null, decision: "approved" as const, actor: "jo", at: 1 };
@@ -514,6 +526,16 @@ export function describeBatchContract(
           const batch = await finished(environment);
           for (const decision of order) await batches.mergeDecisions(environment, [decision]);
           expect((await decisionsOn(batch.id))?.decision).toBe("rejected");
+        }
+      });
+
+      it("keeps the same batch for two approvals at the same moment, in either order", async () => {
+        const later = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+        const [first, second] = [on("approved", "ned", 1_000), { ...on("approved", "ned", 1_000), batchId: later }];
+        for (const [environment, order] of [["same-forward", [first, second]], ["same-backward", [second, first]]] as const) {
+          const batch = await finished(environment);
+          for (const decision of order) await batches.mergeDecisions(environment, [decision]);
+          expect((await decisionsOn(batch.id))?.batchId).toBe(later);
         }
       });
 

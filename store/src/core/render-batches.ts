@@ -2,6 +2,7 @@ import { chunks, STATEMENTS_PER_REQUEST } from "./chunks.ts";
 import { missingImages, resolvedHashKey } from "./hash-keys.ts";
 import { assertImageHash, truncateHexHash } from "./image-hash.ts";
 import type { Sql, SqlRow, SqlStatement } from "./sql.ts";
+import { hexOrNull, uuidBytes } from "./sql-bytes.ts";
 
 /**
  * The tables behind `RenderBatches`, which `initStoreSchema` creates. Anything repeated across a great
@@ -10,14 +11,14 @@ import type { Sql, SqlRow, SqlStatement } from "./sql.ts";
  * module takes or returns names each by its own text. See `docs/specs/renders.md` -> Schema.
  */
 export const CREATE_BATCH_TABLES: readonly string[] = [
-  "CREATE TABLE IF NOT EXISTS environments (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE)",
-  "CREATE TABLE IF NOT EXISTS stories (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE)",
+  "CREATE TABLE IF NOT EXISTS environments (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE) STRICT",
+  "CREATE TABLE IF NOT EXISTS stories (key INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE) STRICT",
   "CREATE TABLE IF NOT EXISTS commits (key INTEGER PRIMARY KEY, sha_bytes BLOB NOT NULL CHECK (length(sha_bytes) IN (20, 32))) STRICT",
   "CREATE UNIQUE INDEX IF NOT EXISTS commits_by_sha ON commits(sha_bytes)",
-  "CREATE TABLE IF NOT EXISTS actors (key INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)",
+  "CREATE TABLE IF NOT EXISTS actors (key INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE) STRICT",
   `CREATE TABLE IF NOT EXISTS render_batches (
   key INTEGER PRIMARY KEY,
-  id TEXT NOT NULL UNIQUE,
+  id BLOB NOT NULL UNIQUE CHECK (length(id) = 16),
   commit_key INTEGER NOT NULL REFERENCES commits(key),
   environment_key INTEGER NOT NULL REFERENCES environments(key),
   started_at INTEGER NOT NULL,
@@ -25,13 +26,13 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   failed_count INTEGER,
   dirty INTEGER NOT NULL CHECK (dirty IN (0, 1)),
   story_filter TEXT,
-  reused_from_batch TEXT,
+  reused_from_batch BLOB CHECK (length(reused_from_batch) = 16),
   scale REAL NOT NULL,
   viewport_width INTEGER NOT NULL,
   viewport_height INTEGER NOT NULL,
   branch TEXT,
   storybook_key INTEGER REFERENCES built_storybooks(key)
-)`,
+) STRICT`,
   "CREATE INDEX IF NOT EXISTS batches_by_commit ON render_batches(commit_key, environment_key, started_at)",
   "CREATE INDEX IF NOT EXISTS batches_by_branch ON render_batches(branch, environment_key, started_at)",
   `CREATE TABLE IF NOT EXISTS renders (
@@ -44,7 +45,7 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   PRIMARY KEY (batch_key, story_key),
   CHECK (image_key IS NOT NULL OR failure IS NOT NULL),
   CHECK ((viewport_width IS NULL) = (viewport_height IS NULL))
-) WITHOUT ROWID`,
+) STRICT, WITHOUT ROWID`,
   // By commit first, since what history reaches is read a commit at a time. An image key of 0, which no
   // image is ever given, is a decision on a story being gone, so that column can't be a foreign key. Its
   // batch may never have come here, so that stays an ID.
@@ -56,16 +57,16 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   rejected INTEGER NOT NULL CHECK (rejected IN (0, 1)),
   decided_at INTEGER NOT NULL,
   actor_key INTEGER NOT NULL REFERENCES actors(key),
-  batch_uuid BLOB NOT NULL CHECK (typeof(batch_uuid) = 'blob' AND length(batch_uuid) = 16),
+  batch_uuid BLOB NOT NULL CHECK (length(batch_uuid) = 16),
   PRIMARY KEY (environment_key, commit_key, story_key, image_key)
-) WITHOUT ROWID`,
+) STRICT, WITHOUT ROWID`,
   "CREATE INDEX IF NOT EXISTS decisions_by_image ON decisions(environment_key, story_key, image_key)",
   // Which commits came before which, for a server with no Git to ask. Only ever added to, by whoever pushes.
   `CREATE TABLE IF NOT EXISTS commit_parents (
   commit_key INTEGER NOT NULL REFERENCES commits(key),
   parent_key INTEGER NOT NULL REFERENCES commits(key),
   PRIMARY KEY (commit_key, parent_key)
-) WITHOUT ROWID`,
+) STRICT, WITHOUT ROWID`,
   // The other way, from a commit to those whose history holds it.
   "CREATE INDEX IF NOT EXISTS commit_parents_by_parent ON commit_parents(parent_key, commit_key)",
 ];
@@ -94,30 +95,35 @@ export const isBatchId = (value: string) => BATCH_ID.test(value);
 const MAX_REACHED_COMMITS = 1_000;
 
 // Subqueries rather than joins, since a `RETURNING` can't join.
-const BATCH_COLUMNS = `id, (SELECT lower(hex(sha_bytes)) FROM commits WHERE key = commit_key) AS git_sha,
+const BATCH_COLUMNS = `lower(hex(id)) AS id_hex, (SELECT lower(hex(sha_bytes)) FROM commits WHERE key = commit_key) AS git_sha,
   (SELECT id FROM environments WHERE key = environment_key) AS environment,
-  started_at, finished_at, failed_count, dirty, story_filter, reused_from_batch, scale, viewport_width, viewport_height, branch`;
+  started_at, finished_at, failed_count, dirty, story_filter, ${hexOrNull("reused_from_batch")} AS reused_hex, scale, viewport_width, viewport_height, branch`;
 
-const SELECT_BATCH = `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE id = ?1`;
+// The batch named by ?1, found by its unique ID.
+const BATCH_BY_ID = `render_batches WHERE id = ${uuidBytes("?1")}`;
 
-const BATCH_KEY = "(SELECT key FROM render_batches WHERE id = ?1)";
+const SELECT_BATCH = `SELECT ${BATCH_COLUMNS} FROM ${BATCH_BY_ID}`;
+
+const BATCH_KEY = `(SELECT key FROM ${BATCH_BY_ID})`;
+const BATCH_ENVIRONMENT_KEY = `(SELECT environment_key FROM ${BATCH_BY_ID})`;
+const BATCH_COMMIT_KEY = `(SELECT commit_key FROM ${BATCH_BY_ID})`;
 const commitKey = (sha: string) => `(SELECT key FROM commits WHERE sha_bytes = unhex(${sha}))`;
 const environmentKey = (id: string) => `(SELECT key FROM environments WHERE id = ${id})`;
 
 // The key of a finished batch named by ?2, only ever in the batch's own environment.
 const NAMED_BATCH_KEY = `(SELECT b.key FROM render_batches b
-  WHERE b.id = ?2 AND b.finished_at IS NOT NULL
-    AND b.environment_key = (SELECT environment_key FROM render_batches WHERE id = ?1))`;
+  WHERE b.id = ${uuidBytes("?2")} AND b.finished_at IS NOT NULL
+    AND b.environment_key = ${BATCH_ENVIRONMENT_KEY})`;
 
 // A story and image can have a decision per commit. What reads one without history in hand wants the
-// newest, latest first, and at the same moment a rejection, then by commit so that one row wins.
+// newest, as `newestFirst` orders them. A batch is at one commit, so the commit's key only settles rows no store tells apart.
 // The index is named since SQLite, without statistics, picks the primary key, and so reads every decision
 // in the environment for every render: `docs/specs/renders.rationale.md` -> Finding a decision by its image.
 const DECISION_ON_RENDER = `LEFT JOIN decisions d INDEXED BY decisions_by_image ON d.environment_key = r.environment_key AND d.story_key = rs.story_key
   AND d.image_key = rs.image_key
   AND NOT EXISTS (SELECT 1 FROM decisions n INDEXED BY decisions_by_image
     WHERE n.environment_key = d.environment_key AND n.story_key = d.story_key AND n.image_key = d.image_key
-      AND (n.decided_at, n.rejected, n.commit_key) > (d.decided_at, d.rejected, d.commit_key))
+      AND (n.decided_at, n.rejected, n.batch_uuid, n.commit_key) > (d.decided_at, d.rejected, d.batch_uuid, d.commit_key))
 LEFT JOIN actors a ON a.key = d.actor_key`;
 
 const DECISION_WORD = "CASE d.rejected WHEN 1 THEN 'rejected' WHEN 0 THEN 'approved' END";
@@ -125,8 +131,8 @@ const DECISION_WORD = "CASE d.rejected WHEN 1 THEN 'rejected' WHEN 0 THEN 'appro
 /** A comparison's statements, of the batch named by ?1 against the one whose key `baselineKey` reads, with any condition `and` adds. */
 const againstBatch = (baselineKey: string, and = "") => ({
   // `gs` joins before the images so that a row left out never reads them.
-  comparedPage: `SELECT rs.story_key, s.id AS story, i.hash AS image_hash, rs.failure,
-  gi.hash AS golden_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at
+  comparedPage: `SELECT rs.story_key, s.id AS story, ${hexOrNull("i.hash")} AS image_hash, rs.failure,
+  ${hexOrNull("gi.hash")} AS golden_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at
 FROM render_batches r
 CROSS JOIN renders rs ON rs.batch_key = r.key
 LEFT JOIN renders gs ON gs.batch_key = ${baselineKey} AND gs.story_key = rs.story_key
@@ -134,12 +140,12 @@ LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN images gi ON gi.key = gs.image_key
 ${DECISION_ON_RENDER}
 LEFT JOIN stories s ON s.key = rs.story_key
-WHERE r.id = ?1${and} AND rs.story_key > CAST(?3 AS INTEGER)
+WHERE r.id = ${uuidBytes("?1")}${and} AND rs.story_key > CAST(?3 AS INTEGER)
   AND (CAST(?5 AS INTEGER) = 1 OR rs.failure IS NOT NULL
     OR rs.image_key IS NOT gs.image_key)
 ORDER BY rs.story_key
 LIMIT CAST(?4 AS INTEGER)`,
-  removedPage: `SELECT gs.story_key, s.id AS story, gi.hash AS golden_hash
+  removedPage: `SELECT gs.story_key, s.id AS story, ${hexOrNull("gi.hash")} AS golden_hash
 FROM renders gs
 JOIN images gi ON gi.key = gs.image_key
 JOIN stories s ON s.key = gs.story_key
@@ -170,21 +176,21 @@ FROM (
   FROM renders
   WHERE batch_key = ${BATCH_KEY}
 ) AS c
-WHERE render_batches.id = ?1 AND c.total = CAST(?3 AS INTEGER)
+WHERE render_batches.id = ${uuidBytes("?1")} AND c.total = CAST(?3 AS INTEGER)
 RETURNING ${BATCH_COLUMNS}`;
 
-const BATCH_PAGE_TAIL = `WHERE r.id = ?1 AND rs.story_key > CAST(?2 AS INTEGER)
+const BATCH_PAGE_TAIL = `WHERE r.id = ${uuidBytes("?1")} AND rs.story_key > CAST(?2 AS INTEGER)
 ORDER BY rs.story_key
 LIMIT CAST(?3 AS INTEGER)`;
 
-const READ_BATCH_PAGE = `SELECT rs.story_key, s.id AS story, i.hash AS image_hash, rs.failure, rs.viewport_width, rs.viewport_height
+const READ_BATCH_PAGE = `SELECT rs.story_key, s.id AS story, ${hexOrNull("i.hash")} AS image_hash, rs.failure, rs.viewport_width, rs.viewport_height
 FROM render_batches r
 CROSS JOIN renders rs ON rs.batch_key = r.key
 LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN stories s ON s.key = rs.story_key
 ${BATCH_PAGE_TAIL}`;
 
-const READ_RENDERS_PAGE = `SELECT rs.story_key, s.id AS story, i.hash AS image_hash, rs.failure
+const READ_RENDERS_PAGE = `SELECT rs.story_key, s.id AS story, ${hexOrNull("i.hash")} AS image_hash, rs.failure
 FROM render_batches r
 CROSS JOIN renders rs ON rs.batch_key = r.key
 LEFT JOIN images i ON i.key = rs.image_key
@@ -193,7 +199,7 @@ ${BATCH_PAGE_TAIL}`;
 
 // A commit at a time, each of which is a range of the primary key. A commit this store has never heard of finds nothing.
 // What `toPlacedDecision` reads, of a row of `d` and its commit `c`.
-const PLACED_DECISION = `SELECT s.id AS story, i.hash AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha`;
+const PLACED_DECISION = `SELECT s.id AS story, ${hexOrNull("i.hash")} AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha`;
 const NAMES_OF_DECISION = `CROSS JOIN actors a ON a.key = d.actor_key
 CROSS JOIN stories s ON s.key = d.story_key
 LEFT JOIN images i ON i.key = d.image_key`;
@@ -207,7 +213,7 @@ ${NAMES_OF_DECISION}`;
 
 // What a batch's commit reaches, walked by key, so that a long history's SHAs never leave the database.
 const REACH_OF_BATCH = `WITH RECURSIVE reach(key) AS (
-  SELECT commit_key FROM render_batches WHERE id = ?1
+  SELECT commit_key FROM ${BATCH_BY_ID}
   UNION
   SELECT p.parent_key FROM reach CROSS JOIN commit_parents p ON p.commit_key = reach.key
   LIMIT ${MAX_REACHED_COMMITS}
@@ -236,7 +242,7 @@ LIMIT CAST(?3 AS INTEGER)`;
 const DECISIONS_REACHED = `${REACH_OF_BATCH}
 ${PLACED_DECISION}
 FROM reach r
-CROSS JOIN decisions d ON d.environment_key = (SELECT environment_key FROM render_batches WHERE id = ?1) AND d.commit_key = r.key
+CROSS JOIN decisions d ON d.environment_key = ${BATCH_ENVIRONMENT_KEY} AND d.commit_key = r.key
 CROSS JOIN commits c ON c.key = d.commit_key
 ${NAMES_OF_DECISION}`;
 
@@ -246,7 +252,7 @@ WHERE branch = ${branch} AND finished_at IS NOT NULL AND environment_key = ${env
 ORDER BY started_at DESC LIMIT 1`;
 
 const baseReached = (columns?: string) =>
-  newestOfBranchWhere("?2", "(SELECT environment_key FROM render_batches WHERE id = ?1)", "(SELECT commit_key FROM render_batches WHERE id = ?1)", "SELECT key FROM reach", columns);
+  newestOfBranchWhere("?2", BATCH_ENVIRONMENT_KEY, BATCH_COMMIT_KEY, "SELECT key FROM reach", columns);
 
 const BASE_REACHED = `${REACH_OF_BATCH}
 ${baseReached()}`;
@@ -293,7 +299,7 @@ const RECORD_RENDERS = `WITH ${jsonRows("?2", ["story", "image_hash", "image_pre
 INSERT INTO renders(batch_key, story_key, image_key, failure, viewport_width, viewport_height)
 SELECT r.key, s.key, ${resolvedHashKey("images", "v.image_hash", "v.image_prefix")} AS resolved_key, v.failure, v.viewport_width, v.viewport_height
 FROM render_batches r CROSS JOIN v CROSS JOIN stories s ON s.id = v.story LEFT JOIN images candidate ON candidate.key = v.image_prefix
-WHERE r.id = ?1 AND r.finished_at IS NULL AND (v.image_hash IS NULL OR resolved_key IS NOT NULL)
+WHERE r.id = ${uuidBytes("?1")} AND r.finished_at IS NULL AND (v.image_hash IS NULL OR resolved_key IS NOT NULL)
 ON CONFLICT(batch_key, story_key) DO UPDATE SET
   image_key = excluded.image_key, failure = excluded.failure,
   viewport_width = excluded.viewport_width, viewport_height = excluded.viewport_height
@@ -302,7 +308,7 @@ RETURNING 1 AS written`;
 // A decision with no image is on a story being gone, which is held as an image key of 0.
 const UPSERT_DECISION = `WITH ${jsonRows("?2", ["story", "image_hash", "image_prefix", "sha", "rejected", "decided_at", "actor", "batch_id"])}
 INSERT INTO decisions(environment_key, commit_key, story_key, image_key, rejected, decided_at, actor_key, batch_uuid)
-SELECT ${environmentKey("?1")}, c.key, s.key, COALESCE(${resolvedHashKey("images", "v.image_hash", "v.image_prefix")}, 0), v.rejected, v.decided_at, a.key, unhex(v.batch_id, '-')
+SELECT ${environmentKey("?1")}, c.key, s.key, COALESCE(${resolvedHashKey("images", "v.image_hash", "v.image_prefix")}, 0), v.rejected, v.decided_at, a.key, ${uuidBytes("v.batch_id")}
 FROM v
 CROSS JOIN commits c ON c.sha_bytes = unhex(v.sha)
 CROSS JOIN stories s ON s.id = v.story
@@ -311,8 +317,9 @@ LEFT JOIN images candidate ON candidate.key = v.image_prefix
 WHERE true
 ON CONFLICT(environment_key, commit_key, story_key, image_key) DO UPDATE SET
   rejected = excluded.rejected, decided_at = excluded.decided_at, actor_key = excluded.actor_key, batch_uuid = excluded.batch_uuid`;
+// The batch is last, so that two stores told the same two decisions in either order keep the same one.
 const MERGE_DECISION = `${UPSERT_DECISION}
-WHERE (excluded.decided_at, excluded.rejected) > (decisions.decided_at, decisions.rejected)`;
+WHERE (excluded.decided_at, excluded.rejected, excluded.batch_uuid) > (decisions.decided_at, decisions.rejected, decisions.batch_uuid)`;
 
 const NAME_COLUMNS = { environments: "id", stories: "id", commits: "sha_bytes", actors: "name" } as const;
 
@@ -595,7 +602,7 @@ export class RenderBatches {
     const rows = await this.#sql.run({
       sql: `SELECT s.id AS story, rs.viewport_width, rs.viewport_height
 FROM render_batches r CROSS JOIN renders rs ON rs.batch_key = r.key JOIN stories s ON s.key = rs.story_key
-WHERE r.id = ?1 AND rs.viewport_width IS NOT NULL`,
+WHERE r.id = ${uuidBytes("?1")} AND rs.viewport_width IS NOT NULL`,
       params: [batchId],
       idempotent: true,
     });
@@ -989,7 +996,7 @@ function toBatch(row: SqlRow): RenderBatch {
   const failedCount = row.failed_count as number | null;
   const finishedAt = row.finished_at as number | null;
   return {
-    id: row.id as string,
+    id: uuidFromHex(row.id_hex as string),
     gitSha: row.git_sha as string,
     environment: row.environment as string,
     status: finishedAt === null ? "recording" : failedCount === 0 ? "complete" : "failed",
@@ -998,7 +1005,7 @@ function toBatch(row: SqlRow): RenderBatch {
     failedCount,
     dirty: row.dirty === 1,
     storyFilter: row.story_filter === null ? null : (JSON.parse(row.story_filter as string) as StoryFilter),
-    reusedFromBatch: row.reused_from_batch as string | null,
+    reusedFromBatch: row.reused_hex === null ? null : uuidFromHex(row.reused_hex as string),
     scale: row.scale as number,
     viewport: viewportOf(row),
     branch: row.branch as string | null,
@@ -1019,8 +1026,10 @@ const toPlacedDecision = (row: SqlRow): PlacedDecision => ({
   gitSha: row.git_sha as string,
 });
 
-// The same order as `DECISION_ON_RENDER` and the merge rule: latest first, then `rejected` before `approved`.
-const newestFirst = (a: PlacedDecision, b: PlacedDecision) => b.at - a.at || b.decision.localeCompare(a.decision);
+// The same order as `DECISION_ON_RENDER` and the merge rule (`docs/specs/renders.md` -> Decisions). A UUID's text sorts as its bytes do.
+const descending = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+const newestFirst = (a: PlacedDecision, b: PlacedDecision) =>
+  b.at - a.at || b.decision.localeCompare(a.decision) || descending(a.batchId, b.batchId) || descending(a.gitSha, b.gitSha) || descending(a.imageHash ?? "", b.imageHash ?? "");
 
 /**
  * What another store needs of these decisions to compare the same way: each story's, newest first, back
@@ -1201,7 +1210,7 @@ function insertBatchStatements({ id, gitSha, environment, startedAt, dirty, stor
     {
       // Sql binds no nulls, so an empty string stands for one.
       sql: `INSERT INTO render_batches(id, commit_key, environment_key, started_at, dirty, story_filter, reused_from_batch, scale, branch, viewport_width, viewport_height)
-VALUES (?1, ${commitKey("?2")}, ${environmentKey("?3")}, CAST(?4 AS INTEGER), CAST(?5 AS INTEGER), NULLIF(?6, ''), NULLIF(?7, ''), ?8, NULLIF(?9, ''), CAST(?10 AS INTEGER), CAST(?11 AS INTEGER))
+VALUES (${uuidBytes("?1")}, ${commitKey("?2")}, ${environmentKey("?3")}, CAST(?4 AS INTEGER), CAST(?5 AS INTEGER), NULLIF(?6, ''), ${uuidBytes("NULLIF(?7, '')")}, ?8, NULLIF(?9, ''), CAST(?10 AS INTEGER), CAST(?11 AS INTEGER))
 ON CONFLICT(id) DO NOTHING`,
       params: [id, gitSha, environment, startedAt, dirty ? 1 : 0, storyFilter === null ? "" : JSON.stringify(storyFilter), reusedFromBatch ?? "", scale, branch ?? "", viewport.width, viewport.height],
       idempotent: true,

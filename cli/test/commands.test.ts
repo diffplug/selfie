@@ -212,16 +212,28 @@ describe("a store from before a schema change", () => {
     expect(json.error).toMatchObject({ code: "old-store", message: expect.stringContaining("delete it") });
   });
 
-  test("points a text-SHA store to the reset that preserves local notes", async () => {
+  test("points a store from before schema versions to the reset that preserves local notes", async () => {
     h.stories = [{ id: "a--one" }];
     await review();
     const [slug] = await readdir(h.home);
     const db = new DatabaseSync(path.join(h.home, slug!, "store.db"));
-    db.exec("DROP INDEX commits_by_sha; ALTER TABLE commits RENAME COLUMN sha_bytes TO sha");
+    db.exec("DROP TABLE schema_version; DROP INDEX commits_by_sha; ALTER TABLE commits RENAME COLUMN sha_bytes TO sha");
     db.close();
     const { code, json } = await review();
     expect(code).toBe(2);
     expect(json.error).toMatchObject({ code: "old-store", message: expect.stringContaining("OPERATIONS.md#resetting-a-project-store") });
+  });
+
+  test("says to update Selfie for a store a newer one set up", async () => {
+    h.stories = [{ id: "a--one" }];
+    await review();
+    const [slug] = await readdir(h.home);
+    const db = new DatabaseSync(path.join(h.home, slug!, "store.db"));
+    db.exec("UPDATE schema_version SET version = version + 1");
+    db.close();
+    const { code, json } = await review();
+    expect(code).toBe(2);
+    expect(json.error).toMatchObject({ code: "newer-store", message: expect.stringContaining("Update Selfie") });
   });
 
   test("says so on opening one from before integer keys, which fails at making an index", async () => {

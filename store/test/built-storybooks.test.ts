@@ -110,7 +110,7 @@ describe("BuiltStorybooks", () => {
   });
 
   it("gives a built Storybook its key as an image's, and the next negative one on a collision", async () => {
-    const keyOf = async (hash: string) => (await temp.sql.run({ sql: "SELECT key FROM built_storybooks WHERE hash = ?1", params: [hash] }))[0]?.key;
+    const keyOf = async (hash: string) => (await temp.sql.run({ sql: "SELECT key FROM built_storybooks WHERE hash = unhex(?1)", params: [hash] }))[0]?.key;
     const first = "0123456789abcd" + "0".repeat(50);
     const colliding = "0123456789abcd" + "1".repeat(50);
     await keep(first, { "index.html": "one" });

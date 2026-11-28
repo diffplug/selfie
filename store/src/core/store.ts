@@ -16,8 +16,8 @@ import type { Sql, SqlStatement } from "./sql.ts";
 
 const CREATE_IMAGES_TABLE = `CREATE TABLE IF NOT EXISTS images (
   key INTEGER PRIMARY KEY,
-  hash TEXT NOT NULL
-)`;
+  hash BLOB NOT NULL CHECK (length(hash) = 32)
+) STRICT`;
 
 // Bound each group of blob writes and SQL inserts sent in one request.
 const IMAGES_PER_GROUP = 100;
@@ -30,17 +30,50 @@ export function imageInsertStatement(hash: string): SqlStatement {
   return insertHashKeyStatement("images", hash);
 }
 
+/** The schema `initStoreSchema` sets up. A store at any other version is refused until it's recreated. */
+export const STORE_SCHEMA_VERSION = 1;
+
+const CREATE_STORE_TABLES = [CREATE_IMAGES_TABLE, ...CREATE_BATCH_TABLES, ...CREATE_BUILT_STORYBOOK_TABLES];
+/** Every table `initStoreSchema` creates, by name. */
+export const STORE_TABLES = CREATE_STORE_TABLES.flatMap((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? []);
+
+// One row. D1 refuses `PRAGMA user_version`, so the version is a table's.
+const CREATE_VERSION_TABLE = "CREATE TABLE IF NOT EXISTS schema_version (only INTEGER PRIMARY KEY CHECK (only = 1), version INTEGER NOT NULL) STRICT";
+// Only a store with none of the tables is new. One that has some and no version predates versions.
+const STAMP_NEW_STORE = `INSERT INTO schema_version(only, version) SELECT 1, CAST(?1 AS INTEGER)
+WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?2)))
+ON CONFLICT(only) DO NOTHING`;
+
+/** A store set up by another version of Selfie, which this one can't use as it is. */
+export class StoreSchemaError extends Error {
+  override readonly name = "StoreSchemaError";
+
+  /** The store's version, or null if it predates versions. */
+  readonly found: number | null;
+  /** Whether a newer Selfie set it up, rather than an older one. */
+  readonly newer: boolean;
+
+  constructor(found: number | null) {
+    super(`The store is at schema version ${found ?? "none"}, not ${STORE_SCHEMA_VERSION}.`);
+    this.found = found;
+    this.newer = found !== null && found > STORE_SCHEMA_VERSION;
+  }
+}
+
 /**
- * Creates the store's tables if they are missing, in one request. Safe to call
- * concurrently. It only ever adds: see `docs/specs/renders.md` -> Schema.
+ * Sets up the store's tables if they are missing, after checking that it's at this schema version, in
+ * two requests. Safe to call concurrently. Throws `StoreSchemaError` for a store at another version:
+ * see `docs/specs/renders.md` -> Schema.
  */
 export async function initStoreSchema(sql: Sql): Promise<void> {
-  await sql.batch(
-    [CREATE_IMAGES_TABLE, ...CREATE_BATCH_TABLES, ...CREATE_BUILT_STORYBOOK_TABLES].map((statement) => ({
-      sql: statement,
-      idempotent: true,
-    })),
-  );
+  const [, , rows] = await sql.batch([
+    { sql: CREATE_VERSION_TABLE, idempotent: true },
+    { sql: STAMP_NEW_STORE, params: [STORE_SCHEMA_VERSION, JSON.stringify(STORE_TABLES)], idempotent: true },
+    { sql: "SELECT version FROM schema_version", idempotent: true },
+  ]);
+  const found = (rows?.[0]?.version as number | undefined) ?? null;
+  if (found !== STORE_SCHEMA_VERSION) throw new StoreSchemaError(found);
+  await sql.batch(CREATE_STORE_TABLES.map((statement) => ({ sql: statement, idempotent: true })));
 }
 
 export interface ReceivingStoreOptions {

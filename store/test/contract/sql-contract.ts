@@ -43,7 +43,7 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
     const insert = async (hash: string) => {
       return insertedKey(await sql.run(imageInsertStatement(hash)));
     };
-    const allRows = () => sql.run({ sql: "SELECT key, hash FROM images ORDER BY key DESC" });
+    const allRows = () => sql.run({ sql: "SELECT key, lower(hex(hash)) AS hash FROM images ORDER BY key DESC" });
     const insertConcurrently = (workloads: string[][]) =>
       database.insertConcurrently(workloads, mode);
 
@@ -167,10 +167,10 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
         expect(await insert(hashOf(2, MAX_KEY))).toBe(MAX_KEY);
       });
 
-      it("stores the key as an integer and the hash as text", async () => {
+      it("stores the key as an integer and the hash as its 32 bytes", async () => {
         await insert(hashOf(1, 7));
-        const rows = await sql.run({ sql: "SELECT typeof(key) AS k, typeof(hash) AS h FROM images" });
-        expect(rows).toEqual([{ k: "integer", h: "text" }]);
+        const rows = await sql.run({ sql: "SELECT typeof(key) AS k, typeof(hash) AS h, length(hash) AS n FROM images" });
+        expect(rows).toEqual([{ k: "integer", h: "blob", n: 32 }]);
       });
 
       it("assigns monotonic negative keys from -1 when the value is claimed", async () => {
