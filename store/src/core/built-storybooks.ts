@@ -6,6 +6,7 @@ import { gunzip, gzip } from "./gzip.ts";
 import { insertHashKeyStatement, lookupHashKeyStatement } from "./hash-keys.ts";
 import { assertImageHash, isImageHash, sha256, toHex } from "./image-hash.ts";
 import type { Sql } from "./sql.ts";
+import { uuidBytes } from "./sql-bytes.ts";
 
 export const CREATE_BUILT_STORYBOOK_TABLES: readonly string[] = [
   // A row says every file is kept, since it's written last. Its key works as an image's does.
@@ -129,7 +130,7 @@ export class BuiltStorybooks {
     const lookup = lookupHashKeyStatement("built_storybooks", build);
     const rows = await this.#sql.run({
       sql: `UPDATE render_batches SET storybook_key = found.key FROM (${lookup.sql}) found
-WHERE render_batches.id = unhex(?3, '-') AND found.key IS NOT NULL RETURNING 1`,
+WHERE render_batches.id = ${uuidBytes("?3")} AND found.key IS NOT NULL RETURNING 1`,
       params: [...lookup.params, batchId],
       idempotent: true,
     });
@@ -139,7 +140,7 @@ WHERE render_batches.id = unhex(?3, '-') AND found.key IS NOT NULL RETURNING 1`,
   /** The kept built Storybook that rendered a batch, if there is one. */
   async storybookOfBatch(batchId: string): Promise<string | null> {
     const [row] = await this.#sql.run({
-      sql: "SELECT lower(hex(s.hash)) AS hash FROM render_batches r JOIN built_storybooks s ON s.key = r.storybook_key WHERE r.id = unhex(?1, '-')",
+      sql: `SELECT lower(hex(s.hash)) AS hash FROM render_batches r JOIN built_storybooks s ON s.key = r.storybook_key WHERE r.id = ${uuidBytes("?1")}`,
       params: [batchId],
       idempotent: true,
     });

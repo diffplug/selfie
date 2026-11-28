@@ -4,7 +4,7 @@ import {
   imageInsertStatement,
   initStoreSchema,
   STORE_SCHEMA_VERSION,
-  StoreSchemaError,
+  BuiltStorybooks,
   decisionsThatCount,
   newestRenders,
   RenderBatches,
@@ -26,6 +26,7 @@ import { pngOf } from "./support/png-builder.ts";
 import { hashOf } from "./support/sql-params.ts";
 import { createTempStore } from "./support/temp-store.ts";
 import { sharpCodec } from "../src/adapters/sharp-codec.ts";
+import { STORE_TABLES } from "../src/core/store.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
@@ -581,14 +582,17 @@ describe("RenderBatches", () => {
           { sql: "CREATE TABLE commits (key INTEGER PRIMARY KEY, sha TEXT NOT NULL UNIQUE)" },
           { sql: "INSERT INTO commits(sha) VALUES (?1)", params: [SHA_A] },
         ]);
-        const refused = await initStoreSchema(elsewhere.sql).catch((error: unknown) => error);
-        expect(refused).toBeInstanceOf(StoreSchemaError);
-        expect(refused).toMatchObject({ found: null, newer: false });
+        await expect(initStoreSchema(elsewhere.sql)).rejects.toMatchObject({ name: "StoreSchemaError", found: null, newer: false });
         expect(await elsewhere.sql.run({ sql: "SELECT sha FROM commits" })).toEqual([{ sha: SHA_A }]);
         expect(await elsewhere.sql.run({ sql: "SELECT version FROM schema_version" })).toEqual([]);
       } finally {
         await elsewhere.destroy();
       }
+    });
+
+    it("lists every table it creates, so a store from before versions can't pass for a new one", async () => {
+      const tables = await sql.run({ sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('schema_version') ORDER BY name" });
+      expect(tables.map(({ name }) => name)).toEqual([...STORE_TABLES].sort());
     });
 
     it("refuses a store from a newer Selfie", async () => {
@@ -715,7 +719,7 @@ describe("RenderBatches", () => {
       await expect(sql.run({ sql: "INSERT INTO renders(batch_key, story_key, image_key) VALUES (CAST(?1 AS INTEGER), (SELECT key FROM stories WHERE id = 'never-rendered'), 424242)", params: [key] })).rejects.toThrow(/FOREIGN KEY/);
     });
 
-    it("never scans a table, for anything a review or a sync sends", async () => {
+    it("never scans a table, for anything a review, a sync, or keeping images and built Storybooks sends", async () => {
       const { adapter: counted, sent } = counting(adapter);
       const model = new RenderBatches({ sql: new Sql(counted) });
       const items = [rendered("a", 1), rendered("b", 2)];
@@ -738,6 +742,15 @@ describe("RenderBatches", () => {
       await model.receiveBatch(clean);
       await model.recordCommits([{ sha: SHA_B, parents: [SHA_A] }]);
       expect(await model.batchesReaching(SHA_A, ENV, 50)).toMatchObject([{ id: head.id }]);
+      const builds = new BuiltStorybooks({ sql: new Sql(counted), blob: temp.blob });
+      const build = hashOf(900);
+      await builds.putStorybook(build, [{ path: "index.html", fileHash: await builds.putFile(new TextEncoder().encode("<p>")) }]);
+      await builds.recordBatchStorybook(head.id, build);
+      expect(await builds.storybookOfBatch(head.id)).toBe(build);
+      const store = new Store({ codec: sharpCodec, sql: new Sql(counted), blob: temp.blob });
+      const { hash } = await store.putImage(pngOf({ width: 1, height: 1, pixels: new Uint8Array([9, 9, 9]) }));
+      await store.lookupKey(hash);
+      await store.missingImages([hash, hashOf(901)]);
 
       const db = new DatabaseSync(temp.path);
       try {
@@ -746,14 +759,14 @@ describe("RenderBatches", () => {
           seen.add(text);
           // A new name may fix a foreign key that's pending, so its plan lists every table that refers to it. SQLite skips
           // those while none is pending, and none ever is, since every statement here writes a parent first.
-          if (/^INSERT INTO (environments|stories|commits|actors)\b/.test(text)) return [];
+          if (/^INSERT INTO (environments|stories|commits|actors|images|built_storybooks)\b/.test(text)) return [];
           const plan = db.prepare(`EXPLAIN QUERY PLAN ${text}`).all(...params);
           return plan
             .map(({ detail }) => String(detail))
-            // Reading a statement's own VALUES or JSON list, a one-row aggregate, or the commits a walk has reached, is no table scan.
+            // Reading a statement's own VALUES or JSON list, a one-row aggregate or subquery, or the commits a walk has reached, is no table scan.
             // The primary key by environment alone is every decision there, which the plan doesn't call a scan.
             // So is a walk reading its own rows, each found by a key. An automatic index is built by reading the whole table.
-            .filter((detail) => (/\bSCAN\b/.test(detail) && !/\bSCAN (v|c|j|json_each|reach|descendants|\d+ CONSTANT ROWS?|CONSTANT ROW)\b/.test(detail)) || /USING PRIMARY KEY \(environment_key=\?\)/.test(detail) || /\bAUTOMATIC\b/.test(detail))
+            .filter((detail) => (/\bSCAN\b/.test(detail) && !/\bSCAN (v|c|j|json_each|reach|descendants|\(subquery-\d+\)|\d+ CONSTANT ROWS?|CONSTANT ROW)(\s|$)/.test(detail)) || /USING PRIMARY KEY \(environment_key=\?\)/.test(detail) || /\bAUTOMATIC\b/.test(detail))
             .map((detail) => `${detail} in ${text}`);
         });
         expect(seen.size).toBeGreaterThan(10);

@@ -88,7 +88,7 @@
 
 **Composite primary keys.** A render page walks the stories of one batch, and a history lookup walks the decisions of one environment and commit. `WITHOUT ROWID` stores the rows in those primary-key trees, so a range scan can retrieve the row contents directly. The reverse index on `commit_parents` serves a different walk, from a commit to the descendants whose statuses may need updating.
 
-**Batch IDs as bytes.** A decision's batch was measured at 15.32 MB as text and 11.20 MB as bytes ([Size of the batch ID](#decisions)). A batch's own ID is in `render_batches` and again in its unique index, so it's held the same way, and one ID has one form wherever the store keeps it.
+**Batch IDs as bytes.** A decision's batch is smaller as bytes ([Size of the batch ID](#decisions)). A batch's own ID is in `render_batches` and again in its unique index, so it's held the same way, and one ID has one form wherever the store keeps it.
 
 **A schema version, from the start.** Without one, a store set up by an older Selfie was found only by a statement failing on a column it lacked, which says nothing of what to do, and finds nothing if the change was to a column's type. D1 refuses `PRAGMA user_version`, so the version is a one-row table. A store that already had tables when versions came in can't be told apart from a damaged one, so it counts as older, which every store then was. The check is a request before setup's, since a request that fails partway would have set up some tables first.
 

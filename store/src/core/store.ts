@@ -34,7 +34,8 @@ export function imageInsertStatement(hash: string): SqlStatement {
 export const STORE_SCHEMA_VERSION = 1;
 
 const CREATE_STORE_TABLES = [CREATE_IMAGES_TABLE, ...CREATE_BATCH_TABLES, ...CREATE_BUILT_STORYBOOK_TABLES];
-const STORE_TABLES = CREATE_STORE_TABLES.flatMap((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? []);
+/** Every table `initStoreSchema` creates, by name. */
+export const STORE_TABLES = CREATE_STORE_TABLES.flatMap((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? []);
 
 // One row. D1 refuses `PRAGMA user_version`, so the version is a table's.
 const CREATE_VERSION_TABLE = "CREATE TABLE IF NOT EXISTS schema_version (only INTEGER PRIMARY KEY CHECK (only = 1), version INTEGER NOT NULL) STRICT";
@@ -49,18 +50,13 @@ export class StoreSchemaError extends Error {
 
   /** The store's version, or null if it predates versions. */
   readonly found: number | null;
+  /** Whether a newer Selfie set it up, rather than an older one. */
+  readonly newer: boolean;
 
   constructor(found: number | null) {
-    super(
-      found === null || found < STORE_SCHEMA_VERSION
-        ? `This store is from an older Selfie, at schema version ${found ?? "0"}, not ${STORE_SCHEMA_VERSION}.`
-        : `This store is from a newer Selfie, at schema version ${found}, not ${STORE_SCHEMA_VERSION}.`,
-    );
+    super(`The store is at schema version ${found ?? "none"}, not ${STORE_SCHEMA_VERSION}.`);
     this.found = found;
-  }
-
-  get newer(): boolean {
-    return this.found !== null && this.found > STORE_SCHEMA_VERSION;
+    this.newer = found !== null && found > STORE_SCHEMA_VERSION;
   }
 }
 
