@@ -47,6 +47,15 @@ describe("comparing with what history has approved", () => {
     expect(states([render("s", A)], [approved("s", A, 1, THIS), rejected("s", A, 1, THIS)])[0]![3]).toBe("rejected");
   });
 
+  it("reads the same whichever order it's given decisions tied in time and verdict", () => {
+    const LATER = "33333333-3333-4333-8333-333333333333";
+    const tied = [approved("s", A, 1, OTHER), approved("s", B, 1, LATER)];
+    expect(states([render("s", B)], tied)).toEqual([["s", "unchanged", B, "approved"]]);
+    expect(states([render("s", B)], [...tied].reverse())).toEqual([["s", "unchanged", B, "approved"]]);
+    const atTwoCommits = [{ ...approved("s", A, 1), gitSha: "a".repeat(40) }, { ...approved("s", B, 1), gitSha: "b".repeat(40) }];
+    expect(states([render("s", B)], atTwoCommits)).toEqual(states([render("s", B)], [...atTwoCommits].reverse()));
+  });
+
   it("says a story with a reference is removed, until that's approved", () => {
     expect(states([], [approved("s", A, 1)])).toEqual([["s", "removed", A, null]]);
     expect(states([], [approved("s", A, 1), approved("s", null, 2, THIS)])).toEqual([["s", "removed", A, "approved"]]);

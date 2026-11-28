@@ -79,7 +79,8 @@ A decision is an approval or a rejection, by an actor, at the time it is recorde
 
 - **Must record a decision against a render's name, an image hash or a removal, and the commit and batch it was made on.** A removal is a decision with no image, stored as an image key of 0, which [no image is ever given](store.md#image-keys). **Must store its originating batch UUID as 16 raw bytes and exchange it as a lowercase, hyphenated UUID** (rationale).
 - **Must keep one decision per name, hash, and commit, the one most recently recorded.** There is no history of replaced decisions.
-- **Must merge decisions for the same name, image hash or removal, and commit by decision time, with rejection winning an equal-time tie.** When the incoming time and verdict both match, the stored decision keeps its actor and batch. Replaying a decision changes nothing (rationale).
+- **Must merge decisions for the same name, image hash or removal, and commit by decision time, with rejection winning an equal-time tie, and then the greater batch ID.** When the incoming time, verdict, and batch all match, the stored decision keeps its actor. Replaying a decision changes nothing (rationale).
+- **Must order every decision a comparison reads by that same rule, then by the greater commit SHA and image hash**, a total order, so two stores holding the same decisions read them alike, whatever order they were given them in (rationale).
 - **Must refuse every decision in a request if any names an image this store doesn't hold**, with `unknown-image`, as a render already must, so a decision can hold the image's key (rationale). Sync sends a batch's images before its decisions (`docs/specs/sync.md` → Pushing and pulling).
 
 ## Approvals

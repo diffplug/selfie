@@ -113,14 +113,14 @@ const NAMED_BATCH_KEY = `(SELECT b.key FROM render_batches b
     AND b.environment_key = (SELECT environment_key FROM render_batches WHERE id = unhex(?1, '-')))`;
 
 // A story and image can have a decision per commit. What reads one without history in hand wants the
-// newest, latest first, and at the same moment a rejection, then by commit so that one row wins.
+// newest, as `newestFirst` orders them. A batch is at one commit, so the commit's key only settles rows no store tells apart.
 // The index is named since SQLite, without statistics, picks the primary key, and so reads every decision
 // in the environment for every render: `docs/specs/renders.rationale.md` -> Finding a decision by its image.
 const DECISION_ON_RENDER = `LEFT JOIN decisions d INDEXED BY decisions_by_image ON d.environment_key = r.environment_key AND d.story_key = rs.story_key
   AND d.image_key = rs.image_key
   AND NOT EXISTS (SELECT 1 FROM decisions n INDEXED BY decisions_by_image
     WHERE n.environment_key = d.environment_key AND n.story_key = d.story_key AND n.image_key = d.image_key
-      AND (n.decided_at, n.rejected, n.commit_key) > (d.decided_at, d.rejected, d.commit_key))
+      AND (n.decided_at, n.rejected, n.batch_uuid, n.commit_key) > (d.decided_at, d.rejected, d.batch_uuid, d.commit_key))
 LEFT JOIN actors a ON a.key = d.actor_key`;
 
 const DECISION_WORD = "CASE d.rejected WHEN 1 THEN 'rejected' WHEN 0 THEN 'approved' END";
@@ -314,8 +314,9 @@ LEFT JOIN images candidate ON candidate.key = v.image_prefix
 WHERE true
 ON CONFLICT(environment_key, commit_key, story_key, image_key) DO UPDATE SET
   rejected = excluded.rejected, decided_at = excluded.decided_at, actor_key = excluded.actor_key, batch_uuid = excluded.batch_uuid`;
+// The batch is last, so that two stores told the same two decisions in either order keep the same one.
 const MERGE_DECISION = `${UPSERT_DECISION}
-WHERE (excluded.decided_at, excluded.rejected) > (decisions.decided_at, decisions.rejected)`;
+WHERE (excluded.decided_at, excluded.rejected, excluded.batch_uuid) > (decisions.decided_at, decisions.rejected, decisions.batch_uuid)`;
 
 const NAME_COLUMNS = { environments: "id", stories: "id", commits: "sha_bytes", actors: "name" } as const;
 
@@ -1022,8 +1023,12 @@ const toPlacedDecision = (row: SqlRow): PlacedDecision => ({
   gitSha: row.git_sha as string,
 });
 
-// The same order as `DECISION_ON_RENDER` and the merge rule: latest first, then `rejected` before `approved`.
-const newestFirst = (a: PlacedDecision, b: PlacedDecision) => b.at - a.at || b.decision.localeCompare(a.decision);
+// The same order as `DECISION_ON_RENDER` and the merge rule: latest first, then `rejected` before `approved`, then
+// by batch, then by commit and image, all descending. A total order, so every store reads the same decisions alike,
+// whatever order it was given them in. A UUID's text sorts as its bytes do.
+const descending = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+const newestFirst = (a: PlacedDecision, b: PlacedDecision) =>
+  b.at - a.at || b.decision.localeCompare(a.decision) || descending(a.batchId, b.batchId) || descending(a.gitSha, b.gitSha) || descending(a.imageHash ?? "", b.imageHash ?? "");
 
 /**
  * What another store needs of these decisions to compare the same way: each story's, newest first, back

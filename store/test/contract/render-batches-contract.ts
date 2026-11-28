@@ -529,6 +529,16 @@ export function describeBatchContract(
         }
       });
 
+      it("keeps the same batch for two approvals at the same moment, in either order", async () => {
+        const later = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+        const [first, second] = [on("approved", "ned", 1_000), { ...on("approved", "ned", 1_000), batchId: later }];
+        for (const [environment, order] of [["same-forward", [first, second]], ["same-backward", [second, first]]] as const) {
+          const batch = await finished(environment);
+          for (const decision of order) await batches.mergeDecisions(environment, [decision]);
+          expect((await decisionsOn(batch.id))?.batchId).toBe(later);
+        }
+      });
+
       it("reads a rejection first at the same moment, across commits", async () => {
         const batch = await finished("tie-across-commits");
         await batches.mergeDecisions("tie-across-commits", [{ ...on("approved", "ned", 1_000), gitSha: SHA_0 }, { ...on("rejected", "bob", 1_000), gitSha: SHA_1 }]);
