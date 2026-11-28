@@ -31,3 +31,7 @@
 **Later commits too.** What a commit is compared with is the newest approval its history reaches, worked out when it's read, so an approval on one pull request already changes how every pull request stacked on it reads, and a merge that has it. Only the status on GitHub stayed behind, yellow until that commit's next push. Saying it again for each later commit that has a batch is what closes that.
 
 **Why 50, and newest first.** What a Worker does after its response gets about 30 seconds, and one invocation has a limit on how many queries and requests it makes, which is lower on the Workers Free plan. Each status here is two queries and a request to GitHub, and GitHub also limits how fast an app may post. Neither limit was measured here. Fifty covers a deep stack with room left, and newest first says it for the work in progress before an old commit that nobody's looking at. A walk past 1,000 commits from the decided one is far from any stack.
+
+## Releases
+
+**Tagged, as Dormouse's Hosted is.** A release is run by hand, rarely more than once a day, so the day names it, and a second one that day gets a revision. The tag says which commit was live after which run, for a rollback or a bug report, and since it's made only after the live origins answered, a tag is a release that worked. A separate App makes it because `GITHUB_TOKEN` can't be let past a ruleset, and an App can be let past for `app/` tags alone.

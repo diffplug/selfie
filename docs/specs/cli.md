@@ -289,12 +289,13 @@ Story IDs come from a project's built Storybook, and a manifest's paths from a d
 
 ## Package
 
-Source of truth: `cli/scripts/npm-package.ts`, `cli/scripts/check-npm-package.sh`, `.github/workflows/npm-release.yml`.
+Source of truth: `cli/scripts/npm-package.ts`, `cli/scripts/check-npm-package.sh`, `.github/workflows/npm-release.yml`, `cli/scripts/release-version.ts`, `CHANGELOG.md`.
 
 - **Must publish as `@diffplug/selfie`, with one command, `selfie`**, holding the CLI and the parts of `store/`, `render/`, and `ui/` it runs, and none of the Worker's.
 - **Must publish each source file as the JavaScript that stripping its types leaves, at the same path with `.js` for `.ts`**, an import of a workspace package becoming a relative path, so every path a file finds from its own location holds (rationale).
 - **Must run published on Node 24 or later**, though the repository needs 26 (rationale).
-- **Must install the packed package in an empty directory, and render a story with it on Node 24, on every push and before publishing**, with `cli/scripts/check-npm-package.sh`, and publish only through `npm-release.yml`, by npm's trusted publishing, so no npm token is kept anywhere (`OPERATIONS.md` → Releasing).
+- **Must install the packed package in an empty directory, and render a story with it on Node 24, on every push and before publishing**, with `cli/scripts/check-npm-package.sh`.
+- **Must publish only through `npm-release.yml`, on a pushed `vX.Y.Z` tag of a commit on `main`, where X.Y.Z is `CHANGELOG.md`'s newest release**, every heading of which is `## [Unreleased]` or `## [X.Y.Z] - YYYY-MM-DD`,, by npm's trusted publishing, so no npm token is kept anywhere. Only an admin can push such a tag, by the `Tag operations` ruleset (`OPERATIONS.md` → Releasing).
 
 ## Future
 
