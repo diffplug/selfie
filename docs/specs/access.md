@@ -21,7 +21,7 @@ There's no login on this server, since anyone who can reach loopback on the mach
 
 ## Who can do what
 
-Source of truth: `ui/src/worker/auth.ts`, `ui/src/worker/login.ts`, `accessOf` in `ui/src/worker/app.ts`, `ui/src/worker/github.ts`, `preflight` in `ui/scripts/production.mjs`; tests in `ui/test/workerd/cloud.workerd.test.ts`. `docs/specs/cloud.md` says what the Worker hosts.
+Source of truth: `ui/src/worker/auth.ts`, `ui/src/worker/login.ts`, `ui/src/worker/sign-in-page.ts`, `accessOf` in `ui/src/worker/app.ts`, `ui/src/worker/github.ts`, `preflight` in `ui/scripts/production.mjs`; tests in `ui/test/workerd/cloud.workerd.test.ts`. `docs/specs/cloud.md` says what the Worker hosts.
 
 Every project here is public, and one person writes (rationale).
 
