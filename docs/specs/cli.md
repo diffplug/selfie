@@ -295,7 +295,7 @@ Source of truth: `cli/scripts/npm-package.ts`, `cli/scripts/check-npm-package.sh
 - **Must publish each source file as the JavaScript that stripping its types leaves, at the same path with `.js` for `.ts`**, an import of a workspace package becoming a relative path, so every path a file finds from its own location holds (rationale).
 - **Must run published on Node 24 or later**, though the repository needs 26 (rationale).
 - **Must install the packed package in an empty directory, and render a story with it on Node 24, on every push and before publishing**, with `cli/scripts/check-npm-package.sh`.
-- **Must publish only through `npm-release.yml`, on a pushed `vX.Y.Z` tag of a commit on `main`, where X.Y.Z is `CHANGELOG.md`'s newest release**, every heading of which is `## [Unreleased]` or `## [X.Y.Z] - YYYY-MM-DD`,, by npm's trusted publishing, so no npm token is kept anywhere. Only an admin can push such a tag, by the `Tag operations` ruleset (`OPERATIONS.md` → Releasing).
+- **Must publish only through `npm-release.yml`, on a pushed `vX.Y.Z` tag of a commit on `main`, where X.Y.Z is `CHANGELOG.md`'s newest release**, every heading of which is `## [Unreleased]` or `## [X.Y.Z] - YYYY-MM-DD`, by npm's trusted publishing, so no npm token is kept anywhere. **Must only stage it there, for a maintainer to approve with 2FA**, which is all the trusted publisher allows (rationale). Only an admin can push such a tag, by the `Tag operations` ruleset (`OPERATIONS.md` → Releasing).
 
 ## Future
 

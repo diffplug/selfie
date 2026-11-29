@@ -25,7 +25,7 @@ The app keeps its data in three places:
   git fetch origin && git tag -a vX.Y.Z -m "@diffplug/selfie X.Y.Z" origin/main && git push origin vX.Y.Z
   ```
 
-  What it checks before it publishes is `docs/specs/cli.md` → Package. A failed run publishes nothing: fix it, delete the tag (`git push origin :vX.Y.Z`, as an admin), and tag again. To build the package on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
+  What it checks before it stages the package is `docs/specs/cli.md` → Package. It only stages it, so to publish, approve it with your 2FA: on the package's page on npmjs.com, or with `npm stage list @diffplug/selfie` and `npm stage approve <stage-id>`. A failed run publishes nothing: fix it, delete the tag (`git push origin :vX.Y.Z`, as an admin), and tag again. To build the package on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
 - **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, and that no bucket has a public URL, applies sign-in's migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. When they pass, it tags the commit it deployed (`docs/specs/cloud.md` → Releases). If only the tag job failed, rerun it alone, and it makes the same tag. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
 
 From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets.
@@ -59,7 +59,7 @@ The table reset preserves local notes and `render_keys`. Their old batch IDs may
 Done once:
 
 1. On npmjs.com, the `diffplug` organization holds the package. npm only lets a package that exists trust a workflow, so publish the first version by hand: build it as above, then `npm login` and `npm publish --access public` in that directory.
-2. In the package's settings on npmjs.com, add a trusted publisher: GitHub Actions, `diffplug/selfie`, workflow `npm-release.yml`, environment `npm-production`.
+2. In the package's settings on npmjs.com, add a trusted publisher: GitHub Actions, `diffplug/selfie`, workflow `npm-release.yml`, environment `npm-production`, with neither **Allow npm publish** nor **Allow npm dist-tag**, so it can only stage.
 3. Create the GitHub environment `npm-production`, limited to tags matching `v*`.
 
 ### Setting up release tags

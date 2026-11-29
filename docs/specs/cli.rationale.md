@@ -202,3 +202,6 @@ So the skill says to look at pictures and group first, since working down the li
 **JavaScript, at the same paths.** Node strips no types from a file under `node_modules`, so the TypeScript the repository runs can't be what's published. Every source file is erasable syntax only, so Node's own `stripTypeScriptTypes` makes each one JavaScript, and nothing needs a bundler. Keeping each at its path keeps what it finds from its own location: the skills beside `cli/src`, the review UI's built client at `ui/dist`, and the render worker the container mounts from beside `render/src`. A published renderer's render identity is its own (`docs/specs/render.rationale.md` → Render identity).
 
 **Node 24.** The repository needs Node 26 to run TypeScript as it is. Published as JavaScript, a full `selfie review` of this repository's Storybook ran on Node 24.22.3, which is what Dormouse pins, so a project needn't change its Node to use Selfie.
+
+
+**Staged, then approved.** A tag starts a release, but publishing still needs a maintainer's 2FA, on npmjs.com. So a workflow or a tag gone wrong can't put a version in front of every project that installs Selfie, and the approval is a last look at what's about to go out.

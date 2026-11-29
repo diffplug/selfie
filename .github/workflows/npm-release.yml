@@ -1,4 +1,5 @@
-# @diffplug/selfie on npm: builds the package, tests it as installed, and publishes it, when a vX.Y.Z tag is pushed.
+# @diffplug/selfie on npm: builds the package, tests it as installed, and stages it for a maintainer to approve,
+# when a vX.Y.Z tag is pushed.
 # Only an admin can push one, by the `Tag operations` ruleset. OPERATIONS.md says what it needs set up first.
 name: npm release
 on:
@@ -50,5 +51,6 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: cli/scripts/check-npm-package.sh "$RUNNER_TEMP/package"
-      - run: npm publish --access public
+      # Staged, not published: the trusted publisher may only stage, and a maintainer approves it with 2FA.
+      - run: npm stage publish . --access public
         working-directory: ${{ runner.temp }}/package
