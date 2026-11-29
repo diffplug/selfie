@@ -127,7 +127,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 - **Button Yellow** (`yellow`): the yellow of every primary button, the full-width "early" band, the highlighter stroke under the key number, link colour on ink bands, inline code on ink, and text selection.
 
 ### Secondary
-- **Camera Chrome Yellow** (`cam-yellow`): the phone's own UI only: the focus brackets around the head plate, the active "SELFIE" mode and its underline, and the bracket mark in the icon. It stays distinct from Button Yellow so the phone reads as a device, not as page chrome.
+- **Camera Chrome Yellow** (`cam-yellow`): the phone's own UI only: the focus brackets around the head plate, the active "SELFIE" mode and its underline, and the robot's optical eyes in the UI mark. It stays distinct from Button Yellow so the phone reads as a device, not as page chrome.
 
 ### Tertiary
 - **Annotation Hot Pink** (`hot-pink`): the handwritten "this changed" note, the drawn arrow, the marker circle baked into today's plate, and the shutter's focus ring inside the phone. It is a pen, not a brand colour.
@@ -189,7 +189,7 @@ Flat by default. Depth comes from 3px ink outlines and colour bands, not from am
 
 ## Shapes
 
-Softly rounded rectangles with a heavy ink line. Buttons round at 12px; frames (video thumbnails, the terminal) at 14px; the shutter, play discs and the last-photo chip are full circles. The phone is a deep-radius slab with a thinner ink rim, drawn in CSS. The print is a slightly rounded white card tilted 8 degrees. The hero band closes on a 3px ink rule. The icon is the same family: an ink rounded square with yellow focus brackets around a blue head plate.
+Softly rounded rectangles with a heavy ink line. Buttons round at 12px; frames (video thumbnails, the terminal) at 14px; the shutter, play discs and the last-photo chip are full circles. The phone is a deep-radius slab with a thinner ink rim, drawn in CSS. The print is a slightly rounded white card tilted 8 degrees. The hero band closes on a 3px ink rule. The brand marks share one tilted portrait phone silhouette (-8°): a monochrome favicon (`branding/favicon.svg` / `site/public/icon.svg`) with a front camera dot and dark bottom shutter bar with a single knocked-out shutter button, and an elaborated UI mark (`branding/logo-icon.svg` / `site/public/logo.svg`) framing the warm-ceramic robot with its blue head plate against the sky ground.
 
 ## Components
 
@@ -206,7 +206,7 @@ Chunky and tactile, like a sticker with a shadow you can push.
 - **Terminal:** Screen Black block on the ink band, 1px hairline at 14% white, 14px corners, monospace at 1.125rem/1.55, comments in Slate Note.
 
 ### Navigation
-There is no nav bar. The ink notice strip at the top carries one sentence and one Button Yellow link with an inline stroke arrow; it wraps and centres on narrow screens. The home page has no logo or wordmark; the 404 carries the icon-and-word lockup ("selfie", Jost 700, 1.875rem).
+There is no nav bar. The ink notice strip at the top carries one sentence and one Button Yellow link with an inline stroke arrow; it wraps and centres on narrow screens. The home page has no logo or wordmark; the 404 and welcome pages carry the icon-and-word lockup (`logo.svg` + "selfie", Jost 700, 1.875rem).
 
 ### Camera Interface (signature)
 The phone screen is built in code over the photo plate: a Screen Black screen, a white readout line with a stroke icon, Camera Chrome Yellow focus brackets around the subject, a white shutter ring that is a real link ("Join the list"), a round last-photo chip showing yesterday's plate, and a VIDEO / SELFIE / PHOTO mode row with the active mode in Camera Chrome Yellow and underlined. Pressing the shutter fires a 0.32s white flash; on fine pointers the robot's thumb tracks the cursor and presses it.

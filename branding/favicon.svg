@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Selfie</title>
+  <style>
+    .ink { fill: #1f2328; }
+    .frame { fill: none; stroke: #1f2328; stroke-width: 4.2; }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #f0f6fc; }
+      .frame { stroke: #f0f6fc; }
+    }
+  </style>
+  <defs>
+    <clipPath id="phone-clip">
+      <rect x="16.5" y="3.5" width="31" height="57" rx="6.5"/>
+    </clipPath>
+  </defs>
+  <g transform="rotate(-8 32 32)">
+    <path class="ink" fill-rule="evenodd" clip-path="url(#phone-clip)" d="M16.5 46.6 H47.5 V60.8 H16.5 Z M35.4 53.4 A3.4 3.4 0 1 0 28.6 53.4 A3.4 3.4 0 1 0 35.4 53.4 Z"/>
+    <rect x="16.5" y="3.5" width="31" height="57" rx="6.5" class="frame"/>
+    <circle cx="32" cy="10" r="2.1" class="ink"/>
+  </g>
+</svg>
