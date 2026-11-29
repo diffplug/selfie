@@ -69,6 +69,15 @@ Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish`
 - **Must render on every pushed branch, through `.github/actions/selfie` on an arm64 runner, with all of a commit's history**, so what's pinned matches (`docs/specs/render.md`) and what it reaches is known. A failed story is a result the status says, and only a push that fails fails the job.
 - **Never make a commit's status required from here.** Whether `selfie` blocks a merge is the repository owner's choice, in branch protection.
 
+## Releases
+
+Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.mjs`, `ui/scripts/production-tag.ts`; tests in `ui/test/production-tag.test.ts`.
+
+- **Must deploy only from `app-production.yml`, run by hand on `main`**, after its preflight (`OPERATIONS.md` → Releasing).
+- **Must tag what it deployed only after the live origins pass `smoke`, with an annotated tag `app/YYYY-MM-DD`, the day in Los Angeles, then `app/YYYY-MM-DD--r2`, `--r3`, and so on, for that day's later releases**, its message naming the run and attempt, so what was live when is in the repository (rationale).
+- **Must give a rerun of only the tag job the tag its first attempt made, and never move or delete a release tag.** A name taken meanwhile fails the job.
+- **Must create an `app/` tag only with the `selfie-tagger` App's token, minted for this repository's contents alone, in the `app-release-tag` environment, which no other job enters** (`OPERATIONS.md` → Setting up release tags).
+
 ## Future
 
 - A status saying a commit is still rendering, between a push and its batch. Until then a commit has no `selfie` status for those minutes.

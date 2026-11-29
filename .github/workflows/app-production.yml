@@ -1,4 +1,4 @@
-# app.selfie.dev: tests every push to main, and deploys only when run by hand.
+# app.selfie.dev: tests every push to main, and deploys only when run by hand, then tags what it deployed.
 # OPERATIONS.md says what it needs set up first.
 name: App production release
 on:
@@ -36,6 +36,9 @@ jobs:
     environment:
       name: app-production
       url: https://app.selfie.dev
+    outputs:
+      verified-at: ${{ steps.live.outputs.verified-at }}
+      deployment-id: ${{ steps.live.outputs.deployment-id }}
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       HYPERDRIVE_ID: ${{ vars.HYPERDRIVE_ID }}
@@ -66,5 +69,41 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - name: Check the live origins
+        id: live
         working-directory: ui
-        run: node scripts/production.mjs smoke
+        run: |
+          node scripts/production.mjs smoke
+          echo "verified-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "deployment-id=$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+  # Tags what the live origins answered for, as app/<day>: docs/specs/cloud.md -> Releases.
+  tag:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: app-release-tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      # GITHUB_TOKEN can't pass the tag rulesets, and this App's token is this repository's contents alone, revoked
+      # when the job ends: OPERATIONS.md -> Setting up release tags.
+      - name: Mint the tagger App's token
+        id: tagger
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.TAGGER_CLIENT_ID }}
+          private-key: ${{ secrets.TAGGER_PRIVATE_KEY }}
+          owner: diffplug
+          repositories: selfie
+          permission-contents: write
+      - name: Tag the verified release
+        run: node ui/scripts/production-tag.ts
+        env:
+          GH_TOKEN: ${{ steps.tagger.outputs.token }}
+          BUILD_SHA: ${{ github.sha }}
+          DEPLOYMENT_VERIFIED_AT: ${{ needs.deploy.outputs.verified-at }}
+          DEPLOYMENT_ID: ${{ needs.deploy.outputs.deployment-id }}
