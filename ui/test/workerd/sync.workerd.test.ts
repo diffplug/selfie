@@ -90,7 +90,7 @@ describe("the sync routes, in a Worker", () => {
     const reusing = "66666666-6666-4666-8666-666666666666";
     expect(await sendJson("PUT", `/batches/${reusing}`, "writer", { ...batchFacts(SHA), reusedFromBatch: FIRST })).toEqual({ status: "recording" });
     expect((await batches.getBatch(reusing))?.reusedFromBatch).toBe(FIRST);
-    for (const malformed of ["not-a-batch", "abcd", FIRST.toUpperCase(), 7]) {
+    for (const malformed of ["not-a-batch", "abcd", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", 7]) {
       const response = await send("PUT", `/batches/77777777-7777-4777-8777-777777777777`, "writer", { ...batchFacts(SHA), reusedFromBatch: malformed });
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ error: { code: "bad-request" } });
