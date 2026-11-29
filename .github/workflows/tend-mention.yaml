@@ -128,6 +128,12 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.TEND_BOT_TOKEN }}
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+
       - uses: max-sixty/tend/claude@0.3.28
         with:
           github_token: ${{ secrets.TEND_BOT_TOKEN }}
