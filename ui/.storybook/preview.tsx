@@ -8,12 +8,14 @@ const preview: Preview = {
     // In the order someone moves through the app.
     options: {
       storySort: {
-        order: ["Pages", ["Every story", "Batch", "Story", ["Comparing", "Notes", "Hunks", "Live", "States"], "Status"], "Parts", ["Story tree", "Top bar", "Feedback bar"]],
+        order: ["Pages", ["Sign in", "Every story", "Batch", "Story", ["Comparing", "Notes", "Hunks", "Live", "States"], "Status"], "Parts", ["Story tree", "Top bar", "Feedback bar"], "Site"],
       },
     },
   },
   decorators: [
     (Story, { parameters }) => {
+      // A page that's its own document, which brings its own look.
+      if (parameters["bare"] === true) return <Story />;
       const dark = parameters["colorMode"] === "night";
       // What `ui/index.html` says on these elements, since Primer's themes and link rules read them.
       const root = document.documentElement.dataset;

@@ -23,7 +23,7 @@ Source of truth: `ui/`.
 | `ui/src/server/local.ts`, exported as `selfie-ui/local` | Node's serving, the allowed hosts, and hosting a Storybook's directory |
 | `ui/src/client/` | The React client, on Primer, built by Vite into `ui/dist/` |
 | `cli/src/ui.ts` | `localReviewSource`: a `ReviewSource` over a repository, through the CLI's library |
-| `ui/.storybook/`, `ui/src/client/*.stories.tsx`, `ui/src/client/stories/` | Every screen as a story, which Selfie reviews itself by ([Stories](#stories)) |
+| `ui/.storybook/`, `ui/src/client/*.stories.tsx`, `ui/src/client/stories/` | Every screen as a story, and the sign-in page and `selfie.dev`'s, which Selfie reviews itself by ([Stories](#stories)) |
 | `ui/storybook-fixtures/` | Images generated before each build of the Storybook, at the paths the server answers. Not in Git |
 
 - **Must keep `ui/src/server/app.ts` free of anything specific to a platform**: no Node, no file, no Git. It knows Hono, `selfie-store`'s core, and `ReviewSource`. `cli/test/ui-*.test.ts` checks what it loads.
@@ -244,7 +244,8 @@ Source of truth: `ui/src/client/*.stories.tsx`, `ui/src/client/stories/`.
 
 - **Must have a story for every screen and state this spec lists**, including empty and failed ones, dialogs, and keyboard flows, which are play functions.
 - **Must show a page in the layout the app does, with its tree and top bar**, so what's reviewed is what ships.
-- **Must list pages in the order someone moves through them, then the parts they're made of**, through `storySort` in `ui/.storybook/preview.tsx`.
+- **Must show a page that's its own document, the Worker's sign-in page and each of `site/public/`'s, whole and as it's served**: in a frame the viewport's width, laid out at the viewport's height and then grown to the page's, after its load, every image, and its fonts (`ui/src/client/stories/WholePage.tsx`). `.storybook/main.ts` serves what `site/public/`'s pages load at Storybook's root, as Cloudflare does, with its `index.html` as `home.html` (rationale).
+- **Must list pages in the order someone moves through them, then the parts they're made of, then `selfie.dev`**, through `storySort` in `ui/.storybook/preview.tsx`.
 - **Must show a screen through its props and fixtures, with no server.** Images come from `ui/storybook-fixtures/`, at the paths the server answers, so a screen doesn't know the difference.
 - **Must make fixture images real**, with their real hashes and pixel diffs, from `cli/scripts/generate-storybook-fixtures.ts`, which uses the CLI's own diff, so `selfie-ui` still doesn't depend on `selfie-cli`.
 - **Must set on `<html>` and `<body>` what `ui/index.html` sets**, since Primer's themes read it (rationale).

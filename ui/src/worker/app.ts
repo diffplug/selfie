@@ -1,7 +1,6 @@
 // The whole cloud service: the sync routes for whoever pushes, the review page and its routes for
 // whoever looks, and kept built Storybooks on an origin of their own. See docs/specs/cloud.md.
 import { Hono, type Context } from "hono";
-import { html } from "hono/html";
 import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, StoredDiffs, type Comparison, type RenderBatch } from "selfie-store";
 import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
@@ -14,6 +13,7 @@ import { commitStatusOf, type SinceBase } from "../shared/commit-status.ts";
 import { sameSecret, WRITER } from "./auth.ts";
 import type { GitHub } from "./github.ts";
 import { localPath, type Login } from "./login.ts";
+import { signInPage } from "./sign-in-page.ts";
 
 export interface CloudProject {
   /** The repository's numeric ID. */
@@ -44,21 +44,6 @@ export interface CloudConfig {
   readonly assets: { fetch(request: Request): Promise<Response> };
   readonly now?: () => number;
 }
-
-const signInPage = (next: string, failed: boolean, code: string | null) => html`<!doctype html>
-  <html lang="en">
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sign in to Selfie</title>
-    <body style="font:16px system-ui;max-width:420px;margin:15vh auto;padding:0 16px">
-      <h1 style="font-size:22px">Sign in to Selfie</h1>
-      ${failed ? html`<p role="alert" style="color:#b35900">GitHub didn't sign you in. Try again.${code === null ? "" : html`<br />Error code: ${code}`}</p>` : ""}
-      <form method="post">
-        <input type="hidden" name="next" value="${next}" />
-        <button style="font-size:16px;padding:8px 16px">Sign in with GitHub</button>
-      </form>
-    </body>
-  </html>`;
 
 /** How many later commits a decision says the status of again, besides its own. See docs/specs/cloud.md -> Commit status. */
 const MAX_STATUSES_REACHING = 50;

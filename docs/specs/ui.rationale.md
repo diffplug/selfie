@@ -90,6 +90,8 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 **What reviewing itself found, the first time.** 59 stories in about 8 s, and two renders matched on all 59. A change to the batch screen's list and headings flagged exactly the 18 batch screen stories and left the other 41 unchanged, and 5 of the 18 were `size-differs`, because a heading or row moving changed the page's height. The stories first showed dark mode broken, which was the preview missing what `ui/index.html` sets, and not the app: a stable image isn't a correct one, so look at them.
 
+**Whole pages in a frame.** A page with its own stylesheet and scripts can't be a component under the app's shell, and Storybook's own page is its root's `index.html`, so each is a document of its own in a frame. The renderer waits for a frame's images too, but only after the play function, which is too late: the frame's height is measured from the page, so the play function waits for its images, lazy ones included, and fonts first. The frame starts at the viewport's height because the site sizes things in `vh`: grown first, a `min-height: 100vh` page would lay out as tall as the frame. Root-absolute paths in `welcome.html` and `404.html` are why the site is at Storybook's root and not under a folder.
+
 ## Accessibility
 
 axe-core 4.10.3 was run on the no batches, no commits, batch, filtered batch, accept, side by side, stacked, and shortcuts screens in a real browser. It found one issue, a link in text told apart only by color. Primer's `inline` underlines one only under `data-a11y-link-underlines="true"`, so `ui/index.html` sets that on the body. Primer's own components passed.
