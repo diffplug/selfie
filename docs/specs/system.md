@@ -45,7 +45,7 @@ Source of truth: `diffImages` and `diffToPng` in `cli/src/diff.ts`, `StoredDiffs
 
 ### A pair's diff
 
-Nothing is diffed when a story renders. One differ, `diffToPng`, runs only in Node, each time a command needs a pair, and makes two things from the two images alone:
+Nothing is diffed when a story renders. One differ, `diffImages`, runs only in Node, each time a command needs a pair, and makes two things from the two images alone. `diffToPng` wraps it to encode the image as a PNG, for every command but `selfie flakes`:
 
 - A `PixelDiff`: both sizes, each hunk's boxes, kind, and counts, and the totals (`docs/specs/cli.md` → The document). It doesn't say which pixels changed.
 - A diff image: the current image faded, with each changed, moved, or spacing pixel painted in its kind's color (`docs/specs/cli.md` → Review). Only this says which pixels changed, which rows are spacing, and where something moved away from.
