@@ -59,6 +59,7 @@ A record is what the differ makes of a pair, without the mask: `{ differ: 1, dif
 - **Must change the tag whenever the same pair could give a different record**, from the differ, the keys, or the record's shape, so a reader never takes one that's stale.
 - **Must take a record that `readRecord` can't make sense of as not held**, and work it out from the images, since a server never checks what it keeps (rationale).
 - **Never keep the mask.** Whoever needs it runs the differ on the images it's showing.
+- **Must make a record from its two images alone**, never from a batch, a story, a decision, or a project's settings, and **must let any page work out any pair's record**, so a pair nobody diffed before costs only time. Reserved: [Any two checkpoints](#any-two-checkpoints) compares pairs no command ever made.
 
 Three commands and a page diff for a reader, each for a different one, and each keeps what it made somewhere else. Each is one row, read left to right. `selfie flakes` diffs too, apart from these, and is only in the table. A record goes where a dotted arrow says. Every page reads records, through `POST /api/derived/read`, and works out in its Web Worker whatever it can't read (`docs/specs/ui.md` → Screens, A pair's record).
 
@@ -150,7 +151,7 @@ flowchart LR
 
 ### Any two checkpoints
 
-Comparing any two batches, as `docs/plans/diffs.md` step 7 says: one route, batch A's rows against batch B's, which `RenderBatches.compareWithBatch` already answers, and a page that reads or works out their records as every page does.
+Comparing any two batches, as `docs/plans/diffs.md` step 7 says: one route, batch A's rows against batch B's, which `RenderBatches.compareWithBatch` already answers, and a page that reads or works out their records as every page does. Not scheduled. It's kept as a test of the design: a change that would make it need more than that route and page is one to rethink.
 
 ### Environment selection
 
