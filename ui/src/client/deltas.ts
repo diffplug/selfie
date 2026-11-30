@@ -147,17 +147,22 @@ export const deltaKeysOf = (row: RenderRow) => (isComparable(row) ? hunkKeys(row
 /** The diff image with what's settled drawn as what didn't change, which no stored diff can know. */
 const settledDiffImage = async ({ imageHash, goldenHash }: Comparable, { settled }: GoldenPatch, ahead: boolean): Promise<Blob> => (await highlightOf(imageHash, goldenHash, { settled, ahead })).highlight;
 
-const drawPatch = (row: Comparable, patch: GoldenPatch, ahead: boolean): Promise<PatchedImages> =>
-  withImages(row, async (current, golden) => {
-    const canvas = new OffscreenCanvas(patch.diff.golden.width, patch.diff.golden.height);
-    const context = canvas.getContext("2d")!;
-    context.imageSmoothingEnabled = false;
-    for (const { from, box, toX, toY } of patch.blits) {
-      context.drawImage(from === "golden" ? golden : current, box.x, box.y, box.width, box.height, toX, toY, box.width, box.height);
-    }
-    const [goldenBlob, diffBlob] = await Promise.all([canvas.convertToBlob({ type: "image/png" }), settledDiffImage(row, patch, ahead)]);
-    return { golden: URL.createObjectURL(goldenBlob), diff: URL.createObjectURL(diffBlob) };
-  });
+/** Asks for the diff image first, so it's posted as soon as the patch starts, and `hurry` can find it from then on. */
+async function drawPatch(row: Comparable, patch: GoldenPatch, ahead: boolean): Promise<PatchedImages> {
+  const [diffBlob, goldenBlob] = await Promise.all([
+    settledDiffImage(row, patch, ahead),
+    withImages(row, (current, golden) => {
+      const canvas = new OffscreenCanvas(patch.diff.golden.width, patch.diff.golden.height);
+      const context = canvas.getContext("2d")!;
+      context.imageSmoothingEnabled = false;
+      for (const { from, box, toX, toY } of patch.blits) {
+        context.drawImage(from === "golden" ? golden : current, box.x, box.y, box.width, box.height, toX, toY, box.width, box.height);
+      }
+      return canvas.convertToBlob({ type: "image/png" });
+    }),
+  ]);
+  return { golden: URL.createObjectURL(goldenBlob), diff: URL.createObjectURL(diffBlob) };
+}
 
 const patchId = (row: Comparable, hunks: readonly number[]) => `${pairOf(row)}:${hunks.join()}`;
 
