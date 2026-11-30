@@ -1,5 +1,5 @@
 // The changes that repeat across stories, to accept once instead of looking at each.
-import { Button, Details, Heading, ProgressBar, Stack, Text, useDetails } from "@primer/react";
+import { Banner, Button, Details, Heading, ProgressBar, Stack, Text, useDetails } from "@primer/react";
 import { ScrollableRegion } from "@primer/react/experimental";
 import { useState, type ReactNode } from "react";
 import type { RenderRow } from "../shared/api.ts";
@@ -191,7 +191,7 @@ function AcceptedDeltas({ deltas }: { deltas: DeltaState }) {
 export function DeltaOffers({ deltas, state, batchId }: { deltas: DeltaState; state: BatchState; batchId: string }) {
   const [pending, setPending] = useState<{ readonly delta: Delta; readonly rows: readonly RenderRow[] } | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const { progress, offers, taken } = deltas;
+  const { progress, missed, offers, taken } = deltas;
   // One's always open, so accepting one moves on to the next to look at.
   const open = offers.find(({ key }) => key === openKey) ?? offers[0];
 
@@ -203,7 +203,7 @@ export function DeltaOffers({ deltas, state, batchId }: { deltas: DeltaState; st
       </Stack>
     );
   }
-  if (offers.length === 0 && taken.length === 0) return null;
+  if (offers.length === 0 && taken.length === 0 && missed === 0) return null;
 
   const pick = (delta: Delta) => {
     const rows = deltas.finishes(delta);
@@ -224,6 +224,14 @@ export function DeltaOffers({ deltas, state, batchId }: { deltas: DeltaState; st
       <Heading as="h3" id="deltas-heading" variant="small">
         Repeated changes
       </Heading>
+      {missed > 0 && (
+        <Banner
+          variant="warning"
+          title={`Couldn't look at ${plural(missed, "changed story", "changed stories")}`}
+          description="So a repeated change may be missing here, or be in more stories than it says."
+          primaryAction={<Banner.PrimaryAction onClick={deltas.retry}>Look again</Banner.PrimaryAction>}
+        />
+      )}
       {offers.length > 0 && (
         <>
           <Text as="p" className="selfie-muted">

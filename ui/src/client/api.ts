@@ -20,17 +20,28 @@ import {
 } from "../shared/api.ts";
 import { BASE, isHosted } from "./base.ts";
 
-/** What went wrong, in words a screen can show. `code` tells the cases apart, and `id` is the code the server logged it under, if it did. */
+/**
+ * What went wrong, in words a screen can show. `code` tells the cases apart, `id` is the code the server logged it under,
+ * if it did, and `status` is what the server answered, if it did.
+ */
 export class RequestError extends Error {
   readonly code: string;
   readonly id: string | null;
+  readonly status: number | null;
 
-  constructor(code: string, message: string, id: string | null = null) {
+  constructor(code: string, message: string, id: string | null = null, status: number | null = null) {
     super(message);
     this.code = code;
     this.id = id;
+    this.status = status;
   }
 }
+
+/** Whether asking again could work: the connection dropped, the server was busy, or something went wrong there. */
+export const mightPassLater = (error: unknown) => error instanceof RequestError && (error.code === "unreachable" || error.status === 429 || (error.status ?? 0) >= 500);
+
+/** Can't reach the server at all, said as wherever this page is running needs it said. */
+export const unreachable = () => new RequestError("unreachable", isHosted ? "Can't reach Selfie. Check your connection, and try again." : "Can't reach the Selfie server. Is selfie ui still running?");
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
@@ -38,12 +49,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     response = await fetch(`${BASE}/api${path}`, init);
   } catch (error) {
     if (init?.signal?.aborted) throw error;
-    throw new RequestError("unreachable", isHosted ? "Can't reach Selfie. Check your connection, and try again." : "Can't reach the Selfie server. Is selfie ui still running?");
+    throw unreachable();
   }
   const body = (await response.json().catch(() => null)) as T | ApiError | null;
   if (!response.ok || body === null) {
     const error = (body as ApiError | null)?.error;
-    throw new RequestError(error?.code ?? "bad-response", error?.message ?? `The server answered ${response.status}.`, error?.id ?? null);
+    throw new RequestError(error?.code ?? "bad-response", error?.message ?? `The server answered ${response.status}.`, error?.id ?? null, response.status);
   }
   return body as T;
 }

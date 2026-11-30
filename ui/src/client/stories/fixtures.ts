@@ -202,7 +202,7 @@ export function deltaFrom(pair: keyof typeof PIXEL_DIFFS, stories: readonly stri
 
 /** Nothing found, with actions that are recorded but change nothing. */
 export function deltasOf(overrides: Partial<DeltaState> = {}): DeltaState {
-  return { progress: null, accepted: new Set(), offers: [], taken: [], finishes: () => [], accept: fn(), undo: fn(), ...overrides };
+  return { progress: null, missed: 0, retry: fn(), accepted: new Set(), offers: [], taken: [], finishes: () => [], accept: fn(), undo: fn(), ...overrides };
 }
 
 export const failure = (code: string, message: string) => new RequestError(code, message);

@@ -90,7 +90,11 @@ export async function statusOfBatch(
 export function hostedReviewSource(
   project: HostedProject,
   views: BatchViews,
-  { actor, decided }: { readonly actor: string | null; readonly decided: (comparison: Comparison) => Promise<void> },
+  { actor, decided }: {
+    /** Who's asking, which only what depends on it asks for, since knowing costs the auth adapter a request, and a page asks for hundreds of images at once. */
+    readonly actor: () => Promise<string | null>;
+    readonly decided: (comparison: Comparison) => Promise<void>;
+  },
 ): ReviewSource {
   const { batches, storybooks, store, diffs } = project;
 
@@ -104,7 +108,10 @@ export function hostedReviewSource(
     batch === null ? null : { id: batch.id, gitSha: batch.gitSha, status: await statusOfBatch(project, batch, atCommit ?? (await batches.batchesAt(batch.gitSha, batch.environment))) };
 
   return {
-    batchView: async (batchId): Promise<BatchView> => views.viewOf(await batches.compareReached(batchId), actor),
+    async batchView(batchId): Promise<BatchView> {
+      const [comparison, who] = await Promise.all([batches.compareReached(batchId), actor()]);
+      return views.viewOf(comparison, who);
+    },
     async batchContext(batchId) {
       const [batch, open] = await Promise.all([batches.getBatch(batchId), project.pullRequests()]);
       if (batch === null) throw refusal("unknown-batch", `No batch ${batchId}.`);
@@ -119,15 +126,16 @@ export function hostedReviewSource(
     approvedSince: async (batchId) => views.approvedSinceView(await batches.approvedSinceReached(batchId, project.defaultBranch)),
     sinceBase: async (batchId) => views.sinceBaseView(await batches.sinceBaseReached(batchId, project.defaultBranch)),
     async decide(batchId: string, decision: DecisionKind, targets: readonly DecisionTarget[]) {
-      if (actor === null) throw refusal("not-signed-in", "Sign in to approve or reject.");
+      const who = await actor();
+      if (who === null) throw refusal("not-signed-in", "Sign in to approve or reject.");
       const before = await batches.compareReached(batchId);
       const { stale } = exactRows(summarizeBatch(before).inFilter, targets);
       if (stale > 0) throw refusal("stale-decision", staleDecisionMessage(stale));
       const { batch } = before;
-      await batches.decide({ environment: batch.environment, decision, actor, renders: targets, on: { batchId, gitSha: batch.gitSha } });
+      await batches.decide({ environment: batch.environment, decision, actor: who, renders: targets, on: { batchId, gitSha: batch.gitSha } });
       const after = await batches.compareReached(batchId);
       await decided(after);
-      return views.viewOf(after, actor);
+      return views.viewOf(after, who);
     },
     async storiesView(): Promise<StoriesView> {
       const batch = (await batches.newestFinished(project.defaultBranch)) ?? (await batches.newestFinished());
