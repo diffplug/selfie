@@ -19,7 +19,7 @@ You can also look around the hosted review pages without signing in: here's [Sel
 
 ## What it does
 
-- **Fits an agent's loop.** `selfie review` prints one JSON document naming the diff images, with an exit code that says whether anything blocks.
+- **Fits an agent's loop.** `selfie review` prints one JSON document naming each changed story's images and saying where they differ, with an exit code that says whether anything blocks. `selfie diff` paints any one of them as a highlight.
 - **Runs where the agent runs.** On an M4 MacBook Air, Selfie's own Storybook of about 140 stories renders in under 30 seconds, with no cloud and no bill per image. A larger Storybook of 541 stories takes about 70 seconds. Reviewing a build that's already rendered takes under half a second.
 - **Says what kind of change it is.** Selfie separates what moved or gained spacing from what really changed, and finds one change repeated across stories, so you can accept it once.
 - **Lets you point at the problem.** Write a note on an image, and your agent gets your words, the exact box, and a picture of what you saw. It answers on the same note, and you flip between before and after.
@@ -45,7 +45,7 @@ You'll need Node 26 or later, pnpm, and Docker. Selfie isn't on npm yet, which i
 
 ## How it works
 
-**An agent's loop:** `selfie review`, then look at the diff images it names, then `selfie approve <batch> --all`, commit, and `selfie review` again, which has nothing left to ask.
+**An agent's loop:** `selfie review`, then look at the images it names, with `selfie diff <batch> <story>` for a picture of what changed in a story, then `selfie approve <batch> --all`, commit, and `selfie review` again, which has nothing left to ask.
 
 **A person's loop** is the same, with `selfie ui` for the looking and deciding.
 
@@ -63,6 +63,7 @@ From a checkout, `pnpm selfie <command>` runs these.
 | - | - |
 | `render` | Always renders the Storybook, and records a batch |
 | `review` | Shows a batch's diff against what its history has approved, as one JSON document whose exit code says whether anything blocks. With no batch, it uses the one for this exact built Storybook, and records one only if there's none yet. `--baseline` compares with what a commit's history approved, or with another batch |
+| `diff` | Paints what changed in one story of a batch, highlighted on its current image, and prints the PNG's path |
 | `approve`, `reject` | Decides on what a batch changed, added, or removed, on any branch, on a dirty tree if you like |
 | `ui` | Serves a local review page, to look at a batch's images, approve, and reject. It renders only when you ask it to on the page |
 | `selfie`, with no command | Opens every story of a built Storybook, running, to write notes on, which renders what they're on |

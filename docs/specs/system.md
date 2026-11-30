@@ -45,7 +45,7 @@ Source of truth: `diffImages` in `ui/src/shared/differ/diff.ts`, `paintDiff` in 
 
 ### A pair's diff
 
-Nothing is diffed when a story renders. One differ, `diffImages`, runs in Node, each time a command needs a pair, and in a browser's Web Worker, to make a record a page can't read and to draw a story's diff image, and makes two things from the two images alone. `diffToPng` wraps it to paint the mask with `paintDiff` and encode the image as a PNG, for every command but `selfie flakes`, which paints only its worst pair, and the Web Worker paints the mask the same way:
+Nothing is diffed when a story renders. One differ, `diffImages`, runs in Node, each time a command needs a pair, and in a browser's Web Worker, to make a record a page can't read and to draw a story's diff image, and makes two things from the two images alone. `diffToPng` wraps it to paint the mask with `paintDiff` and encode the image as a PNG, for `selfie diff`, `selfie ui`'s server, and `selfie push`. `selfie flakes` paints only its worst pair, the Web Worker paints the mask the same way, and `selfie review` paints nothing:
 
 - A `PixelDiff`: both sizes, each hunk's boxes, kind, and counts, and the totals (`docs/specs/cli.md` → The document). It doesn't say which pixels changed.
 - A mask: a byte per pixel of the current image, saying whether it changed, moved, or is spacing (`docs/specs/cli.md` → Review). Only this says which pixels changed, which rows are spacing, and where something moved away from. `paintDiff` draws it as a diff image: the current image faded, with each changed, moved, or spacing pixel painted in its kind's color.
@@ -60,7 +60,7 @@ A record is what the differ makes of a pair, without the mask: `{ differ: 1, dif
 - **Must take a record that `readRecord` can't make sense of as not held**, and work it out from the images, since a server never checks what it keeps (rationale).
 - **Never keep the mask.** Whoever needs it runs the differ on the images it's showing.
 
-Two commands and a page diff for a reader, each for a different one, and each keeps what it made somewhere else. Each is one row, read left to right. `selfie flakes` diffs too, apart from these, and is only in the table. A record goes where a dotted arrow says. Every page reads records, through `POST /api/derived/read`, and works out in its Web Worker whatever it can't read (`docs/specs/ui.md` → Screens, A pair's record).
+Three commands and a page diff for a reader, each for a different one, and each keeps what it made somewhere else. Each is one row, read left to right. `selfie flakes` diffs too, apart from these, and is only in the table. A record goes where a dotted arrow says. Every page reads records, through `POST /api/derived/read`, and works out in its Web Worker whatever it can't read (`docs/specs/ui.md` → Screens, A pair's record).
 
 ```mermaid
 flowchart LR
@@ -69,8 +69,12 @@ flowchart LR
   records[("Local store: records")]
 
   subgraph review["selfie review"]
-    reviewDiff["Diffs every changed pair"]
-    exported[("Batch directory: diff.png per story, review.json")]
+    reviewDiff["Diffs each changed pair with no record"]
+    exported[("Batch directory: review.json")]
+  end
+  subgraph diffCommand["selfie diff"]
+    diffDiff["Diffs one changed pair when asked"]
+    diffPng[("Batch directory: that story's diff.png")]
   end
   subgraph push["selfie push"]
     pushDiff["Diffs each pair the Worker lacks"]
@@ -82,11 +86,15 @@ flowchart LR
     held[("Memory: records, and the last 16 diff images")]
   end
 
-  images --> reviewDiff --> exported --> agent(["Agent, by path"])
+  images --> reviewDiff --> exported
+  images --> diffDiff --> diffPng --> agent(["Agent, by path"])
   images --> pushDiff --> r2
   images --> pageRecord --> held
   images --> pageDiff --> held --> shown(["Its stats, hunks, deltas, and diff layer"])
   reviewDiff -. "record" .-> records
+  records -. "held, not worked out again" .-> reviewDiff
+  records -. "held, for its PixelDiff" .-> diffDiff
+  diffDiff -. "record" .-> records
   records -. "held, not worked out again" .-> pushDiff
   pushDiff -. "record" .-> records
   records -. "read, on someone's own machine" .-> held
@@ -96,7 +104,8 @@ flowchart LR
 
 | Who diffs | Which pairs | Where both are kept | Until | Read by |
 |---|---|---|---|---|
-| `selfie review` (`docs/specs/cli.md` → Review) | Every changed pair it exports | `diff.png` beside each story's exported images, and each `PixelDiff` in `review.json`, by story. A `--baseline` review writes no `review.json`. Each pair's record in the local store, which it takes in place of its own once it's there | Its batch directory is pruned, which keeps the newest 20. A record stays | An agent, by the paths in its JSON. A record, by `selfie push`, and by a local page |
+| `selfie review` (`docs/specs/cli.md` → Review) | Each changed pair it exports whose record the local store doesn't hold | Each `PixelDiff` in `review.json`, by story. A `--baseline` review writes no `review.json`. Each pair's record in the local store, which it takes, without diffing, once it's there | Its batch directory is pruned, which keeps the newest 20. A record stays | An agent, by its JSON. A record, by `selfie diff`, `selfie push`, and a local page |
+| `selfie diff` (`docs/specs/cli.md` → selfie diff) | The one changed pair an agent names, by batch and story, always, for the mask | The diff image, as `diff.png` beside that story's exported images. The record, as `selfie review` keeps it, whose `PixelDiff` it reports once it's there | Its batch directory is pruned. A record stays | An agent, by the path in its JSON |
 | `selfie push` (`docs/specs/sync.md` → Routes) | Each one the Worker says it has no diff or no record for: a batch's own, and those of what's approved and changed since its base, fetching an image it doesn't hold | A record it works out, in the local store, as `selfie review` does. The Worker keeps the diff image, then the `PixelDiff`, in R2 under the project, at `diffs/<current>/<golden>.png` and `.json`, and the record at `derived/<current>/<golden>/diff-1`, as sent, with nothing in any checked | Nothing removes one | A record, by a cloud page. Nothing reads the diff image or the `PixelDiff` |
 | A page (`docs/specs/ui.md` → Screens) | Each changed pair whose record it can't read, a list's ahead of what's on screen. For a story's diff layer, the pair on screen once it has that pair's record, and the next story's. All from the images the page shows, checked against their hashes | Each record, in memory, and a local page's on `selfie ui`'s server, which keeps it in the local store as `selfie review` does. The diff image, in memory, for the last 16 pairs | The tab closes. A record kept locally stays | Its list's pixel stats, a story's stats and hunks, deltas, and the diff layer. A record kept locally, by any local page after it, and by `selfie push` |
 | `selfie flakes` (`docs/specs/cli.md` → Flakes) | Each of a story's distinct renders against its first, from the files it rendered, and never the store | The worst one's diff image, in `<project>/flakes/diffs/` | It next runs | An agent, by path |
@@ -143,7 +152,7 @@ flowchart LR
 
 ### Diffs in a browser
 
-`docs/plans/diffs.md` is the plan. Every page reads records and works out what it can't, so what's left is that no diff image is made or kept, `review.json` with it, and `selfie diff` paints one on demand.
+`docs/plans/diffs.md` is the plan. Every page reads records and works out what it can't, and `selfie diff` paints a diff image on demand, so what's left is that no other diff image is made or kept, and `review.json` goes with them.
 
 ### Environment selection
 

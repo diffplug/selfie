@@ -116,7 +116,6 @@ describe("review", () => {
       story: "a",
       current: second.differences[0]!.current,
       golden: second.differences[0]!.golden,
-      diff: second.differences[0]!.diff,
       pixelDiff: second.differences[0]!.pixelDiff,
     });
 
