@@ -290,7 +290,7 @@
       "kind": "card",
       "refersTo": "terminal",
       "description": "Screen-black command block on the ink band, slate comments.",
-      "html": "<pre class=\"ds-terminal\"><code><span class=\"ds-c\"># JSON naming the diff images</span>\nselfie review\n\n<span class=\"ds-c\"># after looking at them</span>\nselfie approve &lt;batch&gt; --all</code></pre>",
+      "html": "<pre class=\"ds-terminal\"><code><span class=\"ds-c\"># JSON naming the changed images</span>\nselfie review\n\n<span class=\"ds-c\"># after looking at them</span>\nselfie approve &lt;batch&gt; --all</code></pre>",
       "css": ".ds-terminal { margin: 0; padding: 1.25rem 1.5rem; overflow-x: auto; background: #0f0f11; color: #fff; border: 1px solid rgb(255 255 255 / 0.14); border-radius: 14px; font: 1.125rem/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; } .ds-terminal:focus-visible { outline: 3px solid var(--pink, #e8509b); outline-offset: 3px; } .ds-c { color: #a9b4c0; }"
     },
     {
