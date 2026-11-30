@@ -444,4 +444,14 @@ describe("the cloud service", () => {
     expect(await read.json()).toEqual({ held: pairs.flatMap((pair, i) => (i % 2 === 0 ? [{ ...pair, text: text(i) }] : [])) });
     expect(await (await review("POST", "/derived/read", { body: { tag: "diff-2", pairs } })).json()).toEqual({ held: [] });
   });
+
+  it("keeps nothing a page worked out, even from the writer, since only selfie ui's page writes one back yet", async () => {
+    const pair = { current: hash, golden: "f".repeat(64) };
+    for (const signedIn of [false, true]) {
+      const refused = await review("PUT", `/derived/${pair.current}/${pair.golden}/diff-1`, { signedIn, body: { differ: 1 } });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ error: { code: "read-only" } });
+    }
+    expect(await (await review("POST", "/derived/read", { body: { tag: "diff-1", pairs: [pair] } })).json()).toEqual({ held: [] });
+  });
 });

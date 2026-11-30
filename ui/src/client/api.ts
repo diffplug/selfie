@@ -15,7 +15,6 @@ import {
   type FeedbackView,
   type HeldDerived,
   type NewNote,
-  type PixelDiff,
   type BatchView,
   type RenderProgress,
   type ReviewsView,
@@ -81,8 +80,6 @@ const batchRoute = (batchId: string) => `/batches/${encodeURIComponent(batchId)}
 export const fetchBatch = (batchId: string, signal: AbortSignal) => request<BatchView>(batchRoute(batchId), { signal });
 export const fetchBatchContext = (batchId: string, signal: AbortSignal) => request<BatchContext>(`/batches/${encodeURIComponent(batchId)}/context`, { signal });
 export const fetchUnchanged = async (batchId: string) => (await request<{ rows: readonly RenderRow[] }>(`${batchRoute(batchId)}/unchanged`)).rows;
-export const fetchDiff = (current: string, golden: string, signal: AbortSignal | null = null) => request<PixelDiff>(`/diffs/${current}/${golden}`, { signal });
-
 /**
  * What's kept under a tag of each pair, such as `DIFF_TAG`'s records, as the text it was sent as, for
  * `readRecord` to make sense of. A pair that isn't held is left out, and is the caller's to work out.
@@ -92,6 +89,10 @@ export async function fetchDerived(tag: string, pairs: readonly ImagePair[], sig
   const answers = await Promise.all(chunks(pairs, MAX_DERIVED_PAIRS).map((group) => request<DerivedReadAnswer>("/derived/read", { method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({ tag, pairs: group } satisfies DerivedReadRequest), signal })));
   return answers.flatMap(({ held }) => held);
 }
+
+/** Keeps what this page worked out of a pair, as text, for any page after it. Only `selfie ui`'s server takes one. */
+export const putDerived = ({ current, golden }: ImagePair, tag: string, text: string) =>
+  request<{ readonly stored: true }>(`/derived/${current}/${golden}/${encodeURIComponent(tag)}`, { method: "PUT", headers: WRITE_HEADERS, body: text });
 
 export const fetchApprovedSince = (batchId: string, signal: AbortSignal) => request<ApprovedSinceView>(`${batchRoute(batchId)}/approved-since`, { signal });
 export const fetchSinceBase = (batchId: string, signal: AbortSignal) => request<SinceBaseView>(`${batchRoute(batchId)}/since-base`, { signal });

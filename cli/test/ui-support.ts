@@ -39,18 +39,14 @@ export const review = (...flags: string[]) => h.cli("review", ...flags);
 
 export const get = (url: string, headers: Record<string, string> = {}) => app.request(url, { headers: { host: HOST, ...headers } });
 
+/** What the review page sends with every change. */
+const PAGE_HEADERS = { host: HOST, origin: ORIGIN, "content-type": "application/json", "x-selfie-request": REQUEST_HEADER_VALUE };
+
 export const change = (url: string, body: unknown, headers: Record<string, string> = {}) =>
-  app.request(url, {
-    method: "POST",
-    body: typeof body === "string" ? body : JSON.stringify(body),
-    headers: {
-      host: HOST,
-      origin: ORIGIN,
-      "content-type": "application/json",
-      "x-selfie-request": REQUEST_HEADER_VALUE,
-      ...headers,
-    },
-  });
+  app.request(url, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { ...PAGE_HEADERS, ...headers } });
+
+/** A body sent exactly as given, as a page sends a record it worked out. */
+export const put = (url: string, body: string, headers: Record<string, string> = {}) => app.request(url, { method: "PUT", body, headers: { ...PAGE_HEADERS, ...headers } });
 
 export const decideOn = (batchId: string, decision: string, renders: unknown) => change(`/api/batches/${batchId}/decisions`, { decision, renders });
 export const viewOf = async (batchId: string) => (await (await get(`/api/batches/${batchId}`)).json()) as any;

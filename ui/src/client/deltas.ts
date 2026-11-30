@@ -5,19 +5,15 @@ import { mapConcurrently, type RawImage } from "selfie-store";
 import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
 import {
   acceptedDeltas,
-  canApply,
   cropOf,
   finishedBy,
   fitsWithin,
-  hunkKeysOf,
   hunksAccepted,
   isComparable,
   joinedScans,
   keysOf,
   offeredDeltas,
   patchGolden,
-  repeatedSizes,
-  sizeKey,
   stragglersOf,
   type Comparable,
   type Delta,
@@ -26,11 +22,13 @@ import {
   type Sample,
   type ScannedRow,
 } from "../shared/deltas.ts";
-import { fetchDiff, fetchImage, imageUrl, mightPassLater } from "./api.ts";
+import { fetchImage, imageUrl, mightPassLater } from "./api.ts";
 import { highlightOf, hurry } from "./differ.ts";
 import { useFetched } from "./hooks.ts";
 import { Known } from "./known.ts";
 import { decoded, pixelsOf } from "./pixels.ts";
+import { pairOfRow, records } from "./records.ts";
+import type { DiffRecord } from "../shared/derived.ts";
 
 /** Enough to go quickly, and few enough to leave room for whatever else the page is asking for. */
 const AT_ONCE = 4;
@@ -48,11 +46,16 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export async function workThrough<Item>(
   items: readonly Item[],
   work: (item: Item) => Promise<unknown>,
-  { stopped = () => false, done = () => undefined, wait = sleep }: { readonly stopped?: () => boolean; readonly done?: (share: number) => void; readonly wait?: (ms: number) => Promise<void> } = {},
+  {
+    stopped = () => false,
+    done = () => undefined,
+    wait = sleep,
+    atOnce = AT_ONCE,
+  }: { readonly stopped?: () => boolean; readonly done?: (share: number) => void; readonly wait?: (ms: number) => Promise<void>; readonly atOnce?: number } = {},
 ): Promise<readonly Item[]> {
   const failed: Item[] = [];
   let through = 0;
-  await mapConcurrently(items, AT_ONCE, async (item) => {
+  await mapConcurrently(items, atOnce, async (item) => {
     for (let tries = 0; !stopped(); tries++) {
       try {
         await work(item);
@@ -83,13 +86,12 @@ export interface PatchedGolden {
   readonly diff: PixelDiff;
 }
 
-const knownDiffs = new Known<PixelDiff>();
-const knownKeys = new Known<readonly (string | null)[]>();
 const knownPatches = new Known<PatchedGolden>(PATCHES_KEPT, ({ images }) => {
   URL.revokeObjectURL(images.golden);
   URL.revokeObjectURL(images.diff);
 });
 
+/** Decoded here only to fit a straggler, since a pair's record has its keys. */
 const withPixels = async <T>({ imageHash, goldenHash }: Comparable, work: (current: RawImage, golden: RawImage) => T | Promise<T>): Promise<T> => {
   const [current, golden] = await Promise.all([pixelsOf(imageUrl(imageHash), imageHash, fetchImage), pixelsOf(imageUrl(goldenHash), goldenHash, fetchImage)]);
   return work(current, golden);
@@ -105,15 +107,14 @@ async function withImages<T>({ imageHash, goldenHash }: Comparable, work: (curre
   }
 }
 
-/** Always of these two images. A review's stats are by story, and a later approval can change what it's compared with, so they could be another pair's. */
-const diffOf = (row: Comparable) => knownDiffs.of(pairOf(row), () => fetchDiff(row.imageHash, row.goldenHash));
+/** Always of these two images, never a review's stats, which are by story, since a later approval can change what it's compared with. */
+const recordOfRow = (row: Comparable, ahead = false) => records.recordOf(pairOfRow(row), { ahead });
 
-const hunkKeys = (row: Comparable) =>
-  knownKeys.of(pairOf(row), async () => {
-    const diff = await diffOf(row);
-    if (!diff.hunks.some((hunk) => canApply(hunk, diff))) return diff.hunks.map(() => null);
-    return withPixels(row, (current, golden) => hunkKeysOf(diff, current, golden));
-  });
+/** A row's record if it's had already. */
+function knownRecord(row: Comparable): DiffRecord | undefined {
+  const known = records.known(pairOfRow(row));
+  return known instanceof Error ? undefined : known;
+}
 
 interface Crops {
   readonly golden: Uint8Array;
@@ -130,22 +131,22 @@ function byRow<Of extends Sample>(samples: readonly Of[]): readonly (readonly Of
 /** Both sides of each of these hunks, all of one story, from one decode of its images. */
 async function cropsIn(samples: readonly Sample[]): Promise<readonly Crops[]> {
   const { row } = samples[0]!;
-  const { hunks } = await diffOf(row);
+  const { hunks } = (await recordOfRow(row)).diff;
   return withPixels(row, (current, golden) => samples.map(({ index }) => ({ golden: cropOf(golden, hunks[index]!.golden), current: cropOf(current, hunks[index]!.current) })));
 }
 
 /**
- * What growing deltas found for the pairs whose hunks are known (`scannedId`), kept so coming back to a batch's screen
- * doesn't decode them again, unless some of their images couldn't be. A pair whose diff never came is no reason to grow again.
+ * What growing deltas found for the pairs whose records are had (`scannedId`), kept so coming back to a batch's screen
+ * doesn't decode them again, unless some of their images couldn't be. A pair whose record never came is no reason to grow again.
  */
 let grown: { readonly id: string; readonly joins: Joins; readonly whole: boolean } | null = null;
 const NO_JOINS: Joins = new Map();
 
 /** What each of a story's hunks holds, for saying which are accepted. */
-export const deltaKeysOf = (row: RenderRow) => (isComparable(row) ? hunkKeys(row) : Promise.resolve([]));
+export const deltaKeysOf = async (row: RenderRow): Promise<readonly (string | null)[]> => (isComparable(row) ? (await recordOfRow(row)).keys : []);
 
 /** The diff image with what's settled drawn as what didn't change, which no stored diff can know. */
-const settledDiffImage = async ({ imageHash, goldenHash }: Comparable, { settled }: GoldenPatch, ahead: boolean): Promise<Blob> => (await highlightOf(imageHash, goldenHash, { settled, ahead })).highlight;
+const settledDiffImage = ({ imageHash, goldenHash }: Comparable, { settled }: GoldenPatch, ahead: boolean): Promise<Blob> => highlightOf(imageHash, goldenHash, { settled, ahead });
 
 /** Asks for the diff image first, so it's posted as soon as the patch starts, and `hurry` can find it from then on. */
 async function drawPatch(row: Comparable, patch: GoldenPatch, ahead: boolean): Promise<PatchedImages> {
@@ -168,7 +169,7 @@ const patchId = (row: Comparable, hunks: readonly number[]) => `${pairOf(row)}:$
 
 /** `ahead` is for a story nobody's looking at yet. */
 async function patchFor(row: Comparable, accepted: ReadonlySet<string>, ahead = false): Promise<PatchedGolden | null> {
-  const [diff, keys] = await Promise.all([diffOf(row), hunkKeys(row)]);
+  const { diff, keys } = await recordOfRow(row, ahead);
   const hunks = hunksAccepted(keys, accepted);
   if (hunks.length === 0) return null;
   const patch = patchGolden(diff, hunks);
@@ -178,8 +179,8 @@ async function patchFor(row: Comparable, accepted: ReadonlySet<string>, ahead = 
 
 /** Already drawn, so moving to a story that has been shown or got ready never shows what it looked like before. */
 function patchKnown(row: Comparable, accepted: ReadonlySet<string>): PatchedGolden | null {
-  const keys = knownKeys.peek(pairOf(row));
-  return keys === undefined ? null : (knownPatches.peek(patchId(row, hunksAccepted(keys, accepted))) ?? null);
+  const record = knownRecord(row);
+  return record === undefined ? null : (knownPatches.peek(patchId(row, hunksAccepted(record.keys, accepted))) ?? null);
 }
 
 /** A story's golden with what's been accepted drawn onto it, or null with nothing to draw, or until it's drawn. */
@@ -243,9 +244,8 @@ function useAcceptedKeys(batchId: string) {
 
 const scansOf = (pairs: readonly Comparable[]) =>
   pairs.flatMap((row): ScannedRow[] => {
-    const diff = knownDiffs.peek(pairOf(row));
-    const keys = knownKeys.peek(pairOf(row));
-    return diff === undefined || keys === undefined ? [] : [{ row, diff, keys }];
+    const record = knownRecord(row);
+    return record === undefined ? [] : [{ row, diff: record.diff, keys: record.keys }];
   });
 
 const scannedId = (scans: readonly ScannedRow[]) => scans.map(({ row }) => pairOf(row)).join();
@@ -272,18 +272,16 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
     let stopped = false;
     const missedPairs = new Set<string>();
     /** One part of the way there, from one percent to another. A whole percent, so the page only draws again when that changes. What it never could do, it counts by story. */
-    const part = async <Item>(items: readonly Item[], rowOf: (item: Item) => Comparable, work: (item: Item) => Promise<unknown>, from: number, to: number) => {
-      const failed = await workThrough(items, work, { stopped: () => stopped, done: (share) => setProgress(from + Math.round(share * (to - from))) });
+    const part = async <Item>(items: readonly Item[], rowOf: (item: Item) => Comparable, work: (item: Item) => Promise<unknown>, from: number, to: number, atOnce?: number) => {
+      const failed = await workThrough(items, work, { stopped: () => stopped, done: (share) => setProgress(from + Math.round(share * (to - from))), ...(atOnce === undefined ? {} : { atOnce }) });
       for (const item of failed) missedPairs.add(pairOf(rowOf(item)));
     };
     const itself = (row: Comparable) => row;
     const firstRow = (samples: readonly Sample[]) => samples[0]!.row;
     void (async () => {
       setProgress(0);
-      await part(pairs, itself, diffOf, 0, 50);
-      const diffOfRow = (row: Comparable) => knownDiffs.peek(pairOf(row));
-      const sizes = repeatedSizes(pairs.flatMap((row) => diffOfRow(row) ?? []));
-      await part(pairs.filter((row) => diffOfRow(row)?.hunks.some((hunk) => sizes.has(sizeKey(hunk)))), itself, hunkKeys, 50, 90);
+      // Every one at once, so what the server keeps is read in as few requests as it takes. What it doesn't keep, the differ works out one at a time.
+      await part(pairs, itself, (row) => recordOfRow(row), 0, 90, pairs.length);
       if (stopped) return;
       const scanned = scansOf(pairs);
       if (grown?.id !== scannedId(scanned) || !grown.whole) {

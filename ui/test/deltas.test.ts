@@ -15,10 +15,8 @@ import {
   joinedScans,
   keysOf,
   MAX_FIT_AREA,
-  MIN_AFFECTED,
   offeredDeltas,
   patchGolden,
-  repeatedSizes,
   type ScannedRow,
   stragglersOf,
 } from "../src/shared/deltas.ts";
@@ -41,7 +39,7 @@ const diffOf = (hunks: readonly ChangedHunk[], golden = { width: 100, height: 20
 });
 
 const scan = (story: string, keys: readonly (string | null)[], decision: RenderRow["decision"] = null): ScannedRow => ({
-  row: { story, state: "changed", imageHash: `${story}-now`, goldenHash: `${story}-was`, failure: null, decision, pixelDiff: null, goldenStorybookUrl: null, goldenViewport: null } as Comparable,
+  row: { story, state: "changed", imageHash: `${story}-now`, goldenHash: `${story}-was`, failure: null, decision, goldenStorybookUrl: null, goldenViewport: null } as Comparable,
   diff: diffOf(keys.map((_, index) => hunk(box(0, index * 10, 4, 4), box(0, index * 10, 4, 4)))),
   keys,
 });
@@ -58,19 +56,6 @@ describe("canApply", () => {
     expect(canApply(hunk(box(0, 5, 100, 4), box(0, 5, 100, 9)), diff)).toBe(true);
     expect(canApply(hunk(box(0, 5, 100, 15), box(0, 20, 100, 0)), diff)).toBe(true);
     expect(canApply(hunk(box(5, 5, 4, 4), box(5, 5, 4, 9)), diff)).toBe(false);
-  });
-});
-
-describe("repeatedSizes", () => {
-  test("counts a story once, however often it has that size", () => {
-    const twice = diffOf([hunk(box(0, 0, 4, 4), box(0, 0, 4, 4)), hunk(box(0, 9, 4, 4), box(0, 9, 4, 4))]);
-    expect(repeatedSizes([twice, twice])).toEqual(new Set());
-    expect(repeatedSizes(Array.from({ length: MIN_AFFECTED }, () => twice))).toEqual(new Set(["4x4>4x4"]));
-  });
-
-  test("leaves out what can't be applied", () => {
-    const narrow = diffOf([hunk(box(5, 5, 4, 4), box(5, 5, 4, 9))]);
-    expect(repeatedSizes([narrow, narrow, narrow])).toEqual(new Set());
   });
 });
 

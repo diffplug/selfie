@@ -5,6 +5,7 @@ import { findRenames } from "../shared/renames.ts";
 import { applyFilter, navigationThrough, NO_FILTER, parseFilter, rowsFor } from "./filter.ts";
 import type { BatchState } from "./hooks.ts";
 import { usePageFacts } from "./PageFacts.tsx";
+import { useRowDiffs } from "./records.ts";
 import { batchPath, storyPath } from "./router.tsx";
 import { matchingStories, StoryNavLayout } from "./StoryNav.tsx";
 import { differingStories, inTreeOrder } from "./storyTree.ts";
@@ -18,7 +19,8 @@ export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unc
   const renames = useMemo(() => findRenames(rows ?? []), [rows]);
   const { show, text } = parseFilter(search);
   const source = rowsFor(show, rows ?? [], read) ?? NO_ROWS;
-  const shownRows = useMemo(() => applyFilter(source, { ...NO_FILTER, show }), [source, show]);
+  const diffs = useRowDiffs(source);
+  const shownRows = useMemo(() => applyFilter(source, { ...NO_FILTER, show }, diffs.diffOf), [source, show, diffs]);
   const stories = useMemo(() => (view === null ? [] : differingStories({ ...view, rows: shownRows }, renames)), [view, shownRows, renames]);
   const rowOf = useMemo(() => new Map(source.map((row) => [row.story, row])), [source]);
   const navigation = useMemo(() => {
@@ -28,12 +30,12 @@ export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unc
   }, [view, source, renames, stories, text, story, search]);
   // The base, when what's shown is what changed since it, which the top bar then names.
   const base = show === "since-base" ? (read.sinceBase?.base ?? undefined) : undefined;
-  return { renames, stories, rowOf, navigation, base };
+  return { renames, stories, rowOf, navigation, base, diffs };
 }
 
 export function BatchLayout({
   view,
-  tree: { stories, renames, rowOf, base },
+  tree: { stories, renames, rowOf, base, diffs },
   story,
   search,
   context,
@@ -59,9 +61,10 @@ export function BatchLayout({
       more={({ story: name }) => {
         const row = rowOf.get(name);
         if (row === undefined) return null;
+        const pixels = describePixels(diffs.diffOf(row));
         return (
-          <span className="selfie-nav-col" data-size="wide" title={describePixels(row.pixelDiff)}>
-            {row.state !== "failed" ? describePixels(row.pixelDiff) : row.imageHash === null ? "No image" : "Failed"}
+          <span className="selfie-nav-col" data-size="wide" title={pixels} data-pending={diffs.pending(row) || undefined}>
+            {row.state !== "failed" ? pixels : row.imageHash === null ? "No image" : "Failed"}
           </span>
         );
       }}

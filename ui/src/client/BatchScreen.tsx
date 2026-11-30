@@ -22,6 +22,9 @@ import { DeltaOffers } from "./DeltaOffers.tsx";
 import type { DeltaState } from "./deltas.ts";
 import { applyFilter, decidableIn, filterQuery, inheritedFrom, NO_FILTER, parseFilter, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
 import { useStoryFocusKeys, useTitle, type BatchState } from "./hooks.ts";
+import { useRowDiffs } from "./records.ts";
+
+const NO_ROWS: readonly RenderRow[] = [];
 import { Keys } from "./Keys.tsx";
 import { AppLink, AppLinkButton, navigate, batchPath, storiesPath, storyPath } from "./router.tsx";
 import { ActionFailure } from "./ActionFailure.tsx";
@@ -269,7 +272,8 @@ function Differences({
   }, [wantsUnchanged, unchanged, loadUnchanged]);
 
   const source = rowsFor(filter.show, view.rows, state);
-  const shown = useMemo(() => applyFilter(source ?? [], filter), [source, filter]);
+  const diffs = useRowDiffs(source ?? NO_ROWS);
+  const shown = useMemo(() => applyFilter(source ?? [], filter, diffs.diffOf), [source, filter, diffs]);
   const allDecidable = useMemo(() => decidableIn(view.rows), [view.rows]);
   const shownDecidable = useMemo(() => decidableIn(shown), [shown]);
   const undecided = useMemo(() => applyFilter(view.rows, { ...NO_FILTER, show: "undecided" }), [view.rows]);

@@ -1,7 +1,7 @@
 // Which rows a filter shows, and where next and previous go. Pure, so a test needs no browser.
 import { isDecidable } from "selfie-store";
 import type { BatchState } from "./hooks.ts";
-import type { DecisionTarget, RenderRow, SinceBaseRow } from "../shared/api.ts";
+import type { DecisionTarget, PixelDiff, RenderRow, SinceBaseRow } from "../shared/api.ts";
 import { isLayoutOnly } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 
@@ -29,7 +29,12 @@ export interface RowFilter {
 
 export const NO_FILTER: RowFilter = { text: "", show: "all" };
 
-function inShow(row: RenderRow, show: Show): boolean {
+/** A changed row's diff, from its record, or null until that's had. */
+export type DiffOf = (row: RenderRow) => PixelDiff | null;
+
+const NO_DIFFS: DiffOf = () => null;
+
+function inShow(row: RenderRow, show: Show, diffOf: DiffOf): boolean {
   switch (show) {
     case "all":
       return row.state !== "unchanged";
@@ -41,8 +46,10 @@ function inShow(row: RenderRow, show: Show): boolean {
     case "approved-earlier":
     case "since-base":
       return true;
-    case "layout":
-      return row.state === "changed" && row.pixelDiff !== null && isLayoutOnly(row.pixelDiff);
+    case "layout": {
+      const diff = row.state === "changed" ? diffOf(row) : null;
+      return diff !== null && isLayoutOnly(diff);
+    }
     default:
       return row.state === show;
   }
@@ -57,8 +64,9 @@ export function matchesText(story: string, text: string): boolean {
 /** Where a story is in what's shown, in words. */
 export const positionWords = (at: number, shown: number) => (at === -1 ? `Not in this filter, which shows ${plural(shown, "other")}` : `${at + 1} of ${shown}`);
 
-export function applyFilter(rows: readonly RenderRow[], { text, show }: RowFilter): RenderRow[] {
-  return rows.filter((row) => inShow(row, show) && matchesText(row.story, text));
+/** `diffOf` is only for moved and spacing only, which shows a row once its record is had. */
+export function applyFilter(rows: readonly RenderRow[], { text, show }: RowFilter, diffOf: DiffOf = NO_DIFFS): RenderRow[] {
+  return rows.filter((row) => inShow(row, show, diffOf) && matchesText(row.story, text));
 }
 
 /** What these rows have to decide on. */

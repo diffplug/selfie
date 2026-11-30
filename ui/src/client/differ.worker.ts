@@ -1,36 +1,42 @@
-// The differ, off the page's own thread: decodes a pair, diffs it, and draws its highlight, so a tall
-// image never holds up scrolling or a keystroke. Uses nothing only a page has.
+// The differ, off the page's own thread: decodes a pair, diffs it, and makes its record or draws its
+// highlight, so a tall image never holds up scrolling or a keystroke. Uses nothing only a page has.
 import type { RawImage } from "selfie-store";
 import type { BoundingBox, PixelDiff } from "../shared/api.ts";
+import { recordOf, type DiffRecord } from "../shared/derived.ts";
 import { paintDiff } from "../shared/diff-image.ts";
 import { diffImages } from "../shared/differ/diff.ts";
-import { pixelsOf, STRIP_ROWS } from "./pixels.ts";
+import { FetchFailure, pixelsOf, STRIP_ROWS } from "./pixels.ts";
 
 interface Fetched {
   readonly url: string;
   readonly hash: string;
 }
 
-export interface DifferRequest {
+/** A pair's record, or its highlight, with boxes of the current image to draw as unchanged, since they're no longer a difference. */
+export type Wanted = { readonly kind: "record" } | { readonly kind: "highlight"; readonly settled: readonly BoundingBox[] };
+
+export type DifferRequest = {
   readonly id: number;
   readonly current: Fetched;
   readonly golden: Fetched;
-  /** Boxes of the current image to draw as unchanged, since they're no longer a difference. */
-  readonly settled: readonly BoundingBox[];
   /** For a story nobody's looking at yet. */
   readonly ahead: boolean;
-}
+} & Wanted;
 
 /** A request, or one asked for ahead to draw with what's on screen, since someone's looking at it now. */
 export type DifferMessage = DifferRequest | { readonly hurry: number };
 
-export interface Highlighted {
-  readonly diff: PixelDiff;
-  /** The diff image, a PNG. */
-  readonly highlight: Blob;
+/**
+ * Why it couldn't answer. `status` is there only when an image didn't come: what the server answered,
+ * or null if it couldn't be reached, which is what says whether trying again could work.
+ */
+export interface DifferFailure {
+  readonly id: number;
+  readonly error: string;
+  readonly status?: number | null;
 }
 
-export type DifferReply = ({ readonly id: number } & Highlighted) | { readonly id: number; readonly error: string };
+export type DifferReply = { readonly id: number; readonly record: DiffRecord } | { readonly id: number; readonly highlight: Blob } | DifferFailure;
 
 /** `paintDiff`, a strip at a time so a tall image's highlight is never held whole as RGB beside the canvas it's drawn on, as a PNG. */
 async function highlightOf(current: RawImage, mask: Uint8Array): Promise<Blob> {
@@ -69,21 +75,37 @@ interface Diffed {
   readonly mask: Uint8Array;
 }
 
-/** The last pair diffed, since redrawing it with accepted deltas usually comes right after its own highlight. Without the golden, which nothing paints. */
+/**
+ * The last pair diffed, since its highlight usually comes right after its record, and redrawing it with
+ * accepted deltas right after its own highlight. Without the golden, which nothing paints.
+ */
 let last: Diffed | null = null;
 
-async function diffed({ current, golden }: DifferRequest): Promise<Diffed> {
-  const pair = `${current.hash}/${golden.hash}`;
-  if (last?.pair === pair) return last;
+const pairOf = ({ current, golden }: DifferRequest) => `${current.hash}/${golden.hash}`;
+
+async function decodedPair({ current, golden }: DifferRequest): Promise<readonly [RawImage, RawImage]> {
   last = null;
-  const [now, then] = await Promise.all([pixelsOf(current.url, current.hash), pixelsOf(golden.url, golden.hash)]);
-  return (last = { pair, current: now, ...diffImages(now, then) });
+  return Promise.all([pixelsOf(current.url, current.hash), pixelsOf(golden.url, golden.hash)]);
 }
 
-async function answer(request: DifferRequest): Promise<Highlighted> {
-  const { current, diff, mask } = await diffed(request);
-  return { diff, highlight: await highlightOf(current, cleared(mask, current.width, request.settled)) };
+async function recordAnswer(request: DifferRequest): Promise<DiffRecord> {
+  const [current, golden] = await decodedPair(request);
+  const { diff, mask } = diffImages(current, golden);
+  last = { pair: pairOf(request), current, diff, mask };
+  return recordOf(current, golden, diff);
 }
+
+async function highlightAnswer(request: DifferRequest, settled: readonly BoundingBox[]): Promise<Blob> {
+  if (last?.pair !== pairOf(request)) {
+    const [current, golden] = await decodedPair(request);
+    last = { pair: pairOf(request), current, ...diffImages(current, golden) };
+  }
+  const { current, mask } = last;
+  return highlightOf(current, cleared(mask, current.width, settled));
+}
+
+const answer = async (request: DifferRequest): Promise<DifferReply> =>
+  request.kind === "record" ? { id: request.id, record: await recordAnswer(request) } : { id: request.id, highlight: await highlightAnswer(request, request.settled) };
 
 /**
  * One pair at a time, so a page asking for several never holds all of their pixels at once. What's on screen
@@ -100,9 +122,10 @@ async function work(): Promise<void> {
   for (let request = next(); request !== undefined; request = next()) {
     const { id } = request;
     try {
-      postMessage({ id, ...(await answer(request)) } satisfies DifferReply);
+      postMessage(await answer(request));
     } catch (error) {
-      postMessage({ id, error: error instanceof Error ? error.message : String(error) } satisfies DifferReply);
+      const failed: DifferFailure = { id, error: error instanceof Error ? error.message : String(error) };
+      postMessage(error instanceof FetchFailure ? { ...failed, status: error.status } : failed);
     }
   }
   working = false;

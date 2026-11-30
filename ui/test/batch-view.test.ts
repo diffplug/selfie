@@ -14,7 +14,6 @@ function viewsReading(reads: (() => Promise<Uint8Array | null>)[]) {
     storybooks,
     keptStorybookUrl: async () => null,
     storybookFor: async () => null,
-    pixelDiffs: async () => new Map(),
     hunkMergeDistance: async () => 12,
   });
   return { views, calls: () => calls };

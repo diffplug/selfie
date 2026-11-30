@@ -22,7 +22,7 @@ describe("what's been approved since a batch's base", () => {
     expect((await viewOf(batchId)).rows).toEqual([]);
     const { base, rows } = (await (await get(`/api/batches/${batchId}/approved-since`)).json()) as any;
     expect(base.id).toBe(onMain);
-    expect(rows.map(({ story, state, approvedIn, pixelDiff, decision }: any) => [story, state, approvedIn, pixelDiff, decision.decision])).toEqual([["a", "changed", onBranch, null, "approved"]]);
+    expect(rows.map(({ story, state, approvedIn, decision }: any) => [story, state, approvedIn, decision.decision])).toEqual([["a", "changed", onBranch, "approved"]]);
     expect(rows[0].goldenHash).not.toBe(rows[0].imageHash);
 
     expect((await decideOn(batchId, "rejected", [{ story: "a", imageHash: rows[0].imageHash }])).status).toBe(409);

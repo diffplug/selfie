@@ -5,9 +5,24 @@ import { imageHashOf, type RawImage } from "selfie-store";
 /** An image's bytes, or an error saying what the server answered. The page's, `fetchImage` in `api.ts`, says it so it can be tried again. */
 export type FetchImage = (url: string) => Promise<Blob>;
 
+/** An image that didn't come, with what the server answered, or null if it couldn't be reached, so whoever asked can say whether to try again. */
+export class FetchFailure extends Error {
+  readonly status: number | null;
+
+  constructor(message: string, status: number | null) {
+    super(message);
+    this.status = status;
+  }
+}
+
 const fetchPlainly: FetchImage = async (url) => {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`The server answered ${response.status} for ${url}.`);
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch {
+    throw new FetchFailure(`Couldn't reach the server for ${url}.`, null);
+  }
+  if (!response.ok) throw new FetchFailure(`The server answered ${response.status} for ${url}.`, response.status);
   return response.blob();
 };
 

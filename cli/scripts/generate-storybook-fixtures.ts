@@ -1,12 +1,12 @@
 // Writes the images the review UI's stories show, at the paths the server would answer, and their
-// real hashes and pixel diffs. Here, since `selfie-cli` may depend on `selfie-ui` and never the
-// reverse. Every built Storybook runs it. The images are build output, and the hashes and diffs are
+// real hashes and records. Here, since `selfie-cli` may depend on `selfie-ui` and never the reverse.
+// Every built Storybook runs it. The images are build output, and the hashes and records are
 // committed, since stories import them and typechecking needs them on a fresh clone.
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { imageHashOf } from "selfie-store";
-import { diffToPng } from "../src/diff.ts";
+import { recordOf, type DiffRecord } from "selfie-ui/derived";
 import { encodePng } from "../src/png.ts";
 import { IMAGES } from "./storybook-images.ts";
 
@@ -35,16 +35,9 @@ for (const [name, image] of Object.entries(IMAGES)) {
   await writeFile(path.join(output, "images", hash), await encodePng(image));
 }
 
-const pixelDiffs: Record<string, unknown> = {};
-for (const [current, golden] of DIFFS) {
-  const { diff, png } = await diffToPng(IMAGES[current], IMAGES[golden]);
-  pixelDiffs[`${current}-${golden}`] = diff;
-  const directory = path.join(output, "diffs", hashes[current]!, hashes[golden]!);
-  await mkdir(directory, { recursive: true });
-  await writeFile(path.join(directory, "image"), png);
-  // What `/api/diffs/:current/:golden` answers, which a static server finds as this directory's index.
-  await writeFile(path.join(directory, "index.html"), JSON.stringify(diff));
-}
+// Each pair's record as Node makes it, which a story holds as a page would have read it from a server.
+const records: Record<string, DiffRecord> = {};
+for (const [current, golden] of DIFFS) records[`${current}-${golden}`] = await recordOf(IMAGES[current], IMAGES[golden]);
 
 // What a live story's frame shows in a story of the screen itself, which has no other Storybook to frame.
 for (const [build, color] of [["current", "#1a7f37"], ["golden", "#0969da"]] as const) {
@@ -64,10 +57,10 @@ await writeFile(path.join(grabbing, "iframe.html"), `<!doctype html><title>grabb
 await writeFile(
   path.join(ui, "src/client/stories/images.generated.ts"),
   `// Written by cli/scripts/generate-storybook-fixtures.ts.
-import type { PixelDiff } from "../../shared/api.ts";
+import type { DiffRecord } from "../../shared/derived.ts";
 
 export const HASHES = ${JSON.stringify(hashes, null, 2)} as const;
 
-export const PIXEL_DIFFS = ${JSON.stringify(pixelDiffs, null, 2)} satisfies Record<string, PixelDiff>;
+export const RECORDS = ${JSON.stringify(records, null, 2)} satisfies Record<string, DiffRecord>;
 `,
 );

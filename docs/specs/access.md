@@ -40,6 +40,7 @@ Every project here is public, and one person writes (rationale).
 - **Must refuse a sign-in or sign-out from another site, and send a person only to a path on this site after signing in**, held in a 10-minute `__Host-` cookie, since the adapter returns everyone to one fixed path.
 - **Must end a sign-in GitHub or the adapter failed at `/sign-in?failed=<error code>`**, logging what the adapter answered under that code, and show the code only if it's one the Worker could have made (`docs/specs/ui.md` → ReviewSource).
 - **Must keep `sameOriginWrites` and `pageHeaders` on the review routes.** The sync routes answer only to a bearer token, and never read a cookie.
+- **Never keep what a cloud page worked out of a pair**, whoever's signed in: `PUT /api/derived/...` answers `read-only` (`docs/specs/ui.md` → Routes), and a record reaches R2 only as an upload, through the sync routes (rationale). On someone's own machine the page keeps it, as any other change it makes.
 - **Must use one GitHub App with only `statuses: write`, `contents: read`, and `pull requests: read` on repositories, `email addresses: read` on accounts, and no webhook**, to say whether a repository has a commit, to post a commit's status, to list a project's open pull requests (`docs/specs/cloud.md` → Pages), and, through its OAuth client, to sign the writer in. The adapter reads a signed-in account's verified primary email, and fails a sign-in it can't read it for, so the account permission is what signing in needs. **Its private key and client secret stay in Worker secrets.**
 - **Must refuse a commit GitHub doesn't have**, as `docs/specs/sync.md` → What goes says, and treat any other answer from GitHub as an error.
 - **Never give an R2 bucket the Worker binds a public URL**, neither its `r2.dev` access nor a custom domain, so every image goes through the Worker. A release fails if one has either.
@@ -81,6 +82,10 @@ GitHub decides. Selfie keeps no member list of its own.
 - **Must serve images with `Cache-Control: private`, for public repositories too**, since a repository can become private and a shared cache would keep serving it.
 - **Must serve images with `X-Content-Type-Options: nosniff`, and a type read from their first bytes**, since the cloud doesn't read a file's body (`docs/specs/sync.md` → What a store takes).
 - **Must rate-limit anonymous requests**, since anyone can make them and each one costs an R2 read.
+
+### Records from a page
+
+- **May keep what a cloud page worked out of a pair from someone who may decide**, by changing only `PUT /api/derived/...`'s access check, so a pair nobody pushed is worked out once ([Who can do what](#who-can-do-what)).
 
 ### Signing in
 

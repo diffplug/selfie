@@ -7,6 +7,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
 import { CONTENT_ADDRESSED, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "../shared/notes.ts";
+import { SYNC_LIMITS } from "../shared/sync-api.ts";
 import { MAX_DERIVED_PAIRS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type DerivedReadAnswer, type NewNote, type ReviewSource } from "../shared/api.ts";
 
 export type * from "../shared/api.ts";
@@ -234,6 +235,19 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
       return bytes === null || bytes === undefined ? [] : [{ ...pair, text: decoder.decode(bytes) }];
     });
     return context.json({ held } satisfies DerivedReadAnswer);
+  });
+
+  // What a page worked out of a pair, kept as it's sent and never read here, as the sync routes keep what a push sends.
+  api.put("/derived/:current/:golden/:tag", async (context) => {
+    const { current, golden, tag } = context.req.param();
+    if (!isImageHash(current) || !isImageHash(golden)) return context.json(failure("bad-image-hash", "That isn't an image hash."), 400);
+    if (!isDerivedTag(tag)) throw new BadRequest("tag must name a kind of derived blob, such as diff-1.");
+    const tooLarge = () => context.json(failure("derived-too-large", `A derived blob can be at most ${SYNC_LIMITS.derivedBytes} bytes.`), 413);
+    if (Number(context.req.header("content-length") ?? 0) > SYNC_LIMITS.derivedBytes) return tooLarge();
+    const bytes = new Uint8Array(await context.req.arrayBuffer());
+    if (bytes.length > SYNC_LIMITS.derivedBytes) return tooLarge();
+    await (await sourceOf(context)).keepDerived({ current, golden }, tag, bytes);
+    return context.json({ stored: true });
   });
 
   api.use("/diffs/:current/:golden/*", async (context, next) => {

@@ -33,6 +33,12 @@ export class Known<Value> {
     return value;
   }
 
+  /** What was worked out some other way, in place of anything held. */
+  set(id: string, value: Value): void {
+    this.held.delete(id);
+    this.hold(id, value);
+  }
+
   of(id: string, work: () => Promise<Value>): Promise<Value> {
     const value = this.peek(id);
     if (value !== undefined) return Promise.resolve(value);

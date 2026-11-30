@@ -2,7 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { useState } from "react";
 import { DetailScreen } from "./DetailScreen.tsx";
-import { feedbackOf, rows, stateOf, viewOf } from "./stories/fixtures.ts";
+import { feedbackOf, holdRecord, rows, stateOf, viewOf } from "./stories/fixtures.ts";
+import { RECORDS } from "./stories/images.generated.ts";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { SEVERAL, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
@@ -42,7 +43,7 @@ const MANY_HUNKS = (() => {
     const box = { x: 40, y: 20 + index * 60, width: 200, height: 20 };
     return { current: box, golden: box, kind: "changed" as const, changedPixels: 4000, moved: [] };
   });
-  return { ...row, pixelDiff: { ...row.pixelDiff!, hunks } };
+  return { row, record: { differ: 1 as const, diff: { ...RECORDS["several-golden"].diff, hunks }, keys: hunks.map(() => null) } };
 })();
 /** Moves between two stories by a prop, as following a link does. */
 function BetweenStories() {
@@ -75,7 +76,8 @@ export const SelectionForgottenOnLeaving: Story = {
   },
 };
 export const ManyHunksKeepTheFocusedOneInView: Story = {
-  args: { row: MANY_HUNKS },
+  args: { row: MANY_HUNKS.row },
+  beforeEach: () => holdRecord(MANY_HUNKS.row, MANY_HUNKS.record),
   play: async ({ canvasElement }) => {
     await press(...Array.from({ length: 12 }, () => "n"))();
     const focused = canvasElement.querySelector<HTMLElement>(".selfie-hunks-list [data-focused]")!;
