@@ -28,6 +28,10 @@
 
 **A dirty batch is recorded, not refused.** Rendering uncommitted work is the point of the loop. It can be compared and approved like any other.
 
+**A diff image only when asked.** Every review painted, encoded, and wrote a PNG for every changed story, which no page read once a browser drew its own (`docs/specs/ui.md` → Screens), and an agent opens a few at most. So the document gives each difference's images, `pixelDiff`, and `hunkGroups`, and `selfie diff` paints the one an agent asks for (`docs/plans/diffs.md` → Decisions).
+
+**Why a kept record skips the differ.** A reused batch with 80 changes spent 1,086 ms of its 1.36 s on diffs it had already computed, about 13 ms a story, and the differ ran then for the diff image's mask, which no record holds. Measured 2026-11-30 on a Mac busy with other work, on 80 of Selfie's own stories with one 60×20 block changed in each: a review of the batch again spent 1.0 to 1.6 s in its diff phase while it still painted, and 0.49 to 0.77 s without the differ, which is now all exporting the two images. One at a time, the differ took 160 ms for the 80 pairs, and painting and encoding the diff image another 510 ms.
+
 **A gitignored built Storybook isn't dirty.** It usually is ignored, so counting it would make every review dirty. The cost is the [open question](cli.md#open-questions) about stale built Storybooks.
 
 **`--baseline` exits 1 on any difference.** Blockers answer "what has nobody approved", and two batches that differ can have every image approved. Someone looking for flakiness is asking what differs.
@@ -169,8 +173,6 @@ Without leaving these out, every built Storybook hashed differently and the feat
 **The newest real render wins.** Pointing a key at the newest reused batch would let `reusedFromBatch` name a batch that rendered nothing, so reuse never chains. Forgetting a key after a bad render means `--no-reuse` can't uncover a deterministic failure only to have the next review hide it behind an older pass.
 
 **What a reused batch can't change.** It's still only as good as its built Storybook. A clean tree with a stale gitignored build records stale pixels against the new SHA whether or not it renders, so reuse neither fixes nor worsens [that open question](cli.md#open-questions).
-
-**What a diff cache would save.** A reused batch with 80 changes spent 1,086 ms of its 1.36 s on diffs it had already computed, about 13 ms a story. A review keeps each pair's record now, but still runs the differ for the diff image's mask, which no record holds, so the saving waits on the diff image going, and stays in `docs/specs/cli.md` → Future.
 
 **What copying rows costs.** Each reused batch writes 541 rows. A review of this feature estimated about 450 MB a year at 50 hits a day. In the store above, `renders` held 5,560 rows in 376,832 bytes by `dbstat`, or 68 bytes a row including page overhead and 2 stories' `play` messages, which comes to about 670 MB for the same 18,250 batches. Either is small beside D1's 10 GB, and these rows are local, but it has no bound, as `docs/specs/renders.md` → Storing only what changed says of every batch.
 
