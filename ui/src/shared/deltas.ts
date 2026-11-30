@@ -25,6 +25,8 @@ export interface ScannedRow {
   readonly diff: PixelDiff;
   /** By hunk. */
   readonly keys: readonly (string | null)[];
+  /** By hunk, whether its key is a delta it only fits (`joinedScans`). None, if left out. */
+  readonly near?: readonly boolean[];
 }
 
 /** Where one side of a delta is, in one story's image: every place it has it, which accepting covers, in the order of its hunks. */
@@ -78,14 +80,10 @@ const areaOf = ({ width, height }: BoundingBox) => width * height;
 const sideWith = (box: BoundingBox, hash: string, image: DeltaSide["image"], known: DeltaSide | undefined): DeltaSide => ({ hash, image, boxes: [...(known?.boxes ?? []), box] });
 
 /**
- * Which delta each hunk that only fits one has joined, by its key. A hunk's key is that of its own
- * pixels, so two hunks a level apart have two, and only this says they're one change.
+ * Which delta each straggler joined, by its key. A hunk's key is that of its own pixels, so two hunks
+ * a level apart have two, and only this says they're one change.
  */
 export type Joins = ReadonlyMap<string, string>;
-
-const NO_JOINS: Joins = new Map();
-
-const deltaOf = (key: string, joins: Joins) => joins.get(key) ?? key;
 
 /** Where a key's pixels are, which is the same in every hunk that has it. */
 export interface Sample {
@@ -99,38 +97,40 @@ export interface Straggler extends Sample {
   readonly deltas: readonly Sample[];
 }
 
+interface Ranked {
+  readonly key: string;
+  readonly stories: number;
+  readonly area: number;
+}
+
+/** Most stories first, and then the largest, so the order never depends on the list's. */
+const mostStoriesFirst = (p: Ranked, q: Ranked) => q.stories - p.stories || q.area - p.area || (p.key < q.key ? -1 : 1);
+
 /**
  * Each key too few stories have, with the keys enough do that it could join. Growing a delta only
  * ever adds these to it, and never joins two deltas, so it costs a comparison for each, and only
- * against the few deltas of its size, and only for a hunk up to `MAX_FIT_AREA`. Every story counts here, whatever's decided, so what a
- * hunk joins doesn't change when an image is approved.
+ * against the few deltas of its size, and only for a hunk up to `MAX_FIT_AREA`. Every story counts
+ * here, whatever's decided, so what a hunk joins doesn't change when an image is approved.
  */
 export function stragglersOf(scans: readonly ScannedRow[]): readonly Straggler[] {
-  const found = new Map<string, { readonly sample: Sample; readonly size: string; readonly area: number; readonly stories: Set<string> }>();
+  const found = new Map<string, Sample & { readonly size: string; readonly area: number; readonly stories: Set<string> }>();
   for (const { row, diff, keys } of scans) {
     keys.forEach((key, index) => {
       if (key === null) return;
       const hunk = diff.hunks[index]!;
-      const known = found.get(key) ?? found.set(key, { sample: { key, row, index }, size: sizeKey(hunk), area: areaOf(hunk.golden) + areaOf(hunk.current), stories: new Set() }).get(key)!;
+      const known = found.get(key) ?? found.set(key, { key, row, index, size: sizeKey(hunk), area: areaOf(hunk.golden) + areaOf(hunk.current), stories: new Set() }).get(key)!;
       known.stories.add(row.story);
     });
   }
-  const isDelta = ({ stories }: { readonly stories: Set<string> }) => stories.size >= MIN_AFFECTED;
-  const deltas = [...found.values()].filter(isDelta).sort((p, q) => q.stories.size - p.stories.size || q.area - p.area || (p.sample.key < q.sample.key ? -1 : 1));
-  return [...found.values()].flatMap((found) => {
-    const fitting = isDelta(found) || found.area > MAX_FIT_AREA ? [] : deltas.filter(({ size }) => size === found.size).map(({ sample }) => sample);
-    return fitting.length === 0 ? [] : [{ ...found.sample, deltas: fitting }];
-  });
-}
-
-/** Each straggler joins the first delta it fits, so a hunk is in one delta at most. `fits` says undefined while that's not known. */
-export function joinsOf(stragglers: readonly Straggler[], fits: (straggler: string, delta: string) => boolean | undefined): Joins {
-  const joins = new Map<string, string>();
-  for (const { key, deltas } of stragglers) {
-    const joined = deltas.find((delta) => fits(key, delta.key) === true);
-    if (joined !== undefined) joins.set(key, joined.key);
+  const ranked = [...found.values()].map(({ stories, ...rest }) => ({ ...rest, stories: stories.size }));
+  const deltasBySize = new Map<string, Sample[]>();
+  for (const { key, row, index, size } of ranked.filter(({ stories }) => stories >= MIN_AFFECTED).sort(mostStoriesFirst)) {
+    (deltasBySize.get(size) ?? deltasBySize.set(size, []).get(size)!).push({ key, row, index });
   }
-  return joins;
+  return ranked.flatMap(({ key, row, index, size, area, stories }) => {
+    const deltas = stories >= MIN_AFFECTED || area > MAX_FIT_AREA ? undefined : deltasBySize.get(size);
+    return deltas === undefined ? [] : [{ key, row, index, deltas }];
+  });
 }
 
 /** Whether two crops are the same change: one size, and no channel further apart than `FIT_TOLERANCE`. Stops at the first that is. */
@@ -140,48 +140,54 @@ export function fitsWithin(sample: ArrayLike<number>, other: ArrayLike<number>):
   return true;
 }
 
-/** Every key accepting these covers: each one held, and whatever's joined it. */
-export const coveredBy = (accepted: ReadonlySet<string>, joins: Joins): ReadonlySet<string> =>
-  new Set([...accepted, ...[...joins].flatMap(([key, delta]) => (accepted.has(delta) ? [key] : []))]);
+/** The scans with each straggler's key taken as the delta it joined, and marked as only fitting it, so everything else here groups by delta. */
+export const joinedScans = (scans: readonly ScannedRow[], joins: Joins): readonly ScannedRow[] =>
+  joins.size === 0
+    ? scans
+    : scans.map((scan) =>
+        scan.keys.some((key) => key !== null && joins.has(key))
+          ? { ...scan, keys: scan.keys.map((key) => (key === null ? null : (joins.get(key) ?? key))), near: scan.keys.map((key) => key !== null && joins.has(key)) }
+          : scan,
+      );
 
-/** Whichever `wanted` picks, most stories first, and then the largest, so the order never depends on the list's. */
-function deltasIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean, joins: Joins): Delta[] {
+/** Every key accepting a delta holds: its own, and each that joined it, so a story's page redraws them all wherever it's opened. */
+export const keysOf = ({ key }: Pick<Delta, "key">, joins: Joins): readonly string[] => [key, ...[...joins].flatMap(([own, delta]) => (delta === key ? [own] : []))];
+
+function deltasIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean): Delta[] {
   const found = new Map<string, { readonly kind: Delta["kind"]; readonly examples: Map<string, DeltaExample> }>();
-  for (const { row, diff, keys } of scans) {
+  for (const { row, diff, keys, near } of scans) {
     diff.hunks.forEach((hunk, index) => {
-      const own = keys[index];
-      if (own === null || own === undefined) return;
-      const key = deltaOf(own, joins);
-      if (!wanted(key)) return;
+      const key = keys[index];
+      if (key === null || key === undefined || !wanted(key)) return;
       const { examples } = found.get(key) ?? found.set(key, { kind: hunk.kind, examples: new Map() }).get(key)!;
       const known = examples.get(row.story);
       examples.set(row.story, {
         story: row.story,
         golden: sideWith(hunk.golden, row.goldenHash, diff.golden, known?.golden),
         current: sideWith(hunk.current, row.imageHash, diff.current, known?.current),
-        near: (known?.near ?? false) || own !== key,
+        near: (known?.near ?? false) || (near?.[index] ?? false),
       });
     });
   }
-  const size = ({ examples }: Delta) => areaOf(examples[0]!.golden.boxes[0]!) + areaOf(examples[0]!.current.boxes[0]!);
+  const rank = ({ key, examples: [first, ...rest] }: Delta): Ranked => ({ key, stories: rest.length + 1, area: areaOf(first!.golden.boxes[0]!) + areaOf(first!.current.boxes[0]!) });
   return [...found]
     .map(([key, { kind, examples }]): Delta => ({ key, kind, examples: [...examples.values()].sort((p, q) => Number(p.near) - Number(q.near)) }))
-    .sort((p, q) => q.examples.length - p.examples.length || size(q) - size(p) || (p.key < q.key ? -1 : 1));
+    .sort((p, q) => mostStoriesFirst(rank(p), rank(q)));
 }
 
 const isUndecided = ({ row }: ScannedRow) => row.decision === null;
 
 /** What to offer: only undecided stories are affected, since an image with a decision has had its look. */
-export const offeredDeltas = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>, joins = NO_JOINS): readonly Delta[] =>
-  deltasIn(scans.filter(isUndecided), (key) => !accepted.has(key), joins).filter(({ examples }) => examples.length >= MIN_AFFECTED);
+export const offeredDeltas = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly Delta[] =>
+  deltasIn(scans.filter(isUndecided), (key) => !accepted.has(key)).filter(({ examples }) => examples.length >= MIN_AFFECTED);
 
-export const acceptedDeltas = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>, joins = NO_JOINS): readonly Delta[] => deltasIn(scans, (key) => accepted.has(key), joins);
+export const acceptedDeltas = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly Delta[] => deltasIn(scans, (key) => accepted.has(key));
 
 /** The undecided stories with nothing left once these are accepted, which is what an approval is for. */
-export const finishedBy = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>, joins = NO_JOINS): readonly RenderRow[] =>
-  scans.filter((scan) => isUndecided(scan) && scan.keys.length > 0 && scan.keys.every((key) => key !== null && accepted.has(deltaOf(key, joins)))).map(({ row }) => row);
+export const finishedBy = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly RenderRow[] =>
+  scans.filter((scan) => isUndecided(scan) && scan.keys.length > 0 && scan.keys.every((key) => key !== null && accepted.has(key))).map(({ row }) => row);
 
-/** The hunks of a story that these say to accept, given every key they cover (`coveredBy`). */
+/** The hunks of a story that these say to accept. */
 export const hunksAccepted = (keys: readonly (string | null)[], accepted: ReadonlySet<string>): readonly number[] =>
   keys.flatMap((key, index) => (key !== null && accepted.has(key) ? [index] : []));
 
