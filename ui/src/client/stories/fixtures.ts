@@ -1,5 +1,5 @@
 // A batch's description as the server would give it, for stories. Screens are all props, so this is
-// the one thing they need. The rules for blockers really live in `summarizeBatch` in `selfie-cli`,
+// the one thing they need. The rules for blockers really live in `summarizeBatch` in `selfie-store`,
 // so these are only as faithful as a story needs.
 import { isDecidable } from "selfie-store";
 import { fn } from "storybook/test";
