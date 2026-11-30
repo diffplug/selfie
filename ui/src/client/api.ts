@@ -1,7 +1,7 @@
 // Every request the page makes. Image URLs are built here too, so screens never spell out a route.
 import { chunks, type ImagePair } from "selfie-store";
 import {
-  DERIVED_LIMITS,
+  MAX_DERIVED_PAIRS,
   REQUEST_HEADER,
   REQUEST_HEADER_VALUE,
   type ApiError,
@@ -11,6 +11,7 @@ import {
   type DecisionKind,
   type DecisionTarget,
   type DerivedReadAnswer,
+  type DerivedReadRequest,
   type FeedbackView,
   type HeldDerived,
   type NewNote,
@@ -66,10 +67,10 @@ export const fetchDiff = (current: string, golden: string, signal: AbortSignal |
 /**
  * What's kept under a tag of each pair, such as `DIFF_TAG`'s records, as the text it was sent as, for
  * `readRecord` to make sense of. A pair that isn't held is left out, and is the caller's to work out.
- * As many requests as `DERIVED_LIMITS.pairs` takes, at once.
+ * As many requests as `MAX_DERIVED_PAIRS` takes, at once.
  */
 export async function fetchDerived(tag: string, pairs: readonly ImagePair[], signal: AbortSignal | null = null): Promise<readonly HeldDerived[]> {
-  const answers = await Promise.all(chunks(pairs, DERIVED_LIMITS.pairs).map((group) => request<DerivedReadAnswer>("/derived/read", { method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({ tag, pairs: group }), signal })));
+  const answers = await Promise.all(chunks(pairs, MAX_DERIVED_PAIRS).map((group) => request<DerivedReadAnswer>("/derived/read", { method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({ tag, pairs: group } satisfies DerivedReadRequest), signal })));
   return answers.flatMap(({ held }) => held);
 }
 

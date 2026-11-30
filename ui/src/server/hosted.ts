@@ -31,9 +31,6 @@ import {
 import { commitStatusOf, type CommitStatus } from "../shared/commit-status.ts";
 import { batchViews, type BatchViews } from "./batch-view.ts";
 
-/** A Worker holds at most six connections open at once, R2's among them, and the rest wait. */
-const R2_READS_AT_ONCE = 6;
-
 /** Nothing in the cloud reads a project's own config, so it groups hunks as a project does by default. */
 const HUNK_MERGE_DISTANCE = 12;
 
@@ -187,7 +184,7 @@ export function hostedReviewSource(
     resolveNote: async () => notHere(),
     sendNotes: async () => notHere(),
     image: (hash) => store.getImage(hash),
-    derived: (tag, pairs) => diffs.derivedOf(pairs, tag, R2_READS_AT_ONCE),
+    derived: (tag, pairs) => diffs.derivedOf(pairs, tag),
     async diffStats(current, golden) {
       const stats = await diffs.stats(current, golden);
       return stats === null ? null : (JSON.parse(stats) as PixelDiff);

@@ -1,7 +1,7 @@
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
-import { DERIVED_LIMITS, type HeldDerived } from "selfie-ui/api";
+import { MAX_DERIVED_PAIRS, type HeldDerived } from "selfie-ui/api";
 import { type StoriesView } from "selfie-ui/app";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { describe, expect, test } from "vitest";
@@ -253,12 +253,12 @@ describe("images", () => {
     expect(await (await read({ tag: DIFF_TAG, pairs: [{ current: first.golden, golden: first.current }] })).json()).toEqual({ held: [] });
     expect(await (await read({ tag: "diff-0", pairs: [first] })).json()).toEqual({ held: [] });
 
-    for (const bad of [{ tag: "Diff 1", pairs: [] }, { tag: DIFF_TAG, pairs: [{ current: "nope", golden: first.golden }] }, { tag: DIFF_TAG, pairs: Array.from({ length: DERIVED_LIMITS.pairs + 1 }, () => first) }]) {
+    for (const bad of [{ tag: "Diff 1", pairs: [] }, { tag: DIFF_TAG, pairs: [{ current: "nope", golden: first.golden }] }, { tag: DIFF_TAG, pairs: Array.from({ length: MAX_DERIVED_PAIRS + 1 }, () => first) }]) {
       const refused = await read(bad);
       expect(refused.status).toBe(400);
       expect(await refused.json()).toMatchObject({ error: { code: "bad-request" } });
     }
-    expect(await (await read({ tag: DIFF_TAG, pairs: Array.from({ length: DERIVED_LIMITS.pairs }, () => first) })).json()).toMatchObject({ held: { length: DERIVED_LIMITS.pairs } });
+    expect(await (await read({ tag: DIFF_TAG, pairs: Array.from({ length: MAX_DERIVED_PAIRS }, () => first) })).json()).toMatchObject({ held: { length: MAX_DERIVED_PAIRS } });
   });
 
   test("a different size has stats and a diff image", async () => {

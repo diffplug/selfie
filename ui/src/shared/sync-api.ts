@@ -1,6 +1,6 @@
 // What crosses between a store's client and the sync routes. Types only, so the CLI can use them
 // without loading the server. See docs/specs/sync.md.
-import type { PlacedDecision, RecordedRender, RenderBatch } from "selfie-store";
+import type { ImagePair, PlacedDecision, RecordedRender, RenderBatch } from "selfie-store";
 
 export interface ProjectAccess {
   readonly view: boolean;
@@ -19,14 +19,14 @@ export interface SyncError {
   readonly error: { readonly code: string; readonly message: string; readonly id?: string };
 }
 
-/** The most of each a request may hold. */
-export const SYNC_LIMITS = { hashes: 500, renders: 1_000, decisions: 1_000, shas: 1_000, commits: 1_000 } as const;
+/**
+ * The most of each a request may hold. A derived blob's bytes (`docs/specs/store.md` -> Derived blobs)
+ * are about 9 times the largest `DiffRecord` measured.
+ */
+export const SYNC_LIMITS = { hashes: 500, renders: 1_000, decisions: 1_000, shas: 1_000, commits: 1_000, derivedBytes: 64 * 1024 } as const;
 
 /** Two images a server can't compare for itself, whose difference it wants. */
-export interface DiffPair {
-  readonly current: string;
-  readonly golden: string;
-}
+export type DiffPair = ImagePair;
 
 /**
  * What a store asks for to find a commit's base, which the remote may not have, by the commits its history

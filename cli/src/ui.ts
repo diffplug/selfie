@@ -18,9 +18,6 @@ import { advanceRenderProgress } from "selfie-ui/render-progress";
 import { sentNotes, textForAgent } from "./notes.ts";
 import { approvedSinceOf, sinceBaseOf, batchesAtHead, compareAsReviewed, reachableCommits, readReviewCache, requireBatch, type Project } from "./project.ts";
 
-/** Files read at once for one bulk read of derived blobs. */
-const DERIVED_READS_AT_ONCE = 16;
-
 /** Each is about 20 KB of PNG. This is a reviewer going back and forth, not a cache of a batch. */
 const DIFFS_KEPT = 32;
 
@@ -287,7 +284,7 @@ export function localReviewSource(
     image: (hash) => store.getImage(hash),
 
     // Only what `selfie review`, or a page, kept. A miss is worked out by whoever asked, never here.
-    derived: (tag, pairs) => project.diffs.derivedOf(pairs, tag, DERIVED_READS_AT_ONCE),
+    derived: (tag, pairs) => project.diffs.derivedOf(pairs, tag),
 
     diffStats: async (current, golden) => (await diff(current, golden))?.diff ?? null,
     diffImage: async (current, golden) => (await diff(current, golden))?.png ?? null,

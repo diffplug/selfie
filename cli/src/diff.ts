@@ -13,27 +13,18 @@ export async function diffToPng(current: RawImage, golden: RawImage): Promise<{ 
   return { diff, png: await encodePng(paintDiff(current, mask)) };
 }
 
-/** A record, and the text it's kept and sent as. */
-export interface KeptRecord {
-  readonly record: DiffRecord;
-  readonly text: string;
-}
-
 /**
- * A pair's record: the one this store keeps, if it can read it, or else one worked out from both
- * images, which it then keeps. `diff` is the differ's, if it already ran for its mask, so it doesn't
+ * A pair's record, and the bytes it's kept and sent as: the one this store keeps, if it can read it,
+ * or else one worked out from both images, which it then keeps. `diff` is the differ's, if it already ran for its mask, so it doesn't
  * run twice. See `docs/specs/system.md` -> Diffs and grouping.
  */
-export async function keptRecord(diffs: StoredDiffs, pair: ImagePair, images: () => Promise<{ readonly current: RawImage; readonly golden: RawImage }>, diff?: PixelDiff): Promise<KeptRecord> {
+export async function keptRecord(diffs: StoredDiffs, pair: ImagePair, images: () => Promise<{ readonly current: RawImage; readonly golden: RawImage }>, diff?: PixelDiff): Promise<{ readonly record: DiffRecord; readonly bytes: Uint8Array }> {
   const held = await diffs.derived(pair, DIFF_TAG);
-  if (held !== null) {
-    const text = new TextDecoder().decode(held);
-    const record = readRecord(text);
-    if (record !== null) return { record, text };
-  }
+  const readable = held === null ? null : readRecord(new TextDecoder().decode(held));
+  if (readable !== null) return { record: readable, bytes: held! };
   const { current, golden } = await images();
   const record = await recordOf(current, golden, diff);
-  const text = recordText(record);
-  await diffs.putDerived(pair, DIFF_TAG, new TextEncoder().encode(text));
-  return { record, text };
+  const bytes = new TextEncoder().encode(recordText(record));
+  await diffs.putDerived(pair, DIFF_TAG, bytes);
+  return { record, bytes };
 }

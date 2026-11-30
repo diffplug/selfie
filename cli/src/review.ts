@@ -240,9 +240,9 @@ async function exportDifference(project: Project, batchDir: string, render: Comp
     // The differ runs for the diff image's mask, so a record held already saves only its keys.
     const compared = await diffToPng(current.image, golden.image);
     const images = async () => ({ current: current.image, golden: golden.image });
-    pixelDiff = (await keptRecord(project.diffs, { current: imageHash!, golden: goldenHash! }, images, compared.diff)).record.diff;
     diff = path.join(directory, "diff.png");
-    await writeFile(diff, compared.png);
+    const [kept] = await Promise.all([keptRecord(project.diffs, { current: imageHash!, golden: goldenHash! }, images, compared.diff), writeFile(diff, compared.png)]);
+    pixelDiff = kept.record.diff;
   }
   return {
     story,

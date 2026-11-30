@@ -5,7 +5,6 @@ import path from "node:path";
 import { encodePng } from "../src/png.ts";
 import { openProject, type Project } from "../src/project.ts";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
-import { DERIVED_LIMITS } from "selfie-ui/api";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createHarness, RED, GREEN, BLUE, solid, type Color, type Harness } from "./support.ts";
@@ -469,11 +468,11 @@ describe("derived blobs", () => {
   test("refuses one too large, before reading it", async () => {
     const response = await app.request(`/projects/42/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, {
       method: "PUT",
-      headers: { authorization: "Bearer ci", "content-length": String(DERIVED_LIMITS.bytes + 1) },
-      body: new Uint8Array(DERIVED_LIMITS.bytes + 1),
+      headers: { authorization: "Bearer ci", "content-length": String(SYNC_LIMITS.derivedBytes + 1) },
+      body: new Uint8Array(SYNC_LIMITS.derivedBytes + 1),
     });
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({ error: { code: "derived-too-large" } });
-    expect((await send("PUT", `/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, "ci", new Uint8Array(DERIVED_LIMITS.bytes))).status).toBe(200);
+    expect((await send("PUT", `/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, "ci", new Uint8Array(SYNC_LIMITS.derivedBytes))).status).toBe(200);
   });
 });

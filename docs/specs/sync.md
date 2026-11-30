@@ -15,7 +15,7 @@
 
 ## Routes
 
-Source of truth: `ui/src/server/sync.ts`, exported as `selfie-ui/sync`, and `ui/src/shared/sync-api.ts`, as `selfie-ui/sync-api`, and `DERIVED_LIMITS` in `ui/src/shared/api.ts`, for what crosses the wire; tests in `cli/test/sync-routes.test.ts`, on a real store with a stand-in for GitHub, and `ui/test/workerd/sync.workerd.test.ts`, inside workerd.
+Source of truth: `ui/src/server/sync.ts`, exported as `selfie-ui/sync`, and `ui/src/shared/sync-api.ts`, as `selfie-ui/sync-api`, for what crosses the wire; tests in `cli/test/sync-routes.test.ts`, on a real store with a stand-in for GitHub, and `ui/test/workerd/sync.workerd.test.ts`, inside workerd.
 
 To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's project. The rest are under `/projects/:project`, where `:project` is the repository's numeric ID (`docs/specs/access.md` → GitHub App). Every one is JSON but an image's bytes.
 
@@ -39,7 +39,7 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 | `PUT /diffs/:current/:golden/image` | The diff image's bytes, sent first | Upload |
 | `PUT /diffs/:current/:golden` | Its `PixelDiff`, which says both are here | Upload |
 | `GET /batches/:id/derived/needed?tag=` | `{ pairs }`, each `{ current, golden }`, the same pairs as `diffs/needed`, but those with no derived blob under that tag here | Upload |
-| `PUT /derived/:current/:golden/:tag` | Keeps the body as a derived blob (`docs/specs/store.md` → Derived blobs), as sent, at most `DERIVED_LIMITS.bytes`, 256 KiB | Upload |
+| `PUT /derived/:current/:golden/:tag` | Keeps the body as a derived blob (`docs/specs/store.md` → Derived blobs), as sent, at most `SYNC_LIMITS.derivedBytes`, 64 KiB | Upload |
 | `POST /decisions` | `{ environment, decisions }`, at most 1,000, each with its `gitSha` and `batchId`, and a null `imageHash` for a removal | Decide |
 | `POST /decisions/reached` | `{ environment, commits }`, at most 1,000, answers `{ decisions }`: what counts of those made at them, each with its `gitSha` and `batchId` | View |
 | `POST /batches/base` | `{ environment, branch, gitSha, commits }`, at most 1,000 commits, answers `{ batch }`: the newest finished batch of `branch` in `environment` at any of `commits` other than `gitSha`, which it may never have heard of, or null (`docs/specs/renders.md` → Approved since a base) | View |
@@ -62,7 +62,7 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 - **Must refuse a batch from a dirty tree, and a batch whose commit GitHub doesn't have, with `commit-not-pushed`, when the batch is first sent, and before any of its images**, so a forgotten `git push` costs nothing, and nothing from an unpushed commit is ever stored, since anyone can view a public repository's images (rationale). That a batch is clean is only what its client says, so this holds for honest clients.
 - **Must take an image through `ReceivingStore.receiveImage`, and never decode it**, since anyone who can upload can already approve (rationale). It answers `bad-image` for a file that isn't in a form a store keeps. A corrupt body, or one holding another picture, gets through (`docs/specs/store.md` → Image identity), and stays until [something can replace it](#not-yet).
 - **Must refuse an image larger than the server takes, before reading it**, with `image-too-large`.
-- **Must keep a derived blob as it's sent, and never parse it, checking only its two hashes, its tag's shape, and that it's at most 256 KiB, refusing a larger one before reading it with `derived-too-large`**, so a record's reader is all that needs to know its shape (rationale).
+- **Must keep a derived blob as it's sent, and never parse it, checking only its two hashes, its tag's shape, and that it's at most 64 KiB, refusing a larger one before reading it with `derived-too-large`**, so a record's reader is all that needs to know its shape (rationale).
 - **Must take a built Storybook's file only gzipped, and check its hash while decompressing it, never holding what it decompresses**, refusing with `file-too-large` once that passes what the server takes, so a small body can't make it do unbounded work (rationale). What was sent is kept as it came (`docs/specs/store.md` → Built Storybooks).
 - **Must take a decision only from someone who may decide, so a CI upload carries none**, and record a new one's author as whoever is pushing, as the server knows them, not what the client says (rationale). A decision the server already holds keeps its author. `docs/specs/renders.md` → Decisions says stores agree on the verdict, which the author need not match.
 - **Must not let a received decision's time, or a batch's, be later than the server's clock**, so a wrong clock can't win every later disagreement, or post-date a batch. Sending a batch again keeps the time it was first given.

@@ -1,11 +1,10 @@
 // Moving a batch, its images, and decisions between this store and another, through
 // the routes in `selfie-ui/sync`. Every step is safe to send again, so a push or pull that dies is
 // finished by running it again. See `docs/specs/sync.md`.
-import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type PlacedDecision, type RawImage, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
+import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type DiffPair, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
 import { resolveRenderSettings } from "./config.ts";
 import { SelfieError } from "./errors.ts";
-import { DERIVED_LIMITS } from "selfie-ui/api";
 import { DIFF_TAG } from "selfie-ui/derived";
 import { diffToPng, keptRecord, type PixelDiff } from "./diff.ts";
 import { ancestorsOf, commitGraph, defaultBranchOf, headSha } from "./git.ts";
@@ -223,41 +222,48 @@ async function recordsNeeded(remote: Remote, route: string, batchId: string): Pr
  */
 async function uploadDiffs(project: Project, remote: Remote, route: string, batchId: string): Promise<number> {
   const { store } = project;
-  const keyOf = ({ current, golden }: DiffPair) => `${current}/${golden}`;
-  const { pairs: imagesWanted } = await askJson<{ pairs: readonly DiffPair[] }>(remote, `${route}/batches/${batchId}/diffs/needed`);
-  const recordsWanted = await recordsNeeded(remote, route, batchId);
-  const wantsImage = new Set(imagesWanted.map(keyOf));
-  const wantsRecord = new Set(recordsWanted.map(keyOf));
-  const pairs = [...new Map([...imagesWanted, ...recordsWanted].map((pair) => [keyOf(pair), pair])).values()];
+  const [{ pairs: imagesWanted }, recordsWanted] = await Promise.all([askJson<{ pairs: readonly DiffPair[] }>(remote, `${route}/batches/${batchId}/diffs/needed`), recordsNeeded(remote, route, batchId)]);
+  const wanted = new Map<string, { pair: DiffPair; image: boolean; record: boolean }>();
+  const want = (pairs: readonly DiffPair[], what: "image" | "record") => {
+    for (const pair of pairs) {
+      const key = `${pair.current}/${pair.golden}`;
+      const known = wanted.get(key) ?? wanted.set(key, { pair, image: false, record: false }).get(key)!;
+      known[what] = true;
+    }
+  };
+  want(imagesWanted, "image");
+  want(recordsWanted, "record");
   const pixelsOf = async (hash: string) => {
     const held = await store.getPixels(hash);
     if (held !== null) return held;
     await fetchImage(project, remote, route, hash);
     return store.getPixels(hash);
   };
-  await mapConcurrently(pairs, IMAGES_AT_ONCE, async (pair) => {
+  const imagesOf = async ({ current, golden }: DiffPair) => {
+    const [currentImage, goldenImage] = await Promise.all([pixelsOf(current), pixelsOf(golden)]);
+    if (currentImage === null || goldenImage === null) throw new SelfieError("missing-image", `Couldn't read ${current} and ${golden} to compare them.`);
+    return { current: currentImage, golden: goldenImage };
+  };
+  await mapConcurrently([...wanted.values()], IMAGES_AT_ONCE, async ({ pair, image, record }) => {
     const { current, golden } = pair;
-    let loaded: Promise<{ readonly current: RawImage; readonly golden: RawImage }> | undefined;
-    const images = () =>
-      (loaded ??= Promise.all([pixelsOf(current), pixelsOf(golden)]).then(([currentImage, goldenImage]) => {
-        if (currentImage === null || goldenImage === null) throw new SelfieError("missing-image", `Couldn't read ${current} and ${golden} to compare them.`);
-        return { current: currentImage, golden: goldenImage };
-      }));
+    // A diff image needs both images, and a record needs them only if this store has none.
+    let images = () => imagesOf(pair);
     let diff: PixelDiff | undefined;
-    if (wantsImage.has(keyOf(pair))) {
+    if (image) {
       const both = await images();
+      images = async () => both;
       const compared = await diffToPng(both.current, both.golden);
       diff = compared.diff;
       await ask(remote, `${route}/diffs/${current}/${golden}/image`, { method: "PUT", body: compared.png as Uint8Array<ArrayBuffer> });
       await askJson(remote, `${route}/diffs/${current}/${golden}`, "PUT", diff);
     }
-    if (wantsRecord.has(keyOf(pair))) {
-      const bytes = new TextEncoder().encode((await keptRecord(project.diffs, pair, images, diff)).text);
+    if (record) {
+      const { bytes } = await keptRecord(project.diffs, pair, images, diff);
       // One too large to keep there is worked out by whoever reads it.
-      if (bytes.length <= DERIVED_LIMITS.bytes) await ask(remote, `${route}/derived/${current}/${golden}/${DIFF_TAG}`, { method: "PUT", body: bytes });
+      if (bytes.length <= SYNC_LIMITS.derivedBytes) await ask(remote, `${route}/derived/${current}/${golden}/${DIFF_TAG}`, { method: "PUT", body: bytes as Uint8Array<ArrayBuffer> });
     }
   });
-  return pairs.length;
+  return wanted.size;
 }
 
 /** Sends a batch, by the order in `docs/specs/sync.md` -> Pushing and pulling. */

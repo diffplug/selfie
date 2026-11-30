@@ -3,9 +3,8 @@
 // so they run on any platform, and are tested with a stand-in for it.
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { assertViewport, decisionsThatCount, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, mapConcurrently, BatchError, type ImagePair, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type StoredDiffs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
+import { assertViewport, decisionsThatCount, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type ImagePair, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type StoredDiffs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
-import { DERIVED_LIMITS } from "../shared/api.ts";
 import { afterResponse, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { sha256OfGzipped, TooLargeError } from "./gzipped-hash.ts";
 
@@ -45,8 +44,8 @@ export interface SyncHost {
 
 const DEFAULT_MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 
-/** A Worker holds at most six connections open at once, R2's among them, and the rest wait. */
-const BLOB_CHECKS_AT_ONCE = 6;
+/** What a 413 says is too large, by its code. */
+const NOUNS = { image: "images", file: "files", derived: "derived blobs" } as const;
 
 class Refusal extends Error {
   readonly code: string;
@@ -190,8 +189,8 @@ export function createSyncApi(host: SyncHost): Hono {
   };
 
   /** Refused before reading it where its length says so, since it can't be checked without holding it. */
-  const tooLarge = (kind: "image" | "file" | "derived", most: number, as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${kind === "derived" ? "derived blobs" : `${kind}s`} of at most ${most} bytes${as}.`);
-  const readLimited = async (context: Context, kind: "image" | "file" | "derived" = "file", most = maxImageBytes) => {
+  const tooLarge = (kind: keyof typeof NOUNS, most: number, as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${NOUNS[kind]} of at most ${most} bytes${as}.`);
+  const readLimited = async (context: Context, kind: keyof typeof NOUNS = "file", most = maxImageBytes) => {
     if (Number(context.req.header("content-length") ?? 0) > most) throw tooLarge(kind, most);
     const bytes = new Uint8Array(await context.req.arrayBuffer());
     if (bytes.length > most) throw tooLarge(kind, most);
@@ -353,7 +352,7 @@ export function createSyncApi(host: SyncHost): Hono {
   });
 
   /** The changed pairs a batch's pages show, which this server can't compare for itself, that `held` says it lacks. */
-  const neededOf = async (context: Context, held: (diffs: StoredDiffs, pair: ImagePair) => Promise<boolean>) => {
+  const neededOf = async (context: Context, held: (diffs: StoredDiffs, pairs: readonly ImagePair[]) => Promise<readonly boolean[]>) => {
     const { batches, diffs, defaultBranch } = await uploadable(context);
     const batchId = readBatchId(context.req.param("id"));
     const { base, current, renders } = await batches.approvedSinceReached(batchId, defaultBranch);
@@ -361,15 +360,15 @@ export function createSyncApi(host: SyncHost): Hono {
     const sinceBase = base === null ? [] : (await batches.compareWithBatch(batchId, base.id)).renders;
     const unique = new Map([...current.renders, ...renders, ...sinceBase].map((render) => [`${render.imageHash}/${render.goldenHash}`, render]));
     const pairs = [...unique.values()].flatMap(({ state, imageHash, goldenHash }) => (state === "changed" && imageHash !== null && goldenHash !== null ? [{ current: imageHash, golden: goldenHash }] : []));
-    const isHeld = await mapConcurrently(pairs, BLOB_CHECKS_AT_ONCE, (pair) => held(diffs, pair));
+    const isHeld = await held(diffs, pairs);
     return context.json({ pairs: pairs.filter((_, i) => !isHeld[i]) });
   };
 
-  api.get("/projects/:project/batches/:id/diffs/needed", (context) => neededOf(context, (diffs, { current, golden }) => diffs.has(current, golden)));
+  api.get("/projects/:project/batches/:id/diffs/needed", (context) => neededOf(context, (diffs, pairs) => Promise.all(pairs.map(({ current, golden }) => diffs.has(current, golden)))));
 
   api.get("/projects/:project/batches/:id/derived/needed", (context) => {
     const tag = readTag(context.req.query("tag"));
-    return neededOf(context, (diffs, pair) => diffs.hasDerived(pair, tag));
+    return neededOf(context, (diffs, pairs) => diffs.hasDerivedOf(pairs, tag));
   });
 
   // Kept as it's sent, and never read here: whoever reads it checks it, and works it out again if it can't use it.
@@ -377,7 +376,7 @@ export function createSyncApi(host: SyncHost): Hono {
     const { diffs } = await uploadable(context);
     const { current, golden, tag } = context.req.param();
     const pair = { current: readHash(current), golden: readHash(golden) };
-    await diffs.putDerived(pair, readTag(tag), await readLimited(context, "derived", DERIVED_LIMITS.bytes));
+    await diffs.putDerived(pair, readTag(tag), await readLimited(context, "derived", SYNC_LIMITS.derivedBytes));
     return context.json({ stored: true });
   });
 

@@ -8,6 +8,9 @@ import { assertImageHash } from "./image-hash.ts";
 const statsKey = (current: string, golden: string) => `diffs/${current}/${golden}.json`;
 const imageKey = (current: string, golden: string) => `diffs/${current}/${golden}.png`;
 
+/** A Worker holds at most six connections open at once, R2's among them, so more would only wait. */
+const BLOBS_AT_ONCE = 6;
+
 const DERIVED_TAG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const MAX_TAG_LENGTH = 32;
 
@@ -43,15 +46,21 @@ export class StoredDiffs {
     return this.#blob.has(derivedKey(pair, tag));
   }
 
+  /** Whether each pair has one, in order. */
+  async hasDerivedOf(pairs: readonly ImagePair[], tag: string): Promise<boolean[]> {
+    const keys = pairs.map((pair) => derivedKey(pair, tag));
+    return mapConcurrently(keys, BLOBS_AT_ONCE, (key) => this.#blob.has(key));
+  }
+
   /** The bytes as they were kept, or null. */
   async derived(pair: ImagePair, tag: string): Promise<Uint8Array | null> {
     return this.#blob.get(derivedKey(pair, tag));
   }
 
-  /** Each pair's, in order, or null for one not held, reading at most `concurrency` at a time. */
-  async derivedOf(pairs: readonly ImagePair[], tag: string, concurrency: number): Promise<(Uint8Array | null)[]> {
+  /** Each pair's, in order, or null for one not held. */
+  async derivedOf(pairs: readonly ImagePair[], tag: string): Promise<(Uint8Array | null)[]> {
     const keys = pairs.map((pair) => derivedKey(pair, tag));
-    return mapConcurrently(keys, concurrency, (key) => this.#blob.get(key));
+    return mapConcurrently(keys, BLOBS_AT_ONCE, (key) => this.#blob.get(key));
   }
 
   /** Before its stats, which say that both are here. */

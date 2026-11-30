@@ -318,13 +318,10 @@ export interface ReviewSource {
   diffImage(current: string, golden: string): Promise<Uint8Array | null>;
 }
 
-/**
- * The most a derived blob (`docs/specs/store.md` -> Derived blobs) may be, and how many pairs one read
- * may ask for, so an answer stays well within what a Worker holds. A `DiffRecord` is about 1 to 8 KB.
- */
-export const DERIVED_LIMITS = { bytes: 256 * 1024, pairs: 200 } as const;
+/** The most pairs one `POST /api/derived/read` may ask for, which with `SYNC_LIMITS.derivedBytes` bounds what a Worker holds to answer it. */
+export const MAX_DERIVED_PAIRS = 200;
 
-/** What `POST /api/derived/read` takes: at most `DERIVED_LIMITS.pairs` pairs, and the one tag to read of each. */
+/** What `POST /api/derived/read` takes: at most `MAX_DERIVED_PAIRS` pairs, and the one tag to read of each. */
 export interface DerivedReadRequest {
   readonly tag: string;
   readonly pairs: readonly ImagePair[];

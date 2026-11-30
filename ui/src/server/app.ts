@@ -7,7 +7,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
 import { CONTENT_ADDRESSED, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "../shared/notes.ts";
-import { DERIVED_LIMITS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type DerivedReadAnswer, type NewNote, type ReviewSource } from "../shared/api.ts";
+import { MAX_DERIVED_PAIRS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type DerivedReadAnswer, type NewNote, type ReviewSource } from "../shared/api.ts";
 
 export type * from "../shared/api.ts";
 export { REQUEST_HEADER_VALUE };
@@ -115,7 +115,7 @@ function decisionTargets(value: unknown): DecisionTarget[] {
 }
 
 function derivedPairs(value: unknown): ImagePair[] {
-  if (!Array.isArray(value) || value.length > DERIVED_LIMITS.pairs) throw new BadRequest(`pairs must be a list of at most ${DERIVED_LIMITS.pairs}.`);
+  if (!Array.isArray(value) || value.length > MAX_DERIVED_PAIRS) throw new BadRequest(`pairs must be a list of at most ${MAX_DERIVED_PAIRS}.`);
   return value.map((pair: unknown) => {
     const { current, golden } = (pair ?? {}) as Record<string, unknown>;
     if (typeof current !== "string" || !isImageHash(current) || typeof golden !== "string" || !isImageHash(golden)) {
@@ -229,7 +229,10 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     const asked = derivedPairs(pairs);
     const found = await (await sourceOf(context)).derived(tag, asked);
     const decoder = new TextDecoder();
-    const held = asked.flatMap((pair, at) => (found[at] == null ? [] : [{ ...pair, text: decoder.decode(found[at]!) }]));
+    const held = asked.flatMap((pair, at) => {
+      const bytes = found[at];
+      return bytes === null || bytes === undefined ? [] : [{ ...pair, text: decoder.decode(bytes) }];
+    });
     return context.json({ held } satisfies DerivedReadAnswer);
   });
 
