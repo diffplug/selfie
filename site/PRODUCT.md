@@ -53,7 +53,7 @@ Renders happen where the agent runs, with no cloud required and no bill per imag
 ## Brand Commitments
 
 - The name is Selfie, from DiffPlug LLC.
-- The "robots taking selfies" theme stays, and the premise can be playful. The art itself should be serious: the owner rejected the cute anime style. The current hero robot isn't binding, and the logo and mascot reused from the earlier library (Apache-2.0, `LICENSE-branding`) are available rather than required.
+- The "robots taking selfies" theme stays, and the premise can be playful. The art itself should be serious: the owner rejected the cute anime style. The current hero robot isn't binding; the only art reused from the earlier library is the mascot cutout on the video end cards.
 - Background: [Surrendering to grooves in latent space](https://nedshed.dev/p/surrendering-to-grooves-in-latent-space) tells how the name and theme came about. Phones beat DSLRs because they have fewer, simpler controls, and that idea shaped the earlier library's design.
 - Jost is the typeface. Bagel Fat One and Andika were tried and rejected.
 - The library notice stays verbatim, as specified in diffplug/selfie#26.
@@ -66,7 +66,7 @@ The rest of the branding is unsettled. The owner intends to work it out next, an
 - **Scale example:** one style tweak changed 290 of a Storybook's 541 stories.
 - **Videos:** [Why Selfie](https://youtu.be/8B3-v4DTwfU), and a [product demo](https://youtu.be/FiGuwfB13b0) of a two-line CSS change touching all 124 stories.
 - **Live proof:** [Selfie reviewing itself](https://app.selfie.dev/diffplug/selfie), viewable without signing in.
-- **Assets:** `public/img/mascot.webp`, `public/logo-icon.svg`, `public/img/video-why.webp`, `public/img/video-demo.webp`, `public/img/og.png`.
+- **Assets:** `public/icon.svg`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/img/plates/`, `public/img/video-why.webp`, `public/img/video-demo.webp`, `public/img/og.png`.
 - **Absent:** customers, testimonials, press, pricing, and a mailing list. Don't fabricate them.
 
 ## Product Principles
