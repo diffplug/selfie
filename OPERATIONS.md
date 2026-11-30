@@ -56,14 +56,14 @@ The table reset preserves local notes and `render_keys`. Their old batch IDs may
 
 ### Deleting R2's diff images
 
-Once, after the app is deployed from a `main` that includes [#THIS](https://github.com/diffplug/selfie/pull/THIS). Until then, each project in R2 holds a diff image and a `PixelDiff` for every pair a push sent, at `projects/<repository id>/diffs/<current>/<golden>.png` and `.json`, which no Worker since reads or writes. Each pair's record is at `projects/<repository id>/derived/`, and stays. No D1 row refers to anything under `diffs/`, so its bytes go alone.
+Once, after the app is deployed from a `main` that includes [#120](https://github.com/diffplug/selfie/pull/120). Until then, each project in R2 holds a diff image and a `PixelDiff` for every pair a push sent, at `projects/<repository id>/diffs/<current>/<golden>.png` and `.json`, which no Worker since reads or writes. Each pair's record is at `projects/<repository id>/derived/`, and stays. No D1 row refers to anything under `diffs/`, so its bytes go alone.
 
-1. Check that nothing live reads it. The newest `app/YYYY-MM-DD` tag must include #THIS, and the code it deployed must name no `diffs/` key:
+1. Check that nothing live reads it. The newest `app/YYYY-MM-DD` tag must include #120, and the code it deployed must name no `diffs/` key:
 
    ```sh
    git fetch origin --tags
    tag=$(git tag --list 'app/*' --sort=-creatordate | head -1)
-   git merge-base --is-ancestor <#THIS's merge commit> "$tag" && echo "includes it"
+   git merge-base --is-ancestor <#120's merge commit> "$tag" && echo "includes it"
    git grep -n '"diffs/\|`diffs/' "$tag" -- store/src ui/src
    ```
 
