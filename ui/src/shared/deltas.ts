@@ -2,6 +2,7 @@
 // same pixels, wherever they sit, and then any other hunk of that size within a level of them. Accepting
 // one redraws its hunks onto the golden, in the browser and nowhere else, so what's left to look at is
 // smaller. Pure, so a test needs no browser.
+import { sha256, toHex, type RawImage } from "selfie-store";
 import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
 import { seamOf } from "./diff-image.ts";
 import { hull, isEmptyBox } from "./hunks.ts";
@@ -12,7 +13,7 @@ export const MIN_AFFECTED = 3;
 /** How far each channel may be from a delta's own pixels and still be that change, as when the same page composites a level apart. */
 export const FIT_TOLERANCE = 1;
 
-/** The most pixels, both sides together, that a hunk can have to be fitted, so a delta's own pixels held to fit against stay at 2 MB. Larger ones group only exactly. */
+/** The most pixels, both sides together, that a hunk can have to be fitted, so a delta's own pixels held to fit against stay at 1.5 MB. Larger ones group only exactly. */
 export const MAX_FIT_AREA = 500_000;
 
 /** A changed render with both its images, which is all a delta can be between. */
@@ -64,6 +65,26 @@ const sameSize = ({ golden, current }: ChangedHunk) => golden.width === current.
  */
 export const canApply = (hunk: ChangedHunk, { golden, current }: Pick<PixelDiff, "golden" | "current">) =>
   sameSize(hunk) || (hunk.golden.x === 0 && hunk.golden.width === golden.width && hunk.current.x === 0 && hunk.current.width === current.width);
+
+/** What's in a box of an image, RGB row by row, which an empty one has none of. */
+export function cropOf({ width, pixels }: RawImage, box: BoundingBox): Uint8Array<ArrayBuffer> {
+  const crop = new Uint8Array(box.width * box.height * 3);
+  for (let row = 0; row < box.height; row++) {
+    const start = ((box.y + row) * width + box.x) * 3;
+    crop.set(pixels.subarray(start, start + box.width * 3), row * box.width * 3);
+  }
+  return crop;
+}
+
+const digestOf = async (image: RawImage, box: BoundingBox) => (isEmptyBox(box) ? "" : toHex(await sha256(cropOf(image, box))));
+
+/**
+ * What each hunk holds: its sizes, then the SHA-256 of the golden's RGB in it and of the current
+ * image's, or null for one that can't be redrawn on its own. Over the pixels the store hashes, so
+ * Node and a browser give the same key for the same pair.
+ */
+export const hunkKeysOf = (diff: PixelDiff, current: RawImage, golden: RawImage): Promise<readonly (string | null)[]> =>
+  Promise.all(diff.hunks.map(async (hunk) => (canApply(hunk, diff) ? `${sizeKey(hunk)}:${await digestOf(golden, hunk.golden)}:${await digestOf(current, hunk.current)}` : null)));
 
 /** Only sizes enough stories share are worth decoding any images for. */
 export function repeatedSizes(diffs: readonly PixelDiff[]): ReadonlySet<string> {

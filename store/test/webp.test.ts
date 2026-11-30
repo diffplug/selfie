@@ -14,7 +14,7 @@ import {
   type RawImage,
 } from "../src/core/index.ts";
 import { decodeImage } from "./support/decode.ts";
-import { imageHashOf } from "./support/image-hash-of.ts";
+import { imageHashOf } from "../src/core/index.ts";
 import { pngOf } from "./support/png-builder.ts";
 import { createTempStore } from "./support/temp-store.ts";
 
