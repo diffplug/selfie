@@ -85,10 +85,11 @@ const api = (method: string, route: string, token: string | null, body?: unknown
     ...(body === undefined ? {} : { body: body instanceof Uint8Array ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body) }),
   });
 
-const review = (method: string, route: string, { body, signedIn = false }: { body?: unknown; signedIn?: boolean } = {}) =>
+/** As the review page asks: signed in, with a session the auth adapter can't answer for, or neither. */
+const review = (method: string, route: string, { body, signedIn = false, session }: { body?: unknown; signedIn?: boolean; session?: string } = {}) =>
   app.request(`${ORIGIN}/diffplug/selfie/api${route}`, {
     method,
-    headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(signedIn ? { cookie } : {}) },
+    headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(signedIn ? { cookie } : session === undefined ? {} : { cookie: session }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
@@ -415,14 +416,12 @@ describe("the cloud service", () => {
 
   it("never asks the auth adapter who's looking at an image or a record, since a page asks for hundreds at once", async () => {
     // A session the adapter can't answer for fails any route that does ask.
-    const broken = { origin: ORIGIN, cookie: "__Host-pgstencil.session_token=broken" };
-    const ask = (route: string, init: RequestInit = {}) => app.request(`${ORIGIN}/diffplug/selfie/api${route}`, { ...init, headers: { ...broken, ...init.headers } });
+    const session = "__Host-pgstencil.session_token=broken";
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect((await ask(`/batches/${FIRST}`)).status).toBe(500);
+    expect((await review("GET", `/batches/${FIRST}`, { session })).status).toBe(500);
     logged.mockRestore();
-    expect((await ask(`/images/${hash}`)).status).toBe(200);
-    const read = { method: "POST", headers: { "content-type": "application/json", "x-selfie-request": "review-ui" }, body: JSON.stringify({ tag: "diff-1", pairs: [{ current: hash, golden: "9".repeat(64) }] }) };
-    expect((await ask("/derived/read", read)).status).toBe(200);
+    expect((await review("GET", `/images/${hash}`, { session })).status).toBe(200);
+    expect((await review("POST", "/derived/read", { session, body: { tag: "diff-1", pairs: [{ current: hash, golden: "9".repeat(64) }] } })).status).toBe(200);
   });
 
   it("keeps a record a client worked out, unread, and hands anyone a batch's worth in one answer", async () => {

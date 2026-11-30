@@ -1,8 +1,8 @@
 // Moving a batch, its images, and decisions between this store and another, through
 // the routes in `selfie-ui/sync`. Every step is safe to send again, so a push or pull that dies is
 // finished by running it again. See `docs/specs/sync.md`.
-import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
-import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type DiffPair, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
+import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
+import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
 import { resolveRenderSettings } from "./config.ts";
 import { SelfieError } from "./errors.ts";
 import { DIFF_TAG } from "selfie-ui/derived";
@@ -207,9 +207,9 @@ async function uploadStorybook(project: Project, remote: Remote, route: string, 
 }
 
 /** The pairs the remote has no record of. A remote too old to keep records has no such route, which is nothing to send. */
-async function recordsNeeded(remote: Remote, route: string, batchId: string): Promise<readonly DiffPair[]> {
+async function recordsNeeded(remote: Remote, route: string, batchId: string): Promise<readonly ImagePair[]> {
   try {
-    return (await askJson<{ pairs: readonly DiffPair[] }>(remote, `${route}/batches/${batchId}/derived/needed?tag=${DIFF_TAG}`)).pairs;
+    return (await askJson<{ pairs: readonly ImagePair[] }>(remote, `${route}/batches/${batchId}/derived/needed?tag=${DIFF_TAG}`)).pairs;
   } catch (error) {
     if (error instanceof RemoteError && error.code === "not-found") return [];
     throw error;
