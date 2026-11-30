@@ -63,7 +63,7 @@ Once, after the app is deployed from a `main` that includes [#120](https://githu
    ```sh
    git fetch origin --tags
    tag=$(git tag --list 'app/*' --sort=-creatordate | head -1)
-   git merge-base --is-ancestor <#120's merge commit> "$tag" && echo "includes it"
+   git merge-base --is-ancestor "$(gh pr view 120 --json mergeCommit -q .mergeCommit.oid)" "$tag" && echo "includes it"
    git grep -n '"diffs/\|`diffs/' "$tag" -- store/src ui/src
    ```
 
