@@ -40,17 +40,25 @@ export class RequestError extends Error {
 /** Whether asking again could work: the connection dropped, the server was busy, or something went wrong there. */
 export const mightPassLater = (error: unknown) => error instanceof RequestError && (error.code === "unreachable" || error.status === 429 || (error.status ?? 0) >= 500);
 
-/** Can't reach the server at all, said as wherever this page is running needs it said. */
-export const unreachable = () => new RequestError("unreachable", isHosted ? "Can't reach Selfie. Check your connection, and try again." : "Can't reach the Selfie server. Is selfie ui still running?");
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
+/** The server's answer, whatever it is, or a `RequestError` saying it couldn't be reached. */
+async function reached(url: string, init?: RequestInit): Promise<Response> {
   try {
-    response = await fetch(`${BASE}/api${path}`, init);
+    return await fetch(url, init);
   } catch (error) {
     if (init?.signal?.aborted) throw error;
-    throw unreachable();
+    throw new RequestError("unreachable", isHosted ? "Can't reach Selfie. Check your connection, and try again." : "Can't reach the Selfie server. Is selfie ui still running?");
   }
+}
+
+/** An image's bytes from `imageUrl` or `diffImageUrl`, or a `RequestError` saying what the server answered. */
+export async function fetchImage(url: string): Promise<Blob> {
+  const response = await reached(url);
+  if (!response.ok) throw new RequestError("bad-response", `The server answered ${response.status} for ${url}.`, null, response.status);
+  return response.blob();
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await reached(`${BASE}/api${path}`, init);
   const body = (await response.json().catch(() => null)) as T | ApiError | null;
   if (!response.ok || body === null) {
     const error = (body as ApiError | null)?.error;

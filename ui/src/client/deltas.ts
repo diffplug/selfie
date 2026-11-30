@@ -26,7 +26,7 @@ import {
 } from "../shared/deltas.ts";
 import { fade } from "../shared/diff-image.ts";
 import { isEmptyBox } from "../shared/hunks.ts";
-import { diffImageUrl, fetchDiff, imageUrl, mightPassLater, RequestError, unreachable } from "./api.ts";
+import { diffImageUrl, fetchDiff, fetchImage, imageUrl, mightPassLater } from "./api.ts";
 import { useFetched } from "./hooks.ts";
 
 /** Enough to go quickly, and few enough to leave room for whatever else the page is asking for. */
@@ -132,11 +132,7 @@ const knownPatches = new Known<PatchedGolden>(PATCHES_KEPT, ({ images }) => {
 });
 
 async function decoded(url: string): Promise<ImageBitmap> {
-  const response = await fetch(url).catch(() => {
-    throw unreachable();
-  });
-  if (!response.ok) throw new RequestError("bad-response", `The server answered ${response.status} for ${url}.`, null, response.status);
-  return createImageBitmap(await response.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  return createImageBitmap(await fetchImage(url), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
 }
 
 async function withImages<T>({ imageHash, goldenHash }: Comparable, work: (current: ImageBitmap, golden: ImageBitmap) => Promise<T>): Promise<T> {
@@ -196,7 +192,10 @@ async function cropsIn(samples: readonly Sample[]): Promise<readonly Crops[]> {
   return withImages(row, async (current, golden) => samples.map(({ index }) => ({ golden: cropOf(golden, hunks[index]!.golden), current: cropOf(current, hunks[index]!.current) })));
 }
 
-/** What growing deltas found for one set of pairs, kept so coming back to a batch's screen doesn't decode them again, unless some couldn't be looked at. */
+/**
+ * What growing deltas found for the pairs whose hunks are known (`scannedId`), kept so coming back to a batch's screen
+ * doesn't decode them again, unless some of their images couldn't be. A pair whose diff never came is no reason to grow again.
+ */
 let grown: { readonly id: string; readonly joins: Joins; readonly whole: boolean } | null = null;
 const NO_JOINS: Joins = new Map();
 
@@ -314,6 +313,8 @@ const scansOf = (pairs: readonly Comparable[]) =>
     return diff === undefined || keys === undefined ? [] : [{ row, diff, keys }];
   });
 
+const scannedId = (scans: readonly ScannedRow[]) => scans.map(({ row }) => pairOf(row)).join();
+
 /**
  * Every changed story's hunks and what's in them. `looking` is whether to go on finding that, since
  * only the batch's own screen shows what it finds, and a story's images come first. What's found stays.
@@ -349,9 +350,11 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
       const sizes = repeatedSizes(pairs.flatMap((row) => diffOfRow(row) ?? []));
       await part(pairs.filter((row) => diffOfRow(row)?.hunks.some((hunk) => sizes.has(sizeKey(hunk)))), itself, hunkKeys, 50, 90);
       if (stopped) return;
-      if (grown?.id !== pairsId || !grown.whole) {
+      const scanned = scansOf(pairs);
+      if (grown?.id !== scannedId(scanned) || !grown.whole) {
         // Each straggler joins the first delta of its size it fits, tried against that delta's own pixels, held only for now.
-        const stragglers = stragglersOf(scansOf(pairs));
+        const missedBefore = missedPairs.size;
+        const stragglers = stragglersOf(scanned);
         const deltas = [...new Map(stragglers.flatMap(({ deltas }) => deltas.map((delta) => [delta.key, delta] as const))).values()];
         const samples = new Map<string, Crops>();
         await part(byRow(deltas), firstRow, async (wanted) => (await cropsIn(wanted)).forEach((crops, at) => samples.set(wanted[at]!.key, crops)), 90, 95);
@@ -372,9 +375,10 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
           100,
         );
         if (stopped) return;
-        grown = { id: pairsId, joins, whole: missedPairs.size === 0 };
+        grown = { id: scannedId(scanned), joins, whole: missedPairs.size === missedBefore };
       }
       setLooked((times) => times + 1);
+      // By story, since stories that look the same share a pair.
       setMissed(pairs.filter((row) => missedPairs.has(pairOf(row))).length);
       setProgress(null);
     })();
@@ -383,8 +387,9 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
     };
   }, [looking, pairsId, tries]);
 
-  const joins = useMemo(() => (grown?.id === pairsId ? grown.joins : NO_JOINS), [pairsId, looked]);
-  const scans = useMemo(() => joinedScans(scansOf(pairs), joins), [pairs, looked, joins]);
+  const scanned = useMemo(() => scansOf(pairs), [pairs, looked]);
+  const joins = useMemo(() => (grown?.id === scannedId(scanned) ? grown.joins : NO_JOINS), [scanned]);
+  const scans = useMemo(() => joinedScans(scanned, joins), [scanned, joins]);
   const offers = useMemo(() => offeredDeltas(scans, accepted), [scans, accepted]);
   const taken = useMemo(() => acceptedDeltas(scans, accepted), [scans, accepted]);
   return {
