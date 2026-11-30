@@ -1,6 +1,6 @@
 export { Blobs, isBlobKeySegment, type BlobStorage } from "./blob.ts";
 export { chunks, mapConcurrently } from "./chunks.ts";
-export { isImageHash, sha256, toHex, truncateHash, type HashFunction } from "./image-hash.ts";
+export { imageHashOf, isImageHash, sha256, toHex, truncateHash, type HashFunction } from "./image-hash.ts";
 export {
   checkImageFile,
   decodeImage,

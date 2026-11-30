@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import type { RawImage } from "selfie-store";
 import { describe, expect, test } from "vitest";
 import type { ChangedHunk, PixelDiff, RenderRow } from "../src/shared/api.ts";
 import {
@@ -5,8 +7,10 @@ import {
   type Delta,
   acceptedDeltas,
   canApply,
+  cropOf,
   finishedBy,
   fitsWithin,
+  hunkKeysOf,
   hunksAccepted,
   joinedScans,
   keysOf,
@@ -130,6 +134,41 @@ describe("finishedBy", () => {
 
 test("hunksAccepted says which of a story's hunks", () => {
   expect(hunksAccepted(["x", null, "y", "x"], new Set(["x"]))).toEqual([0, 3]);
+});
+
+test("a key nothing has, as one kept from before keys were RGB, accepts nothing and keeps nothing from being offered", () => {
+  const scans = [scan("a", ["x"]), scan("b", ["x"]), scan("c", ["x"])];
+  const stale = new Set(["4x4>4x4:" + "ab".repeat(32) + ":" + "cd".repeat(32)]);
+  expect(offeredDeltas(scans, stale).map(({ key }) => key)).toEqual(["x"]);
+  expect(acceptedDeltas(scans, stale)).toEqual([]);
+  expect(finishedBy(scans, stale)).toEqual([]);
+  expect(hunksAccepted(["x"], stale)).toEqual([]);
+});
+
+describe("hunkKeysOf", () => {
+  /** Each pixel's channels from where it is, so every crop is its own. */
+  const image = (width: number, height: number): RawImage => ({ width, height, pixels: Uint8Array.from({ length: width * height * 3 }, (_, at) => (at * 7 + Math.floor(at / (width * 3))) & 255) });
+
+  test("is the sizes, then the SHA-256 of each side's RGB, golden first", async () => {
+    const golden = image(10, 8);
+    const current = image(10, 9);
+    const diff = diffOf([hunk(box(2, 3, 2, 1), box(5, 4, 2, 1))], golden, current);
+    const crop = ({ pixels }: RawImage, at: number) => createHash("sha256").update(pixels.subarray(at, at + 6)).digest("hex");
+    expect(await hunkKeysOf(diff, current, golden)).toEqual([`2x1>2x1:${crop(golden, (3 * 10 + 2) * 3)}:${crop(current, (4 * 10 + 5) * 3)}`]);
+  });
+
+  test("crops a box row by row", () => {
+    const { pixels } = image(10, 8);
+    expect([...cropOf({ width: 10, height: 8, pixels }, box(1, 2, 2, 2))]).toEqual([...pixels.subarray(63, 69), ...pixels.subarray(93, 99)]);
+  });
+
+  test("leaves an empty side's digest empty, and a hunk that can't be applied without a key", async () => {
+    const golden = image(10, 8);
+    const current = image(10, 6);
+    const keys = await hunkKeysOf(diffOf([hunk(box(0, 2, 10, 2), box(0, 2, 10, 0)), hunk(box(1, 5, 2, 2), box(1, 3, 2, 3))], golden, current), current, golden);
+    expect(keys[0]).toMatch(/^10x2>10x0:[0-9a-f]{64}:$/);
+    expect(keys[1]).toBeNull();
+  });
 });
 
 describe("growing a delta", () => {

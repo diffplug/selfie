@@ -1,3 +1,5 @@
+import { encodePam, type RawImage } from "./pam.ts";
+
 /** Hashes a complete PAM file. Replaceable so tests can force collisions. */
 export type HashFunction = (pam: Uint8Array<ArrayBuffer>) => Promise<Uint8Array>;
 
@@ -26,6 +28,9 @@ export function truncateHash(digest: Uint8Array): number {
 export function truncateHexHash(hash: string): number {
   return Number.parseInt(hash.slice(0, 13), 16) * 2 + (Number.parseInt(hash[13]!, 16) >>> 3);
 }
+
+/** The image hash of decoded pixels, as lowercase hex, as every store computes it outside a test. */
+export const imageHashOf = async (image: RawImage): Promise<string> => toHex(await sha256(encodePam(image)));
 
 export function toHex(digest: Uint8Array): string {
   let hex = "";
