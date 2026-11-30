@@ -41,14 +41,14 @@ Source of truth: `ui/src/`, `cli/src/ui.ts`. `docs/specs/ui.md` owns how it work
 
 A map of what happens to a pair of images, a render's and what it's compared with, between the store and a screen. Each step's rules belong to the spec it names.
 
-Source of truth: `diffImages` and `diffToPng` in `cli/src/diff.ts`, `StoredDiffs` in `store/src/core/stored-diffs.ts`, `groupHunks` in `ui/src/shared/hunks.ts`, `ui/src/shared/deltas.ts`, `ui/src/client/deltas.ts`.
+Source of truth: `diffImages` in `ui/src/shared/differ/diff.ts`, `paintDiff` in `ui/src/shared/diff-image.ts`, `diffToPng` in `cli/src/diff.ts`, `StoredDiffs` in `store/src/core/stored-diffs.ts`, `groupHunks` in `ui/src/shared/hunks.ts`, `ui/src/shared/deltas.ts`, `ui/src/client/deltas.ts`.
 
 ### A pair's diff
 
-Nothing is diffed when a story renders. One differ, `diffImages`, runs only in Node, each time a command needs a pair, and makes two things from the two images alone. `diffToPng` wraps it to encode the image as a PNG, for every command but `selfie flakes`:
+Nothing is diffed when a story renders. One differ, `diffImages`, runs only in Node, each time a command needs a pair, and makes two things from the two images alone. `diffToPng` wraps it to paint the mask with `paintDiff` and encode the image as a PNG, for every command but `selfie flakes`, which paints only its worst pair:
 
 - A `PixelDiff`: both sizes, each hunk's boxes, kind, and counts, and the totals (`docs/specs/cli.md` → The document). It doesn't say which pixels changed.
-- A diff image: the current image faded, with each changed, moved, or spacing pixel painted in its kind's color (`docs/specs/cli.md` → Review). Only this says which pixels changed, which rows are spacing, and where something moved away from.
+- A mask: a byte per pixel of the current image, saying whether it changed, moved, or is spacing (`docs/specs/cli.md` → Review). Only this says which pixels changed, which rows are spacing, and where something moved away from. `paintDiff` draws it as a diff image: the current image faded, with each changed, moved, or spacing pixel painted in its kind's color.
 
 Three commands diff for a reader, each for a different one, and each keeps what it made somewhere else. Each is one row, read left to right. `selfie flakes` diffs too, apart from these, and is only in the table.
 
