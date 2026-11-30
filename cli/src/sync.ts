@@ -1,11 +1,13 @@
 // Moving a batch, its images, and decisions between this store and another, through
 // the routes in `selfie-ui/sync`. Every step is safe to send again, so a push or pull that dies is
 // finished by running it again. See `docs/specs/sync.md`.
-import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
+import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type PlacedDecision, type RawImage, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type DiffPair, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
 import { resolveRenderSettings } from "./config.ts";
 import { SelfieError } from "./errors.ts";
-import { diffToPng } from "./diff.ts";
+import { DERIVED_LIMITS } from "selfie-ui/api";
+import { DIFF_TAG } from "selfie-ui/derived";
+import { diffToPng, keptRecord, type PixelDiff } from "./diff.ts";
 import { ancestorsOf, commitGraph, defaultBranchOf, headSha } from "./git.ts";
 import { normalizeOrigin } from "./paths.ts";
 import { batchesAtHead, type Project } from "./project.ts";
@@ -130,7 +132,7 @@ export interface PushResult {
   readonly decisions: number | null;
   /** Whether this batch's built Storybook is there to open, which it can't be if it was never kept here. */
   readonly storybook: boolean;
-  /** How many differences went for the remote to show, since it can't decode an image to work one out. */
+  /** How many pairs' differences went for the remote to show, as a diff image or a record, since it can't decode an image to work one out. */
   readonly diffs: number;
 }
 
@@ -205,22 +207,55 @@ async function uploadStorybook(project: Project, remote: Remote, route: string, 
   return true;
 }
 
-/** Works out each difference the remote wants, fetching what it's compared with, since a server can't decode an image. */
+/** The pairs the remote has no record of. A remote too old to keep records has no such route, which is nothing to send. */
+async function recordsNeeded(remote: Remote, route: string, batchId: string): Promise<readonly DiffPair[]> {
+  try {
+    return (await askJson<{ pairs: readonly DiffPair[] }>(remote, `${route}/batches/${batchId}/derived/needed?tag=${DIFF_TAG}`)).pairs;
+  } catch (error) {
+    if (error instanceof RemoteError && error.code === "not-found") return [];
+    throw error;
+  }
+}
+
+/**
+ * Sends each pair's diff image and record the remote wants, reusing a record this store keeps, and
+ * otherwise working it out, fetching what it's compared with, since a server can't decode an image.
+ */
 async function uploadDiffs(project: Project, remote: Remote, route: string, batchId: string): Promise<number> {
   const { store } = project;
-  const { pairs } = await askJson<{ pairs: readonly DiffPair[] }>(remote, `${route}/batches/${batchId}/diffs/needed`);
+  const keyOf = ({ current, golden }: DiffPair) => `${current}/${golden}`;
+  const { pairs: imagesWanted } = await askJson<{ pairs: readonly DiffPair[] }>(remote, `${route}/batches/${batchId}/diffs/needed`);
+  const recordsWanted = await recordsNeeded(remote, route, batchId);
+  const wantsImage = new Set(imagesWanted.map(keyOf));
+  const wantsRecord = new Set(recordsWanted.map(keyOf));
+  const pairs = [...new Map([...imagesWanted, ...recordsWanted].map((pair) => [keyOf(pair), pair])).values()];
   const pixelsOf = async (hash: string) => {
     const held = await store.getPixels(hash);
     if (held !== null) return held;
     await fetchImage(project, remote, route, hash);
     return store.getPixels(hash);
   };
-  await mapConcurrently(pairs, IMAGES_AT_ONCE, async ({ current, golden }) => {
-    const [currentImage, goldenImage] = await Promise.all([pixelsOf(current), pixelsOf(golden)]);
-    if (currentImage === null || goldenImage === null) throw new SelfieError("missing-image", `Couldn't read ${current} and ${golden} to compare them.`);
-    const { diff, png } = await diffToPng(currentImage, goldenImage);
-    await ask(remote, `${route}/diffs/${current}/${golden}/image`, { method: "PUT", body: png as Uint8Array<ArrayBuffer> });
-    await askJson(remote, `${route}/diffs/${current}/${golden}`, "PUT", diff);
+  await mapConcurrently(pairs, IMAGES_AT_ONCE, async (pair) => {
+    const { current, golden } = pair;
+    let loaded: Promise<{ readonly current: RawImage; readonly golden: RawImage }> | undefined;
+    const images = () =>
+      (loaded ??= Promise.all([pixelsOf(current), pixelsOf(golden)]).then(([currentImage, goldenImage]) => {
+        if (currentImage === null || goldenImage === null) throw new SelfieError("missing-image", `Couldn't read ${current} and ${golden} to compare them.`);
+        return { current: currentImage, golden: goldenImage };
+      }));
+    let diff: PixelDiff | undefined;
+    if (wantsImage.has(keyOf(pair))) {
+      const both = await images();
+      const compared = await diffToPng(both.current, both.golden);
+      diff = compared.diff;
+      await ask(remote, `${route}/diffs/${current}/${golden}/image`, { method: "PUT", body: compared.png as Uint8Array<ArrayBuffer> });
+      await askJson(remote, `${route}/diffs/${current}/${golden}`, "PUT", diff);
+    }
+    if (wantsRecord.has(keyOf(pair))) {
+      const bytes = new TextEncoder().encode((await keptRecord(project.diffs, pair, images, diff)).text);
+      // One too large to keep there is worked out by whoever reads it.
+      if (bytes.length <= DERIVED_LIMITS.bytes) await ask(remote, `${route}/derived/${current}/${golden}/${DIFF_TAG}`, { method: "PUT", body: bytes });
+    }
   });
   return pairs.length;
 }

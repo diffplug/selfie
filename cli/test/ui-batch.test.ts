@@ -1,10 +1,12 @@
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
+import { DERIVED_LIMITS, type HeldDerived } from "selfie-ui/api";
 import { type StoriesView } from "selfie-ui/app";
+import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { describe, expect, test } from "vitest";
 import { BLUE, commit, git } from "./support.ts";
-import { UNKNOWN_HASH, UNKNOWN_BATCH, h, project, review, get, decideOn, viewOf, approveAll } from "./ui-support.ts";
+import { UNKNOWN_HASH, UNKNOWN_BATCH, h, project, review, get, change, decideOn, viewOf, approveAll } from "./ui-support.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
@@ -231,6 +233,32 @@ describe("images", () => {
     expect([stats.status, image.status]).toEqual([200, 200]);
     expect((await get(`/api/diffs/${UNKNOWN_HASH}/${row.goldenHash}`)).status).toBe(404);
     expect((await get(`/api/diffs/${UNKNOWN_HASH}/${row.goldenHash}/image`)).status).toBe(404);
+  });
+
+  test("reads the records a review kept, many at once, and never works out one it lacks", async () => {
+    h.stories = [{ id: "a" }, { id: "b" }];
+    await approveAll();
+    h.stories = [{ id: "a", color: BLUE }, { id: "b", patch: [1, 2, 1, 1, BLUE] }];
+    const { batchId } = (await review()).json;
+    const [first, second] = (await viewOf(batchId)).rows.map(({ imageHash, goldenHash }: { imageHash: string; goldenHash: string }) => ({ current: imageHash, golden: goldenHash }));
+    const missing = { current: UNKNOWN_HASH, golden: first.golden };
+    const read = async (body: unknown) => change("/api/derived/read", body);
+
+    const response = await read({ tag: DIFF_TAG, pairs: [second, missing, first] });
+    expect(response.status).toBe(200);
+    const { held } = (await response.json()) as { held: HeldDerived[] };
+    expect(held.map(({ current, golden }) => ({ current, golden }))).toEqual([second, first]);
+    expect(held.map(({ text }) => readRecord(text))).toEqual([expect.objectContaining({ differ: 1 }), expect.objectContaining({ differ: 1 })]);
+    // Both images are here, but no review kept this pair, so it's the page's to work out.
+    expect(await (await read({ tag: DIFF_TAG, pairs: [{ current: first.golden, golden: first.current }] })).json()).toEqual({ held: [] });
+    expect(await (await read({ tag: "diff-0", pairs: [first] })).json()).toEqual({ held: [] });
+
+    for (const bad of [{ tag: "Diff 1", pairs: [] }, { tag: DIFF_TAG, pairs: [{ current: "nope", golden: first.golden }] }, { tag: DIFF_TAG, pairs: Array.from({ length: DERIVED_LIMITS.pairs + 1 }, () => first) }]) {
+      const refused = await read(bad);
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ error: { code: "bad-request" } });
+    }
+    expect(await (await read({ tag: DIFF_TAG, pairs: Array.from({ length: DERIVED_LIMITS.pairs }, () => first) })).json()).toMatchObject({ held: { length: DERIVED_LIMITS.pairs } });
   });
 
   test("a different size has stats and a diff image", async () => {

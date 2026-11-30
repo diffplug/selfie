@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
 import { createLocalApp } from "selfie-ui/local";
+import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { runCli } from "../src/cli.ts";
@@ -154,6 +155,45 @@ describe("pushing", () => {
     const after = (await imagesOf(await record()))[0]!;
     await laptop("ci", "push");
     expect(await cloud.diffs.has(after, base)).toBe(true);
+  });
+
+  /** A batch on the laptop where `a` changed from what's approved and pushed, and the pair it changed. */
+  async function changedOnLaptop() {
+    const golden = (await imagesOf(await approved()))[0]!;
+    await laptop("writer", "push");
+    await commit(h.repo, "makes it blue");
+    stories = [{ id: "a", color: BLUE }, { id: "b", color: GREEN }];
+    const batchId = await record();
+    return { batchId, pair: { current: (await imagesOf(batchId))[0]!, golden } };
+  }
+
+  test("sends the record a review kept, as it kept it, and nothing the cloud holds", async () => {
+    const { batchId, pair } = await changedOnLaptop();
+    await laptop(null, "review", batchId);
+    const keptHere = await withStore(h.repo, h.home, (project) => project.diffs.derived(pair, DIFF_TAG));
+    expect(readRecord(new TextDecoder().decode(keptHere!))).toMatchObject({ differ: 1, keys: [expect.any(String)] });
+    expect((await laptop("writer", "push")).json.diffs).toBe(1);
+    expect(await cloud.diffs.derived(pair, DIFF_TAG)).toEqual(keptHere);
+    expect((await laptop("writer", "push")).json.diffs).toBe(0);
+  });
+
+  test("works out a record the cloud wants and this store lacks, and keeps it here too", async () => {
+    const { pair } = await changedOnLaptop();
+    await laptop("writer", "push");
+    const sent = await cloud.diffs.derived(pair, DIFF_TAG);
+    expect(sent).not.toBeNull();
+    expect(await withStore(h.repo, h.home, (project) => project.diffs.derived(pair, DIFF_TAG))).toEqual(sent);
+  });
+
+  test("takes a remote with no route for records as wanting none, and still sends its diffs", async () => {
+    const { pair } = await changedOnLaptop();
+    const old = machine(h.repo, h.home, () => (async (url: string, init?: RequestInit) =>
+      url.includes("/derived/") ? Response.json({ error: { code: "not-found", message: "No such route." } }, { status: 404 }) : toCloud(url, init)) as typeof fetch);
+    const { code, json } = await old("writer", "push");
+    expect(code).toBe(0);
+    expect(json.diffs).toBe(1);
+    expect(await cloud.diffs.has(pair.current, pair.golden)).toBe(true);
+    expect(await cloud.diffs.hasDerived(pair, DIFF_TAG)).toBe(false);
   });
 
   test("names who pushed as a decision's author, not what the laptop says", async () => {

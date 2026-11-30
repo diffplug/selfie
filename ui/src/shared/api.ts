@@ -2,9 +2,9 @@
 // Types only, so the client's bundle holds none of the server, and the server none of the client.
 // `selfie-cli` takes its own result types from here, so each has one definition.
 import type { CommitStatus } from "./commit-status.ts";
-import type { Attention, ComparedRender, DecisionKind, RenderBatch, Viewport } from "selfie-store";
+import type { Attention, ComparedRender, DecisionKind, ImagePair, RenderBatch, Viewport } from "selfie-store";
 
-export type { ComparedRender, DecisionKind, RenderBatch, RenderState } from "selfie-store";
+export type { ComparedRender, DecisionKind, ImagePair, RenderBatch, RenderState } from "selfie-store";
 
 export interface BoundingBox {
   readonly x: number;
@@ -311,9 +311,33 @@ export interface ReviewSource {
   sendNotes(via: SendVia): Promise<{ readonly feedback: FeedbackView; readonly text: string }>;
   /** The stored bytes, or null if this store doesn't hold it. */
   image(hash: string): Promise<Uint8Array | null>;
+  /** What's kept under this tag of each pair, as it was sent, in order, or null for one not held. It never works one out. */
+  derived(tag: string, pairs: readonly ImagePair[]): Promise<readonly (Uint8Array | null)[]>;
   /** Null if the store doesn't hold both. */
   diffStats(current: string, golden: string): Promise<PixelDiff | null>;
   diffImage(current: string, golden: string): Promise<Uint8Array | null>;
+}
+
+/**
+ * The most a derived blob (`docs/specs/store.md` -> Derived blobs) may be, and how many pairs one read
+ * may ask for, so an answer stays well within what a Worker holds. A `DiffRecord` is about 1 to 8 KB.
+ */
+export const DERIVED_LIMITS = { bytes: 256 * 1024, pairs: 200 } as const;
+
+/** What `POST /api/derived/read` takes: at most `DERIVED_LIMITS.pairs` pairs, and the one tag to read of each. */
+export interface DerivedReadRequest {
+  readonly tag: string;
+  readonly pairs: readonly ImagePair[];
+}
+
+/** One that's held, as the text it was sent as, for a reader such as `readRecord` in `derived.ts` to make sense of. */
+export interface HeldDerived extends ImagePair {
+  readonly text: string;
+}
+
+/** Every pair asked for that's held, in the order asked. One that isn't held is left out. */
+export interface DerivedReadAnswer {
+  readonly held: readonly HeldDerived[];
 }
 
 /** The custom header every state-changing request needs, since a form on another site can't send one. */

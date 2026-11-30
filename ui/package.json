@@ -9,6 +9,7 @@
     "./batch-view": "./src/server/batch-view.ts",
     "./deltas": "./src/shared/deltas.ts",
     "./diff-image": "./src/shared/diff-image.ts",
+    "./derived": "./src/shared/derived.ts",
     "./differ": "./src/shared/differ/diff.ts",
     "./app": "./src/server/app.ts",
     "./hunks": "./src/shared/hunks.ts",
