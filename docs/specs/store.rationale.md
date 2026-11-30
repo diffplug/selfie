@@ -75,6 +75,10 @@ All 1,623 of those images came back from `sharp` with exactly the same pixels, i
 
 **Why the first list stays.** A built Storybook's hash ignores what can't change a pixel (`docs/specs/render.md`), so two builds with one hash can differ in `project.json`. Either answer is fine, and keeping the first means a kept built Storybook never changes, which a browser's cache relies on.
 
+## Derived blobs
+
+**Why the store never reads one.** A server that keeps a record can't decode the images it's about, so it can't check what it says, only its shape, and checking that would tie the server to the version of the code that wrote it. A reader that knows the tag checks it instead, and works it out again if it can't use it (`docs/specs/system.rationale.md` → Diffs and grouping).
+
 ## Adapters
 
 **Statement size limit.** Measured on real D1, 2026-11: a 100,000 byte statement runs, and 100,001 fails with `SQLITE_TOOBIG`. Nothing checked this locally before, so an oversized query would only have failed in the cloud.

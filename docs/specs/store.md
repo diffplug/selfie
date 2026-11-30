@@ -80,6 +80,18 @@ Source of truth: `store/src/core/built-storybooks.ts`; tests in `store/test/buil
 - **Must look up a file only by its whole path within a built Storybook**, never reaching a file system, so nothing in a path can climb out of it.
 - **Must say which kept built Storybook rendered a batch, in `render_batches.storybook_key`, set once it's kept, and null if it never was**, since that's a fact about what was rendered, and nothing about a batch may depend on a file outside the store. Reserved: it's in the store rather than the CLI's local tables for **Scope: cloud-deploy** (`docs/specs/ui.md` → Not built).
 
+## Derived blobs
+
+Source of truth: `store/src/core/stored-diffs.ts`; tests in `store/test/stored-diffs.test.ts`. What's kept in one is `docs/specs/system.md` → A pair's record.
+
+A derived blob is what something worked out from two images, kept so nobody works it out twice. `StoredDiffs` holds them, and still holds the diff images and `PixelDiff`s that `selfie push` sends (`docs/specs/system.md` → Diffs and grouping).
+
+- **Must key a derived blob by both image hashes and a tag, at `derived/<current>/<golden>/<tag>`**, so anything comparing those two images shares it, and a new kind or version is a new tag, with no schema change.
+- **Must take as a tag only lowercase letters and digits, in words joined by `-`, starting with a letter, at most 32 characters**, such as `diff-1`, and refuse anything else, or anything but two image hashes, before blob storage sees it.
+- **Never read a derived blob's bytes.** The store keeps them as given, and hands them back as kept. Whether they mean anything is their reader's to decide (rationale).
+- **Must make everything put under one tag for one pair interchangeable**, as [Adapters](#adapters) requires of every key, which holds since a tag changes whenever the same pair could give something different.
+- **Must read many at once, in the order asked, at most as many at a time as the caller says**, with `StoredDiffs.derivedOf`, so a platform that limits open connections sets its own bound.
+
 ## Adapters
 
 
@@ -142,5 +154,5 @@ Source of truth: `store/src/adapters/r2.ts`; tests in `store/test/workerd/r2.wor
 
 ### Open questions
 
-- **Removing what's kept.** Nothing removes a kept image or built Storybook, so a local store only grows, by what a built Storybook changes. Decide what may go, since a batch or a decision can still refer to it.
+- **Removing what's kept.** Nothing removes a kept image or built Storybook, so a local store only grows, by what a built Storybook changes. Decide what may go, since a batch or a decision can still refer to it. A derived blob refers to nothing, and nothing refers to one, so an old tag's can go by prefix whenever its tag is replaced, though nothing does that yet.
 - **Schema migrations.** How a schema change reaches every project database, which a store's schema version can find (`docs/specs/renders.md` → Schema).

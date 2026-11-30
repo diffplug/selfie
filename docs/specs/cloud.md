@@ -46,10 +46,12 @@ Source of truth: `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.
 
 ## Without Git or a decoder
 
-Source of truth: `ui/src/server/hosted.ts`, `RenderBatches.compareReached` and `recordCommits` in `store/src/core/render-batches.ts`, `StoredDiffs` in `store/src/core/stored-diffs.ts`; `uploadCommits` and `uploadDiffs` in `cli/src/sync.ts`.
+Source of truth: `ui/src/server/hosted.ts`, `RenderBatches.compareReached` and `recordCommits` in `store/src/core/render-batches.ts`, `StoredDiffs` in `store/src/core/stored-diffs.ts`; `uploadCommits` and `uploadDiffs` in `cli/src/sync.ts`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
 
 - **Must learn what a commit reaches from `commit_parents`, which a push fills from `git rev-list --parents`**, walked in SQL, through every parent, up to 1,000 commits, so what history reaches means here what it means locally (`docs/specs/renders.md` → Approvals), but for the commits of a branch's earlier batches, which aren't followed yet (rationale).
 - **Must be told a pair's diff by whoever pushed, who has to fetch what it's compared with to work it out**, since a Worker can't decode an image (rationale). **A pair with no diff shows its images with no highlight**, as when a later approval changed what a batch is compared with.
+- **Must be told a pair's record the same way, and keep it in R2 unread** (`docs/specs/sync.md` → What a store takes), **and never work one out.**
+- **Must answer `POST /api/derived/read` for anyone who can see the project, reading R2 at most six at a time**, a Worker's limit on open connections, so up to 200 records (`docs/specs/ui.md` → Routes) are one request and one answer.
 - **Must take a built Storybook's files, and only what's missing**, then write its row last, as `docs/specs/store.md` → Built Storybooks says.
 
 ## Commit status

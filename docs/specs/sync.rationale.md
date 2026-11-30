@@ -8,6 +8,8 @@ It also cost a lot. A Worker can't run `sharp`, and hashing whole pixels in Wasm
 
 What's given up: wrong bytes under a hash stay, a browser won't notice, and a pull fails on them with nothing to fix them yet. A sender's check before upload catches an honest client's corruption, for about 13 ms an image at 2×.
 
+**Why a derived blob isn't read.** A record says what two images' differences are, which only something that decodes them could check, and the server can't. Checking its shape alone would tie the server to the client's version, and gain nothing, since whoever can upload one can already approve the images it's about. Each reader checks what it reads with `readRecord`, and works out what it can't use (`docs/specs/store.rationale.md` → Derived blobs). 256 KiB is about 35 times the largest record measured, of 16 hunks at about 7 KB, and at 200 to a read keeps an answer within 50 MiB of a Worker's 128 MB.
+
 **Why a Storybook file is checked as it streams.** Unlike an image's, a file's hash is of its bytes, so checking it is cheap, and it stops one file standing in for another. But a server takes 64 MB, a Worker has 128 MB, and gzip can hold far more than it's sent as, so decompressing a file whole to hash it could run a Worker out. Web Crypto hashes only bytes held whole, so the check hashes each piece as it decompresses, by `node:crypto`, which a Worker has with `nodejs_compat`, and holds only what was sent.
 
 **Why not a batch from a dirty tree.** Its images may show work that's in no commit, which on a public repository would publish it.
@@ -19,6 +21,8 @@ What's given up: wrong bytes under a hash stay, a browser won't notice, and a pu
 **Why the server names a decision's author.** The local `actor` is whatever Git's config says, and on the server, that would be anyone's claim about who approved something. The push is authenticated, so that's who is known to be vouching for it.
 
 ## Pushing and pulling
+
+**A remote with no route for records.** A new CLI meets an old Worker whenever CI updates first, and an old Worker answers a route it doesn't have with `not-found`. Records are a cache a browser can work out for itself, so a push that couldn't send them has still done its job. An old CLI meeting a new Worker sends no records, which is the same as a pair nobody pushed.
 
 **Decisions rather than a batch.** A pull used to fetch one commit's goldens, a whole batch that CI had to make. What a review reads is decisions, so those are what it brings, which also means no walk for a commit to hold to.
 

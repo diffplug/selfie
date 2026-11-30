@@ -170,7 +170,7 @@ Without leaving these out, every built Storybook hashed differently and the feat
 
 **What a reused batch can't change.** It's still only as good as its built Storybook. A clean tree with a stale gitignored build records stale pixels against the new SHA whether or not it renders, so reuse neither fixes nor worsens [that open question](cli.md#open-questions).
 
-**What a diff cache would save.** A reused batch with 80 changes spent 1,086 ms of its 1.36 s on diffs it had already computed, about 13 ms a story, which is why it stays in `docs/specs/cli.md` → Future.
+**What a diff cache would save.** A reused batch with 80 changes spent 1,086 ms of its 1.36 s on diffs it had already computed, about 13 ms a story. A review keeps each pair's record now, but still runs the differ for the diff image's mask, which no record holds, so the saving waits on the diff image going, and stays in `docs/specs/cli.md` → Future.
 
 **What copying rows costs.** Each reused batch writes 541 rows. A review of this feature estimated about 450 MB a year at 50 hits a day. In the store above, `renders` held 5,560 rows in 376,832 bytes by `dbstat`, or 68 bytes a row including page overhead and 2 stories' `play` messages, which comes to about 670 MB for the same 18,250 batches. Either is small beside D1's 10 GB, and these rows are local, but it has no bound, as `docs/specs/renders.md` → Storing only what changed says of every batch.
 
