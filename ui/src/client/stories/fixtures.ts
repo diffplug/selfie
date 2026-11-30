@@ -7,6 +7,7 @@ import type {
   Attention,
   ComparedRender,
   Note,
+  OpenPullRequest,
   RenderBatch,
   BatchView,
   RenderRow,
@@ -204,3 +205,14 @@ export function deltasOf(overrides: Partial<DeltaState> = {}): DeltaState {
 }
 
 export const failure = (code: string, message: string) => new RequestError(code, message);
+
+/** The open pull request a batch's branch has, in the cloud. */
+export const PULL_REQUEST: OpenPullRequest = {
+  number: 102,
+  title: "Review selfie.dev and the sign-in page as stories",
+  url: "https://github.com/diffplug/selfie/pull/102",
+  branch: "topic",
+  headSha: SHA,
+  fromFork: false,
+  draft: false,
+};

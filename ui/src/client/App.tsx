@@ -35,9 +35,9 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
       )}
       <FeedbackBar feedback={feedback} storyHref={(story) => storyPath(batchId, story, "")} showList={route.kind === "batch"} />
       {route.kind === "story" && tree.navigation !== null ? (
-        <DetailScreen state={state} view={state.view} story={route.story} search={search} feedback={feedback} navigation={tree.navigation} accepted={deltas.accepted} />
+        <DetailScreen state={state} view={state.view} story={route.story} search={search} feedback={feedback} navigation={tree.navigation} accepted={deltas.accepted} pullRequest={context?.pullRequest ?? null} />
       ) : (
-        <BatchScreen state={state} view={state.view} search={search} returningFrom={lastStory} deltas={deltas} />
+        <BatchScreen state={state} view={state.view} search={search} returningFrom={lastStory} deltas={deltas} pullRequest={context?.pullRequest ?? null} />
       )}
     </BatchLayout>
   );

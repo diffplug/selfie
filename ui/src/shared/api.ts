@@ -94,6 +94,8 @@ export interface BatchContext {
   readonly head: string | null;
   /** The branch HEAD is on, or null if it's detached. */
   readonly branch: string | null;
+  /** In the cloud, the open pull request from the batch's branch, where a review goes once every image has a decision. Null on someone's own machine, or with none open. */
+  readonly pullRequest: OpenPullRequest | null;
 }
 
 /** A Storybook to open a batch's stories in, on an origin of its own. */

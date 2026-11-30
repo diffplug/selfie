@@ -106,10 +106,11 @@ export function hostedReviewSource(
   return {
     batchView: async (batchId): Promise<BatchView> => views.viewOf(await batches.compareReached(batchId), actor),
     async batchContext(batchId) {
-      const batch = await batches.getBatch(batchId);
+      const [batch, open] = await Promise.all([batches.getBatch(batchId), project.pullRequests()]);
       if (batch === null) throw refusal("unknown-batch", `No batch ${batchId}.`);
-      // There's no checkout here for a batch to be behind.
-      return { head: batch.gitSha, branch: batch.branch };
+      // There's no checkout here for a batch to be behind. A fork's branch is none of this repository's.
+      const pullRequest = open?.find((pull) => !pull.fromFork && pull.branch === batch.branch) ?? null;
+      return { head: batch.gitSha, branch: batch.branch, pullRequest };
     },
     async unchanged(batchId) {
       const { renders } = await batches.compareReached(batchId, { includeUnchanged: true });

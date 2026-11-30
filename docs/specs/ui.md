@@ -41,6 +41,7 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | Method | Returns |
 |---|---|
 | `current()` | HEAD, the newest finished batch there, and whether it has only unfinished ones |
+| `batchContext(batchId)` | HEAD and its branch, which a batch's commit is told apart from, and in the cloud, the open pull request from the batch's branch |
 | `storiesView()` | Every story of the hosted Storybook, each with its newest render at HEAD ([Every story](#screens)) |
 | `reviews()` | What's up for review in the cloud (`docs/specs/cloud.md` → Pages), or null on someone's own machine |
 | `render(stories)` | Records a batch of those stories from the hosted Storybook, and says which |
@@ -184,6 +185,7 @@ Source of truth: `ui/src/client/`.
 - **Must give a live story the keyboard only when it's clicked in**, taking focus back from one that focuses itself as it loads, so this page's keys keep working (rationale).
 - **Must leave the browser's history alone when moving a live story along**, so Back leaves the screen as it does anywhere else (rationale).
 - **Must keep how someone is looking when moving between stories**, and must never show one story's image under another's name while it loads.
+- **Must say when every image in a batch has a decision, and send someone on to the open pull request from the batch's branch, on GitHub, where it's merged or talked about, if there is one**, from the story they decided last and from the batch's page, and with none, from a story back to the list. Only the cloud knows a pull request, by `batchContext(id)`'s `pullRequest` (`docs/specs/cloud.md` → Pages).
 - **Must compute diff images, and pixel stats a batch's `review.json` no longer holds, on demand, from the store, by hash pair**, so a pruned batch reads like any other. A list shows stats only from `review.json`, and one render uses them rather than ask (rationale).
 - **Must explain each kind of render:** added has no reference, removed has no current and takes a decision on the story being gone, failed shows its message, and a changed size says so, and shows the images from their top left corners.
 - **Must say when a changed render is only moves and spacing, in the list, the pixel stats, and a banner, and that it still needs a decision**, and offer those as a filter of the list, so they can be approved together (rationale).

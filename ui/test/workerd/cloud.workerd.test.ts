@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
-import type { OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
+import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
 import type { CommitStatus } from "../../src/shared/commit-status.ts";
 
 const ORIGIN = "https://review.test";
@@ -348,6 +348,11 @@ describe("the cloud service", () => {
       [8, null],
       [9, null],
     ]);
+
+    // A batch's page knows its branch's pull request, to send someone there once every image has a decision.
+    const context = async (batchId: string) => ((await (await review("GET", `/batches/${batchId}/context`)).json()) as BatchContext).pullRequest?.number ?? null;
+    expect(await context("55555555-5555-4555-8555-555555555555")).toBe(7);
+    expect(await context(FIRST)).toBe(10);
 
     // An answer is kept for a minute.
     openPulls = [];

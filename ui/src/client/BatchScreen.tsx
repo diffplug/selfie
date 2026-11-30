@@ -16,7 +16,7 @@ import {
 } from "@primer/react";
 import { Blankslate } from "@primer/react/experimental";
 import { useEffect, useMemo, useState, type ComponentProps, type RefObject } from "react";
-import type { ApprovedSinceView, BlockerReason, DecisionKind, BatchView, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
+import type { ApprovedSinceView, BlockerReason, DecisionKind, BatchView, OpenPullRequest, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
 import { BulkDialog } from "./BulkDialog.tsx";
 import { DeltaOffers } from "./DeltaOffers.tsx";
 import type { DeltaState } from "./deltas.ts";
@@ -27,7 +27,7 @@ import { AppLink, AppLinkButton, navigate, batchPath, storiesPath, storyPath } f
 import { ActionFailure } from "./ActionFailure.tsx";
 import { StoryLinks } from "./StoryLinks.tsx";
 import { plural } from "../shared/plural.ts";
-import { BLOCKER_WORDS, ReusedPixels, Sha, shortSha } from "./words.tsx";
+import { BackToPullRequest, BLOCKER_WORDS, ReusedPixels, Sha, shortSha } from "./words.tsx";
 
 const PATTERNS_LISTED = 3;
 
@@ -160,7 +160,7 @@ const BLOCKERS: readonly { readonly reason: BlockerReason; readonly show?: Show 
   { reason: "pattern-unmatched" },
 ];
 
-function Blockers({ view, onShow }: { view: BatchView; onShow: (show: Show) => void }) {
+function Blockers({ view, onShow, pullRequest }: { view: BatchView; onShow: (show: Show) => void; pullRequest: OpenPullRequest | null }) {
   const byReason = Map.groupBy(view.blockers, ({ reason }) => reason);
   const present = BLOCKERS.filter(({ reason }) => byReason.has(reason));
   return (
@@ -171,6 +171,12 @@ function Blockers({ view, onShow }: { view: BatchView; onShow: (show: Show) => v
       {present.length === 0 ? (
         <Text as="p" className="selfie-muted">
           Nothing in its images: each is approved or unchanged, and nothing failed.
+          {pullRequest !== null && (
+            <>
+              {" "}
+              <BackToPullRequest pullRequest={pullRequest} />
+            </>
+          )}
         </Text>
       ) : (
         <ul className="selfie-attention">
@@ -357,12 +363,15 @@ export function BatchScreen({
   search,
   returningFrom,
   deltas,
+  pullRequest = null,
 }: {
   state: BatchState;
   view: BatchView;
   search: string;
   returningFrom: RefObject<string | null>;
   deltas: DeltaState;
+  /** In the cloud, the batch's branch's open pull request, which is where to go once nothing blocks. */
+  pullRequest?: OpenPullRequest | null;
 }) {
   const { batch, counts, outsideFilter } = view;
   const filter = useMemo(() => parseFilter(search), [search]);
@@ -438,7 +447,7 @@ export function BatchScreen({
           description={`${plural(outsideFilter, "approved story", "approved stories")} ${outsideFilter === 1 ? "is" : "are"} outside its --story filter, so ${outsideFilter === 1 ? "it isn't" : "they aren't"} shown here, and ${outsideFilter === 1 ? "it stays" : "they stay"} approved.`}
         />
       )}
-      <Blockers view={view} onShow={showInList} />
+      <Blockers view={view} onShow={showInList} pullRequest={pullRequest} />
       <Differences state={state} view={view} filter={filter} setFilter={setFilter} />
     </Stack>
   );

@@ -15,10 +15,10 @@ import {
   UnfoldIcon,
   XIcon,
 } from "@primer/octicons-react";
-import { Label, Stack, VisuallyHidden, type LabelProps } from "@primer/react";
+import { Label, Link, Stack, VisuallyHidden, type LabelProps } from "@primer/react";
 import type { ReactNode } from "react";
 import { isDecidable } from "selfie-store";
-import type { BlockerReason, NoteState, PixelDiff, HunkKind, RenderRow, RenderState } from "../shared/api.ts";
+import type { BlockerReason, NoteState, OpenPullRequest, PixelDiff, HunkKind, RenderRow, RenderState } from "../shared/api.ts";
 import { isLayoutOnly } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 import { AppLink, batchPath } from "./router.tsx";
@@ -27,6 +27,19 @@ export const shortSha = (sha: string) => sha.slice(0, 10);
 
 /** A commit, short, with the whole of it on hover. */
 export const Sha = ({ sha }: { readonly sha: string }) => <code title={sha}>{shortSha(sha)}</code>;
+
+/** Where a review goes once nothing's left to decide here: merging, or saying what's next, on GitHub. */
+export function BackToPullRequest({ pullRequest: { url, number, title } }: { readonly pullRequest: OpenPullRequest }) {
+  return (
+    <>
+      Back to{" "}
+      <Link inline href={url}>
+        #{number} {title}
+      </Link>{" "}
+      on GitHub.
+    </>
+  );
+}
 
 /** A batch that didn't render: where its pixels came from, which every place that offers a decision on them must say. */
 export function ReusedPixels({ from }: { readonly from: string }) {
