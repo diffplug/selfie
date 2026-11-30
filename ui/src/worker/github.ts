@@ -1,6 +1,7 @@
-// The GitHub App, as far as the service needs it: which commits a repository has, and saying
-// what a commit's snapshots read as. See docs/specs/access.md -> GitHub App.
+// The GitHub App, as far as the service needs it: which commits a repository has, saying what a
+// commit's snapshots read as, and which pull requests are open. See docs/specs/access.md -> GitHub App.
 import { sign } from "hono/jwt";
+import type { OpenPullRequest } from "../shared/api.ts";
 import type { CommitStatus } from "../shared/commit-status.ts";
 
 export interface Repository {
@@ -12,6 +13,22 @@ export interface Repository {
 export interface GitHub {
   hasCommit(repository: Repository, sha: string): Promise<boolean>;
   postStatus(repository: Repository, sha: string, status: CommitStatus, targetUrl: string): Promise<void>;
+  /** The newest updated first, up to `MAX_PULL_REQUESTS`. */
+  openPullRequests(repository: Repository): Promise<readonly OpenPullRequest[]>;
+}
+
+/** As many as a list to look down is any use for, since each is a status worked out on every look. */
+export const MAX_PULL_REQUESTS = 30;
+/** A page waits on this, so GitHub being slow mustn't make it hang. */
+const PULL_REQUESTS_TIMEOUT_MS = 5000;
+
+/** What `GET /repos/{owner}/{repo}/pulls` answers, as far as this reads it. `head.repo` is null once a fork is deleted. */
+interface GitHubPull {
+  readonly number: number;
+  readonly title: string;
+  readonly html_url: string;
+  readonly draft: boolean;
+  readonly head: { readonly ref: string; readonly sha: string; readonly repo: { readonly full_name: string } | null };
 }
 
 const API = "https://api.github.com";
@@ -60,6 +77,23 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
         body: JSON.stringify({ state, description: description.slice(0, 140), context: STATUS_CONTEXT, target_url: targetUrl }),
       });
       if (!response.ok) throw new Error(`GitHub wouldn't take a status for ${sha}: ${response.status}`);
+    },
+    async openPullRequests(repository) {
+      const { owner, name } = repository;
+      const response = await ask(`/repos/${owner}/${name}/pulls?state=open&sort=updated&direction=desc&per_page=${MAX_PULL_REQUESTS}`, await tokenFor(repository), {
+        signal: AbortSignal.timeout(PULL_REQUESTS_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`GitHub wouldn't list ${owner}/${name}'s pull requests: ${response.status}`);
+      const own = `${owner}/${name}`.toLowerCase();
+      return ((await response.json()) as readonly GitHubPull[]).map(({ number, title, html_url, draft, head }) => ({
+        number,
+        title,
+        url: html_url,
+        branch: head.ref,
+        headSha: head.sha,
+        fromFork: head.repo?.full_name.toLowerCase() !== own,
+        draft,
+      }));
     },
   };
 }

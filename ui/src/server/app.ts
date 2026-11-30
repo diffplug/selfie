@@ -163,6 +163,7 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.use(noStoreByDefault);
 
   api.get("/stories", async (context) => context.json(await (await sourceOf(context)).storiesView()));
+  api.get("/reviews", async (context) => context.json({ reviews: await (await sourceOf(context)).reviews() }));
   api.post("/renders", async (context) => {
     const { stories } = await jsonBody(context);
     if (!Array.isArray(stories) || stories.length === 0 || stories.length > MAX_DECISION_TARGETS || !stories.every((story) => typeof story === "string" && story !== "")) {

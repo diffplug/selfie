@@ -1,16 +1,16 @@
 // The whole cloud service: the sync routes for whoever pushes, the review page and its routes for
 // whoever looks, and kept built Storybooks on an origin of their own. See docs/specs/cloud.md.
 import { Hono, type Context } from "hono";
-import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, StoredDiffs, type Comparison, type RenderBatch } from "selfie-store";
+import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, StoredDiffs, type Comparison } from "selfie-store";
 import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
-import { hostedReviewSource, hostedViews, type HostedProject } from "../server/hosted.ts";
+import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject } from "../server/hosted.ts";
 import { afterResponse, errorCodes } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
 import { createSyncApi, type SyncAccess, type SyncProject } from "../server/sync.ts";
-import { commitStatusOf, type SinceBase } from "../shared/commit-status.ts";
 import { sameSecret, WRITER } from "./auth.ts";
+import type { OpenPullRequest } from "../shared/api.ts";
 import type { GitHub } from "./github.ts";
 import { localPath, type Login } from "./login.ts";
 import { signInPage } from "./sign-in-page.ts";
@@ -47,6 +47,9 @@ export interface CloudConfig {
 
 /** How many later commits a decision says the status of again, besides its own. See docs/specs/cloud.md -> Commit status. */
 const MAX_STATUSES_REACHING = 50;
+/** How long a project's open pull requests are kept, and how long GitHub refusing to say is. */
+const PULL_REQUESTS_KEPT_MS = 60 * 1000;
+const PULL_REQUESTS_REFUSED_MS = 15 * 1000;
 
 /** Its one form posts here, and is answered with a redirect to GitHub, which `form-action` also governs. */
 const SIGN_IN_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'";
@@ -60,6 +63,22 @@ export function createCloudApp(config: CloudConfig): Hono {
   const open = (project: CloudProject) => {
     const sql = new Sql(new D1BindingAdapter(project.db));
     const blob = new Blobs(new R2BlobStorage({ bucket, project: project.id }));
+    // Kept for a while, so each look at the page doesn't ask GitHub, and one ask is shared by whoever looks meanwhile.
+    let pulls: { readonly open: Promise<readonly OpenPullRequest[] | null>; readonly until: number } | null = null;
+    const pullRequests = () => {
+      if (pulls !== null && pulls.until > now()) return pulls.open;
+      const asked = github.openPullRequests(project).then(
+        (open) => open,
+        (error: unknown) => {
+          console.error(error);
+          // Not as long as an answer, so GitHub coming back is seen soon.
+          pulls = { open: asked, until: now() + PULL_REQUESTS_REFUSED_MS };
+          return null;
+        },
+      );
+      pulls = { open: asked, until: now() + PULL_REQUESTS_KEPT_MS };
+      return asked;
+    };
     const hosted: HostedProject = {
       batches: new RenderBatches({ sql }),
       storybooks: new BuiltStorybooks({ sql, blob }),
@@ -68,6 +87,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       name: project.name,
       defaultBranch: project.defaultBranch,
       storybookBase: `${storybookOrigin}/${project.id}`,
+      pullRequests,
     };
     // Whether it's done, and never the setting up itself, since a request waiting on another's would
     // wait forever if that one were canceled. Two first requests may both set it up, which is harmless.
@@ -90,24 +110,13 @@ export function createCloudApp(config: CloudConfig): Hono {
   const byName = (owner: string | undefined, name: string | undefined) =>
     opened.find(({ project }) => project.owner === owner && (project.name === name || project.formerNames?.includes(name ?? "") === true));
 
-  /** How a batch compares with its base, unless its commit has a batch of the default branch, which is then its own base. */
-  const sinceBase = async (batches: RenderBatches, batch: RenderBatch, atCommit: readonly RenderBatch[], defaultBranch: string): Promise<SinceBase | undefined> => {
-    if (atCommit.some(({ branch }) => branch === defaultBranch)) return undefined;
-    const found = await batches.compareWithBaseReached(batch.id, defaultBranch);
-    return found === null ? undefined : { branch: defaultBranch, comparison: found.comparison };
-  };
-
   /** Says what a commit reads as where people look. A person's decision stands whether or not GitHub hears of it. */
-  const publish = async ({ project, hosted: { batches } }: Opened, gitSha: string, environment: string, known?: Comparison) => {
+  const publish = async ({ project, hosted }: Opened, gitSha: string, environment: string, known?: Comparison) => {
     try {
-      const atCommit = await batches.batchesAt(gitSha, environment);
+      const atCommit = await hosted.batches.batchesAt(gitSha, environment);
       const newest = atCommit.find(({ status }) => status !== "recording");
       if (newest === undefined) return;
-      const [comparison, base] = await Promise.all([
-        known?.batch.id === newest.id ? known : batches.compareReached(newest.id),
-        sinceBase(batches, newest, atCommit, project.defaultBranch),
-      ]);
-      await github.postStatus(project, gitSha, commitStatusOf(comparison, base), `${reviewOrigin}/${project.owner}/${project.name}/batches/${newest.id}`);
+      await github.postStatus(project, gitSha, await statusOfBatch(hosted, newest, atCommit, known), `${reviewOrigin}/${project.owner}/${project.name}/batches/${newest.id}`);
     } catch (error) {
       console.error(error);
     }

@@ -14,19 +14,34 @@ const MOVES_ON = "this page moves on by itself";
 
 type Mark = "done" | "warn" | "todo" | "later";
 
-function Item({ mark, title, children }: { mark: Mark; title: ReactNode; children?: ReactNode }) {
+/** A row of a `selfie-checklist`: its icon, which has to say in words what it means, and then what it says. */
+export function ChecklistRow({ icon, title, strong, muted = false, children }: { icon: ReactNode; title: ReactNode; strong: boolean; muted?: boolean; children?: ReactNode }) {
   return (
     <li className="selfie-checklist-item">
-      {mark === "done" && <CheckCircleFillIcon className="selfie-checklist-done" aria-label="Done" />}
-      {mark === "warn" && <AlertFillIcon className="selfie-checklist-warn" aria-label="Look at this" />}
-      {(mark === "todo" || mark === "later") && <CircleIcon className={mark === "later" ? "selfie-muted" : undefined} aria-label="Not yet" />}
+      {icon}
       <Stack gap="condensed">
-        <Text className={mark === "later" ? "selfie-muted" : undefined} weight={mark === "todo" || mark === "warn" ? "semibold" : "normal"}>
+        <Text className={muted ? "selfie-muted" : undefined} weight={strong ? "semibold" : "normal"}>
           {title}
         </Text>
         {children}
       </Stack>
     </li>
+  );
+}
+
+function Item({ mark, title, children }: { mark: Mark; title: ReactNode; children?: ReactNode }) {
+  const icon =
+    mark === "done" ? (
+      <CheckCircleFillIcon className="selfie-checklist-done" aria-label="Done" />
+    ) : mark === "warn" ? (
+      <AlertFillIcon className="selfie-checklist-warn" aria-label="Look at this" />
+    ) : (
+      <CircleIcon className={mark === "later" ? "selfie-muted" : undefined} aria-label="Not yet" />
+    );
+  return (
+    <ChecklistRow icon={icon} title={title} strong={mark === "todo" || mark === "warn"} muted={mark === "later"}>
+      {children}
+    </ChecklistRow>
   );
 }
 

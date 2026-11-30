@@ -230,6 +230,8 @@ export function localReviewSource(
       };
     },
 
+    reviews: async () => null,
+
     async render(stories) {
       if (storybook === undefined || storybook.renderStories === undefined || !isBuiltStorybook(storybook.dir)) {
         throw new SelfieError("render-failed", "This server has no built Storybook to render a story from.");

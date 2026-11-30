@@ -42,6 +42,7 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 |---|---|
 | `current()` | HEAD, the newest finished batch there, and whether it has only unfinished ones |
 | `storiesView()` | Every story of the hosted Storybook, each with its newest render at HEAD ([Every story](#screens)) |
+| `reviews()` | What's up for review in the cloud (`docs/specs/cloud.md` → Pages), or null on someone's own machine |
 | `render(stories)` | Records a batch of those stories from the hosted Storybook, and says which |
 | `renderProgress()` | How far that render has got, or null with none in flight |
 | `batchView(batchId)` | A `BatchView` ([Recomputing](#recomputing)) |
@@ -66,6 +67,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | Route | Does |
 |---|---|
 | `GET /api/stories` | `storiesView` |
+| `GET /api/reviews` | `{ reviews }` |
 | `GET /api/batches/:id/context` | `batchContext(id)` |
 | `POST /api/renders` | `{ stories }`, which `render` records as a batch |
 | `GET /api/renders/progress` | `{ progress }`: `{ total, finished, startedAtMs, firstStoryStartedAtMs }`, or null with no render in flight. `startedAtMs` is when the render was asked for, and `firstStoryStartedAtMs` is null until its first story starts. Both are milliseconds since the epoch, on the clock the page shares with a local server (rationale) |
@@ -190,7 +192,7 @@ Source of truth: `ui/src/client/`.
 
 **Every story** is the hosted Storybook's stories, nested and ordered as its own sidebar does them, and each with its newest render from the finished batches at HEAD in the project's environment, so several partial batches read as one (rationale). A story's page is that render's batch's, as it would be from that batch's own review.
 
-- **Must say where this commit stands, in order:** the commit and branch; the built Storybook, how many stories it has, and whether it's from a clean checkout; and how many stories have a render (rationale). What's missing says what to do, the page moves on by itself as it's done, and with no renders it offers to render the first story, or all of them, opening that story's page after the first.
+- **Must say where this commit stands, in order:** the commit and branch; the built Storybook, how many stories it has, and whether it's from a clean checkout; and how many stories have a render (rationale). What's missing says what to do, the page moves on by itself as it's done, and with no renders it offers to render the first story, or all of them, opening that story's page after the first. In the cloud, with no checkout, it says what's up for review instead (`docs/specs/cloud.md` → Pages), which only this page asks for, since every story's page reads the list of every story again.
 - **Must call a built Storybook clean only if nothing is uncommitted and it was built since HEAD last moved**, which is the most Selfie can know of a built Storybook it may not have made (rationale). Otherwise it says which, or both, and may still render.
 - **Must say, before rendering from uncommitted changes, what they are, that a render is marked so, and when the built Storybook itself is one of those files.**
 - **Must keep the list beside `/` and each `/stories/:story`, on the left, as Storybook's sidebar is** (rationale), with what `/` says, or that story, on the right. A filter stays in the query from page to page, and may be cleared in one click.

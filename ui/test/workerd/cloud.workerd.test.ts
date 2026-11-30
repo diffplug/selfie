@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
+import type { OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
 import type { CommitStatus } from "../../src/shared/commit-status.ts";
 
 const ORIGIN = "https://review.test";
@@ -24,6 +25,10 @@ const png = fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4
 const hash = "6fc35503986a1b85896ca807408798a0bbbf1ad557fd91ee6d19f5ba0469e636";
 
 const statuses: { sha: string; status: CommitStatus; url: string }[] = [];
+/** What GitHub says is open, or why it won't say. */
+let openPulls: readonly OpenPullRequest[] | Error = [];
+/** The service's clock, which only the pull requests' test moves. */
+let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
 let cookie = "";
 
@@ -110,10 +115,14 @@ beforeAll(() => {
     login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/" }),
     writerToken: WRITER_TOKEN,
     uploadToken: UPLOAD,
-    now: () => 1_000_000,
+    now: () => clock,
     github: {
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
       postStatus: async (_repository, sha, status, url) => void statuses.push({ sha, status, url }),
+      openPullRequests: async () => {
+        if (openPulls instanceof Error) throw openPulls;
+        return openPulls;
+      },
     },
     assets: { fetch: async () => new Response("<!doctype html><html><head><title>Selfie</title></head></html>", { headers: { "content-type": "text/html" } }) },
   });
@@ -311,6 +320,40 @@ describe("the cloud service", () => {
 
     await pushBatch("55555555-5555-4555-8555-555555555555", OWN_SHA, { images: { a: changedOnMain, b: changedOnBranch }, branch: "topic" });
     expect(statusOf(OWN_SHA)).toEqual({ state: "pending", description: "1 changed by this branch, and 1 inherited from main, waiting for approval" });
+  });
+
+  it("lists the default branch, then each open pull request, saying what its newest batch's commit does", async () => {
+    const [MAIN_SHA, OWN_SHA, NEWER_SHA] = ["1".repeat(40), "3".repeat(40), "9".repeat(40)];
+    const pull = (number: number, branch: string, headSha: string, fromFork = false): OpenPullRequest => ({ number, title: `Pull ${number}`, url: `https://github.test/pull/${number}`, branch, headSha, fromFork, draft: false });
+    const reviews = async () => ((await (await review("GET", "/reviews")).json()) as { reviews: ReviewsView }).reviews;
+    const posted = (sha: string) => statuses.findLast((status) => status.sha === sha)!.status;
+    const mainRow = { branch: "main", batch: { id: "33333333-3333-4333-8333-333333333333", gitSha: MAIN_SHA, status: posted(MAIN_SHA) } };
+
+    // GitHub refusing is remembered for a while, so it isn't asked on every look.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    openPulls = new Error("GitHub is down");
+    expect(await reviews()).toEqual({ defaultBranch: mainRow, pullRequests: null });
+    openPulls = [];
+    expect(await reviews()).toEqual({ defaultBranch: mainRow, pullRequests: null });
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+
+    // A pull request from main itself is main's row, and a fork's branch is none of this repository's.
+    clock += 16_000;
+    openPulls = [pull(7, "topic", NEWER_SHA), pull(8, "unrendered", NEWER_SHA), pull(9, "main", NEWER_SHA, true), pull(10, "main", MAIN_SHA)];
+    const listed = await reviews();
+    expect(listed.defaultBranch).toEqual(mainRow);
+    expect(listed.pullRequests!.map(({ pullRequest, batch }) => [pullRequest.number, batch])).toEqual([
+      [7, { id: "55555555-5555-4555-8555-555555555555", gitSha: OWN_SHA, status: posted(OWN_SHA) }],
+      [8, null],
+      [9, null],
+    ]);
+
+    // An answer is kept for a minute.
+    openPulls = [];
+    expect((await reviews()).pullRequests).toHaveLength(3);
+    clock += 61_000;
+    expect((await reviews()).pullRequests).toEqual([]);
   });
 
   it("turns every later commit in a stack green when one low in it is approved", async () => {

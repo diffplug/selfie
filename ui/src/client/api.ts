@@ -13,6 +13,7 @@ import {
   type PixelDiff,
   type BatchView,
   type RenderProgress,
+  type ReviewsView,
   type SendVia,
   type RenderRow,
   type StoriesView,
@@ -65,6 +66,7 @@ export const postDecision = (batchId: string, decision: DecisionKind, renders: r
   post<BatchView>(`${batchRoute(batchId)}/decisions`, { decision, renders });
 
 export const fetchStories = (signal: AbortSignal) => request<StoriesView>("/stories", { signal });
+export const fetchReviews = async (signal: AbortSignal) => (await request<{ readonly reviews: ReviewsView | null }>("/reviews", { signal })).reviews;
 export const postRender = (stories: readonly string[]) => post<{ readonly batchId: string }>("/renders", { stories });
 export const fetchRenderProgress = (signal: AbortSignal) => request<{ readonly progress: RenderProgress | null }>("/renders/progress", { signal });
 export const fetchFeedback = (signal: AbortSignal) => request<FeedbackView>("/feedback", { signal });
