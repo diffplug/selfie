@@ -154,7 +154,7 @@ Source of truth: `ui/src/client/`.
 - **Must read every record asked for at once in as few `derived/read` requests as `MAX_DERIVED_PAIRS` allows**, so a batch's records are one request, where its diffs were one a pair (rationale).
 - **Must work out, in the Web Worker, a pair the server holds no record of, or one `readRecord` can't make sense of, and every pair when the server answers the read with 404**, as one from before records does (rationale). It decodes both images, uses them only if they hash to the images they were fetched by, and makes the record with `recordOf`, so it's the record Node makes.
 - **Must keep a record it worked out on `selfie ui`'s server, and never in the cloud**, so no page on that machine works it out again (rationale). One past `SYNC_LIMITS.derivedBytes` isn't sent, and a refusal loses nothing but the keeping.
-- **Must ask for a list's records ahead of anything on screen**, so a story's own record and diff image never wait on the list's.
+- **Must ask for a list's records, and those deltas are looked for in, ahead of anything on screen**, so a story's own record and diff image never wait on a batch's.
 
 - **Must say a story is renamed if it's added and a removed story's reference is its very image**, one to one, and the closest names first where several share an image (rationale). The list has it once, under its new name. This is only to look at: to decisions they're still one added and one removed.
 

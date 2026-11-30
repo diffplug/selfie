@@ -34,6 +34,14 @@ export type DiffOf = (row: RenderRow) => PixelDiff | null;
 
 const NO_DIFFS: DiffOf = () => null;
 
+export const NO_ROWS: readonly RenderRow[] = [];
+
+/**
+ * What a Show needs of rows' diffs, which is only moved and spacing only's, so what's shown is worked out again as
+ * records arrive only while that's what's shown.
+ */
+export const diffOfFor = (show: Show, { diffOf }: { readonly diffOf: DiffOf }): DiffOf => (show === "layout" ? diffOf : NO_DIFFS);
+
 function inShow(row: RenderRow, show: Show, diffOf: DiffOf): boolean {
   switch (show) {
     case "all":

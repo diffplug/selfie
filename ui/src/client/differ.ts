@@ -3,30 +3,31 @@
 import type { BoundingBox } from "../shared/api.ts";
 import type { DiffRecord } from "../shared/derived.ts";
 import { imageUrl, RequestError } from "./api.ts";
-import type { DifferMessage, DifferReply, DifferRequest, Wanted } from "./differ.worker.ts";
+import type { DifferFailure, DifferMessage, DifferReply, DifferRequest, Wanted } from "./differ.worker.ts";
 import { useFetched } from "./hooks.ts";
 import { Known } from "./known.ts";
 
 /** Each holds one compressed diff image, and this is plenty for what's on screen, what's next, and going back a little. */
 const HIGHLIGHTS_KEPT = 16;
 
-type Answer = Exclude<DifferReply, { readonly error: string }>;
+type Answer = Exclude<DifferReply, DifferFailure>;
 
 let worker: Worker | null = null;
 let asked = 0;
 const waiting = new Map<number, { readonly resolve: (reply: Answer) => void; readonly reject: (error: Error) => void }>();
-/** What's been asked for ahead of anyone seeing it, by what it is, so it can be hurried once someone does. */
+/** What's been asked for ahead of anyone seeing it, by what it is, so it can be hurried once someone does, and back. */
 const aheadIds = new Map<string, number>();
+const aheadKeys = new Map<number, string>();
 
-/**
- * Why the differ couldn't answer: a `RequestError` whenever an image didn't come, so whoever asked can tell whether
- * trying again could work, as with any other request. Any other reason, such as this browser decoding an image as
- * other pixels, is for good.
- */
-function failure(error: string, status: number | null | undefined): Error {
-  if (status === undefined) return new Error(error);
-  return status === null ? new RequestError("unreachable", error) : new RequestError("bad-response", error, null, status);
-}
+const forgetAhead = (id: number) => {
+  const key = aheadKeys.get(id);
+  if (key === undefined) return;
+  aheadKeys.delete(id);
+  aheadIds.delete(key);
+};
+
+/** As the Web Worker's failure was: a `RequestError` whenever an image didn't come, and for good otherwise, as when this browser decodes an image as other pixels. */
+const failure = ({ error, request }: DifferFailure): Error => (request === undefined ? new Error(error) : new RequestError(request.code, error, null, request.status));
 
 function differ(): Worker {
   if (worker !== null) return worker;
@@ -34,8 +35,8 @@ function differ(): Worker {
   started.addEventListener("message", ({ data }: MessageEvent<DifferReply>) => {
     const waiter = waiting.get(data.id);
     waiting.delete(data.id);
-    for (const [key, id] of aheadIds) if (id === data.id) aheadIds.delete(key);
-    if ("error" in data) waiter?.reject(failure(data.error, data.status));
+    forgetAhead(data.id);
+    if ("error" in data) waiter?.reject(failure(data));
     else waiter?.resolve(data);
   });
   // Only for one that couldn't load, since it answers every failure itself. The next ask starts another.
@@ -43,6 +44,7 @@ function differ(): Worker {
     for (const { reject } of waiting.values()) reject(new Error(event.message || "This browser couldn't start the differ."));
     waiting.clear();
     aheadIds.clear();
+    aheadKeys.clear();
     worker = null;
   });
   worker = started;
@@ -54,21 +56,27 @@ const fetched = (hash: string): DifferRequest["current"] => ({ url: new URL(imag
 
 const keyOf = (current: string, golden: string, wanted: Wanted) => `${current}/${golden}:${wanted.kind === "record" ? "record" : JSON.stringify(wanted.settled)}`;
 
-function ask(current: string, golden: string, wanted: Wanted, ahead: boolean): Promise<Answer> {
+type AnswerTo<Kind extends Wanted["kind"]> = Kind extends "record" ? { readonly record: DiffRecord } : { readonly highlight: Blob };
+
+function ask<W extends Wanted>(current: string, golden: string, wanted: W, ahead: boolean): Promise<AnswerTo<W["kind"]>> {
   const id = ++asked;
-  if (ahead) aheadIds.set(keyOf(current, golden, wanted), id);
+  if (ahead) {
+    const key = keyOf(current, golden, wanted);
+    aheadIds.set(key, id);
+    aheadKeys.set(id, key);
+  }
   return new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
+    // The Web Worker answers each kind of request with its own kind of answer.
+    waiting.set(id, { resolve: (reply) => resolve(reply as unknown as AnswerTo<W["kind"]>), reject });
     differ().postMessage({ id, current: fetched(current), golden: fetched(golden), ahead, ...wanted } satisfies DifferRequest);
   });
 }
 
 /** Someone's looking at what was asked for ahead, so it goes with what's on screen. */
-function hurryAsked(current: string, golden: string, wanted: Wanted): void {
-  const key = keyOf(current, golden, wanted);
-  const id = aheadIds.get(key);
+export function hurry(current: string, golden: string, wanted: Wanted = { kind: "highlight", settled: [] }): void {
+  const id = aheadIds.get(keyOf(current, golden, wanted));
   if (id === undefined) return;
-  aheadIds.delete(key);
+  forgetAhead(id);
   worker?.postMessage({ hurry: id } satisfies DifferMessage);
 }
 
@@ -76,27 +84,15 @@ function hurryAsked(current: string, golden: string, wanted: Wanted): void {
  * Two stored images' record, made as Node makes it, from the images this browser decodes, which it uses only if
  * they hash to what they were fetched by. `ahead` is for a story nobody's looking at yet.
  */
-export async function computedRecord(current: string, golden: string, { ahead = false }: { readonly ahead?: boolean } = {}): Promise<DiffRecord> {
-  const answer = await ask(current, golden, { kind: "record" }, ahead);
-  if (!("record" in answer)) throw new Error("The differ answered with something else.");
-  return answer.record;
-}
-
-/** Someone's looking at the pair whose record was asked for ahead. */
-export const hurryRecord = (current: string, golden: string) => hurryAsked(current, golden, { kind: "record" });
+export const computedRecord = async (current: string, golden: string, { ahead = false }: { readonly ahead?: boolean } = {}): Promise<DiffRecord> =>
+  (await ask(current, golden, { kind: "record" }, ahead)).record;
 
 /**
  * The diff image of two stored images, with what's settled drawn as what didn't change. `ahead` is for a story
  * nobody's looking at yet, which is drawn only once nothing on screen is waiting.
  */
-export async function highlightOf(current: string, golden: string, { settled = [], ahead = false }: { readonly settled?: readonly BoundingBox[]; readonly ahead?: boolean } = {}): Promise<Blob> {
-  const answer = await ask(current, golden, { kind: "highlight", settled }, ahead);
-  if (!("highlight" in answer)) throw new Error("The differ answered with something else.");
-  return answer.highlight;
-}
-
-/** Someone's looking at what was asked for ahead, so it goes with what's on screen. */
-export const hurry = (current: string, golden: string, settled: readonly BoundingBox[] = []) => hurryAsked(current, golden, { kind: "highlight", settled });
+export const highlightOf = async (current: string, golden: string, { settled = [], ahead = false }: { readonly settled?: readonly BoundingBox[]; readonly ahead?: boolean } = {}): Promise<Blob> =>
+  (await ask(current, golden, { kind: "highlight", settled }, ahead)).highlight;
 
 const knownHighlights = new Known<string>(HIGHLIGHTS_KEPT, (url) => URL.revokeObjectURL(url));
 

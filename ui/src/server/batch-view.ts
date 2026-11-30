@@ -106,9 +106,8 @@ export function batchViews(platform: BatchViewPlatform): BatchViews {
     };
   };
 
-  const approvedSinceView = async ({ base, renders }: ApprovedSince): Promise<ApprovedSinceView> => ({ base, rows: await toRows(renders) });
+  /** What's approved since a base, or changed since it, each as a row. */
+  const withRows = async <Compared extends ComparedRender>({ base, renders }: { readonly base: RenderBatch | null; readonly renders: readonly Compared[] }) => ({ base, rows: await toRows(renders) });
 
-  const sinceBaseView = async ({ base, renders }: SinceBase): Promise<SinceBaseView> => ({ base, rows: await toRows(renders) });
-
-  return { toRows, viewOf, approvedSinceView, sinceBaseView, storiesOfKept };
+  return { toRows, viewOf, approvedSinceView: withRows, sinceBaseView: withRows, storiesOfKept };
 }

@@ -12,12 +12,12 @@ import type {
   BatchView,
   RenderRow,
 } from "../../shared/api.ts";
-import type { Delta } from "../../shared/deltas.ts";
+import type { Comparable, Delta } from "../../shared/deltas.ts";
 import type { DeltaState } from "../deltas.ts";
 import type { FeedbackState, BatchState } from "../hooks.ts";
 import type { DiffRecord } from "../../shared/derived.ts";
 import { RequestError } from "../api.ts";
-import { records } from "../records.ts";
+import { pairOfRow, records } from "../records.ts";
 import { HASHES, RECORDS } from "./images.generated.ts";
 
 export const BATCH_ID = "4f8c2a10-7d3e-4b6a-9c11-2e5f0a7b8c9d";
@@ -53,7 +53,7 @@ export function holdRecords(): void {
 }
 
 /** A record of these two images, which isn't what they really hold, until the next story holds every real one again. */
-export const holdRecord = (row: RenderRow, record: DiffRecord) => records.hold({ current: row.imageHash!, golden: row.goldenHash! }, record);
+export const holdRecord = (row: RenderRow, record: DiffRecord) => records.hold(pairOfRow(row as Comparable), record);
 
 /** Between the two images a generated record is named for. */
 const changedBetween = (pair: keyof typeof RECORDS) => {
@@ -201,13 +201,13 @@ export function stateOf(view: BatchView, overrides: Partial<BatchState> = {}): B
 
 /** A delta from the first hunk of a generated diff, in these stories, of which `near` only fit it. */
 export function deltaFrom(pair: keyof typeof RECORDS, stories: readonly string[], near: readonly string[] = []): Delta {
-  const [current, golden] = pair.split("-") as [keyof typeof HASHES, keyof typeof HASHES];
+  const { current, golden } = pairOf(pair);
   const { diff } = RECORDS[pair];
   const { kind, golden: goldenBox, current: currentBox } = diff.hunks[0]!;
   const examples = stories.map((story) => ({
     story,
-    golden: { hash: HASHES[golden], boxes: [goldenBox], image: diff.golden },
-    current: { hash: HASHES[current], boxes: [currentBox], image: diff.current },
+    golden: { hash: golden, boxes: [goldenBox], image: diff.golden },
+    current: { hash: current, boxes: [currentBox], image: diff.current },
     near: near.includes(story),
   }));
   return { key: pair, kind, examples };

@@ -20,11 +20,9 @@ import type { ApprovedSinceView, BlockerReason, DecisionKind, BatchView, OpenPul
 import { BulkDialog } from "./BulkDialog.tsx";
 import { DeltaOffers } from "./DeltaOffers.tsx";
 import type { DeltaState } from "./deltas.ts";
-import { applyFilter, decidableIn, filterQuery, inheritedFrom, NO_FILTER, parseFilter, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
+import { applyFilter, decidableIn, diffOfFor, NO_ROWS, filterQuery, inheritedFrom, NO_FILTER, parseFilter, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
 import { useStoryFocusKeys, useTitle, type BatchState } from "./hooks.ts";
 import { useRowDiffs } from "./records.ts";
-
-const NO_ROWS: readonly RenderRow[] = [];
 import { Keys } from "./Keys.tsx";
 import { AppLink, AppLinkButton, navigate, batchPath, storiesPath, storyPath } from "./router.tsx";
 import { ActionFailure } from "./ActionFailure.tsx";
@@ -272,8 +270,8 @@ function Differences({
   }, [wantsUnchanged, unchanged, loadUnchanged]);
 
   const source = rowsFor(filter.show, view.rows, state);
-  const diffs = useRowDiffs(source ?? NO_ROWS);
-  const shown = useMemo(() => applyFilter(source ?? [], filter, diffs.diffOf), [source, filter, diffs]);
+  const diffOf = diffOfFor(filter.show, useRowDiffs(source ?? NO_ROWS));
+  const shown = useMemo(() => applyFilter(source ?? NO_ROWS, filter, diffOf), [source, filter, diffOf]);
   const allDecidable = useMemo(() => decidableIn(view.rows), [view.rows]);
   const shownDecidable = useMemo(() => decidableIn(shown), [shown]);
   const undecided = useMemo(() => applyFilter(view.rows, { ...NO_FILTER, show: "undecided" }), [view.rows]);

@@ -5,7 +5,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
-import { CONTENT_ADDRESSED, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { boundedBody, CONTENT_ADDRESSED, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "../shared/notes.ts";
 import { SYNC_LIMITS } from "../shared/sync-api.ts";
 import { MAX_DERIVED_PAIRS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type DerivedReadAnswer, type NewNote, type ReviewSource } from "../shared/api.ts";
@@ -35,10 +35,19 @@ const ERROR_STATUS: Readonly<Record<string, ContentfulStatusCode>> = {
   "not-signed-in": 401,
   "read-only": 403,
   "batch-not-finished": 409,
+  "derived-too-large": 413,
 };
 
 class BadRequest extends Error {
   readonly code = "bad-request";
+}
+
+/** An error whose code says its status, through `ERROR_STATUS`. */
+const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+function derivedTag(tag: unknown): string {
+  if (typeof tag !== "string" || !isDerivedTag(tag)) throw new BadRequest("tag must name a kind of derived blob, such as diff-1.");
+  return tag;
 }
 
 /**
@@ -226,9 +235,8 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   // A POST only to carry a list, and it changes nothing. A page asks for a batch's records at once.
   api.post("/derived/read", async (context) => {
     const { tag, pairs } = await jsonBody(context);
-    if (typeof tag !== "string" || !isDerivedTag(tag)) throw new BadRequest("tag must name a kind of derived blob, such as diff-1.");
     const asked = derivedPairs(pairs);
-    const found = await (await sourceOf(context)).derived(tag, asked);
+    const found = await (await sourceOf(context)).derived(derivedTag(tag), asked);
     const decoder = new TextDecoder();
     const held = asked.flatMap((pair, at) => {
       const bytes = found[at];
@@ -241,12 +249,10 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.put("/derived/:current/:golden/:tag", async (context) => {
     const { current, golden, tag } = context.req.param();
     if (!isImageHash(current) || !isImageHash(golden)) return context.json(failure("bad-image-hash", "That isn't an image hash."), 400);
-    if (!isDerivedTag(tag)) throw new BadRequest("tag must name a kind of derived blob, such as diff-1.");
-    const tooLarge = () => context.json(failure("derived-too-large", `A derived blob can be at most ${SYNC_LIMITS.derivedBytes} bytes.`), 413);
-    if (Number(context.req.header("content-length") ?? 0) > SYNC_LIMITS.derivedBytes) return tooLarge();
-    const bytes = new Uint8Array(await context.req.arrayBuffer());
-    if (bytes.length > SYNC_LIMITS.derivedBytes) return tooLarge();
-    await (await sourceOf(context)).keepDerived({ current, golden }, tag, bytes);
+    const kept = derivedTag(tag);
+    const most = SYNC_LIMITS.derivedBytes;
+    const bytes = await boundedBody(context, most, () => coded("derived-too-large", `This server takes derived blobs of at most ${most} bytes.`));
+    await (await sourceOf(context)).keepDerived({ current, golden }, kept, bytes);
     return context.json({ stored: true });
   });
 

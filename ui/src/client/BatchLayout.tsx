@@ -1,8 +1,8 @@
 // What every page of a batch sits in: the tree of what differs at the left, and the top bar saying what's compared.
 import { useMemo, type ReactNode } from "react";
-import type { BatchContext, BatchView, RenderRow } from "../shared/api.ts";
+import type { BatchContext, BatchView } from "../shared/api.ts";
 import { findRenames } from "../shared/renames.ts";
-import { applyFilter, navigationThrough, NO_FILTER, parseFilter, rowsFor } from "./filter.ts";
+import { applyFilter, diffOfFor, navigationThrough, NO_FILTER, NO_ROWS, parseFilter, rowsFor } from "./filter.ts";
 import type { BatchState } from "./hooks.ts";
 import { usePageFacts } from "./PageFacts.tsx";
 import { useRowDiffs } from "./records.ts";
@@ -11,7 +11,6 @@ import { matchingStories, StoryNavLayout } from "./StoryNav.tsx";
 import { differingStories, inTreeOrder } from "./storyTree.ts";
 import { describePixels } from "./words.tsx";
 
-const NO_ROWS: readonly RenderRow[] = [];
 
 /** The tree shows what the page's Show says, and its own search does the text. Next and previous go through just that. */
 export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unchanged" | "approvedSince" | "sinceBase">, search: string, story: string | null) {
@@ -20,7 +19,8 @@ export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unc
   const { show, text } = parseFilter(search);
   const source = rowsFor(show, rows ?? [], read) ?? NO_ROWS;
   const diffs = useRowDiffs(source);
-  const shownRows = useMemo(() => applyFilter(source, { ...NO_FILTER, show }, diffs.diffOf), [source, show, diffs]);
+  const diffOf = diffOfFor(show, diffs);
+  const shownRows = useMemo(() => applyFilter(source, { ...NO_FILTER, show }, diffOf), [source, show, diffOf]);
   const stories = useMemo(() => (view === null ? [] : differingStories({ ...view, rows: shownRows }, renames)), [view, shownRows, renames]);
   const rowOf = useMemo(() => new Map(source.map((row) => [row.story, row])), [source]);
   const navigation = useMemo(() => {

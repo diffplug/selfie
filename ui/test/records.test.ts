@@ -1,8 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ImagePair } from "selfie-store";
 import type { HeldDerived } from "../src/shared/api.ts";
-import { recordText, type DiffRecord } from "../src/shared/derived.ts";
-import { RequestError } from "../src/client/api.ts";
+import { DIFF_TAG, recordText, type DiffRecord } from "../src/shared/derived.ts";
+import { fetchDerived, RequestError } from "../src/client/api.ts";
 import { recordsFrom, type RecordSources } from "../src/client/records.ts";
 
 const pair = (n: number): ImagePair => ({ current: n.toString(16).padStart(64, "a"), golden: n.toString(16).padStart(64, "b") });
@@ -62,37 +62,19 @@ describe("a pair's record", () => {
   test("is asked for once, and then known, in this tab", async () => {
     const { given, reads, computed } = sources({ 1: recordText(recordFor(1, "server")) });
     const records = recordsFrom(given);
-    expect(records.known(pair(1))).toBeUndefined();
+    expect([records.had(pair(1)), records.failed(pair(1))]).toEqual([undefined, undefined]);
     await Promise.all([records.recordOf(pair(1)), records.recordOf(pair(1)), records.recordOf(pair(2))]);
     await records.recordOf(pair(1));
     await records.recordOf(pair(2));
     expect(reads).toHaveLength(1);
     expect(computed).toHaveLength(1);
-    expect(records.known(pair(1))).toEqual(recordFor(1, "server"));
+    expect(records.had(pair(1))).toEqual(recordFor(1, "server"));
   });
 
   test("is worked out here when what's held can't be read, as from a later differ or a broken client", async () => {
     const { given, computed } = sources({ 1: "not json", 2: JSON.stringify({ differ: 2, diff: {}, keys: [] }), 3: JSON.stringify({ ...recordFor(3, "server"), keys: [null] }) });
     const records = recordsFrom(given);
     expect(await changedPixels([1, 2, 3].map((n) => records.recordOf(pair(n))))).toEqual([1_001, 1_002, 1_003]);
-    expect(computed).toHaveLength(3);
-  });
-
-  test("is worked out here when the server has no way to read one, as one from before records answers, and it's asked no more", async () => {
-    const reads: (readonly ImagePair[])[] = [];
-    const { given, computed } = sources(
-      {},
-      {
-        read: async (pairs) => {
-          reads.push(pairs);
-          throw new RequestError("not-found", "No such route.", null, 404);
-        },
-      },
-    );
-    const records = recordsFrom(given);
-    expect(await changedPixels([1, 2].map((n) => records.recordOf(pair(n))))).toEqual([1_001, 1_002]);
-    expect(await changedPixels([records.recordOf(pair(3))])).toEqual([1_003]);
-    expect(reads).toEqual([[pair(1), pair(2)]]);
     expect(computed).toHaveLength(3);
   });
 
@@ -110,10 +92,10 @@ describe("a pair's record", () => {
     const records = recordsFrom(given);
     const failed = await records.recordOf(pair(1)).catch((error: unknown) => error);
     expect(failed).toMatchObject({ status: 429 });
-    expect(records.known(pair(1))).toBe(failed);
+    expect(records.failed(pair(1))).toBe(failed);
     busy = false;
     expect((await records.recordOf(pair(1))).diff.changedPixels).toBe(1);
-    expect(records.known(pair(1))).toEqual(recordFor(1, "server"));
+    expect(records.had(pair(1))).toEqual(recordFor(1, "server"));
     expect(computed).toEqual([]);
   });
 
@@ -157,5 +139,24 @@ describe("a pair's record", () => {
     await Promise.resolve();
     expect(heard).toBeGreaterThan(0);
     stop();
+  });
+});
+
+describe("reading records", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+  const answering = (status: number, body: unknown) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })),
+    );
+
+  test("takes a server from before records, which answers the route 404 as any it doesn't have, as holding none", async () => {
+    answering(404, { error: { code: "not-found", message: "No such route." } });
+    expect(await fetchDerived(DIFF_TAG, [pair(1), pair(2)])).toEqual([]);
+  });
+
+  test("fails as anything else the server answered, so the page can try again", async () => {
+    answering(503, { error: { code: "internal", message: "Busy." } });
+    await expect(fetchDerived(DIFF_TAG, [pair(1)])).rejects.toMatchObject({ status: 503 });
   });
 });

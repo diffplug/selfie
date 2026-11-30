@@ -5,7 +5,8 @@ import type { BoundingBox, PixelDiff } from "../shared/api.ts";
 import { recordOf, type DiffRecord } from "../shared/derived.ts";
 import { paintDiff } from "../shared/diff-image.ts";
 import { diffImages } from "../shared/differ/diff.ts";
-import { FetchFailure, pixelsOf, STRIP_ROWS } from "./pixels.ts";
+import { pixelsOf, STRIP_ROWS } from "./pixels.ts";
+import { RequestError } from "./request-error.ts";
 
 interface Fetched {
   readonly url: string;
@@ -26,14 +27,11 @@ export type DifferRequest = {
 /** A request, or one asked for ahead to draw with what's on screen, since someone's looking at it now. */
 export type DifferMessage = DifferRequest | { readonly hurry: number };
 
-/**
- * Why it couldn't answer. `status` is there only when an image didn't come: what the server answered,
- * or null if it couldn't be reached, which is what says whether trying again could work.
- */
+/** Why it couldn't answer, with a `RequestError`'s code and status when an image didn't come, which say whether trying again could work. */
 export interface DifferFailure {
   readonly id: number;
   readonly error: string;
-  readonly status?: number | null;
+  readonly request?: { readonly code: string; readonly status: number | null };
 }
 
 export type DifferReply = { readonly id: number; readonly record: DiffRecord } | { readonly id: number; readonly highlight: Blob } | DifferFailure;
@@ -76,8 +74,9 @@ interface Diffed {
 }
 
 /**
- * The last pair diffed, since its highlight usually comes right after its record, and redrawing it with
- * accepted deltas right after its own highlight. Without the golden, which nothing paints.
+ * The last pair diffed on screen, since its highlight usually comes right after its record, and redrawing it with
+ * accepted deltas right after its own highlight. Without the golden, which nothing paints. A record asked for ahead
+ * isn't kept, since no highlight follows most of them.
  */
 let last: Diffed | null = null;
 
@@ -91,7 +90,7 @@ async function decodedPair({ current, golden }: DifferRequest): Promise<readonly
 async function recordAnswer(request: DifferRequest): Promise<DiffRecord> {
   const [current, golden] = await decodedPair(request);
   const { diff, mask } = diffImages(current, golden);
-  last = { pair: pairOf(request), current, diff, mask };
+  if (!request.ahead) last = { pair: pairOf(request), current, diff, mask };
   return recordOf(current, golden, diff);
 }
 
@@ -125,7 +124,7 @@ async function work(): Promise<void> {
       postMessage(await answer(request));
     } catch (error) {
       const failed: DifferFailure = { id, error: error instanceof Error ? error.message : String(error) };
-      postMessage(error instanceof FetchFailure ? { ...failed, status: error.status } : failed);
+      postMessage(error instanceof RequestError ? { ...failed, request: { code: error.code, status: error.status } } : failed);
     }
   }
   working = false;
@@ -134,7 +133,7 @@ async function work(): Promise<void> {
 addEventListener("message", ({ data }: MessageEvent<DifferMessage>) => {
   if ("hurry" in data) {
     const at = ahead.findIndex(({ id }) => id === data.hurry);
-    if (at >= 0) onScreen.push(...ahead.splice(at, 1));
+    if (at >= 0) onScreen.push(...ahead.splice(at, 1).map((request) => ({ ...request, ahead: false })));
     return;
   }
   (data.ahead ? ahead : onScreen).push(data);

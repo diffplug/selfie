@@ -27,8 +27,7 @@ import { highlightOf, hurry } from "./differ.ts";
 import { useFetched } from "./hooks.ts";
 import { Known } from "./known.ts";
 import { decoded, pixelsOf } from "./pixels.ts";
-import { pairOfRow, records } from "./records.ts";
-import type { DiffRecord } from "../shared/derived.ts";
+import { pairId, pairOfRow, records } from "./records.ts";
 
 /** Enough to go quickly, and few enough to leave room for whatever else the page is asking for. */
 const AT_ONCE = 4;
@@ -46,16 +45,11 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export async function workThrough<Item>(
   items: readonly Item[],
   work: (item: Item) => Promise<unknown>,
-  {
-    stopped = () => false,
-    done = () => undefined,
-    wait = sleep,
-    atOnce = AT_ONCE,
-  }: { readonly stopped?: () => boolean; readonly done?: (share: number) => void; readonly wait?: (ms: number) => Promise<void>; readonly atOnce?: number } = {},
+  { stopped = () => false, done = () => undefined, wait = sleep }: { readonly stopped?: () => boolean; readonly done?: (share: number) => void; readonly wait?: (ms: number) => Promise<void> } = {},
 ): Promise<readonly Item[]> {
   const failed: Item[] = [];
   let through = 0;
-  await mapConcurrently(items, atOnce, async (item) => {
+  await mapConcurrently(items, AT_ONCE, async (item) => {
     for (let tries = 0; !stopped(); tries++) {
       try {
         await work(item);
@@ -73,7 +67,7 @@ export async function workThrough<Item>(
   return failed;
 }
 
-const pairOf = ({ imageHash, goldenHash }: Comparable) => `${imageHash}/${goldenHash}`;
+const pairOf = (row: Comparable) => pairId(pairOfRow(row));
 
 export interface PatchedImages {
   readonly golden: string;
@@ -110,11 +104,7 @@ async function withImages<T>({ imageHash, goldenHash }: Comparable, work: (curre
 /** Always of these two images, never a review's stats, which are by story, since a later approval can change what it's compared with. */
 const recordOfRow = (row: Comparable, ahead = false) => records.recordOf(pairOfRow(row), { ahead });
 
-/** A row's record if it's had already. */
-function knownRecord(row: Comparable): DiffRecord | undefined {
-  const known = records.known(pairOfRow(row));
-  return known instanceof Error ? undefined : known;
-}
+const knownRecord = (row: Comparable) => records.had(pairOfRow(row));
 
 interface Crops {
   readonly golden: Uint8Array;
@@ -173,7 +163,7 @@ async function patchFor(row: Comparable, accepted: ReadonlySet<string>, ahead = 
   const hunks = hunksAccepted(keys, accepted);
   if (hunks.length === 0) return null;
   const patch = patchGolden(diff, hunks);
-  if (!ahead) hurry(row.imageHash, row.goldenHash, patch.settled);
+  if (!ahead) hurry(row.imageHash, row.goldenHash, { kind: "highlight", settled: patch.settled });
   return knownPatches.of(patchId(row, hunks), async () => ({ images: await drawPatch(row, patch, ahead), diff: patch.diff }));
 }
 
@@ -272,16 +262,18 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
     let stopped = false;
     const missedPairs = new Set<string>();
     /** One part of the way there, from one percent to another. A whole percent, so the page only draws again when that changes. What it never could do, it counts by story. */
-    const part = async <Item>(items: readonly Item[], rowOf: (item: Item) => Comparable, work: (item: Item) => Promise<unknown>, from: number, to: number, atOnce?: number) => {
-      const failed = await workThrough(items, work, { stopped: () => stopped, done: (share) => setProgress(from + Math.round(share * (to - from))), ...(atOnce === undefined ? {} : { atOnce }) });
+    const part = async <Item>(items: readonly Item[], rowOf: (item: Item) => Comparable, work: (item: Item) => Promise<unknown>, from: number, to: number) => {
+      const failed = await workThrough(items, work, { stopped: () => stopped, done: (share) => setProgress(from + Math.round(share * (to - from))) });
       for (const item of failed) missedPairs.add(pairOf(rowOf(item)));
     };
     const itself = (row: Comparable) => row;
     const firstRow = (samples: readonly Sample[]) => samples[0]!.row;
     void (async () => {
       setProgress(0);
-      // Every one at once, so what the server keeps is read in as few requests as it takes. What it doesn't keep, the differ works out one at a time.
-      await part(pairs, itself, (row) => recordOfRow(row), 0, 90, pairs.length);
+      // Asked for all at once, so what the server keeps is read in as few requests as it takes, and then gone through
+      // a few at a time, trying again what failed. What it doesn't keep, the differ works out behind what's on screen.
+      for (const row of pairs) recordOfRow(row, true).catch(() => undefined);
+      await part(pairs, itself, (row) => recordOfRow(row, true), 0, 90);
       if (stopped) return;
       const scanned = scansOf(pairs);
       if (grown?.id !== scannedId(scanned) || !grown.whole) {
