@@ -312,15 +312,15 @@ describe("selfie diff", () => {
   });
 
   test.each([
-    ["an unchanged story", ["a--two"], "not-changed"],
-    ["a story that isn't there", ["z--nothing"], "not-changed"],
-    ["no story", [], "usage"],
-    ["two stories", ["a--one", "a--two"], "usage"],
-  ])("refuses %s with exit 2", async (_, stories, error) => {
+    ["an unchanged story", ["a--two"], "not-changed", "a--two is unchanged"],
+    ["a story that isn't there", ["z--nothing"], "not-changed", "z--nothing isn't a story"],
+    ["no story", [], "usage", "Expected"],
+    ["two stories", ["a--one", "a--two"], "usage", "Expected"],
+  ])("refuses %s with exit 2", async (_, stories, code, message) => {
     const { batchId } = (await review()).json;
     const refused = await h.cli("diff", batchId, ...stories);
     expect(refused.code).toBe(2);
-    expect(refused.json.error.code).toBe(error);
+    expect(refused.json.error).toMatchObject({ code, message: expect.stringContaining(message) });
   });
 
   test("refuses an added story, since it has one image, and a bad or unknown batch", async () => {

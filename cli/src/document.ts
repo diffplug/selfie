@@ -1,7 +1,7 @@
 // What the CLI prints, as pure functions from the library's results. All command wording lives
 // here, since none of it belongs in anything a store or a UI would keep.
 import { groupHunks } from "selfie-ui/hunks";
-import type { GivenBaseline, RenderBatchResult, ReviewResult, StoryDiff } from "./review.ts";
+import { baselineName, type GivenBaseline, type RenderBatchResult, type ReviewResult, type StoryDiff } from "./review.ts";
 import { summarizeBatch, type BatchSummary } from "selfie-store";
 
 const DIRTY_PATHS_SHOWN = 20;
@@ -13,11 +13,12 @@ function nextSteps({ comparison, given, differences }: ReviewResult, checked: Ba
   const { id: batchId } = comparison.batch;
   const steps: string[] = [];
   if (differences.some(({ state }) => state === "changed")) {
-    const against = given === null ? "" : ` --baseline ${given.batch ?? given.sha}`;
+    const against = given === null ? "" : ` --baseline ${baselineName(given)}`;
     steps.push(`For a picture of what changed in a story, highlighted on its current image: selfie diff ${batchId} <story>${against}`);
   }
   if (given !== null) {
-    return [...steps, `This compared with ${given.batch ?? given.sha} for this review alone. selfie approve still decides on what differs from what history has approved.`];
+    steps.push(`This compared with ${baselineName(given)} for this review alone. selfie approve still decides on what differs from what history has approved.`);
+    return steps;
   }
   if (checked.counts.undecided > 0) {
     steps.push(`Look at the images, then: selfie approve ${batchId} --all, or with --story <pattern>, or selfie reject.`);

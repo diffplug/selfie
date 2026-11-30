@@ -19,6 +19,7 @@ import {
   ImageDecodeError,
   mapConcurrently,
   type ComparedRender,
+  type CompareOptions,
   type Comparison,
   type Decision,
   type RecordedRender,
@@ -72,6 +73,9 @@ export type ReviewOptions = ({ readonly batch: string } | (RenderBatchOptions & 
 
 /** What `--baseline` resolved to. */
 export type GivenBaseline = { readonly sha: string; readonly batch?: undefined } | { readonly batch: string; readonly sha?: undefined };
+
+/** The batch ID or commit SHA a given baseline names. */
+export const baselineName = (given: GivenBaseline): string => (given.batch !== undefined ? given.batch : given.sha);
 
 export interface Difference {
   readonly story: string;
@@ -558,10 +562,10 @@ async function resolveGiven(project: Project, given: string): Promise<GivenBasel
 }
 
 /** A batch compared with what history has approved, or else with what `--baseline` resolved to. */
-async function compareWith(project: Project, batch: RenderBatch, given: GivenBaseline | null): Promise<Comparison> {
-  if (given === null) return compareAsReviewed(project, batch.id);
-  if (given.batch !== undefined) return project.batches.compareWithBatch(batch.id, given.batch);
-  return project.batches.compareFromHistory(batch.id, await project.batches.decisionsAt(batch.environment, await ancestorsOf(project.repo, given.sha)));
+async function compareWith(project: Project, batch: RenderBatch, given: GivenBaseline | null, options?: CompareOptions): Promise<Comparison> {
+  if (given === null) return compareAsReviewed(project, batch.id, options);
+  if (given.batch !== undefined) return project.batches.compareWithBatch(batch.id, given.batch, options);
+  return project.batches.compareFromHistory(batch.id, await project.batches.decisionsAt(batch.environment, await ancestorsOf(project.repo, given.sha)), options);
 }
 
 /**
@@ -570,7 +574,7 @@ async function compareWith(project: Project, batch: RenderBatch, given: GivenBas
  */
 function exportDirectory(project: Project, batchId: string, given: GivenBaseline | null): string {
   const batchDir = batchDirectory(project, batchId);
-  return given === null ? batchDir : path.join(batchDir, "against", (given.batch ?? given.sha)!);
+  return given === null ? batchDir : path.join(batchDir, "against", baselineName(given));
 }
 
 /** One story's highlight, which `selfie review` leaves to be asked for. */
@@ -594,9 +598,10 @@ export async function diffStory(project: Project, options: { readonly batch: str
   const { story } = options;
   const batch = await requireBatch(project, options.batch);
   const given = options.baseline === undefined ? null : await resolveGiven(project, options.baseline);
-  const render = (await compareWith(project, batch, given)).renders.find((candidate) => candidate.story === story);
+  const { renders } = await compareWith(project, batch, given, { includeUnchanged: true });
+  const render = renders.find((candidate) => candidate.story === story);
   if (render?.state !== "changed") {
-    const what = render === undefined ? "isn't changed or isn't a story" : `is ${render.state}`;
+    const what = render === undefined ? "isn't a story" : `is ${render.state}`;
     throw new SelfieError("not-changed", `${story} ${what} in batch ${batch.id}, so there are no two images to diff.`);
   }
   const pair = { current: render.imageHash!, golden: render.goldenHash! };
