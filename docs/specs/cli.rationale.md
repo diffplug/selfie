@@ -80,7 +80,7 @@ It takes 4 to 10 ms an image on average, 17 ms at worst, and a story's stats com
 
 ## Output directories
 
-**Pruning loses no facts.** Batch directories were first where a batch's dirty flag and baseline lived, so pruning one stopped it being acted on. Those moved to the store (`docs/specs/renders.rationale.md` → Render batches), and `review.json` can be deleted at any time.
+**Pruning loses no facts.** Batch directories were first where a batch's dirty flag and baseline lived, so pruning one stopped it being acted on. Those moved to the store (`docs/specs/renders.rationale.md` → Render batches), and a batch directory can be deleted at any time.
 
 **Per-batch directories rather than one reused one.** A reused directory would be smaller to describe, but a concurrent review, or an agent still reading the last review's images, would see files change underneath it. A batch ID in the path also means a batch's JSON keeps pointing at its own images.
 
@@ -160,7 +160,7 @@ Without leaving these out, every built Storybook hashed differently and the feat
 
 **A batch's built Storybook isn't `render_keys`.** Those keys say what a later review may skip rendering, so they hold only a built Storybook's newest reusable render, and forget reused, filtered, and failed batches. `selfie ui` asked them first, and called all of those a different build. So a batch says for itself, by a hash of the built Storybook's own files, since the environment and the renderer's code don't change whether a story's page is the one in the image.
 
-**Provenance is on the batch, and the key is local.** `reused_from_batch` is a fact about the batch, which the UI, and later `trust`, both want, so it's read with the batch, with no second lookup. `render_keys` is only what this machine rendered, which nothing in the cloud needs. It must outlive a pruned `review.json`, and in `store.db` it lives and dies with the batches it names. After 15 batches here it held 2 rows.
+**Provenance is on the batch, and the key is local.** `reused_from_batch` is a fact about the batch, which the UI, and later `trust`, both want, so it's read with the batch, with no second lookup. `render_keys` is only what this machine rendered, which nothing in the cloud needs. It must outlive a pruned batch directory, and in `store.db` it lives and dies with the batches it names. After 15 batches here it held 2 rows.
 
 **A column added to `render_batches`, against the rule.** `docs/specs/store.md` → Open questions allows only new tables and indexes until migrations are decided, and `CREATE TABLE IF NOT EXISTS` can't add a column. It was made anyway since no project database holds this schema yet, and a separate table was the alternative. On a copy of an older store, `selfie review` renders and then fails with exit 2, `table render_batches has no column named reused_from_batch`, and `accept` fails with `no such column: reused_from_batch`. Anyone with a store from before this has to delete it.
 
