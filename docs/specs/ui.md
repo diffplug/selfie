@@ -13,7 +13,8 @@ Source of truth: `ui/`.
 |---|---|
 | `ui/src/shared/api.ts` | The JSON on the wire, and `ReviewSource` |
 | `ui/src/shared/hunks.ts`, exported as `selfie-ui/hunks` | Grouping a diff's hunks for showing, for the client and the CLI's document |
-| `ui/src/shared/diff-image.ts`, exported as `selfie-ui/diff-image` | How a diff image draws what didn't change and where something was taken away, for the differ and a page redrawing one |
+| `ui/src/shared/differ/`, exported as `selfie-ui/differ` | The differ: a pair's hunks, their kinds, and its mask (`docs/specs/cli.md` → Review), for the CLI; tests in `ui/test/differ.test.ts`, and in `cli/test/hunks.test.ts`, `explain.test.ts`, and `units.test.ts` |
+| `ui/src/shared/diff-image.ts`, exported as `selfie-ui/diff-image` | How a diff image is drawn: `paintDiff` from a mask, what didn't change, and where something was taken away, for the CLI and a page redrawing one |
 | `ui/src/shared/deltas.ts`, exported as `selfie-ui/deltas` | What a [delta](#screens) is, each hunk's key, which to offer, and what redrawing one leaves; tests in `ui/test/deltas.test.ts`, in `cli/test/deltas.test.ts` against the real differ, and in `cli/test/hunk-keys.test.ts`, which pins a fixture's keys as `PartlyAccepted` in `ui/src/client/DetailScreen.deltas.stories.tsx` pins them from a browser |
 | `ui/src/shared/notes.ts`, exported as `selfie-ui/notes` | Shared note validation and open-note state (`docs/specs/feedback.md`) |
 | `ui/src/shared/renderProgress.ts`, exported as `selfie-ui/render-progress` | A render's estimate and how it's said, for the client and `selfie flakes`; tests in `ui/test/renderProgress.test.ts` |
@@ -27,6 +28,7 @@ Source of truth: `ui/`.
 | `ui/storybook-fixtures/` | Images generated before each build of the Storybook, at the paths the server answers. Not in Git |
 
 - **Must keep `ui/src/server/app.ts` free of anything specific to a platform**: no Node, no file, no Git. It knows Hono, `selfie-store`'s core, and `ReviewSource`. `cli/test/ui-*.test.ts` checks what it loads.
+- **Must keep `ui/src/shared/differ/` and `ui/src/shared/diff-image.ts` to Web-standard types, with no Node or DOM**, so the same differ runs in Node, a browser's Web Worker, and a Worker. `tsconfig.differ.json` checks it, as `store/tsconfig.core.json` does the store's core (rationale).
 - **Must have `selfie-cli` depend on `selfie-ui`, never the reverse** (rationale). `docs/specs/cli.md` → ui owns how it loads it.
 - **Must define what crosses into `selfie-cli` once, in `ui/src/shared/api.ts`.** `isDecidable` and `isImageHash` are in `selfie-store`, since the client, the routes, and the CLI all need them at runtime.
 - **Must use Primer's components and tokens**, with `ui/src/client/styles.css` for layout only, and pin Primer's versions. Exceptions are the Selfie artwork in `branding/` and the list of every story, which uses Storybook's own icons and their colors ([Screens](#screens)).

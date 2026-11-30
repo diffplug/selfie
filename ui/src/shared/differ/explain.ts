@@ -2,10 +2,10 @@
 // of the surrounding color that grew or shrank is spacing. Whatever those can't account for is changed.
 // The account is checked rather than trusted: the current side is rebuilt from what was matched, any
 // pixel that comes out different is changed, and so is anything in the golden that matched nothing.
-import { createHash } from "node:crypto";
 import type { RawImage } from "selfie-store";
-import type { BoundingBox, BoxPair, HunkKind } from "selfie-ui/app";
-import { isFlat, rowOf } from "./hunks.ts";
+import type { BoundingBox, BoxPair, HunkKind } from "../api.ts";
+import { ContentIds, rowOf } from "./content.ts";
+import { isFlat } from "./hunks.ts";
 
 /** A narrower gap is usually between words, and a word on its own could match anywhere. */
 const MIN_COLUMN_GAP = 6;
@@ -128,29 +128,24 @@ function blocksIn(image: RawImage, box: BoundingBox, background: Packed, blocks:
   for (const column of columns) blocksIn(image, column, background, blocks);
 }
 
-function hashOf(image: RawImage, box: BoundingBox): string {
-  const hash = createHash("sha1").update(`${box.width}x${box.height}`);
-  for (let y = box.y; y < box.y + box.height; y++) hash.update(rowOf(image, box, y));
-  return hash.digest("latin1");
-}
-
 interface Block {
   readonly box: BoundingBox;
-  readonly hash: string;
+  /** Its size and pixels, as a number that's the same for another block exactly when those are. */
+  readonly content: number;
   readonly hunk: number;
   /** Where it is in its hunk past any spacing, so what spacing pushed along has stayed where it was. */
   readonly offset: string;
 }
 
 /** A hunk's blocks, past the rows that are spacing. */
-function blocksOf(image: RawImage, box: BoundingBox, spacing: ReadonlySet<number>, background: Packed, hunk: number): Block[] {
+function blocksOf(ids: ContentIds, image: RawImage, box: BoundingBox, spacing: ReadonlySet<number>, background: Packed, hunk: number): Block[] {
   const boxes: BoundingBox[] = [];
   blocksIn(image, box, background, boxes);
   const spacingAbove = (y: number) => [...spacing].filter((row) => row < y).length;
   return boxes
     .filter(({ y, height }) => !(height === 1 && spacing.has(y)))
     .sort(inReadingOrder)
-    .map((block) => ({ box: block, hash: hashOf(image, block), hunk, offset: `${block.x - box.x},${block.y - box.y - spacingAbove(block.y)}` }));
+    .map((block) => ({ box: block, content: ids.idOf(image, block), hunk, offset: `${block.x - box.x},${block.y - box.y - spacingAbove(block.y)}` }));
 }
 
 const inReadingOrder = (p: BoundingBox, q: BoundingBox) => p.y - q.y || p.x - q.x;
@@ -222,9 +217,9 @@ function pairUp(heres: readonly Block[], theres: readonly Block[]): readonly Pai
     thereLeft = thereLeft.filter((there) => !used.has(there));
   };
   const bigEnough = ({ box }: Block) => box.width * box.height >= MIN_MOVED_AREA;
-  pass("stayed", ({ offset, hash, hunk }) => `${hunk},${offset},${hash}`, () => true);
-  pass("moved", ({ hash, hunk }) => `${hunk},${hash}`, bigEnough);
-  pass("moved", ({ hash }) => hash, bigEnough);
+  pass("stayed", ({ offset, content, hunk }) => `${hunk},${offset},${content}`, () => true);
+  pass("moved", ({ content, hunk }) => `${hunk},${content}`, bigEnough);
+  pass("moved", ({ content }) => `${content}`, bigEnough);
   pass("replaced", ({ box, hunk }) => `${hunk},${box.width}x${box.height}`, bigEnough);
   return pairs;
 }
@@ -327,6 +322,7 @@ export interface Explanation extends Account {
  */
 export function explainHunks(current: RawImage, golden: RawImage, hunks: readonly BoxPair[]): readonly Explanation[] {
   const background = backgroundOf(golden);
+  const ids = new ContentIds();
   const facts = hunks.map((hunk, index) => {
     const spacing = spacingRows(current, hunk.current, hunk.current.height - hunk.golden.height, background);
     const goldenSpacing = spacingRows(golden, hunk.golden, hunk.golden.height - hunk.current.height, background);
@@ -336,8 +332,8 @@ export function explainHunks(current: RawImage, golden: RawImage, hunks: readonl
       goldenSpacingRows: goldenSpacing.size,
       inPlace,
       inPlaceCost: unexplained(current, hunk.current, spacing, inPlace.expected, inPlace.goldenOnly),
-      heres: blocksOf(current, hunk.current, spacing, background, index),
-      theres: blocksOf(golden, hunk.golden, goldenSpacing, background, index),
+      heres: blocksOf(ids, current, hunk.current, spacing, background, index),
+      theres: blocksOf(ids, golden, hunk.golden, goldenSpacing, background, index),
     };
   });
 

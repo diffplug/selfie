@@ -6,7 +6,7 @@ import { imageHashOf } from "selfie-store";
 import { hunkKeysOf } from "selfie-ui/deltas";
 import { expect, test } from "vitest";
 import { IMAGES } from "../scripts/storybook-images.ts";
-import { diffImages } from "../src/diff.ts";
+import { diffImages } from "selfie-ui/differ";
 import { encodePng } from "../src/png.ts";
 import { decodeImage } from "./support.ts";
 

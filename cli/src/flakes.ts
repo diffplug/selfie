@@ -4,12 +4,14 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { render as realRender, type Manifest, type ManifestStory, type RenderProgressEvent, type StoryError } from "selfie-render";
-import { decodeImage } from "selfie-store";
+import { decodeImage, type RawImage } from "selfie-store";
 import { sharpCodec } from "selfie-store/adapters/sharp-codec";
 import type { RenderProgress } from "selfie-ui/app";
+import { paintDiff } from "selfie-ui/diff-image";
+import { diffImages } from "selfie-ui/differ";
 import { advanceRenderProgress, describeRenderProgress } from "selfie-ui/render-progress";
 import { resolveRenderSettings } from "./config.ts";
-import { diffImages, type PixelDiff } from "./diff.ts";
+import type { PixelDiff } from "./diff.ts";
 import { regularFileInside, storyDirName } from "./paths.ts";
 import type { Project } from "./project.ts";
 import { encodePng } from "./png.ts";
@@ -108,14 +110,15 @@ async function compare(
   if (first === undefined || distinct.length < 2) return { distinctImages: distinct.length, worst: null, images: null };
 
   const firstPixels = await decodeImage(first.bytes, sharpCodec);
-  let worst: (ReturnType<typeof diffImages> & { other: string }) | null = null;
+  let worst: (ReturnType<typeof diffImages> & { other: string; pixels: RawImage }) | null = null;
   for (const other of distinct.slice(1)) {
-    const compared = diffImages(await decodeImage(other.bytes, sharpCodec), firstPixels);
-    if (worst === null || compared.diff.changedPixels > worst.diff.changedPixels) worst = { ...compared, other: other.file };
+    const pixels = await decodeImage(other.bytes, sharpCodec);
+    const compared = diffImages(pixels, firstPixels);
+    if (worst === null || compared.diff.changedPixels > worst.diff.changedPixels) worst = { ...compared, other: other.file, pixels };
   }
   const diffFile = path.join(directory, "diffs", `${storyDirName(id)}.png`);
   await mkdir(path.dirname(diffFile), { recursive: true });
-  await writeFile(diffFile, await encodePng(worst!.highlighted));
+  await writeFile(diffFile, await encodePng(paintDiff(worst!.pixels, worst!.mask)));
   const { hunks: _hunks, ...summary } = worst!.diff;
   return { distinctImages: distinct.length, worst: summary, images: { first: first.file, other: worst!.other, diff: diffFile } };
 }
