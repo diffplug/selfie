@@ -30,7 +30,7 @@ Source of truth: `ui/`.
 - **Must have `selfie-cli` depend on `selfie-ui`, never the reverse** (rationale). `docs/specs/cli.md` → ui owns how it loads it.
 - **Must define what crosses into `selfie-cli` once, in `ui/src/shared/api.ts`.** `isDecidable` and `isImageHash` are in `selfie-store`, since the client, the routes, and the CLI all need them at runtime.
 - **Must use Primer's components and tokens**, with `ui/src/client/styles.css` for layout only, and pin Primer's versions. Exceptions are the Selfie artwork in `branding/` and the list of every story, which uses Storybook's own icons and their colors ([Screens](#screens)).
-- **Must use `branding/logo-icon.svg` for the review page's home-link mark and `branding/favicon.svg` for its favicon**, bundled by Vite as content-addressed assets under `/assets/` for both local and hosted review pages.
+- **Must use `branding/logo-icon.svg` for the review page's home-link mark and `branding/favicon.svg` for its favicon**, bundled by Vite for both local and hosted review pages: the favicon as a content-addressed asset under `/assets/`, and the mark inlined into the script bundle as a `data:` URI while it stays under Vite's 4 KiB inline limit.
 - **Must follow Primer's color mode from the system**, light or dark.
 - **Must keep `ui/dist/` out of Git.** `prepare` builds it on `pnpm install`, `pnpm test` in `ui/` builds it, and so does `pnpm build:ui` (rationale).
 
