@@ -10,3 +10,4 @@ ui/storybook-fixtures/
 ui/wrangler.production.toml
 .pgstencil/
 npm-package/
+.playwright-cli/

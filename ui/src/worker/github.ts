@@ -46,17 +46,17 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
 
   // So that a status needn't sign anything twice in the hour.
   const tokens = new Map<string, { readonly token: string; readonly until: number }>();
-  const tokenFor = async ({ owner, name }: Repository): Promise<string> => {
+  const tokenFor = async ({ owner, name }: Repository, signal?: AbortSignal): Promise<string> => {
     const key = `${owner}/${name}`;
     const held = tokens.get(key);
     if (held !== undefined && held.until > Date.now()) return held.token;
     const now = Math.floor(Date.now() / 1000);
     // A little in the past, since GitHub's clock may be behind this one.
     const jwt = await sign({ iat: now - 30, exp: now + 300, iss: appId }, privateKey, "RS256");
-    const installation = await ask(`/repos/${owner}/${name}/installation`, jwt);
+    const installation = await ask(`/repos/${owner}/${name}/installation`, jwt, { signal: signal ?? null });
     if (!installation.ok) throw new Error(`The GitHub App isn't installed on ${key}: ${installation.status}`);
     const { id } = (await installation.json()) as { id: number };
-    const created = await ask(`/app/installations/${id}/access_tokens`, jwt, { method: "POST" });
+    const created = await ask(`/app/installations/${id}/access_tokens`, jwt, { method: "POST", signal: signal ?? null });
     if (!created.ok) throw new Error(`GitHub wouldn't give a token for ${key}: ${created.status}`);
     const { token } = (await created.json()) as { token: string };
     tokens.set(key, { token, until: Date.now() + TOKEN_KEPT_MS });
@@ -80,9 +80,9 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
     },
     async openPullRequests(repository) {
       const { owner, name } = repository;
-      const response = await ask(`/repos/${owner}/${name}/pulls?state=open&sort=updated&direction=desc&per_page=${MAX_PULL_REQUESTS}`, await tokenFor(repository), {
-        signal: AbortSignal.timeout(PULL_REQUESTS_TIMEOUT_MS),
-      });
+      // One bound for all of it, since a token may need asking for first.
+      const signal = AbortSignal.timeout(PULL_REQUESTS_TIMEOUT_MS);
+      const response = await ask(`/repos/${owner}/${name}/pulls?state=open&sort=updated&direction=desc&per_page=${MAX_PULL_REQUESTS}`, await tokenFor(repository, signal), { signal });
       if (!response.ok) throw new Error(`GitHub wouldn't list ${owner}/${name}'s pull requests: ${response.status}`);
       const own = `${owner}/${name}`.toLowerCase();
       return ((await response.json()) as readonly GitHubPull[]).map(({ number, title, html_url, draft, head }) => ({
