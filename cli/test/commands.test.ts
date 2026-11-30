@@ -4,7 +4,9 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { encodePng } from "../src/png.ts";
+import { openProject } from "../src/project.ts";
 import { BLUE, commit, createHarness, git, GREEN, RED, solid, type Harness } from "./support.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
@@ -129,6 +131,28 @@ describe("comparing with what's approved", () => {
 
     const storiesDir = path.dirname(path.dirname(difference.current));
     expect(await readdir(storiesDir)).toHaveLength(1);
+  });
+
+  test("keeps each changed pair's record, reuses one it holds, and replaces one it can't read", async () => {
+    h.stories = [{ id: "a--one", patch: [2, 3, 4, 2, [90, 30, 30]] }, { id: "a--two" }, { id: "b--three" }];
+    const { json } = await review();
+    const [{ imageHash, goldenHash, pixelDiff }] = json.differences;
+    const pair = { current: imageHash, golden: goldenHash };
+    const project = await openProject({ cwd: h.repo, env: { SELFIE_HOME: h.home } });
+    try {
+      const kept = async () => readRecord(new TextDecoder().decode((await project.diffs.derived(pair, DIFF_TAG))!));
+      expect(await kept()).toEqual({ differ: 1, diff: pixelDiff, keys: [expect.stringMatching(/^4x2>4x2:[0-9a-f]{64}:[0-9a-f]{64}$/)] });
+
+      const planted = { ...(await kept())!, diff: { ...pixelDiff, changedPixels: 7 } };
+      await project.diffs.putDerived(pair, DIFF_TAG, new TextEncoder().encode(JSON.stringify(planted)));
+      expect((await review(json.batchId)).json.differences[0].pixelDiff.changedPixels).toBe(7);
+
+      await project.diffs.putDerived(pair, DIFF_TAG, new TextEncoder().encode("{ not a record"));
+      expect((await review(json.batchId)).json.differences[0].pixelDiff).toEqual(pixelDiff);
+      expect((await kept())?.diff).toEqual(pixelDiff);
+    } finally {
+      project.close();
+    }
   });
 
   test("reports images of different sizes with a diff image", async () => {

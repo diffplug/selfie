@@ -12,6 +12,7 @@
 | **Render batch** | The record of the process that rendered a set of images, against a Git sha. `batch` for short. |
 | **Reference** | What a story is compared with at a commit: the image of the newest approval that commit's history reaches (`docs/specs/renders.md` → Approvals). A story with none has no reference. Code and the page still say "golden" for it, as in `goldenHash`, until that's renamed. |
 | **Delta** | One change repeated across stories: hunks whose two sides are the same size and hold the same pixels, and any other hunk of that size within a level of them (`docs/specs/ui.md` → Screens). |
+| **Record** | What the differ makes of a pair of images: its `PixelDiff`, and each hunk's delta key, kept by both image hashes as a derived blob (`docs/specs/system.md` → A pair's record). A cache of the two images: whoever lacks one works it out from them. |
 | **Baseline** | What `selfie review --baseline` compares with, for one review: a batch, or a commit's history. |
 | **Note** | What a person says about a story, for an agent to act on: on an image, and maybe a box of it (`docs/specs/feedback.md`). |
 | **Session** | Whose notes these are: a local Git worktree's top folder (`docs/specs/feedback.md`). |

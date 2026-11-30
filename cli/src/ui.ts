@@ -283,6 +283,9 @@ export function localReviewSource(
 
     image: (hash) => store.getImage(hash),
 
+    // Only what `selfie review`, or a page, kept. A miss is worked out by whoever asked, never here.
+    derived: (tag, pairs) => project.diffs.derivedOf(pairs, tag),
+
     diffStats: async (current, golden) => (await diff(current, golden))?.diff ?? null,
     diffImage: async (current, golden) => (await diff(current, golden))?.png ?? null,
   };

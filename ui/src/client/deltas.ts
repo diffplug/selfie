@@ -1,13 +1,15 @@
 // Finding deltas, and drawing what accepting them leaves. All of it happens here: which are accepted
 // is this browser's, for this batch, and what reaches the server is only an approval of a whole image.
 import { useEffect, useMemo, useState } from "react";
-import { mapConcurrently, sha256, toHex } from "selfie-store";
-import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "../shared/api.ts";
+import { imageHashOf, mapConcurrently, type RawImage } from "selfie-store";
+import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
 import {
   acceptedDeltas,
   canApply,
+  cropOf,
   finishedBy,
   fitsWithin,
+  hunkKeysOf,
   hunksAccepted,
   isComparable,
   joinedScans,
@@ -25,7 +27,6 @@ import {
   type ScannedRow,
 } from "../shared/deltas.ts";
 import { fade } from "../shared/diff-image.ts";
-import { isEmptyBox } from "../shared/hunks.ts";
 import { diffImageUrl, fetchDiff, fetchImage, imageUrl, mightPassLater } from "./api.ts";
 import { useFetched } from "./hooks.ts";
 
@@ -135,6 +136,44 @@ async function decoded(url: string): Promise<ImageBitmap> {
   return createImageBitmap(await fetchImage(url), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
 }
 
+/** Rows read back from a canvas at once, so a tall image is never held twice over while it's read. Fewer cost WebKit more: at 256, a 2400×9898 image took 2.5 times as long. */
+const STRIP_ROWS = 1024;
+
+/**
+ * An image's pixels as the store has them, RGB. A canvas can disagree with the store's decoder, as on a
+ * WebP that holds alpha its header says it hasn't, or with noise a browser adds against fingerprinting,
+ * so they're only these pixels if they hash to the image they were fetched by.
+ */
+async function pixelsOf(hash: string): Promise<RawImage> {
+  const image = await decoded(imageUrl(hash));
+  const { width, height } = image;
+  const pixels = new Uint8Array(width * height * 3);
+  try {
+    const context = new OffscreenCanvas(width, Math.min(height, STRIP_ROWS)).getContext("2d", { willReadFrequently: true })!;
+    context.globalCompositeOperation = "copy";
+    for (let top = 0; top < height; top += STRIP_ROWS) {
+      const rows = Math.min(height - top, STRIP_ROWS);
+      context.drawImage(image, 0, top, width, rows, 0, 0, width, rows);
+      const { data } = context.getImageData(0, 0, width, rows);
+      for (let from = 0, to = top * width * 3; from < data.length; from += 4, to += 3) {
+        pixels[to] = data[from]!;
+        pixels[to + 1] = data[from + 1]!;
+        pixels[to + 2] = data[from + 2]!;
+      }
+    }
+  } finally {
+    image.close();
+  }
+  const decodedAs = { width, height, pixels };
+  if ((await imageHashOf(decodedAs)) !== hash) throw new Error(`This browser decodes image ${hash} as other pixels, so it can't be part of a delta.`);
+  return decodedAs;
+}
+
+const withPixels = async <T>({ imageHash, goldenHash }: Comparable, work: (current: RawImage, golden: RawImage) => T | Promise<T>): Promise<T> => {
+  const [current, golden] = await Promise.all([pixelsOf(imageHash), pixelsOf(goldenHash)]);
+  return work(current, golden);
+};
+
 async function withImages<T>({ imageHash, goldenHash }: Comparable, work: (current: ImageBitmap, golden: ImageBitmap) => Promise<T>): Promise<T> {
   const [current, golden] = await Promise.all([decoded(imageUrl(imageHash)), decoded(imageUrl(goldenHash))]);
   try {
@@ -151,31 +190,19 @@ function pixelsIn(image: ImageBitmap, { x, y, width, height }: BoundingBox): Ima
   return context.getImageData(0, 0, width, height);
 }
 
-/** What's in a box of an image, which an empty one has none of. */
-const cropOf = (image: ImageBitmap, box: BoundingBox) => (isEmptyBox(box) ? new Uint8ClampedArray() : pixelsIn(image, box).data);
-
-async function digest(image: ImageBitmap, box: BoundingBox): Promise<string> {
-  const pixels = cropOf(image, box);
-  return pixels.length === 0 ? "" : toHex(await sha256(new Uint8Array(pixels.buffer)));
-}
-
-async function keyOf(hunk: ChangedHunk, current: ImageBitmap, golden: ImageBitmap): Promise<string> {
-  const [before, after] = await Promise.all([digest(golden, hunk.golden), digest(current, hunk.current)]);
-  return `${sizeKey(hunk)}:${before}:${after}`;
-}
-
 /** Always of these two images. A review's stats are by story, and a later approval can change what it's compared with, so they could be another pair's. */
 const diffOf = (row: Comparable) => knownDiffs.of(pairOf(row), () => fetchDiff(row.imageHash, row.goldenHash));
 
 const hunkKeys = (row: Comparable) =>
   knownKeys.of(pairOf(row), async () => {
     const diff = await diffOf(row);
-    return withImages(row, (current, golden) => Promise.all(diff.hunks.map((hunk) => (canApply(hunk, diff) ? keyOf(hunk, current, golden) : null))));
+    if (!diff.hunks.some((hunk) => canApply(hunk, diff))) return diff.hunks.map(() => null);
+    return withPixels(row, (current, golden) => hunkKeysOf(diff, current, golden));
   });
 
 interface Crops {
-  readonly golden: Uint8ClampedArray;
-  readonly current: Uint8ClampedArray;
+  readonly golden: Uint8Array;
+  readonly current: Uint8Array;
 }
 
 /** Each story these are in, with those in it, so its images are decoded once for all of them. */
@@ -189,7 +216,7 @@ function byRow<Of extends Sample>(samples: readonly Of[]): readonly (readonly Of
 async function cropsIn(samples: readonly Sample[]): Promise<readonly Crops[]> {
   const { row } = samples[0]!;
   const { hunks } = await diffOf(row);
-  return withImages(row, async (current, golden) => samples.map(({ index }) => ({ golden: cropOf(golden, hunks[index]!.golden), current: cropOf(current, hunks[index]!.current) })));
+  return withPixels(row, (current, golden) => samples.map(({ index }) => ({ golden: cropOf(golden, hunks[index]!.golden), current: cropOf(current, hunks[index]!.current) })));
 }
 
 /**

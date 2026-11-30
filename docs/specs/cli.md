@@ -70,6 +70,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
 <home>/<slug>/
   store.db                               SQLite, per docs/specs/store.md, with tables of its own (Recording only if necessary, and docs/specs/feedback.md)
   blobs/images/<image hash>              Filesystem blobs, per docs/specs/store.md
+  blobs/derived/<current>/<golden>/<tag> A pair's record, per docs/specs/store.md -> Derived blobs
   notes/<image hash>[-<box>].png         What a note is about, with its box drawn on it
   batches/<batch id>/review.json              A disposable cache of exported paths and pixel diffs
   batches/<batch id>/stories/<name>/*.png     current, golden, and diff
@@ -86,7 +87,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
 
 ## Review
 
-Source of truth: `cli/src/review.ts`, `cli/src/diff.ts`, `cli/src/hunks.ts`, `cli/src/explain.ts`, `cli/src/png.ts`; tests in `cli/test/commands.test.ts` with a stand-in for `render`, and `cli/test/review.container.test.ts` with the real one.
+Source of truth: `cli/src/review.ts`, `cli/src/diff.ts`, the differ in `ui/src/shared/differ/`, records in `ui/src/shared/derived.ts`, `paintDiff` in `ui/src/shared/diff-image.ts`, `cli/src/png.ts`; tests in `cli/test/commands.test.ts` with a stand-in for `render`, and `cli/test/review.container.test.ts` with the real one.
 
 A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, always renders, and prints what it recorded. Otherwise, in order, a review:
 
@@ -96,18 +97,20 @@ A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, alw
 4. Checks HEAD didn't move.
 5. Unless a batch [already says all this](#recording-only-if-necessary), begins a batch recording whether the tree was dirty, its branch, and any filter. Stores each PNG with `Store.putImages`, which keeps new ones as WebP, or takes an earlier render's rows, and records and finishes the batch with `RenderBatches`. Rows carry the failure message and the `play` error.
 6. Compares the batch with `--baseline`, or else what history has approved (`docs/specs/renders.md` → Approvals).
-7. Exports images and pixel diffs for what isn't unchanged, writes `review.json`, and prunes [output](#output-directories).
+7. Exports images and pixel diffs for what isn't unchanged, keeps each changed pair's record, writes `review.json`, and prunes [output](#output-directories).
 
 - **Must take `blockers`, `counts`, and the exit code from what this review compared with**, so a `--baseline` answers its own question, and says nothing about what history has approved.
 - **Must refuse a named batch with any flag for making a batch**, since it's already recorded.
 - **Must take `--baseline` as a batch ID, or else anything Git resolves to a commit, whose ancestors' approvals it means**, and fail with exit 2 if there's no such finished batch in this environment or no such commit.
 - **Must keep `--baseline` to this one review.** It changes nothing about the batch: `selfie approve` still compares with what history has approved, its exports go under `batches/<batch id>/against/<baseline>/`, and `review.json` isn't written. It exits 1 if anything differs, even when every image is approved, since the question was what differs (rationale).
 - **Must do diff work only on a `changed` render.** An `added` or `removed` one exports its one image, and an unchanged one nothing. A failed one exports the image it left, if it rendered that far.
+- **Must keep each changed pair's record in the local store, and report the `PixelDiff` of one it already keeps, if `readRecord` can read it, in place of the one it works out** (`docs/specs/system.md` → A pair's record), whether or not it's a `--baseline` review, so `selfie push` and `selfie ui` have it. The differ still runs for the diff image's mask, so a kept record saves only its keys ([A render that does change](#a-render-that-does-change)).
 - **Must write every exported image as a PNG, whatever the store keeps**, so a document's paths stay what they say and any agent can open them.
-- **Must report what changed as hunks:** rectangles of each image that correspond and differ, with everything outside them matching once what's between them is lined up, found by a recursive 9-slice in `cli/src/hunks.ts` (rationale).
+- **Must report what changed as hunks:** rectangles of each image that correspond and differ, with everything outside them matching once what's between them is lined up, found by a recursive 9-slice in `ui/src/shared/differ/hunks.ts` (rationale).
 - **Must make hunks depend on the two images alone**, so the same pair always gives the same hunks, and a decision or a cache can rely on it.
+- **Must treat rows, and blocks of content, as the same only if their pixels are identical**, so the hash that finds candidates can never change a hunk or a kind (rationale).
 - **Must keep `hunkMergeDistance` to grouping what's shown**, as `hunkGroups` in the document, and never let it change a comparison, a diff image, or what a decision is on (rationale).
-- **Must say what each hunk's difference is, as its `kind`: `moved`, `spacing`, or else `changed`**, worked out in `cli/src/explain.ts` from the two images alone (rationale).
+- **Must say what each hunk's difference is, as its `kind`: `moved`, `spacing`, or else `changed`**, worked out in `ui/src/shared/differ/explain.ts` from the two images alone (rationale).
 - **Must call content moved only if an identical block of it is in the golden, at least 9 pixels of it, each block used once, wherever in the image it was**, since what went sideways is two hunks: one that lost it, and one that gained it (rationale).
 - **Must call rows spacing only if they're one color all the way across, that color is the image's background or the row just outside the hunk, and there are no more of them than the hunk's two sides differ in height by**, so a new solid banner is `changed` (rationale).
 - **Must count as changed whatever moves and spacing don't account for: any pixel that comes out different when the current side is rebuilt from what was matched, and all of what the golden had that matched nothing**, so that nothing can vanish by being called moved.
@@ -116,6 +119,7 @@ A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, alw
 - **Must compare a hunk in place from its top left, past spacing, and count what only one image has as changed**, whether rows or columns, so images of any two sizes have stats and a diff image.
 - **Must mark a seam for a hunk with nothing different in the current image, because something was only taken away**, one row where it was, in the color of what happened to it, so every hunk has a place in the current image.
 - **Must make the diff image from the current image, faded to light gray, with changed pixels solid `#ff0050`, what moved tinted `#0969da` both where it landed and where it left, and spacing solid `#ffd666`.**
+- **Must give, with each diff, its mask: a byte per pixel of the current image, row by row.** Its low two bits are the color it's painted solid: 0 for none, 1 changed, 2 moved, and 3 spacing. Above them, at 4 apiece, is how many times the moved tint lies over that, up to 2. `paintDiff` draws the diff image from the current image and the mask alone (rationale).
 - **Must treat a render's unusable file as that story's failure**: a manifest path outside the render directory, a path that isn't a regular file, or a PNG the store refuses. Other stories continue.
 - **Must fail with exit 2 if HEAD moves during the render, or if no story was rendered**, since one Git SHA must describe the batch, and a typo must not pass.
 - **Must record a batch as dirty if the tree had changes either before or after the render.** Ignored files don't count, so a gitignored `storybook-static` doesn't dirty the tree, and neither does a stale one (rationale).
@@ -311,7 +315,7 @@ Source of truth: `cli/scripts/npm-package.ts`, `cli/scripts/check-npm-package.sh
 [Recording only if necessary](#recording-only-if-necessary) is all or nothing, so one changed file renders every story, and the time around a render is unchanged:
 
 - A cache from PNG bytes to image hash, since decoding and hashing unchanged images is most of a review's non-render time.
-- A diff cache by hash pair. It would save about 1 s on a reused batch with 80 changes (rationale).
+- Not running the differ for a pair whose record is kept, once a review writes no diff image (`docs/specs/system.md` → Diffs in a browser). It would save about 1 s on a reused batch with 80 changes (rationale).
 - Reusing only the stories a change can reach.
 
 ### Rows copied by a reused batch

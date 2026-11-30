@@ -13,8 +13,9 @@ Source of truth: `ui/`.
 |---|---|
 | `ui/src/shared/api.ts` | The JSON on the wire, and `ReviewSource` |
 | `ui/src/shared/hunks.ts`, exported as `selfie-ui/hunks` | Grouping a diff's hunks for showing, for the client and the CLI's document |
-| `ui/src/shared/diff-image.ts`, exported as `selfie-ui/diff-image` | How a diff image draws what didn't change and where something was taken away, for the differ and a page redrawing one |
-| `ui/src/shared/deltas.ts`, exported as `selfie-ui/deltas` | What a [delta](#screens) is, which to offer, and what redrawing one leaves; tests in `ui/test/deltas.test.ts`, and in `cli/test/deltas.test.ts` against the real differ |
+| `ui/src/shared/differ/`, exported as `selfie-ui/differ` | The differ: a pair's hunks, their kinds, and its mask (`docs/specs/cli.md` → Review), for the CLI; tests in `ui/test/differ.test.ts`, and in `cli/test/hunks.test.ts`, `explain.test.ts`, and `units.test.ts` |
+| `ui/src/shared/diff-image.ts`, exported as `selfie-ui/diff-image` | How a diff image is drawn: `paintDiff` from a mask, what didn't change, and where something was taken away, for the CLI and a page redrawing one |
+| `ui/src/shared/deltas.ts`, exported as `selfie-ui/deltas` | What a [delta](#screens) is, each hunk's key, which to offer, and what redrawing one leaves; tests in `ui/test/deltas.test.ts`, in `cli/test/deltas.test.ts` against the real differ, and in `cli/test/hunk-keys.test.ts`, which pins a fixture's keys as `PartlyAccepted` in `ui/src/client/DetailScreen.deltas.stories.tsx` pins them from a browser |
 | `ui/src/shared/notes.ts`, exported as `selfie-ui/notes` | Shared note validation and open-note state (`docs/specs/feedback.md`) |
 | `ui/src/shared/renderProgress.ts`, exported as `selfie-ui/render-progress` | A render's estimate and how it's said, for the client and `selfie flakes`; tests in `ui/test/renderProgress.test.ts` |
 | `selfie-ui/sync`, `selfie-ui/sync-api` | `docs/specs/sync.md` → Routes |
@@ -27,6 +28,7 @@ Source of truth: `ui/`.
 | `ui/storybook-fixtures/` | Images generated before each build of the Storybook, at the paths the server answers. Not in Git |
 
 - **Must keep `ui/src/server/app.ts` free of anything specific to a platform**: no Node, no file, no Git. It knows Hono, `selfie-store`'s core, and `ReviewSource`. `cli/test/ui-*.test.ts` checks what it loads.
+- **Must keep `ui/src/shared/differ/` and `ui/src/shared/diff-image.ts` to Web-standard types, with no Node or DOM**, so the same differ runs in Node, a browser's Web Worker, and a Worker. `tsconfig.differ.json` checks it, as `store/tsconfig.core.json` does the store's core (rationale).
 - **Must have `selfie-cli` depend on `selfie-ui`, never the reverse** (rationale). `docs/specs/cli.md` → ui owns how it loads it.
 - **Must define what crosses into `selfie-cli` once, in `ui/src/shared/api.ts`.** `isDecidable` and `isImageHash` are in `selfie-store`, since the client, the routes, and the CLI all need them at runtime.
 - **Must use Primer's components and tokens**, with `ui/src/client/styles.css` for layout only, and pin Primer's versions. Exceptions are the Selfie artwork in `branding/` and the list of every story, which uses Storybook's own icons and their colors ([Screens](#screens)).
@@ -55,6 +57,7 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | `answerNote(id, text, batchId)`, `resolveNote(id)` | This session's notes after a person's answer, or closing one |
 | `sendNotes(via)` | The notes after sending every draft, to a waiting agent or to be copied, and the text to paste into an agent |
 | `image(hash)` | Stored bytes, or null |
+| `derived(tag, pairs)` | Each pair's derived blob under that tag, as kept, in order, or null for one not held (`docs/specs/store.md` → Derived blobs) |
 | `diffStats(current, golden)`, `diffImage(current, golden)` | Pixel stats, and a PNG, or null if the store lacks either image |
 
 - **Must throw an error with a `code` to mean a status.** `ERROR_STATUS` in `ui/src/server/app.ts` maps them, and any other error stays in the server's log, with a generic message to the page.
@@ -86,6 +89,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | `GET /api/images/:hash` | The stored file, with its media type |
 | `GET /api/diffs/:current/:golden` | The `PixelDiff` |
 | `GET /api/diffs/:current/:golden/image` | The diff PNG |
+| `POST /api/derived/read` | `{ tag, pairs }`, at most `MAX_DERIVED_PAIRS`, 200, each `{ current, golden }`, answers `{ held }`: each pair held under that tag, in the order asked, with its `text` as it was kept, for `readRecord` (`docs/specs/system.md` → A pair's record). `fetchDerived` in `ui/src/client/api.ts` sends as many as a list takes |
 
 | Status | `error.code` | When |
 |---|---|---|
@@ -101,6 +105,7 @@ On a hosted Storybook's own origin (`docs/specs/access.md` → Local review serv
 - **Must refuse an image hash that isn't 64 lowercase hex digits before it reaches the store.**
 - **Must give images, diff images, and diff stats `Cache-Control: private, max-age=31536000, immutable`**, since all are addressed by content (`docs/specs/access.md` → Local review server), and every other API answer `no-store`.
 - **Must decide on exactly the images a request names, or none:** the library's `decide` refuses with `stale-decision` if any named story and hash isn't a changed or added image of that batch, or a null hash a removed story of it, and takes the names exactly, never as patterns (rationale).
+- **Must answer `derived/read` from what's kept alone, and never work out a record that's missing**, on someone's own machine as in the cloud, so a page has one way to get a record wherever it is: read it, or work it out itself (rationale).
 - **Must refuse a bulk request no differently from a single one.** Nothing on the server knows "all": the client sends what it showed.
 - **Must compare a batch at most twice for a decision, and once for anything else**, never reading unchanged rows unless a route asks for them. What's approved since a base also compares it with that base's approvals, and a page reads that once.
 - **Must serve any page but `/assets/*` and `/api/*` as the client's one document**, with `no-store`, and a missing asset as 404.
@@ -160,6 +165,8 @@ Source of truth: `ui/src/client/`.
 - **Must look for deltas only for someone who [may decide](#screens)**, since nothing else can come of it, and looking decodes every changed image.
 - **Must find a delta from a pair's own diff, fetched by both hashes, and never a review's stats** ([Screens](#screens)), since those are by story, and could be of another pair.
 - **Must group raw hunks, not the groups a list shows, by the size of each side, and then by the SHA-256 of each side's pixels**, wherever in an image a hunk sits (rationale). It decodes only images with a size at least 3 stories share.
+- **Must key a hunk as `<golden width>x<golden height>><current width>x<current height>:<golden digest>:<current digest>`, each digest the lowercase hex SHA-256 of that side's pixels as RGB row by row, as the store has them, or empty for a side with no pixels**, through `hunkKeysOf`, so Node and a browser give one pair the same keys (rationale). A key accepted before keys were RGB matches no hunk, and is ignored.
+- **Must use pixels a browser decoded only if they hash to the image they were fetched by**, as the store computes an image's hash (`docs/specs/store.md` → Image identity). A pair either of whose images doesn't is one that can't be looked at, so it's in no delta, and counts among the stories it couldn't look at, without being tried again (rationale).
 - **Must only group a hunk that can be redrawn on its own:** one with the same size on both sides, or one the whole width of both images. A narrower hunk that changes height only balances out with others in its column, so it stays a hunk to look at.
 - **Must grow a delta, and never merge two:** once all are hashed, a straggler, which is a hunk whose pixels fewer than 3 stories have, joins the first delta of its size whose own pixels it's within a level of in every channel, on both sides (rationale). Deltas are tried most stories first, counting every story whatever's decided, so what a hunk joins doesn't change as images are approved. Only a hunk of at most `MAX_FIT_AREA` pixels, both sides together, is fitted, each story's images are decoded once for all of its hunks being fitted, and a delta's own pixels are held only while fitting.
 - **Must say which stories only fit a delta**, by how many beside its count, and on each as it's gone through, and list them after the stories that are exactly its pixels.

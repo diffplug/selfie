@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodePam, sha256, toHex, truncateHash } from "../src/core/index.ts";
-import { imageHashOf } from "./support/image-hash-of.ts";
+import { imageHashOf } from "../src/core/index.ts";
 
 const hashOf = (width: number, height: number, pixels: Uint8Array) =>
   imageHashOf({ width, height, pixels });

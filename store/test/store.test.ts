@@ -14,7 +14,7 @@ import {
   type BlobStorage,
 } from "../src/core/index.ts";
 import { collidingHash, image } from "./support/colliding-hash.ts";
-import { imageHashOf } from "./support/image-hash-of.ts";
+import { imageHashOf } from "../src/core/index.ts";
 import { pngOf } from "./support/png-builder.ts";
 import { readPngFixture } from "./support/png-fixtures.ts";
 import { createTempStore } from "./support/temp-store.ts";
