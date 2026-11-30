@@ -1,8 +1,8 @@
 // The recursive 9-slice, on images drawn here so each case says exactly what it's about.
 import type { RawImage } from "selfie-store";
 import { describe, expect, test } from "vitest";
-import { diffImages } from "../src/diff.ts";
-import { findHunks } from "../src/hunks.ts";
+import { highlight } from "./support.ts";
+import { findHunks } from "selfie-ui/differ";
 
 const WIDTH = 40;
 const INK = [20, 20, 20];
@@ -57,7 +57,7 @@ describe("findHunks", () => {
     const golden = page(lines);
     const added = page([...lines.slice(0, 20), null, null, null, null, null, ...lines.slice(20)]);
     const current = paint(added, 2, 4, 3, 1);
-    const { diff, highlighted } = diffImages(current, golden);
+    const { diff, highlighted } = highlight(current, golden);
     expect(diff.hunks).toMatchObject([
       { current: box(2, 4, 3, 1), golden: box(2, 4, 3, 1), kind: "changed", changedPixels: 3 },
       { current: box(0, 20, WIDTH, 5), golden: box(0, 20, WIDTH, 0), kind: "spacing", changedPixels: 0 },

@@ -3,10 +3,10 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { decodeImage } from "./support.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { diffImages } from "../src/diff.ts";
+import { diffImages } from "selfie-ui/differ";
 import { assertBatchId, normalizeOrigin, projectSlug, regularFileInside, resolveInside, selfieHome, storyDirName } from "../src/paths.ts";
 import { encodePng } from "../src/png.ts";
-import { BLUE, GREEN, RED, solid, type Color } from "./support.ts";
+import { BLUE, GREEN, highlight, RED, solid, type Color } from "./support.ts";
 
 const slug = (origin: string) => projectSlug({ origin, commonDir: "/unused" });
 
@@ -151,7 +151,7 @@ describe("diffImages", () => {
     const current = solid(4, 3, [10, 20, 30]);
     current.pixels.set([10, 25, 30], (1 * 4 + 1) * 3);
     current.pixels.set([200, 20, 30], (2 * 4 + 3) * 3);
-    const { diff, highlighted } = diffImages(current, golden);
+    const { diff, highlighted } = highlight(current, golden);
     expect(diff).toEqual({
       current: { width: 4, height: 3 },
       golden: { width: 4, height: 3 },
@@ -189,7 +189,7 @@ describe("diffImages", () => {
     Array.from({ length: height }, (_, y) => y).filter((y) => [...pixels.subarray(y * width * 3, y * width * 3 + 3)].join() === HIGHLIGHT.join());
 
   test("adding a row marks only that row", () => {
-    const { diff, highlighted } = diffImages(rowsOf(2, "rgkb"), rowsOf(2, "rgb"));
+    const { diff, highlighted } = highlight(rowsOf(2, "rgkb"), rowsOf(2, "rgb"));
     expect(diff).toMatchObject({
       current: { width: 2, height: 4 },
       golden: { width: 2, height: 3 },
@@ -204,7 +204,7 @@ describe("diffImages", () => {
   });
 
   test("removing a row counts what's gone, and marks the seam it left", () => {
-    const { diff, highlighted } = diffImages(rowsOf(2, "rgb"), rowsOf(2, "rgkb"));
+    const { diff, highlighted } = highlight(rowsOf(2, "rgb"), rowsOf(2, "rgkb"));
     expect(diff).toMatchObject({
       hunks: [rowHunk(2, [2, 0], [2, 1])],
       changedPixels: 2,
@@ -216,14 +216,14 @@ describe("diffImages", () => {
   });
 
   test("removing the last rows leaves a seam inside the image", () => {
-    const { diff, highlighted } = diffImages(rowsOf(2, "rg"), rowsOf(2, "rgbk"));
+    const { diff, highlighted } = highlight(rowsOf(2, "rg"), rowsOf(2, "rgbk"));
     expect(diff.boundingBox).toEqual({ x: 0, y: 1, width: 2, height: 1 });
     expect(diff.changedPixels).toBe(4);
     expect(highlightedRows(highlighted)).toEqual([1]);
   });
 
   test("a changed band of a different height compares from its top, and the rest is changed", () => {
-    const { diff, highlighted } = diffImages(rowsOf(1, "rkkkb"), rowsOf(1, "rgb"));
+    const { diff, highlighted } = highlight(rowsOf(1, "rkkkb"), rowsOf(1, "rgb"));
     expect(diff).toMatchObject({ hunks: [rowHunk(1, [1, 3], [1, 1])], changedPixels: 3 });
     expect(diff.maxChannelDelta).toBeGreaterThan(0);
     expect(highlightedRows(highlighted)).toEqual([1, 2, 3]);
@@ -236,7 +236,7 @@ describe("diffImages", () => {
   });
 
   test("identical images change nothing", () => {
-    const { diff, highlighted } = diffImages(rowsOf(2, "rgb"), rowsOf(2, "rgb"));
+    const { diff, highlighted } = highlight(rowsOf(2, "rgb"), rowsOf(2, "rgb"));
     expect(diff).toMatchObject({ hunks: [], changedPixels: 0, boundingBox: null, firstChanged: null });
     expect(highlightedRows(highlighted)).toEqual([]);
   });
@@ -256,13 +256,13 @@ describe("diffImages", () => {
   });
 
   test("different sizes in both directions still give a diff", () => {
-    const { diff, highlighted } = diffImages(solid(4, 3, RED), solid(3, 4, BLUE));
+    const { diff, highlighted } = highlight(solid(4, 3, RED), solid(3, 4, BLUE));
     expect(diff).toMatchObject({ current: { width: 4, height: 3 }, golden: { width: 3, height: 4 }, hunks: [rowHunk(4, [0, 3], [0, 4], 3)] });
     expect(highlighted.height).toBe(3);
   });
 
   test("the highlight image encodes and decodes", async () => {
-    const { highlighted } = diffImages(solid(4, 3, RED), solid(4, 3, BLUE));
+    const { highlighted } = highlight(solid(4, 3, RED), solid(4, 3, BLUE));
     const decoded = await decodeImage(await encodePng(highlighted));
     expect([...decoded.pixels]).toEqual([...highlighted.pixels]);
   });

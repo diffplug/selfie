@@ -86,7 +86,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
 
 ## Review
 
-Source of truth: `cli/src/review.ts`, `cli/src/diff.ts`, `cli/src/hunks.ts`, `cli/src/explain.ts`, `cli/src/png.ts`; tests in `cli/test/commands.test.ts` with a stand-in for `render`, and `cli/test/review.container.test.ts` with the real one.
+Source of truth: `cli/src/review.ts`, `cli/src/diff.ts`, the differ in `ui/src/shared/differ/`, `paintDiff` in `ui/src/shared/diff-image.ts`, `cli/src/png.ts`; tests in `cli/test/commands.test.ts` with a stand-in for `render`, and `cli/test/review.container.test.ts` with the real one.
 
 A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, always renders, and prints what it recorded. Otherwise, in order, a review:
 
@@ -104,10 +104,11 @@ A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, alw
 - **Must keep `--baseline` to this one review.** It changes nothing about the batch: `selfie approve` still compares with what history has approved, its exports go under `batches/<batch id>/against/<baseline>/`, and `review.json` isn't written. It exits 1 if anything differs, even when every image is approved, since the question was what differs (rationale).
 - **Must do diff work only on a `changed` render.** An `added` or `removed` one exports its one image, and an unchanged one nothing. A failed one exports the image it left, if it rendered that far.
 - **Must write every exported image as a PNG, whatever the store keeps**, so a document's paths stay what they say and any agent can open them.
-- **Must report what changed as hunks:** rectangles of each image that correspond and differ, with everything outside them matching once what's between them is lined up, found by a recursive 9-slice in `cli/src/hunks.ts` (rationale).
+- **Must report what changed as hunks:** rectangles of each image that correspond and differ, with everything outside them matching once what's between them is lined up, found by a recursive 9-slice in `ui/src/shared/differ/hunks.ts` (rationale).
 - **Must make hunks depend on the two images alone**, so the same pair always gives the same hunks, and a decision or a cache can rely on it.
+- **Must treat rows, and blocks of content, as the same only if their pixels are identical**, so the hash that finds candidates can never change a hunk or a kind (rationale).
 - **Must keep `hunkMergeDistance` to grouping what's shown**, as `hunkGroups` in the document, and never let it change a comparison, a diff image, or what a decision is on (rationale).
-- **Must say what each hunk's difference is, as its `kind`: `moved`, `spacing`, or else `changed`**, worked out in `cli/src/explain.ts` from the two images alone (rationale).
+- **Must say what each hunk's difference is, as its `kind`: `moved`, `spacing`, or else `changed`**, worked out in `ui/src/shared/differ/explain.ts` from the two images alone (rationale).
 - **Must call content moved only if an identical block of it is in the golden, at least 9 pixels of it, each block used once, wherever in the image it was**, since what went sideways is two hunks: one that lost it, and one that gained it (rationale).
 - **Must call rows spacing only if they're one color all the way across, that color is the image's background or the row just outside the hunk, and there are no more of them than the hunk's two sides differ in height by**, so a new solid banner is `changed` (rationale).
 - **Must count as changed whatever moves and spacing don't account for: any pixel that comes out different when the current side is rebuilt from what was matched, and all of what the golden had that matched nothing**, so that nothing can vanish by being called moved.
@@ -116,6 +117,7 @@ A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, alw
 - **Must compare a hunk in place from its top left, past spacing, and count what only one image has as changed**, whether rows or columns, so images of any two sizes have stats and a diff image.
 - **Must mark a seam for a hunk with nothing different in the current image, because something was only taken away**, one row where it was, in the color of what happened to it, so every hunk has a place in the current image.
 - **Must make the diff image from the current image, faded to light gray, with changed pixels solid `#ff0050`, what moved tinted `#0969da` both where it landed and where it left, and spacing solid `#ffd666`.**
+- **Must give, with each diff, its mask: a byte per pixel of the current image, row by row.** Its low two bits are the color it's painted solid: 0 for none, 1 changed, 2 moved, and 3 spacing. Above them, at 4 apiece, is how many times the moved tint lies over that, up to 2. `paintDiff` draws the diff image from the current image and the mask alone (rationale).
 - **Must treat a render's unusable file as that story's failure**: a manifest path outside the render directory, a path that isn't a regular file, or a PNG the store refuses. Other stories continue.
 - **Must fail with exit 2 if HEAD moves during the render, or if no story was rendered**, since one Git SHA must describe the batch, and a typo must not pass.
 - **Must record a batch as dirty if the tree had changes either before or after the render.** Ignored files don't count, so a gitignored `storybook-static` doesn't dirty the tree, and neither does a stale one (rationale).

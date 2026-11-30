@@ -3,7 +3,7 @@
 import type { RawImage } from "selfie-store";
 import { canApply, patchGolden } from "selfie-ui/deltas";
 import { describe, expect, test } from "vitest";
-import { diffImages } from "../src/diff.ts";
+import { diffImages } from "selfie-ui/differ";
 
 const WIDTH = 120;
 

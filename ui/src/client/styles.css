@@ -1,6 +1,6 @@
 /* Layout only, and in Primer's tokens: components bring their own look, and modes come from these. */
 :root {
-  /* The diff image's colors, from `cli/src/diff.ts`. */
+  /* The diff image's colors, from `ui/src/shared/diff-image.ts`. */
   --selfie-kind-changed: #ff0050;
   --selfie-kind-moved: #0969da;
   --selfie-kind-spacing: #ffd666;

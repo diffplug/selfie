@@ -2,7 +2,8 @@
 // look like nothing, so most of this is about what they must never hide.
 import type { RawImage } from "selfie-store";
 import { describe, expect, test } from "vitest";
-import { diffImages } from "../src/diff.ts";
+import { diffImages } from "selfie-ui/differ";
+import { highlight } from "./support.ts";
 
 const WHITE = [255, 255, 255];
 const INK = [20, 20, 20];
@@ -72,7 +73,7 @@ describe("moved", () => {
   test("the diff image tints what moved and marks what changed", () => {
     const golden = draw(200, 40, [text(10, 10, 3)]);
     const current = draw(200, 40, [text(100, 10, 3), { x: 150, y: 30, width: 4, height: 4, color: RED }]);
-    const { highlighted } = diffImages(current, golden);
+    const { highlighted } = highlight(current, golden);
     const moved = pixelAt(highlighted, 105, 12);
     expect(moved[2]!).toBeGreaterThan(moved[0]!);
     expect(pixelAt(highlighted, 150, 30)).toEqual([255, 0, 80]);
@@ -123,7 +124,7 @@ describe("spacing", () => {
   const below = (offset: number) => text(10, 20 + offset, 9);
 
   test("a band of background that grew is spacing, and nothing changed", () => {
-    const { diff, highlighted } = diffImages(draw(200, 50, [above, below(10)]), draw(200, 40, [above, below(0)]));
+    const { diff, highlighted } = highlight(draw(200, 50, [above, below(10)]), draw(200, 40, [above, below(0)]));
     expect(diff).toMatchObject({ changedPixels: 0, movedPixels: 0, spacingPixels: 2000 });
     expect(diff.hunks).toMatchObject([{ kind: "spacing", changedPixels: 0 }]);
     const { y } = diff.hunks[0]!.current;
@@ -132,7 +133,7 @@ describe("spacing", () => {
   });
 
   test("a band of background that shrank is spacing, with a seam for where", () => {
-    const { diff, highlighted } = diffImages(draw(200, 40, [above, below(0)]), draw(200, 50, [above, below(10)]));
+    const { diff, highlighted } = highlight(draw(200, 40, [above, below(0)]), draw(200, 50, [above, below(10)]));
     expect(diff).toMatchObject({ changedPixels: 0, spacingPixels: 2000 });
     const { y } = diff.hunks[0]!.current;
     expect(pixelAt(highlighted, 0, y)).toEqual([255, 214, 102]);

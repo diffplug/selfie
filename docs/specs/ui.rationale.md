@@ -4,6 +4,7 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 ## Package
 
+- **Why the differ is in the UI, with no platform.** A browser that can diff a pair itself needs no diff image from a server, and the CLI already takes `selfie-ui/hunks` and `selfie-ui/deltas`, so the one differ lives here. Without Node it can't use `node:crypto` or `Buffer`, and without the DOM a Web Worker and a Worker can load it. It takes Web-standard types as the store's core does, since it imports the store's types.
 - **Why the CLI depends on the UI.** `selfie ui` has to start the server, so `selfie-cli` needs `selfie-ui`. The Hono app must not import `selfie-cli`, whose library reaches Git, Docker, and the filesystem, and which a Worker can't load. So the app states what it needs as `ReviewSource`, in its own package, and `cli/src/ui.ts` implements it. TypeScript checks that the library's results fit the wire types at that one file.
 - **Why the library's types come from the UI.** `selfie-cli` already depends on `selfie-ui`, so `import type` from it adds no cycle and loads nothing, and the types then have one definition. A second copy would only have been checked at `cli/src/ui.ts`.
 - **Why `isDecidable` and `isImageHash` are in the store.** The client and the routes can't import `selfie-cli`, and a value from `selfie-ui` would load Hono into `selfie review`. The store's core is platform-free, and tree-shaking keeps the rest of it out of the client's bundle, which shrank slightly when this moved.
