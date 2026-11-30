@@ -1,18 +1,16 @@
 // The package's exports as a UI would use them: plain results, no printing, no exit codes.
-import { rm } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   decide,
   isDecidable,
   openProject,
-  readReviewCache,
   review,
   SelfieError,
   summarizeBatch,
   type Project,
 } from "selfie-cli";
-import { BLUE, createHarness, type Harness } from "./support.ts";
+import { createHarness, type Harness } from "./support.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
@@ -100,31 +98,5 @@ describe("review", () => {
     await expect(review(project, options())).rejects.toSatisfy(
       (error) => error instanceof SelfieError && error.code === "no-stories",
     );
-  });
-
-  test("keeps the paths and pixel diffs in a cache that pruning can lose", async () => {
-    h.stories = [{ id: "a" }];
-    const first = await review(project, options());
-    const batchId = first.comparison.batch.id;
-    await decide(project, { batchId, decision: "approved", actor: "ui", stories: "all" });
-
-    h.stories = [{ id: "a", color: BLUE }];
-    const second = await review(project, options());
-    const secondId = second.comparison.batch.id;
-    const cache = await readReviewCache(project, secondId);
-    expect(cache?.differences[0]).toMatchObject({
-      story: "a",
-      current: second.differences[0]!.current,
-      golden: second.differences[0]!.golden,
-      pixelDiff: second.differences[0]!.pixelDiff,
-    });
-
-    await rm(path.dirname(second.differences[0]!.current!), { recursive: true });
-    await rm(path.join(project.directory, "batches", secondId), { recursive: true });
-    expect(await readReviewCache(project, secondId)).toBeNull();
-
-    // What the UI would serve in its place.
-    const image = await project.store.getImage(second.differences[0]!.imageHash!);
-    expect(image).not.toBeNull();
   });
 });

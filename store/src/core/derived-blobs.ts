@@ -5,9 +5,6 @@ import type { Blobs } from "./blob.ts";
 import { mapConcurrently } from "./chunks.ts";
 import { assertImageHash } from "./image-hash.ts";
 
-const statsKey = (current: string, golden: string) => `diffs/${current}/${golden}.json`;
-const imageKey = (current: string, golden: string) => `diffs/${current}/${golden}.png`;
-
 /** A Worker holds at most six connections open at once, R2's among them, so more would only wait. */
 const BLOBS_AT_ONCE = 6;
 
@@ -30,7 +27,7 @@ function derivedKey({ current, golden }: ImagePair, tag: string): string {
   return `derived/${current}/${golden}/${tag}`;
 }
 
-export class StoredDiffs {
+export class DerivedBlobs {
   readonly #blob: Blobs;
 
   constructor(blob: Blobs) {
@@ -38,57 +35,28 @@ export class StoredDiffs {
   }
 
   /** Keeps the bytes as they're given, which every caller makes the same way for a pair and a tag. */
-  async putDerived(pair: ImagePair, tag: string, bytes: Uint8Array): Promise<void> {
+  async put(pair: ImagePair, tag: string, bytes: Uint8Array): Promise<void> {
     await this.#blob.put(derivedKey(pair, tag), bytes);
   }
 
-  async hasDerived(pair: ImagePair, tag: string): Promise<boolean> {
+  async has(pair: ImagePair, tag: string): Promise<boolean> {
     return this.#blob.has(derivedKey(pair, tag));
   }
 
   /** Whether each pair has one, in order. */
-  async hasDerivedOf(pairs: readonly ImagePair[], tag: string): Promise<boolean[]> {
+  async hasEach(pairs: readonly ImagePair[], tag: string): Promise<boolean[]> {
     const keys = pairs.map((pair) => derivedKey(pair, tag));
     return mapConcurrently(keys, BLOBS_AT_ONCE, (key) => this.#blob.has(key));
   }
 
   /** The bytes as they were kept, or null. */
-  async derived(pair: ImagePair, tag: string): Promise<Uint8Array | null> {
+  async get(pair: ImagePair, tag: string): Promise<Uint8Array | null> {
     return this.#blob.get(derivedKey(pair, tag));
   }
 
   /** Each pair's, in order, or null for one not held. */
-  async derivedOf(pairs: readonly ImagePair[], tag: string): Promise<(Uint8Array | null)[]> {
+  async getEach(pairs: readonly ImagePair[], tag: string): Promise<(Uint8Array | null)[]> {
     const keys = pairs.map((pair) => derivedKey(pair, tag));
     return mapConcurrently(keys, BLOBS_AT_ONCE, (key) => this.#blob.get(key));
-  }
-
-  /** Before its stats, which say that both are here. */
-  async putImage(current: string, golden: string, png: Uint8Array): Promise<void> {
-    assertImageHash(current);
-    assertImageHash(golden);
-    await this.#blob.put(imageKey(current, golden), png);
-  }
-
-  async putStats(current: string, golden: string, statsJson: string): Promise<void> {
-    assertImageHash(current);
-    assertImageHash(golden);
-    await this.#blob.put(statsKey(current, golden), new TextEncoder().encode(statsJson));
-  }
-
-  async has(current: string, golden: string): Promise<boolean> {
-    assertImageHash(current);
-    assertImageHash(golden);
-    return this.#blob.has(statsKey(current, golden));
-  }
-
-  /** The stats as they were sent, or null. */
-  async stats(current: string, golden: string): Promise<string | null> {
-    const bytes = await this.#blob.get(statsKey(current, golden));
-    return bytes === null ? null : new TextDecoder().decode(bytes);
-  }
-
-  async image(current: string, golden: string): Promise<Uint8Array | null> {
-    return this.#blob.get(imageKey(current, golden));
   }
 }

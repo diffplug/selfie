@@ -23,8 +23,6 @@ const NEXT = "22222222-2222-4222-8222-222222222222";
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 const png = fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4XmM4IScHRwzEcQCxYxBBF7FZ1QAAAABJRU5ErkJggg==");
 const hash = "6fc35503986a1b85896ca807408798a0bbbf1ad557fd91ee6d19f5ba0469e636";
-/** The golden of the one diff kept here, against `hash`. */
-const KEPT_DIFF = "9".repeat(64);
 
 const statuses: { sha: string; status: CommitStatus; url: string }[] = [];
 /** What GitHub says is open, or why it won't say. */
@@ -410,26 +408,21 @@ describe("the cloud service", () => {
     expect(view.storybook).toEqual({ url: `${STORYBOOKS}/42/built-storybooks/${build}/`, exactStorybook: true });
   });
 
-  it("keeps a diff a client worked out, for showing", async () => {
-    const stats = { hunks: [], changedPixels: 1 };
-    expect((await api("PUT", `/diffs/${hash}/${KEPT_DIFF}/image`, null, png)).status).toBe(403);
-    expect((await api("PUT", `/diffs/${hash}/${KEPT_DIFF}`, null, stats)).status).toBe(403);
-    expect((await api("PUT", `/diffs/${hash}/${KEPT_DIFF}/image`, UPLOAD, png)).status).toBe(200);
-    expect((await api("PUT", `/diffs/${hash}/${KEPT_DIFF}`, UPLOAD, stats)).status).toBe(200);
-    expect(await (await review("GET", `/diffs/${hash}/${KEPT_DIFF}`)).json()).toEqual(stats);
-    expect(await (await review("GET", `/diffs/${hash}/${KEPT_DIFF}/image`)).status).toBe(200);
+  it("takes no note or render from a cloud page", async () => {
     expect((await review("POST", "/notes", { signedIn: true, body: { story: "a", batchId: FIRST, imageHash: hash, box: null, text: "hi" } })).status).toBe(403);
     expect((await review("POST", "/renders", { signedIn: true, body: { stories: ["a"] } })).status).toBe(403);
   });
 
-  it("never asks the auth adapter who's looking at an image or a diff, since a page asks for hundreds at once", async () => {
+  it("never asks the auth adapter who's looking at an image or a record, since a page asks for hundreds at once", async () => {
     // A session the adapter can't answer for fails any route that does ask.
     const broken = { origin: ORIGIN, cookie: "__Host-pgstencil.session_token=broken" };
-    const get = (route: string) => app.request(`${ORIGIN}/diffplug/selfie/api${route}`, { headers: broken });
+    const ask = (route: string, init: RequestInit = {}) => app.request(`${ORIGIN}/diffplug/selfie/api${route}`, { ...init, headers: { ...broken, ...init.headers } });
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect((await get(`/batches/${FIRST}`)).status).toBe(500);
+    expect((await ask(`/batches/${FIRST}`)).status).toBe(500);
     logged.mockRestore();
-    for (const route of [`/images/${hash}`, `/diffs/${hash}/${KEPT_DIFF}`, `/diffs/${hash}/${KEPT_DIFF}/image`]) expect((await get(route)).status, route).toBe(200);
+    expect((await ask(`/images/${hash}`)).status).toBe(200);
+    const read = { method: "POST", headers: { "content-type": "application/json", "x-selfie-request": "review-ui" }, body: JSON.stringify({ tag: "diff-1", pairs: [{ current: hash, golden: "9".repeat(64) }] }) };
+    expect((await ask("/derived/read", read)).status).toBe(200);
   });
 
   it("keeps a record a client worked out, unread, and hands anyone a batch's worth in one answer", async () => {

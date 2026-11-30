@@ -80,7 +80,7 @@ beforeEach(async () => {
     // With no token, it's a public repository's anonymous viewer.
     open: async (project, token) => {
       const access = project === "42" ? ACCESS[token ?? "reader"] : undefined;
-      return access === undefined ? null : { access, defaultBranch: "main", batches: cloud.batches, store: cloud.store, storybooks: cloud.storybooks, diffs: cloud.diffs, hasCommit: async (sha) => PUSHED.has(sha) };
+      return access === undefined ? null : { access, defaultBranch: "main", batches: cloud.batches, store: cloud.store, storybooks: cloud.storybooks, derived: cloud.derived, hasCommit: async (sha) => PUSHED.has(sha) };
     },
     findProject: async (owner, name) => (owner === "diffplug" && name === "selfie" ? "42" : null),
   });
@@ -448,7 +448,7 @@ describe("derived blobs", () => {
     expect((await send("PUT", `/derived/${pair.current}/${pair.golden}/diff-1`, "ci", kept)).status).toBe(200);
     expect(await (await needed()).json()).toEqual({ pairs: [] });
     expect(await (await needed("diff-2")).json()).toEqual({ pairs: [pair] });
-    expect(await cloud.diffs.derived(pair, "diff-1")).toEqual(kept);
+    expect(await cloud.derived.get(pair, "diff-1")).toEqual(kept);
   });
 
   test("takes one only from an uploader, by two hashes and a tag", async () => {
@@ -462,7 +462,7 @@ describe("derived blobs", () => {
       expect(await response.json()).toMatchObject({ error: { code: "bad-request" } });
     }
     expect((await send("GET", `/batches/${OTHER_BATCH}/derived/needed`, "ci")).status).toBe(400);
-    expect(await cloud.diffs.hasDerived(pair, "diff-1")).toBe(false);
+    expect(await cloud.derived.has(pair, "diff-1")).toBe(false);
   });
 
   test("refuses one too large, before reading it", async () => {

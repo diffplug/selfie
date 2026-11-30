@@ -5,7 +5,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
-import { boundedBody, CONTENT_ADDRESSED, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "../shared/notes.ts";
 import { SYNC_LIMITS } from "../shared/sync-api.ts";
 import { MAX_DERIVED_PAIRS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type DerivedReadAnswer, type NewNote, type ReviewSource } from "../shared/api.ts";
@@ -254,29 +254,6 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     const bytes = await boundedBody(context, most, () => coded("derived-too-large", `This server takes derived blobs of at most ${most} bytes.`));
     await (await sourceOf(context)).keepDerived({ current, golden }, kept, bytes);
     return context.json({ stored: true });
-  });
-
-  api.use("/diffs/:current/:golden/*", async (context, next) => {
-    const { current, golden } = context.req.param();
-    if (!isImageHash(current ?? "") || !isImageHash(golden ?? "")) {
-      return context.json(failure("bad-image-hash", "That isn't an image hash."), 400);
-    }
-    await next();
-  });
-
-  api.get("/diffs/:current/:golden", async (context) => {
-    const { current, golden } = context.req.param();
-    const diff = await (await sourceOf(context)).diffStats(current, golden);
-    if (diff === null) return context.json(failure("unknown-image", "This store doesn't hold those images."), 404);
-    context.header("Cache-Control", CONTENT_ADDRESSED);
-    return context.json(diff);
-  });
-
-  api.get("/diffs/:current/:golden/image", async (context) => {
-    const { current, golden } = context.req.param();
-    const png = await (await sourceOf(context)).diffImage(current, golden);
-    if (png === null) return context.json(failure("unknown-image", "This store doesn't hold those images."), 404);
-    return imageResponse(context, png);
   });
 
   // Here rather than `notFound`, which a parent app's own routes would come before.

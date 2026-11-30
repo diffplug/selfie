@@ -3,7 +3,7 @@
 // so they run on any platform, and are tested with a stand-in for it.
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { assertViewport, decisionsThatCount, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type ImagePair, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type StoredDiffs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
+import { assertViewport, decisionsThatCount, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type DerivedBlobs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
 import { afterResponse, boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { sha256OfGzipped, TooLargeError } from "./gzipped-hash.ts";
@@ -24,7 +24,7 @@ export interface SyncProject {
   readonly batches: RenderBatches;
   readonly store: ReceivingStore;
   readonly storybooks: BuiltStorybooks;
-  readonly diffs: StoredDiffs;
+  readonly derived: DerivedBlobs;
   /** Whether the project's repository has this commit where anyone may see it. */
   hasCommit(gitSha: string): Promise<boolean>;
   /** Told when what a commit's batch reads as may have changed, so it can say so where people look. */
@@ -345,46 +345,26 @@ export function createSyncApi(host: SyncHost): Hono {
     return context.json({ build });
   });
 
-  /** The changed pairs a batch's pages show, which this server can't compare for itself, that `held` says it lacks. */
-  const neededOf = async (context: Context, held: (diffs: StoredDiffs, pairs: readonly ImagePair[]) => Promise<readonly boolean[]>) => {
-    const { batches, diffs, defaultBranch } = await uploadable(context);
+  // The changed pairs a batch's pages show, which this server can't compare for itself, that it holds nothing of under this tag.
+  api.get("/projects/:project/batches/:id/derived/needed", async (context) => {
+    const tag = readTag(context.req.query("tag"));
+    const { batches, derived, defaultBranch } = await uploadable(context);
     const batchId = readBatchId(context.req.param("id"));
     const { base, current, renders } = await batches.approvedSinceReached(batchId, defaultBranch);
     // And each against its base's image, which is what a page shows of what the branch changed.
     const sinceBase = base === null ? [] : (await batches.compareWithBatch(batchId, base.id)).renders;
     const unique = new Map([...current.renders, ...renders, ...sinceBase].map((render) => [`${render.imageHash}/${render.goldenHash}`, render]));
     const pairs = [...unique.values()].flatMap(({ state, imageHash, goldenHash }) => (state === "changed" && imageHash !== null && goldenHash !== null ? [{ current: imageHash, golden: goldenHash }] : []));
-    const isHeld = await held(diffs, pairs);
+    const isHeld = await derived.hasEach(pairs, tag);
     return context.json({ pairs: pairs.filter((_, i) => !isHeld[i]) });
-  };
-
-  api.get("/projects/:project/batches/:id/diffs/needed", (context) => neededOf(context, (diffs, pairs) => Promise.all(pairs.map(({ current, golden }) => diffs.has(current, golden)))));
-
-  api.get("/projects/:project/batches/:id/derived/needed", (context) => {
-    const tag = readTag(context.req.query("tag"));
-    return neededOf(context, (diffs, pairs) => diffs.hasDerivedOf(pairs, tag));
   });
 
   // Kept as it's sent, and never read here: whoever reads it checks it, and works it out again if it can't use it.
   api.put("/projects/:project/derived/:current/:golden/:tag", async (context) => {
-    const { diffs } = await uploadable(context);
+    const { derived } = await uploadable(context);
     const { current, golden, tag } = context.req.param();
     const pair = { current: readHash(current), golden: readHash(golden) };
-    await diffs.putDerived(pair, readTag(tag), await readLimited(context, "derived", SYNC_LIMITS.derivedBytes));
-    return context.json({ stored: true });
-  });
-
-  api.put("/projects/:project/diffs/:current/:golden/image", async (context) => {
-    const { diffs } = await uploadable(context);
-    const { current, golden } = context.req.param();
-    await diffs.putImage(readHash(current), readHash(golden), await readLimited(context));
-    return context.json({ stored: true });
-  });
-
-  api.put("/projects/:project/diffs/:current/:golden", async (context) => {
-    const { diffs } = await uploadable(context);
-    const { current, golden } = context.req.param();
-    await diffs.putStats(readHash(current), readHash(golden), JSON.stringify(await bodyOf(context)));
+    await derived.put(pair, readTag(tag), await readLimited(context, "derived", SYNC_LIMITS.derivedBytes));
     return context.json({ stored: true });
   });
 

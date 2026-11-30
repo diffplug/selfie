@@ -3,7 +3,7 @@
 // order, each on what the last left. See docs/specs/sync.md.
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, StoredDiffs } from "selfie-store";
+import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs } from "selfie-store";
 import { D1BindingAdapter } from "selfie-store/adapters/d1-binding";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createSyncApi, type SyncAccess } from "../../src/server/sync.ts";
@@ -48,12 +48,12 @@ beforeAll(async () => {
   const blob = new Blobs(new R2BlobStorage({ bucket: env.BLOBS as R2BucketLike, project: "42" }));
   const store = new ReceivingStore({ sql, blob });
   const storybooks = new BuiltStorybooks({ sql, blob });
-  const diffs = new StoredDiffs(blob);
+  const derived = new DerivedBlobs(blob);
   batches = new RenderBatches({ sql });
   app = createSyncApi({
     open: async (_project, token) => {
       const access = token === null ? undefined : ACCESS[token];
-      return access === undefined ? null : { access, defaultBranch: "main", batches, store, storybooks, diffs, hasCommit: async () => true };
+      return access === undefined ? null : { access, defaultBranch: "main", batches, store, storybooks, derived, hasCommit: async () => true };
     },
     findProject: async () => "42",
   });

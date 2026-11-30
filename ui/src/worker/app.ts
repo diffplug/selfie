@@ -1,7 +1,7 @@
 // The whole cloud service: the sync routes for whoever pushes, the review page and its routes for
 // whoever looks, and kept built Storybooks on an origin of their own. See docs/specs/cloud.md.
 import { Hono, type Context } from "hono";
-import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, StoredDiffs, type Comparison } from "selfie-store";
+import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, type Comparison } from "selfie-store";
 import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
@@ -83,7 +83,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       batches: new RenderBatches({ sql }),
       storybooks: new BuiltStorybooks({ sql, blob }),
       store: new ReceivingStore({ sql, blob }),
-      diffs: new StoredDiffs(blob),
+      derived: new DerivedBlobs(blob),
       name: project.name,
       defaultBranch: project.defaultBranch,
       storybookBase: `${storybookOrigin}/${project.id}`,
@@ -195,14 +195,14 @@ export function createCloudApp(config: CloudConfig): Hono {
         const found = byId(id);
         if (found === undefined) return null;
         await found.ready();
-        const { batches, store, storybooks: kept, diffs } = found.hosted;
+        const { batches, store, storybooks: kept, derived } = found.hosted;
         return {
           access: await accessOf(token),
           defaultBranch: found.project.defaultBranch,
           batches,
           store,
           storybooks: kept,
-          diffs,
+          derived,
           hasCommit: (sha) => github.hasCommit(found.project, sha),
           commitChanged: (gitSha, environment) => publish(found, gitSha, environment),
         } satisfies SyncProject;
