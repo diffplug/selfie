@@ -17,7 +17,12 @@ export interface DifferRequest {
   readonly golden: Fetched;
   /** Boxes of the current image to draw as unchanged, since they're no longer a difference. */
   readonly settled: readonly BoundingBox[];
+  /** For a story nobody's looking at yet. */
+  readonly ahead: boolean;
 }
+
+/** A request, or one asked for ahead to draw with what's on screen, since someone's looking at it now. */
+export type DifferMessage = DifferRequest | { readonly hurry: number };
 
 export interface Highlighted {
   readonly diff: PixelDiff;
@@ -81,15 +86,18 @@ async function answer(request: DifferRequest): Promise<Highlighted> {
 }
 
 /**
- * One pair at a time, so a page asking for several never holds all of their pixels at once, and the
- * newest first, since that's the story someone just moved to, and what they moved past can wait.
+ * One pair at a time, so a page asking for several never holds all of their pixels at once. What's on screen
+ * comes before what's asked for ahead, and of each, the newest first, since that's nearest where someone is.
  */
-const asked: DifferRequest[] = [];
+const onScreen: DifferRequest[] = [];
+const ahead: DifferRequest[] = [];
 let working = false;
+
+const next = () => onScreen.pop() ?? ahead.pop();
 
 async function work(): Promise<void> {
   working = true;
-  for (let request = asked.pop(); request !== undefined; request = asked.pop()) {
+  for (let request = next(); request !== undefined; request = next()) {
     const { id } = request;
     try {
       postMessage({ id, ...(await answer(request)) } satisfies DifferReply);
@@ -100,7 +108,12 @@ async function work(): Promise<void> {
   working = false;
 }
 
-addEventListener("message", ({ data }: MessageEvent<DifferRequest>) => {
-  asked.push(data);
+addEventListener("message", ({ data }: MessageEvent<DifferMessage>) => {
+  if ("hurry" in data) {
+    const at = ahead.findIndex(({ id }) => id === data.hurry);
+    if (at >= 0) onScreen.push(...ahead.splice(at, 1));
+    return;
+  }
+  (data.ahead ? ahead : onScreen).push(data);
   if (!working) void work();
 });

@@ -27,7 +27,7 @@ import {
   type ScannedRow,
 } from "../shared/deltas.ts";
 import { fetchDiff, fetchImage, imageUrl, mightPassLater } from "./api.ts";
-import { highlightOf } from "./differ.ts";
+import { highlightOf, hurry } from "./differ.ts";
 import { useFetched } from "./hooks.ts";
 import { Known } from "./known.ts";
 import { decoded, pixelsOf } from "./pixels.ts";
@@ -145,9 +145,9 @@ const NO_JOINS: Joins = new Map();
 export const deltaKeysOf = (row: RenderRow) => (isComparable(row) ? hunkKeys(row) : Promise.resolve([]));
 
 /** The diff image with what's settled drawn as what didn't change, which no stored diff can know. */
-const settledDiffImage = async ({ imageHash, goldenHash }: Comparable, { settled }: GoldenPatch): Promise<Blob> => (await highlightOf(imageHash, goldenHash, settled)).highlight;
+const settledDiffImage = async ({ imageHash, goldenHash }: Comparable, { settled }: GoldenPatch, ahead: boolean): Promise<Blob> => (await highlightOf(imageHash, goldenHash, { settled, ahead })).highlight;
 
-const drawPatch = (row: Comparable, patch: GoldenPatch): Promise<PatchedImages> =>
+const drawPatch = (row: Comparable, patch: GoldenPatch, ahead: boolean): Promise<PatchedImages> =>
   withImages(row, async (current, golden) => {
     const canvas = new OffscreenCanvas(patch.diff.golden.width, patch.diff.golden.height);
     const context = canvas.getContext("2d")!;
@@ -155,20 +155,20 @@ const drawPatch = (row: Comparable, patch: GoldenPatch): Promise<PatchedImages> 
     for (const { from, box, toX, toY } of patch.blits) {
       context.drawImage(from === "golden" ? golden : current, box.x, box.y, box.width, box.height, toX, toY, box.width, box.height);
     }
-    const [goldenBlob, diffBlob] = await Promise.all([canvas.convertToBlob({ type: "image/png" }), settledDiffImage(row, patch)]);
+    const [goldenBlob, diffBlob] = await Promise.all([canvas.convertToBlob({ type: "image/png" }), settledDiffImage(row, patch, ahead)]);
     return { golden: URL.createObjectURL(goldenBlob), diff: URL.createObjectURL(diffBlob) };
   });
 
 const patchId = (row: Comparable, hunks: readonly number[]) => `${pairOf(row)}:${hunks.join()}`;
 
-async function patchFor(row: Comparable, accepted: ReadonlySet<string>): Promise<PatchedGolden | null> {
+/** `ahead` is for a story nobody's looking at yet. */
+async function patchFor(row: Comparable, accepted: ReadonlySet<string>, ahead = false): Promise<PatchedGolden | null> {
   const [diff, keys] = await Promise.all([diffOf(row), hunkKeys(row)]);
   const hunks = hunksAccepted(keys, accepted);
   if (hunks.length === 0) return null;
-  return knownPatches.of(patchId(row, hunks), async () => {
-    const patch = patchGolden(diff, hunks);
-    return { images: await drawPatch(row, patch), diff: patch.diff };
-  });
+  const patch = patchGolden(diff, hunks);
+  if (!ahead) hurry(row.imageHash, row.goldenHash, patch.settled);
+  return knownPatches.of(patchId(row, hunks), async () => ({ images: await drawPatch(row, patch, ahead), diff: patch.diff }));
 }
 
 /** Already drawn, so moving to a story that has been shown or got ready never shows what it looked like before. */
@@ -187,7 +187,7 @@ export function usePatchedGolden(row: RenderRow | null, accepted: ReadonlySet<st
 
 /** Has the story after this one drawn before someone gets to it. */
 export function prepareNext(row: RenderRow, accepted: ReadonlySet<string>): void {
-  if (accepted.size > 0 && isComparable(row)) patchFor(row, accepted).catch(() => undefined);
+  if (accepted.size > 0 && isComparable(row)) patchFor(row, accepted, true).catch(() => undefined);
 }
 
 export interface DeltaState {
