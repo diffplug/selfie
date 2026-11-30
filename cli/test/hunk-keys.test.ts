@@ -1,18 +1,18 @@
-// A hunk's key is cached and uploaded from Node, and computed again in a browser, so both must make the
-// same one of a pair. These are the keys of a fixture the review UI's stories show, decoded as the store
-// decodes it. `PartlyAccepted` in `ui/src/client/DetailScreen.deltas.stories.tsx` pins the same keys from
-// a canvas, in the browser that renders it.
-import { decodeImage, imageHashOf } from "selfie-store";
-import { sharpCodec } from "selfie-store/adapters/sharp-codec";
+// Node and a browser must make the same key of a hunk, so one can keep them for the other. These are the
+// keys of fixtures the review UI's stories show, decoded as the store decodes them. `PartlyAccepted` in
+// `ui/src/client/DetailScreen.deltas.stories.tsx` pins the same keys from a canvas, in the browser that
+// renders it.
+import { imageHashOf } from "selfie-store";
 import { hunkKeysOf } from "selfie-ui/deltas";
 import { expect, test } from "vitest";
 import { IMAGES } from "../scripts/storybook-images.ts";
 import { diffImages } from "../src/diff.ts";
 import { encodePng } from "../src/png.ts";
+import { decodeImage } from "./support.ts";
 
 /** An image as the stories' server answers it, decoded by the store's own decoder. */
 const decoded = async (name: keyof typeof IMAGES) => {
-  const image = await decodeImage(await encodePng(IMAGES[name]), sharpCodec);
+  const image = await decodeImage(await encodePng(IMAGES[name]));
   expect(await imageHashOf(image)).toBe(await imageHashOf(IMAGES[name]));
   return image;
 };

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ImageDecodeError, type RawImage } from "../src/core/index.ts";
 import { describeImageCheckContract } from "./contract/image-check-contract.ts";
 import { decodeImage } from "./support/decode.ts";
-import { imageHashOf } from "./support/image-hash-of.ts";
+import { imageHashOf } from "../src/core/index.ts";
 import {
   chunk,
   chunkOf,

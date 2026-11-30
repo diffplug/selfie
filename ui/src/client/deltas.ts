@@ -5,6 +5,7 @@ import { imageHashOf, mapConcurrently, type RawImage } from "selfie-store";
 import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
 import {
   acceptedDeltas,
+  canApply,
   cropOf,
   finishedBy,
   fitsWithin,
@@ -164,6 +165,7 @@ const diffOf = (row: Comparable) => knownDiffs.of(pairOf(row), () => fetchDiff(r
 const hunkKeys = (row: Comparable) =>
   knownKeys.of(pairOf(row), async () => {
     const diff = await diffOf(row);
+    if (!diff.hunks.some((hunk) => canApply(hunk, diff))) return diff.hunks.map(() => null);
     return withPixels(row, (current, golden) => hunkKeysOf(diff, current, golden));
   });
 
