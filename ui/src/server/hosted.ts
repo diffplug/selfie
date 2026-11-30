@@ -1,8 +1,34 @@
 // The review routes' window on a project in the cloud. It reads what's been pushed, and it can't render,
 // decode an image, or ask Git, so it asks the store what a commit reaches, and is given diffs by whoever
 // could work them out. See docs/specs/cloud.md.
-import { exactRows, newestRenders, staleDecisionMessage, summarizeBatch, type BuiltStorybooks, type Comparison, type DecisionKind, type ReceivingStore, type RenderBatches, type RenderState, type StoredDiffs } from "selfie-store";
-import { keptStorybookPath, type BatchView, type DecisionTarget, type FeedbackView, type ListedStory, type PixelDiff, type ReviewSource, type StoriesView } from "../shared/api.ts";
+import {
+  exactRows,
+  newestRenders,
+  staleDecisionMessage,
+  summarizeBatch,
+  type BuiltStorybooks,
+  type Comparison,
+  type DecisionKind,
+  type ReceivingStore,
+  type RenderBatch,
+  type RenderBatches,
+  type RenderState,
+  type StoredDiffs,
+} from "selfie-store";
+import {
+  keptStorybookPath,
+  type BatchView,
+  type DecisionTarget,
+  type FeedbackView,
+  type ListedStory,
+  type OpenPullRequest,
+  type PixelDiff,
+  type ReviewedBatch,
+  type ReviewSource,
+  type ReviewsView,
+  type StoriesView,
+} from "../shared/api.ts";
+import { commitStatusOf, type CommitStatus } from "../shared/commit-status.ts";
 import { batchViews, type BatchViews } from "./batch-view.ts";
 
 /** Nothing in the cloud reads a project's own config, so it groups hunks as a project does by default. */
@@ -19,6 +45,8 @@ export interface HostedProject {
   readonly defaultBranch: string;
   /** Where this project's kept built Storybooks are, on an origin of their own, ending in no slash. */
   readonly storybookBase: string;
+  /** Its open pull requests, most recently updated first, or null if they can't be known now. */
+  readonly pullRequests: () => Promise<readonly OpenPullRequest[] | null>;
 }
 
 /** What a project's pages share from one request to the next, since kept built Storybooks never change. */
@@ -41,6 +69,24 @@ export function hostedViews(project: HostedProject): BatchViews {
   });
 }
 
+/**
+ * What a commit's status says from one of its batches, given every batch at that commit. A yellow one tells apart what
+ * the branch changed from what it inherited from its base on the default branch, so only a yellow one asks for the base,
+ * and not when the commit has a batch of the default branch, which is then its own base. See docs/specs/cloud.md -> Commit status.
+ */
+export async function statusOfBatch(
+  { batches, defaultBranch }: Pick<HostedProject, "batches" | "defaultBranch">,
+  batch: RenderBatch,
+  atCommit: readonly RenderBatch[],
+  known?: Comparison,
+): Promise<CommitStatus> {
+  const comparison = known?.batch.id === batch.id ? known : await batches.compareReached(batch.id);
+  const alone = commitStatusOf(comparison);
+  if (alone.state !== "pending" || atCommit.some(({ branch }) => branch === defaultBranch)) return alone;
+  const found = await batches.compareWithBaseReached(batch.id, defaultBranch);
+  return found === null ? alone : commitStatusOf(comparison, { branch: defaultBranch, comparison: found.comparison });
+}
+
 export function hostedReviewSource(
   project: HostedProject,
   views: BatchViews,
@@ -53,13 +99,18 @@ export function hostedReviewSource(
   };
   const feedback = async (): Promise<FeedbackView> => ({ folder: project.name, notes: [], agentWaiting: false, latestBatchId: null });
 
+  /** A batch, and what its commit's status says, given every batch at its commit, which are found if not given. */
+  const reviewed = async (batch: RenderBatch | null, atCommit?: readonly RenderBatch[]): Promise<ReviewedBatch> =>
+    batch === null ? null : { id: batch.id, gitSha: batch.gitSha, status: await statusOfBatch(project, batch, atCommit ?? (await batches.batchesAt(batch.gitSha, batch.environment))) };
+
   return {
     batchView: async (batchId): Promise<BatchView> => views.viewOf(await batches.compareReached(batchId), actor),
     async batchContext(batchId) {
-      const batch = await batches.getBatch(batchId);
+      const [batch, open] = await Promise.all([batches.getBatch(batchId), project.pullRequests()]);
       if (batch === null) throw refusal("unknown-batch", `No batch ${batchId}.`);
-      // There's no checkout here for a batch to be behind.
-      return { head: batch.gitSha, branch: batch.branch };
+      // There's no checkout here for a batch to be behind. A fork's branch is none of this repository's.
+      const pullRequest = open?.find((pull) => !pull.fromFork && pull.branch === batch.branch) ?? null;
+      return { head: batch.gitSha, branch: batch.branch, pullRequest };
     },
     async unchanged(batchId) {
       const { renders } = await batches.compareReached(batchId, { includeUnchanged: true });
@@ -95,7 +146,34 @@ export function hostedReviewSource(
           render: render === undefined ? null : { batchId: batch.id, state: render.row.state as RenderState, decision: render.row.decision, renderedAt: batch.startedAt, dirty: batch.dirty, fromHostedStorybook: kept === null ? null : true },
         };
       });
-      return { head: batch.gitSha, branch: batch.branch, storybookUrl: kept === null ? null : `${project.storybookBase}${keptStorybookPath(kept)}`, viewport: batch.viewport, stories, newestBatchId: batch.id, canRender: false, setup: null };
+      return {
+        head: batch.gitSha,
+        branch: batch.branch,
+        storybookUrl: kept === null ? null : `${project.storybookBase}${keptStorybookPath(kept)}`,
+        viewport: batch.viewport,
+        stories,
+        newestBatchId: batch.id,
+        canRender: false,
+        setup: null,
+      };
+    },
+    async reviews(): Promise<ReviewsView> {
+      const ofDefaultBranch = async () => {
+        const batch = await batches.newestFinished(project.defaultBranch);
+        // The default branch's own batch is at its commit, so it's its own base.
+        return reviewed(batch, batch === null ? [] : [batch]);
+      };
+      const [open, defaultBatch] = await Promise.all([project.pullRequests(), ofDefaultBranch()]);
+      // A pull request from the default branch itself is that branch's row already, and a fork's branch is none of this repository's.
+      const pullRequests =
+        open === null
+          ? null
+          : await Promise.all(
+              open
+                .filter((pull) => pull.fromFork || pull.branch !== project.defaultBranch)
+                .map(async (pullRequest) => ({ pullRequest, batch: pullRequest.fromFork ? null : await reviewed(await batches.newestFinished(pullRequest.branch)) })),
+            );
+      return { defaultBranch: { branch: project.defaultBranch, batch: defaultBatch }, pullRequests };
     },
     render: async () => notHere(),
     renderProgress: async () => null,

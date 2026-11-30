@@ -146,7 +146,7 @@ Done once, in this order.
    - leave **Request user authorization (OAuth) during installation** off
    - generate a **client secret**; it and the app's **Client ID** are `GITHUB_CLIENT_SECRET` and `GITHUB_CLIENT_ID`
 
-   Its permissions are `statuses: write` and `contents: read` on repositories, **Email addresses: Read-only** on accounts, and no webhook. Without the email permission, GitHub refuses pgstencil's read of `/user/emails`, and every sign-in fails with a 500.
+   Its permissions are `statuses: write`, `contents: read`, and **Pull requests: Read-only** on repositories, **Email addresses: Read-only** on accounts, and no webhook. A permission added later takes effect only once each installation's owner accepts it, under the organization's **Settings → GitHub Apps → Selfie.dev**; until then, a project's page lists no pull requests. Without the email permission, GitHub refuses pgstencil's read of `/user/emails`, and every sign-in fails with a 500.
 3. Create the `app-production` and `site-production` environments, each limited to `main`, and set the secrets and variables above.
 
 ### 2. Neon

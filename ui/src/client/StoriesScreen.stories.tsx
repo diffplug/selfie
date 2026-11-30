@@ -1,15 +1,33 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { RenderProgress, StoriesView } from "../shared/api.ts";
+import type { OpenPullRequest, RenderProgress, ReviewedBatch, ReviewsView, StoriesView } from "../shared/api.ts";
 import { RequestError } from "./api.ts";
+import { Checklist } from "./Checklist.tsx";
+import { Reviews } from "./Reviews.tsx";
 import type { RenderingState } from "./hooks.ts";
 import { RenderingStatus, StoriesLayout, StoriesOverview } from "./StoriesScreen.tsx";
 import { MIXED, rendered, rendering, setupOf, unrendered, view } from "./stories/everyStory.ts";
+import { BATCH_ID, OTHER_BATCH_ID, SHA } from "./stories/fixtures.ts";
 
-function StoriesScreen({ view: shown, search, renders, progress = null, now = 0 }: { view: StoriesView; search: string; renders: RenderingState; progress?: RenderProgress | null; now?: number }) {
+function StoriesScreen({
+  view: shown,
+  search,
+  renders,
+  progress = null,
+  now = 0,
+  reviews,
+}: {
+  view: StoriesView;
+  search: string;
+  renders: RenderingState;
+  progress?: RenderProgress | null;
+  now?: number;
+  /** In the cloud, what's up for review, in place of where a checkout stands. */
+  reviews?: ReviewsView;
+}) {
   return (
     <StoriesLayout view={shown} story={null} search={search}>
       <RenderingStatus renders={renders} progress={progress} now={now} />
-      <StoriesOverview view={shown} renders={renders} recheck={() => undefined} />
+      <StoriesOverview view={shown} standing={reviews === undefined ? <Checklist view={shown} renders={renders} recheck={() => undefined} /> : <Reviews reviews={reviews} />} />
     </StoriesLayout>
   );
 }
@@ -47,3 +65,35 @@ export const RenderingWithAnEstimate = renderingAll(120, FIRST_STORY, FIRST_STOR
 export const RenderingAndSavingTheBatch = renderingAll(568, FIRST_STORY, FIRST_STORY + 251_000);
 export const RenderFailed: Story = { args: { view: MIXED, search: "", renders: rendering({ error: FAILED }) } };
 export const Dark: Story = { args: { view: MIXED, search: "", renders: rendering() }, parameters: { colorMode: "night" } };
+
+// In the cloud, where nobody renders: what's up for review, in place of where this commit stands.
+const pull = (number: number, title: string, branch: string, headSha: string, more: Partial<OpenPullRequest> = {}): OpenPullRequest => ({
+  number,
+  title,
+  url: `https://github.com/diffplug/selfie/pull/${number}`,
+  branch,
+  headSha,
+  fromFork: false,
+  draft: false,
+  ...more,
+});
+const [SITE, HUNKS, HUNKS_NEWER] = ["696ebed7adb57bc1531ffdcca24e06d50661890f", "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", "5d6e7f8091a2b3c4d1a2b3c4d5e6f708192a3b4c"];
+const MAIN: ReviewsView["defaultBranch"] = { branch: "main", batch: { id: BATCH_ID, gitSha: SHA, status: { state: "success", description: "143 stories match what's approved" } } };
+const batchOf = (gitSha: string, state: "pending" | "failure", description: string): ReviewedBatch => ({ id: OTHER_BATCH_ID, gitSha, status: { state, description } });
+const inTheCloud = (reviews: ReviewsView): Story => ({ args: { view: view(MIXED.stories, { canRender: false, setup: null }), search: "", renders: rendering({ can: false }), reviews } });
+export const InTheCloud = inTheCloud({
+  defaultBranch: MAIN,
+  pullRequests: [
+    { pullRequest: pull(102, "Review selfie.dev and the sign-in page as stories", "site-stories", SITE), batch: batchOf(SITE, "pending", "7 added by this branch, and 124 inherited from main, waiting for approval") },
+    {
+      pullRequest: pull(99, "Draw a hunk's outline thicker where it's small, so a one-pixel change can be found at a glance in a big image", "hunk-outline", HUNKS_NEWER, { draft: true }),
+      batch: batchOf(HUNKS, "failure", "1 story failed, 2 changes rejected"),
+    },
+    { pullRequest: pull(97, "Say what a delta is in the glossary", "docs", HUNKS), batch: null },
+    { pullRequest: pull(96, "Bump Primer", "main", HUNKS, { fromFork: true }), batch: null },
+  ],
+});
+export const InTheCloudWithNoPullRequests = inTheCloud({ defaultBranch: MAIN, pullRequests: [] });
+export const InTheCloudWithoutGitHub = inTheCloud({ defaultBranch: MAIN, pullRequests: null });
+export const InTheCloudBeforeAnyBatch = inTheCloud({ defaultBranch: { branch: "main", batch: null }, pullRequests: [] });
+export const InTheCloudDark: Story = { ...InTheCloud, parameters: { colorMode: "night" } };

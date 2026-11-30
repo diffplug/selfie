@@ -230,6 +230,8 @@ export function localReviewSource(
       };
     },
 
+    reviews: async () => null,
+
     async render(stories) {
       if (storybook === undefined || storybook.renderStories === undefined || !isBuiltStorybook(storybook.dir)) {
         throw new SelfieError("render-failed", "This server has no built Storybook to render a story from.");
@@ -258,7 +260,8 @@ export function localReviewSource(
     async batchContext(batchId) {
       await requireBatch(project, batchId);
       const [head, branch] = await Promise.all([headSha(repo), currentBranch(repo)]);
-      return { head, branch };
+      // Which pull request a branch has is GitHub's to say, and only the cloud asks it.
+      return { head, branch, pullRequest: null };
     },
 
     async unchanged(batchId) {

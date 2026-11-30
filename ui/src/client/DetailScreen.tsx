@@ -5,7 +5,7 @@ import { AriaStatus } from "@primer/react/experimental";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { findRenames } from "../shared/renames.ts";
 import { isDecidable } from "selfie-store";
-import type { DecisionKind, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
+import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
 import { diffImageUrl, fetchDiff, imageUrl } from "./api.ts";
 import { prepareNext, usePatchedGolden, type PatchedGolden } from "./deltas.ts";
 import { canDecide, signInHref } from "./base.ts";
@@ -19,7 +19,7 @@ import { LiveStories, StorybookLinkTo } from "./LiveStories.tsx";
 import { LoadFailure, Loading } from "./Status.tsx";
 import { describeBox, groupHunks, isLayoutOnly } from "../shared/hunks.ts";
 import { comparedImage, newestNotedImage } from "../shared/notes.ts";
-import { DecisionLabel, describePixels, Sha, sizeChanged, StateLabel } from "./words.tsx";
+import { BackToPullRequest, DecisionLabel, describePixels, Sha, sizeChanged, StateLabel } from "./words.tsx";
 
 /** Each key, what it does, and how many images it takes for it to do anything. */
 const SHORTCUTS: readonly (readonly [string, string, number])[] = [
@@ -165,6 +165,7 @@ export function DetailScreen({
   liveStories,
   startNote = false,
   accepted = NOTHING_ACCEPTED,
+  pullRequest = null,
 }: {
   state: BatchState;
   view: BatchView;
@@ -178,6 +179,8 @@ export function DetailScreen({
   startNote?: boolean;
   /** The deltas accepted on this batch, which only its own pages have. */
   accepted?: ReadonlySet<string>;
+  /** In the cloud, the batch's branch's open pull request, which is where to go once every image has a decision. */
+  pullRequest?: OpenPullRequest | null;
 }) {
   const { unchanged, loadUnchanged } = state;
   const filter = useMemo(() => parseFilter(search), [search]);
@@ -336,12 +339,16 @@ export function DetailScreen({
           variant="success"
           title="Every image has a decision"
           description={
-            <>
-              <AppLink inline href={listHref}>
-                Back to the list
-              </AppLink>
-              .
-            </>
+            pullRequest !== null ? (
+              <BackToPullRequest pullRequest={pullRequest} />
+            ) : (
+              <>
+                <AppLink inline href={listHref}>
+                  Back to the list
+                </AppLink>
+                .
+              </>
+            )
           }
         />
       )}

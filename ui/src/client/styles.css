@@ -651,6 +651,10 @@ code {
   color: var(--fgColor-attention);
 }
 
+.selfie-checklist-fail {
+  color: var(--fgColor-danger);
+}
+
 .selfie-checklist-file {
   margin: 0;
   padding: var(--base-size-8) var(--base-size-12);

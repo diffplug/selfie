@@ -1,6 +1,7 @@
 // What crosses between the browser and the server, and what the server needs from its platform.
 // Types only, so the client's bundle holds none of the server, and the server none of the client.
 // `selfie-cli` takes its own result types from here, so each has one definition.
+import type { CommitStatus } from "./commit-status.ts";
 import type { Attention, ComparedRender, DecisionKind, RenderBatch, Viewport } from "selfie-store";
 
 export type { ComparedRender, DecisionKind, RenderBatch, RenderState } from "selfie-store";
@@ -93,6 +94,8 @@ export interface BatchContext {
   readonly head: string | null;
   /** The branch HEAD is on, or null if it's detached. */
   readonly branch: string | null;
+  /** In the cloud, the open pull request from the batch's branch, where a review goes once every image has a decision. Null on someone's own machine, or with none open. */
+  readonly pullRequest: OpenPullRequest | null;
 }
 
 /** A Storybook to open a batch's stories in, on an origin of its own. */
@@ -189,6 +192,29 @@ export interface StoriesView {
   readonly setup: StorySetup | null;
 }
 
+/** An open pull request, as GitHub lists it. */
+export interface OpenPullRequest {
+  readonly number: number;
+  readonly title: string;
+  /** Its page on GitHub. */
+  readonly url: string;
+  readonly branch: string;
+  readonly headSha: string;
+  /** From another repository, whose branch says nothing about this one's batches. */
+  readonly fromFork: boolean;
+  readonly draft: boolean;
+}
+
+/** A branch's newest finished batch, with what that commit's status says, or null if it has none. */
+export type ReviewedBatch = { readonly id: string; readonly gitSha: string; readonly status: CommitStatus } | null;
+
+/** What's up for review in the cloud: the default branch, then each open pull request, most recently updated first. */
+export interface ReviewsView {
+  readonly defaultBranch: { readonly branch: string; readonly batch: ReviewedBatch };
+  /** Null if GitHub didn't say which are open. */
+  readonly pullRequests: readonly { readonly pullRequest: OpenPullRequest; readonly batch: ReviewedBatch }[] | null;
+}
+
 export interface ApiError {
   /** `id` is this one error's code, which the server logged it under. */
   readonly error: { readonly code: string; readonly message: string; readonly id?: string };
@@ -262,6 +288,8 @@ export interface RenderProgress {
  */
 export interface ReviewSource {
   storiesView(): Promise<StoriesView>;
+  /** What's up for review, in the cloud, or null on someone's own machine, where a checkout stands instead. */
+  reviews(): Promise<ReviewsView | null>;
   /** Records a batch of just these stories from the hosted Storybook, one at a time. */
   render(stories: readonly string[]): Promise<{ readonly batchId: string }>;
   /** How the render in flight is going, or null with none. */

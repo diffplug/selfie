@@ -13,10 +13,10 @@ describe("which batch", () => {
     h.stories = [{ id: "a" }];
     const { batchId } = (await review()).json;
     const head = git(h.repo, "rev-parse", "HEAD");
-    expect(await (await get(`/api/batches/${batchId}/context`)).json()).toEqual({ head, branch: "main" });
+    expect(await (await get(`/api/batches/${batchId}/context`)).json()).toEqual({ head, branch: "main", pullRequest: null });
     git(h.repo, "checkout", "--quiet", "-b", "topic");
     const moved = await commit(h.repo, "on a branch");
-    expect(await (await get(`/api/batches/${batchId}/context`)).json()).toEqual({ head: moved, branch: "topic" });
+    expect(await (await get(`/api/batches/${batchId}/context`)).json()).toEqual({ head: moved, branch: "topic", pullRequest: null });
     expect((await get(`/api/batches/${UNKNOWN_BATCH}/context`)).status).toBe(404);
   });
 

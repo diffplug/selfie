@@ -1,26 +1,27 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef } from "react";
 import { expect, userEvent, within } from "storybook/test";
-import type { BatchView } from "../shared/api.ts";
+import type { BatchView, OpenPullRequest } from "../shared/api.ts";
 import type { BatchState } from "./hooks.ts";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
 import type { DeltaState } from "./deltas.ts";
-import { approved, deltaFrom, deltasOf, failure, OTHER_BATCH_ID, rejected, rows, batchOf, stateOf, viewOf } from "./stories/fixtures.ts";
+import { approved, deltaFrom, deltasOf, failure, OTHER_BATCH_ID, PULL_REQUEST, rejected, rows, batchOf, stateOf, viewOf } from "./stories/fixtures.ts";
 
 interface Args {
   readonly view: BatchView;
   readonly state?: Partial<BatchState>;
   readonly search?: string;
   readonly deltas?: DeltaState;
+  readonly pullRequest?: OpenPullRequest;
 }
 
-function Screen({ view, state, search = "", deltas = deltasOf() }: Args) {
+function Screen({ view, state, search = "", deltas = deltasOf(), pullRequest }: Args) {
   const returningFrom = useRef<string | null>(null);
   const shown = stateOf(view, state);
   return (
     <BatchFrame view={view} state={shown} search={search}>
-      {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} deltas={deltas} />}
+      {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} deltas={deltas} pullRequest={pullRequest ?? null} />}
     </BatchFrame>
   );
 }
@@ -58,6 +59,9 @@ export const SomeDecided: Story = {
       rows.fresh("components-badge--new", approved("agent@example.com")),
     ]),
   },
+};
+export const AllApprovedInTheCloud: Story = {
+  args: { view: viewOf([rows.changed("components-button--primary", approved()), rows.fresh("components-badge--new", approved())]), pullRequest: PULL_REQUEST },
 };
 export const FailedAndRemoved: Story = {
   args: {
