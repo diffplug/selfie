@@ -3,7 +3,27 @@
 import { useEffect, useMemo, useState } from "react";
 import { mapConcurrently, sha256, toHex } from "selfie-store";
 import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "../shared/api.ts";
-import { acceptedDeltas, canApply, finishedBy, hunksAccepted, isComparable, offeredDeltas, patchGolden, repeatedSizes, sizeKey, type Comparable, type Delta, type GoldenPatch, type ScannedRow } from "../shared/deltas.ts";
+import {
+  acceptedDeltas,
+  canApply,
+  finishedBy,
+  fitsWithin,
+  hunksAccepted,
+  isComparable,
+  joinedScans,
+  keysOf,
+  offeredDeltas,
+  patchGolden,
+  repeatedSizes,
+  sizeKey,
+  stragglersOf,
+  type Comparable,
+  type Delta,
+  type GoldenPatch,
+  type Joins,
+  type Sample,
+  type ScannedRow,
+} from "../shared/deltas.ts";
 import { fade } from "../shared/diff-image.ts";
 import { isEmptyBox } from "../shared/hunks.ts";
 import { diffImageUrl, fetchDiff, imageUrl } from "./api.ts";
@@ -100,7 +120,13 @@ function pixelsIn(image: ImageBitmap, { x, y, width, height }: BoundingBox): Ima
   return context.getImageData(0, 0, width, height);
 }
 
-const digest = async (image: ImageBitmap, box: BoundingBox) => (isEmptyBox(box) ? "" : toHex(await sha256(new Uint8Array(pixelsIn(image, box).data.buffer))));
+/** What's in a box of an image, which an empty one has none of. */
+const cropOf = (image: ImageBitmap, box: BoundingBox) => (isEmptyBox(box) ? new Uint8ClampedArray() : pixelsIn(image, box).data);
+
+async function digest(image: ImageBitmap, box: BoundingBox): Promise<string> {
+  const pixels = cropOf(image, box);
+  return pixels.length === 0 ? "" : toHex(await sha256(new Uint8Array(pixels.buffer)));
+}
 
 async function keyOf(hunk: ChangedHunk, current: ImageBitmap, golden: ImageBitmap): Promise<string> {
   const [before, after] = await Promise.all([digest(golden, hunk.golden), digest(current, hunk.current)]);
@@ -115,6 +141,29 @@ const hunkKeys = (row: Comparable) =>
     const diff = await diffOf(row);
     return withImages(row, (current, golden) => Promise.all(diff.hunks.map((hunk) => (canApply(hunk, diff) ? keyOf(hunk, current, golden) : null))));
   });
+
+interface Crops {
+  readonly golden: Uint8ClampedArray;
+  readonly current: Uint8ClampedArray;
+}
+
+/** Each story these are in, with those in it, so its images are decoded once for all of them. */
+function byRow<Of extends Sample>(samples: readonly Of[]): readonly (readonly Of[])[] {
+  const rows = new Map<string, Of[]>();
+  for (const sample of samples) (rows.get(pairOf(sample.row)) ?? rows.set(pairOf(sample.row), []).get(pairOf(sample.row))!).push(sample);
+  return [...rows.values()];
+}
+
+/** Both sides of each of these hunks, all of one story, from one decode of its images. */
+async function cropsIn(samples: readonly Sample[]): Promise<readonly Crops[]> {
+  const { row } = samples[0]!;
+  const { hunks } = await diffOf(row);
+  return withImages(row, async (current, golden) => samples.map(({ index }) => ({ golden: cropOf(golden, hunks[index]!.golden), current: cropOf(current, hunks[index]!.current) })));
+}
+
+/** What growing deltas found for one set of pairs, kept so coming back to a batch's screen doesn't decode them again. */
+let grown: { readonly id: string; readonly joins: Joins } | null = null;
+const NO_JOINS: Joins = new Map();
 
 /** What each of a story's hunks holds, for saying which are accepted. */
 export const deltaKeysOf = (row: RenderRow) => (isComparable(row) ? hunkKeys(row) : Promise.resolve([]));
@@ -180,6 +229,7 @@ export function prepareNext(row: RenderRow, accepted: ReadonlySet<string>): void
 export interface DeltaState {
   /** How far through looking for them, in percent, or null once that's done. */
   readonly progress: number | null;
+  /** Every key accepted, a delta's own and each that joined it (`keysOf`). */
   readonly accepted: ReadonlySet<string>;
   readonly offers: readonly Delta[];
   /** What's been accepted, whichever stories still have it to show. */
@@ -218,6 +268,13 @@ function useAcceptedKeys(batchId: string) {
   return [accepted, save] as const;
 }
 
+const scansOf = (pairs: readonly Comparable[]) =>
+  pairs.flatMap((row): ScannedRow[] => {
+    const diff = knownDiffs.peek(pairOf(row));
+    const keys = knownKeys.peek(pairOf(row));
+    return diff === undefined || keys === undefined ? [] : [{ row, diff, keys }];
+  });
+
 /**
  * Every changed story's hunks and what's in them. `looking` is whether to go on finding that, since
  * only the batch's own screen shows what it finds, and a story's images come first. What's found stays.
@@ -236,22 +293,46 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
       return;
     }
     let stopped = false;
-    /** One half of the way there. A whole percent, so the page only draws again when that changes. One that can't be compared just can't be part of a delta. */
-    const halfway = async (items: readonly Comparable[], work: (row: Comparable) => Promise<unknown>, from: number) => {
+    /** One part of the way there, from one percent to another. A whole percent, so the page only draws again when that changes. One that can't be compared or fitted just can't be part of a delta. */
+    const part = async <Item>(items: readonly Item[], work: (item: Item) => Promise<unknown>, from: number, to: number) => {
       let done = 0;
-      await mapConcurrently(items, AT_ONCE, async (row) => {
+      await mapConcurrently(items, AT_ONCE, async (item) => {
         if (stopped) return;
-        await work(row).catch(() => undefined);
-        if (!stopped) setProgress(from + Math.round((++done / items.length) * 50));
+        await work(item).catch(() => undefined);
+        if (!stopped) setProgress(from + Math.round((++done / items.length) * (to - from)));
       });
     };
     void (async () => {
       setProgress(0);
-      await halfway(pairs, diffOf, 0);
+      await part(pairs, diffOf, 0, 50);
       const diffOfRow = (row: Comparable) => knownDiffs.peek(pairOf(row));
       const sizes = repeatedSizes(pairs.flatMap((row) => diffOfRow(row) ?? []));
-      await halfway(pairs.filter((row) => diffOfRow(row)?.hunks.some((hunk) => sizes.has(sizeKey(hunk)))), hunkKeys, 50);
+      await part(pairs.filter((row) => diffOfRow(row)?.hunks.some((hunk) => sizes.has(sizeKey(hunk)))), hunkKeys, 50, 90);
       if (stopped) return;
+      if (grown?.id !== pairsId) {
+        // Each straggler joins the first delta of its size it fits, tried against that delta's own pixels, held only for now.
+        const stragglers = stragglersOf(scansOf(pairs));
+        const deltas = [...new Map(stragglers.flatMap(({ deltas }) => deltas.map((delta) => [delta.key, delta] as const))).values()];
+        const samples = new Map<string, Crops>();
+        await part(byRow(deltas), async (wanted) => (await cropsIn(wanted)).forEach((crops, at) => samples.set(wanted[at]!.key, crops)), 90, 95);
+        const joins = new Map<string, string>();
+        await part(
+          byRow(stragglers),
+          async (wanted) =>
+            (await cropsIn(wanted)).forEach(({ golden, current }, at) => {
+              const { key, deltas } = wanted[at]!;
+              const joined = deltas.find((delta) => {
+                const sample = samples.get(delta.key);
+                return sample !== undefined && fitsWithin(sample.golden, golden) && fitsWithin(sample.current, current);
+              });
+              if (joined !== undefined) joins.set(key, joined.key);
+            }),
+          95,
+          100,
+        );
+        if (stopped) return;
+        grown = { id: pairsId, joins };
+      }
       setLooked((times) => times + 1);
       setProgress(null);
     })();
@@ -260,15 +341,8 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
     };
   }, [looking, pairsId]);
 
-  const scans = useMemo(
-    () =>
-      pairs.flatMap((row): ScannedRow[] => {
-        const diff = knownDiffs.peek(pairOf(row));
-        const keys = knownKeys.peek(pairOf(row));
-        return diff === undefined || keys === undefined ? [] : [{ row, diff, keys }];
-      }),
-    [pairs, looked],
-  );
+  const joins = useMemo(() => (grown?.id === pairsId ? grown.joins : NO_JOINS), [pairsId, looked]);
+  const scans = useMemo(() => joinedScans(scansOf(pairs), joins), [pairs, looked, joins]);
   const offers = useMemo(() => offeredDeltas(scans, accepted), [scans, accepted]);
   const taken = useMemo(() => acceptedDeltas(scans, accepted), [scans, accepted]);
   return {
@@ -277,7 +351,10 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
     offers,
     taken,
     finishes: ({ key }) => finishedBy(scans, new Set([...accepted, key])),
-    accept: ({ key }) => setAccepted(new Set([...accepted, key])),
-    undo: ({ key }) => setAccepted(new Set([...accepted].filter((held) => held !== key))),
+    accept: (delta) => setAccepted(new Set([...accepted, ...keysOf(delta, joins)])),
+    undo: (delta) => {
+      const keys = new Set(keysOf(delta, joins));
+      setAccepted(new Set([...accepted].filter((key) => !keys.has(key))));
+    },
   };
 }

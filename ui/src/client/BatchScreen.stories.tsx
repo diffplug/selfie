@@ -138,6 +138,13 @@ export const LookingThroughADelta: Story = {
     await expect(within(canvasElement).getByText("2 of 3")).toBeVisible();
   },
 };
+export const ADeltaThatGrew: Story = {
+  args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: [deltaFrom("changed-golden", [...AFFECTED, "pages-home--rearranged"], ["pages-home--rearranged"])] }) },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Previous" }));
+    await expect(within(canvasElement).getByText("Not the same pixels: within a level of them in every channel")).toBeVisible();
+  },
+};
 export const ConfirmAcceptingADelta: Story = {
   args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: OFFERS, finishes: () => [rows.changed(AFFECTED[0]!), rows.changed(AFFECTED[1]!)] }) },
   play: async ({ canvasElement }) => {

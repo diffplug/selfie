@@ -1,12 +1,19 @@
 // A delta is one change repeated across stories: hunks whose two sides are the same size and hold the
-// same pixels, wherever they sit. Accepting one redraws its hunks onto the golden, in the browser and
-// nowhere else, so what's left to look at is smaller. Pure, so a test needs no browser.
+// same pixels, wherever they sit, and then any other hunk of that size within a level of them. Accepting
+// one redraws its hunks onto the golden, in the browser and nowhere else, so what's left to look at is
+// smaller. Pure, so a test needs no browser.
 import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
 import { seamOf } from "./diff-image.ts";
 import { hull, isEmptyBox } from "./hunks.ts";
 
 /** Fewer than this isn't worth stopping for, since looking at each is about as quick. */
 export const MIN_AFFECTED = 3;
+
+/** How far each channel may be from a delta's own pixels and still be that change, as when the same page composites a level apart. */
+export const FIT_TOLERANCE = 1;
+
+/** The most pixels, both sides together, that a hunk can have to be fitted, so a delta's own pixels held to fit against stay at 2 MB. Larger ones group only exactly. */
+export const MAX_FIT_AREA = 500_000;
 
 /** A changed render with both its images, which is all a delta can be between. */
 export type Comparable = RenderRow & { readonly imageHash: string; readonly goldenHash: string };
@@ -18,6 +25,8 @@ export interface ScannedRow {
   readonly diff: PixelDiff;
   /** By hunk. */
   readonly keys: readonly (string | null)[];
+  /** By hunk, whether its key is a delta it only fits (`joinedScans`). None, if left out. */
+  readonly near?: readonly boolean[];
 }
 
 /** Where one side of a delta is, in one story's image: every place it has it, which accepting covers, in the order of its hunks. */
@@ -33,12 +42,15 @@ export interface DeltaExample {
   readonly story: string;
   readonly golden: DeltaSide;
   readonly current: DeltaSide;
+  /** Whether any of it only fits the delta's pixels, rather than being them exactly. */
+  readonly near: boolean;
 }
 
 export interface Delta {
+  /** Its own pixels' key, which is what accepting it holds. */
   readonly key: string;
   readonly kind: ChangedHunk["kind"];
-  /** Each story once, in the order they're listed. */
+  /** Each story once, in the order they're listed, but with those that are exactly its pixels first. */
   readonly examples: readonly DeltaExample[];
 }
 
@@ -67,10 +79,83 @@ const areaOf = ({ width, height }: BoundingBox) => width * height;
 
 const sideWith = (box: BoundingBox, hash: string, image: DeltaSide["image"], known: DeltaSide | undefined): DeltaSide => ({ hash, image, boxes: [...(known?.boxes ?? []), box] });
 
-/** Whichever `wanted` picks, most stories first, and then the largest, so the order never depends on the list's. */
+/**
+ * Which delta each straggler joined, by its key. A hunk's key is that of its own pixels, so two hunks
+ * a level apart have two, and only this says they're one change.
+ */
+export type Joins = ReadonlyMap<string, string>;
+
+/** Where a key's pixels are, which is the same in every hunk that has it. */
+export interface Sample {
+  readonly key: string;
+  readonly row: Comparable;
+  readonly index: number;
+}
+
+/** A key too few stories have to be a delta, and the deltas of its size it might fit, in the order to try them. */
+export interface Straggler extends Sample {
+  readonly deltas: readonly Sample[];
+}
+
+interface Ranked {
+  readonly key: string;
+  readonly stories: number;
+  readonly area: number;
+}
+
+/** Most stories first, and then the largest, so the order never depends on the list's. */
+const mostStoriesFirst = (p: Ranked, q: Ranked) => q.stories - p.stories || q.area - p.area || (p.key < q.key ? -1 : 1);
+
+/**
+ * Each key too few stories have, with the keys enough do that it could join. Growing a delta only
+ * ever adds these to it, and never joins two deltas, so it costs a comparison for each, and only
+ * against the few deltas of its size, and only for a hunk up to `MAX_FIT_AREA`. Every story counts
+ * here, whatever's decided, so what a hunk joins doesn't change when an image is approved.
+ */
+export function stragglersOf(scans: readonly ScannedRow[]): readonly Straggler[] {
+  const found = new Map<string, Sample & { readonly size: string; readonly area: number; readonly stories: Set<string> }>();
+  for (const { row, diff, keys } of scans) {
+    keys.forEach((key, index) => {
+      if (key === null) return;
+      const hunk = diff.hunks[index]!;
+      const known = found.get(key) ?? found.set(key, { key, row, index, size: sizeKey(hunk), area: areaOf(hunk.golden) + areaOf(hunk.current), stories: new Set() }).get(key)!;
+      known.stories.add(row.story);
+    });
+  }
+  const ranked = [...found.values()].map(({ stories, ...rest }) => ({ ...rest, stories: stories.size }));
+  const deltasBySize = new Map<string, Sample[]>();
+  for (const { key, row, index, size } of ranked.filter(({ stories }) => stories >= MIN_AFFECTED).sort(mostStoriesFirst)) {
+    (deltasBySize.get(size) ?? deltasBySize.set(size, []).get(size)!).push({ key, row, index });
+  }
+  return ranked.flatMap(({ key, row, index, size, area, stories }) => {
+    const deltas = stories >= MIN_AFFECTED || area > MAX_FIT_AREA ? undefined : deltasBySize.get(size);
+    return deltas === undefined ? [] : [{ key, row, index, deltas }];
+  });
+}
+
+/** Whether two crops are the same change: one size, and no channel further apart than `FIT_TOLERANCE`. Stops at the first that is. */
+export function fitsWithin(sample: ArrayLike<number>, other: ArrayLike<number>): boolean {
+  if (sample.length !== other.length) return false;
+  for (let at = 0; at < sample.length; at++) if (Math.abs(sample[at]! - other[at]!) > FIT_TOLERANCE) return false;
+  return true;
+}
+
+/** The scans with each straggler's key taken as the delta it joined, and marked as only fitting it, so everything else here groups by delta. */
+export const joinedScans = (scans: readonly ScannedRow[], joins: Joins): readonly ScannedRow[] =>
+  joins.size === 0
+    ? scans
+    : scans.map((scan) =>
+        scan.keys.some((key) => key !== null && joins.has(key))
+          ? { ...scan, keys: scan.keys.map((key) => (key === null ? null : (joins.get(key) ?? key))), near: scan.keys.map((key) => key !== null && joins.has(key)) }
+          : scan,
+      );
+
+/** Every key accepting a delta holds: its own, and each that joined it, so a story's page redraws them all wherever it's opened. */
+export const keysOf = ({ key }: Pick<Delta, "key">, joins: Joins): readonly string[] => [key, ...[...joins].flatMap(([own, delta]) => (delta === key ? [own] : []))];
+
 function deltasIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean): Delta[] {
   const found = new Map<string, { readonly kind: Delta["kind"]; readonly examples: Map<string, DeltaExample> }>();
-  for (const { row, diff, keys } of scans) {
+  for (const { row, diff, keys, near } of scans) {
     diff.hunks.forEach((hunk, index) => {
       const key = keys[index];
       if (key === null || key === undefined || !wanted(key)) return;
@@ -80,13 +165,14 @@ function deltasIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean
         story: row.story,
         golden: sideWith(hunk.golden, row.goldenHash, diff.golden, known?.golden),
         current: sideWith(hunk.current, row.imageHash, diff.current, known?.current),
+        near: (known?.near ?? false) || (near?.[index] ?? false),
       });
     });
   }
-  const size = ({ examples }: Delta) => areaOf(examples[0]!.golden.boxes[0]!) + areaOf(examples[0]!.current.boxes[0]!);
+  const rank = ({ key, examples: [first, ...rest] }: Delta): Ranked => ({ key, stories: rest.length + 1, area: areaOf(first!.golden.boxes[0]!) + areaOf(first!.current.boxes[0]!) });
   return [...found]
-    .map(([key, { kind, examples }]): Delta => ({ key, kind, examples: [...examples.values()] }))
-    .sort((p, q) => q.examples.length - p.examples.length || size(q) - size(p) || (p.key < q.key ? -1 : 1));
+    .map(([key, { kind, examples }]): Delta => ({ key, kind, examples: [...examples.values()].sort((p, q) => Number(p.near) - Number(q.near)) }))
+    .sort((p, q) => mostStoriesFirst(rank(p), rank(q)));
 }
 
 const isUndecided = ({ row }: ScannedRow) => row.decision === null;

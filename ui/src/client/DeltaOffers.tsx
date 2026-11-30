@@ -106,6 +106,7 @@ function DeltaExamples({ delta, batchId }: { delta: Delta; batchId: string }) {
           {at + 1} of {examples.length}
         </Text>
         <AppLink href={href}>{example.story}</AppLink>
+        {example.near && <Text className="selfie-muted selfie-small">{NEAR_WORDS}</Text>}
       </Stack>
       <DeltaCrops example={example} />
       <div className="selfie-delta-whole">
@@ -142,9 +143,12 @@ function ClosedDelta({ delta, onOpen }: { delta: Delta; onOpen: () => void }) {
   );
 }
 
+const NEAR_WORDS = "Not the same pixels: within a level of them in every channel";
+
 /** A delta, and what can be done with it. */
 function DeltaRow({ delta, children, more }: { delta: Delta; children: ReactNode; more: ReactNode }) {
   const { golden, current } = delta.examples[0]!;
+  const near = delta.examples.filter((example) => example.near).length;
   return (
     <li>
       <Stack gap="condensed">
@@ -153,6 +157,7 @@ function DeltaRow({ delta, children, more }: { delta: Delta; children: ReactNode
             <Text weight="semibold">{plural(delta.examples.length, "snapshot")}</Text>
             <KindLabel kind={delta.kind} />
             <Text className="selfie-muted selfie-small">{sizeChangeWords(firstBox(golden), firstBox(current))}</Text>
+            {near > 0 && <Text className="selfie-muted selfie-small">{near} within a level of the rest</Text>}
           </Stack>
           {children}
         </Stack>
@@ -222,7 +227,7 @@ export function DeltaOffers({ deltas, state, batchId }: { deltas: DeltaState; st
       {offers.length > 0 && (
         <>
           <Text as="p" className="selfie-muted">
-            These are the same pixels, changed the same way, in several stories. Accepting one draws it onto each golden in this browser, so what's left is less to look at, and approves any image with nothing left.
+            These are the same pixels, changed the same way, in several stories, or within a level of them where it says so. Accepting one draws it onto each golden in this browser, so what's left is less to look at, and approves any image with nothing left.
           </Text>
           <ScrollableRegion className="selfie-deltas" aria-label="Changes that repeat across stories">
             <ul className="selfie-attention">
