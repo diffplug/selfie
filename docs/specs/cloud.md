@@ -46,11 +46,10 @@ Source of truth: `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.
 
 ## Without Git or a decoder
 
-Source of truth: `ui/src/server/hosted.ts`, `RenderBatches.compareReached` and `recordCommits` in `store/src/core/render-batches.ts`, `StoredDiffs` in `store/src/core/stored-diffs.ts`; `uploadCommits` and `uploadDiffs` in `cli/src/sync.ts`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
+Source of truth: `ui/src/server/hosted.ts`, `RenderBatches.compareReached` and `recordCommits` in `store/src/core/render-batches.ts`, `DerivedBlobs` in `store/src/core/derived-blobs.ts`; `uploadCommits` and `uploadRecords` in `cli/src/sync.ts`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
 
 - **Must learn what a commit reaches from `commit_parents`, which a push fills from `git rev-list --parents`**, walked in SQL, through every parent, up to 1,000 commits, so what history reaches means here what it means locally (`docs/specs/renders.md` → Approvals), but for the commits of a branch's earlier batches, which aren't followed yet (rationale).
-- **Must be told a pair's diff by whoever pushed, who has to fetch what it's compared with to work it out**, since a Worker can't decode an image (rationale). No page reads it any more.
-- **Must be told a pair's record the same way, and keep it in R2 unread** (`docs/specs/sync.md` → What a store takes), **and never work one out.** A pair with no record, as when a later approval changed what a batch is compared with, is worked out by each page that shows it (`docs/specs/ui.md` → Screens), which keeps nothing here (`docs/specs/access.md` → Who can do what).
+- **Must be told a pair's record by whoever pushed, who has to fetch what it's compared with to work it out**, since a Worker can't decode an image (rationale), **and keep it in R2 unread** (`docs/specs/sync.md` → What a store takes), **and never work one out.** A pair with no record, as when a later approval changed what a batch is compared with, is worked out by each page that shows it (`docs/specs/ui.md` → Screens), which keeps nothing here (`docs/specs/access.md` → Who can do what).
 - **Must answer `POST /api/derived/read` for anyone who can see the project**, so up to 200 records (`docs/specs/ui.md` → Routes) are one request and one answer, read from R2 six at a time (`docs/specs/store.md` → Derived blobs).
 - **Must take a built Storybook's files, and only what's missing**, then write its row last, as `docs/specs/store.md` → Built Storybooks says.
 

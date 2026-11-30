@@ -61,7 +61,6 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | `image(hash)` | Stored bytes, or null |
 | `derived(tag, pairs)` | Each pair's derived blob under that tag, as kept, in order, or null for one not held (`docs/specs/store.md` → Derived blobs) |
 | `keepDerived(pair, tag, bytes)` | Keeps what a page worked out of a pair under that tag, as sent, on someone's own machine, and refuses with `read-only` in the cloud |
-| `diffStats(current, golden)`, `diffImage(current, golden)` | Pixel stats, and a PNG, or null if the store lacks either image |
 
 - **Must throw an error with a `code` to mean a status.** `ERROR_STATUS` in `ui/src/server/app.ts` maps them, and any other error stays in the server's log, with a generic message to the page.
 - **Must give every error answer its own error code, and log the error under it**, by `errorCodes` in `ui/src/server/http.ts`: eight random characters of Crockford's base 32, as `error.id` in JSON and as a last line, `Error code: <id>`, in plain text. A 5xx's log line has the error that caused it. A code is what lets someone who saw an error find it in the log (rationale).
@@ -90,8 +89,6 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | `POST /api/notes/:id/resolve` | `resolveNote` |
 | `POST /api/notes/send` | `{ via }`, where `via` is `agent` or `copy` |
 | `GET /api/images/:hash` | The stored file, with its media type |
-| `GET /api/diffs/:current/:golden` | The `PixelDiff`, which no page asks for |
-| `GET /api/diffs/:current/:golden/image` | The diff PNG, which no page asks for |
 | `POST /api/derived/read` | `{ tag, pairs }`, at most `MAX_DERIVED_PAIRS`, 200, each `{ current, golden }`, answers `{ held }`: each pair held under that tag, in the order asked, with its `text` as it was kept, for `readRecord` (`docs/specs/system.md` → A pair's record). `fetchDerived` in `ui/src/client/api.ts` sends as many as a list takes |
 | `PUT /api/derived/:current/:golden/:tag` | `keepDerived`, with the body as it's sent, at most `SYNC_LIMITS.derivedBytes`, 64 KiB, and answers `{ stored: true }` |
 
@@ -100,7 +97,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | 400 | `bad-batch-id`, `bad-image-hash`, `bad-request` | The request can't mean anything |
 | 403 | `bad-host`, `bad-origin`, `bad-request-kind` | `docs/specs/access.md` → Local review server |
 | 403 | `read-only` | What only `selfie ui` does, asked of the cloud: notes, rendering, and keeping what a page worked out |
-| 404 | `unknown-batch`, `unknown-image`, `no-diff-image`, `unknown-story`, `not-found` | |
+| 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |
 | 409 | `render-busy`, `render-failed`, `no-agent-waiting`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
 | 413 | `derived-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes` |
 
@@ -109,7 +106,7 @@ On a hosted Storybook's own origin (`docs/specs/access.md` → Local review serv
 - **Must give a kept built Storybook's files `Cache-Control: private, max-age=31536000, immutable`**, since a kept built Storybook never changes, and the directory as it stands `no-store`, since a rebuild does.
 - **Must send a kept built Storybook's files gzipped, as they're kept, with `Content-Encoding: gzip`, whatever the request accepts** (`docs/specs/store.md` → Built Storybooks), since every browser takes gzip.
 - **Must refuse an image hash that isn't 64 lowercase hex digits before it reaches the store.**
-- **Must give images, diff images, and diff stats `Cache-Control: private, max-age=31536000, immutable`**, since all are addressed by content (`docs/specs/access.md` → Local review server), and every other API answer `no-store`.
+- **Must give images `Cache-Control: private, max-age=31536000, immutable`**, since they're addressed by content (`docs/specs/access.md` → Local review server), and every other API answer `no-store`.
 - **Must decide on exactly the images a request names, or none:** the library's `decide` refuses with `stale-decision` if any named story and hash isn't a changed or added image of that batch, or a null hash a removed story of it, and takes the names exactly, never as patterns (rationale).
 - **Must answer `derived/read` from what's kept alone, and never work out a record that's missing**, on someone's own machine as in the cloud, so a page has one way to get a record wherever it is: read it, or work it out itself (rationale).
 - **Must keep a derived blob a page sends as it's sent, never parsing it, checking only its two hashes, its tag's shape, and its size, refusing a larger one before reading it with `derived-too-large`**, as the sync routes keep what a push sends (`docs/specs/sync.md` → What a store takes). Only `selfie ui`'s source keeps one, and a hosted one refuses with `read-only` (`docs/specs/access.md` → Who can do what).
@@ -297,11 +294,10 @@ Source of truth: `ui/src/client/*.stories.tsx`, `ui/src/client/stories/`.
 
 `docs/specs/cloud.md` hosts these screens in a Worker, through `hostedReviewSource`. What's left of **Scope: cloud-deploy** (`docs/specs/system.md` → Build order), since neither a few projects nor the local UI need it yet:
 
-1. **Move the review rules into platform-free code, and narrow `ReviewSource` to platform facts.** `storiesView` is the newest such rule that needs moving, beyond `newestRenders` itself. `render` is for a source with something to render with, so a hosted one says `canRender: false`. A hosted source needs the commits a batch reaches as one of those facts, to compare at all (`docs/specs/renders.md` → Approvals). A Worker can't load `selfie-cli`, which reaches Git, Docker, and the filesystem, and today diffing lives there, and `localReviewSource` applies it. `summarizeBatch`, `filterStories`, and `isDecidable` have moved to `selfie-store` already.
+1. **Move the review rules into platform-free code, and narrow `ReviewSource` to platform facts.** `storiesView` is the newest such rule that needs moving, beyond `newestRenders` itself. `render` is for a source with something to render with, so a hosted one says `canRender: false`. A hosted source needs the commits a batch reaches as one of those facts, to compare at all (`docs/specs/renders.md` → Approvals). A Worker can't load `selfie-cli`, which reaches Git, Docker, and the filesystem. `summarizeBatch`, `filterStories`, and `isDecidable` have moved to `selfie-store` already.
 2. **Make the source a per-request factory, `(context) => ReviewSource`, with a client base path.** A hosted service has many projects and viewers, where `createLocalApp` has one project for its whole life, and a client that always asks at `/api`.
 3. **Fit the Worker's budget.** The shared D1 limit is 1,200 requests per 5 minutes. One approve-and-next is 10 requests as measured on the local adapter: 6 for the decision, as measured before approvals, which read every reachable decision instead (read the batch, compare, write, compare, list the commit's batches), and 4 lookups for the next story's two images and its diff. That's 120 stories per 5 minutes, for every reviewer of every project, down from 15 requests and 80 stories before the comparisons were reduced. What gets it to about 3:
    - no D1 lookup per image, since a content address needs none before reading R2
-   - diff stats and diff PNGs stored at review time, not computed in a request, which also moves image decoding and diffing out of a Worker's request
    - answering a decision from the comparison and what the page already knows, and a version check or ETag on focus reads
 4. **Serve less to a browser.** Each theme's CSS loaded only when used, since the CSS is 370 KB here.
 

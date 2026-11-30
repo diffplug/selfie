@@ -54,6 +54,31 @@ DROP TABLE IF EXISTS schema_version;
 
 The table reset preserves local notes and `render_keys`. Their old batch IDs may refer to discarded batches. Deleting the whole `store.db` also deletes the notes and render keys.
 
+### Deleting R2's diff images
+
+Once, after the app is deployed from a `main` that includes [#120](https://github.com/diffplug/selfie/pull/120). Until then, each project in R2 holds a diff image and a `PixelDiff` for every pair a push sent, at `projects/<repository id>/diffs/<current>/<golden>.png` and `.json`, which no Worker since reads or writes. Each pair's record is at `projects/<repository id>/derived/`, and stays. No D1 row refers to anything under `diffs/`, so its bytes go alone.
+
+1. Check that nothing live reads it. The newest `app/YYYY-MM-DD` tag must include #120, and the code it deployed must name no `diffs/` key:
+
+   ```sh
+   git fetch origin --tags
+   tag=$(git tag --list 'app/*' --sort=-creatordate | head -1)
+   git merge-base --is-ancestor "$(gh pr view 120 --json mergeCommit -q .mergeCommit.oid)" "$tag" && echo "includes it"
+   git grep -n '"diffs/\|`diffs/' "$tag" -- store/src ui/src
+   ```
+
+   The last command prints nothing. A `selfie push` from 0.1.0 still asks for `diffs/needed`, which answers `not-found`, so it writes nothing there either.
+2. Signed in to Wrangler as an account admin (`pnpm --dir ui exec wrangler login`), since the deploy token only reads R2, add a rule for each project that expires everything under its `diffs/`:
+
+   ```sh
+   for id in $(pnpm --dir ui exec wrangler d1 list --json | jq -r '.[].name | select(startswith("selfie-project-")) | ltrimstr("selfie-project-")'); do
+     pnpm --dir ui exec wrangler r2 bucket lifecycle add selfie-blobs "delete-diffs-$id" "projects/$id/diffs/" --expire-days 1 --force
+   done
+   ```
+
+   The trailing `/` keeps each rule to `diffs/`, and away from `derived/` and the images. R2 applies a rule within a day or so of adding it.
+3. Once **R2 → selfie-blobs → Objects** in the dashboard shows nothing under any `projects/<id>/diffs/`, remove the rules, so none outlives its reason: `wrangler r2 bucket lifecycle list selfie-blobs` names them, and `pnpm --dir ui exec wrangler r2 bucket lifecycle remove selfie-blobs --name delete-diffs-<id>` removes each.
+
 ### Setting up the npm package
 
 Done once:

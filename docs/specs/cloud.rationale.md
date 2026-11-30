@@ -22,7 +22,7 @@
 
 **A graph, not a list per batch.** Sending what a batch reaches with each batch would store 40 KB per batch, and each commit only adds an edge or two. The graph also lets a later approval be found without asking CI anything, and any cache of references could be built from it.
 
-**Diffs from whoever pushed.** Decoding in a Worker needs a WebP decoder and a request's CPU for each pair, and in a browser it needs the diff's hashing rewritten. The machine that pushed has both images' decoder already, and `docs/specs/ui.md` → Future had already asked for diffs stored at review time.
+**Records from whoever pushed.** Decoding in a Worker needs a WebP decoder and a request's CPU for each pair. The machine that pushed has both images and a decoder already, and usually the records `selfie review` kept, so a cloud page reads them in one request, and works out only what nobody pushed.
 
 **Not following a branch's earlier batches.** It needs the earliest author time of a branch's own commits, which needs Git. It's only for a rebase or a force-push, which asks again rather than passing something unseen.
 

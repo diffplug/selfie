@@ -185,13 +185,9 @@ describe("images", () => {
       expect(await response.json()).toMatchObject({ error: { code: "bad-image-hash" } });
     }
     expect((await get(`/api/images/${UNKNOWN_HASH}`)).status).toBe(404);
-    expect((await get(`/api/diffs/nope/${UNKNOWN_HASH}`)).status).toBe(400);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/nope/image`)).status).toBe(400);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/${UNKNOWN_HASH}`)).status).toBe(404);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/${UNKNOWN_HASH}/image`)).status).toBe(404);
   });
 
-  test("computes a diff on demand, and still works once the batch's directory is pruned", async () => {
+  test("still serves a batch's images once its directory is pruned", async () => {
     h.stories = [{ id: "a" }];
     await approveAll();
     h.stories = [{ id: "a", patch: [1, 2, 1, 1, BLUE] }];
@@ -201,41 +197,8 @@ describe("images", () => {
     await rm(path.join(batches, batchId), { recursive: true });
 
     const [row] = (await viewOf(batchId)).rows;
-    const url = `/api/diffs/${row.imageHash}/${row.goldenHash}`;
-    const stats = await get(url);
-    expect(await stats.json()).toEqual({
-      current: { width: 8, height: 8 },
-      golden: { width: 8, height: 8 },
-      hunks: [{ current: { x: 1, y: 2, width: 1, height: 1 }, golden: { x: 1, y: 2, width: 1, height: 1 }, kind: "changed", changedPixels: 1, moved: [] }],
-      changedPixels: 1,
-      movedPixels: 0,
-      spacingPixels: 0,
-      totalPixels: 64,
-      boundingBox: { x: 1, y: 2, width: 1, height: 1 },
-      firstChanged: { x: 1, y: 2 },
-      maxChannelDelta: 170,
-    });
-    // Addressed by content, as the image is, so a browser needn't ask twice.
-    expect(stats.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
-    const image = await get(`${url}/image`);
-    expect(image.status).toBe(200);
-    expect(image.headers.get("cache-control")).toMatch(/^private\b/);
-    const { pixels, width } = await decodeImage(new Uint8Array(await image.arrayBuffer()));
-    expect([...pixels.subarray((2 * width + 1) * 3, (2 * width + 1) * 3 + 3)]).toEqual([255, 0, 80]);
     expect((await get(`/api/images/${row.goldenHash}`)).status).toBe(200);
     expect((await get(`/api/images/${row.imageHash}`)).status).toBe(200);
-  });
-
-  test("a diff's stats and image asked for together both answer", async () => {
-    h.stories = [{ id: "a" }];
-    await approveAll();
-    h.stories = [{ id: "a", color: BLUE }];
-    const [row] = (await viewOf((await review()).json.batchId)).rows;
-    const url = `/api/diffs/${row.imageHash}/${row.goldenHash}`;
-    const [stats, image] = await Promise.all([get(url), get(`${url}/image`)]);
-    expect([stats.status, image.status]).toEqual([200, 200]);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/${row.goldenHash}`)).status).toBe(404);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/${row.goldenHash}/image`)).status).toBe(404);
   });
 
   test("reads the records a review kept, many at once, and never works out one it lacks", async () => {
@@ -291,15 +254,5 @@ describe("images", () => {
     expect(await (await put(url, text)).json()).toEqual({ stored: true });
     expect(await heldNow()).toEqual([{ ...pair, text }]);
     expect(readRecord(text)).toBeNull();
-  });
-
-  test("a different size has stats and a diff image", async () => {
-    h.stories = [{ id: "a" }];
-    await approveAll();
-    h.stories = [{ id: "a", width: 10, height: 6 }];
-    const [row] = (await viewOf((await review()).json.batchId)).rows;
-    const url = `/api/diffs/${row.imageHash}/${row.goldenHash}`;
-    expect(await (await get(url)).json()).toMatchObject({ current: { width: 10, height: 6 }, golden: { width: 8, height: 8 } });
-    expect((await get(`${url}/image`)).status).toBe(200);
   });
 });

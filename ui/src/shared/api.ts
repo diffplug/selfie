@@ -314,9 +314,6 @@ export interface ReviewSource {
   derived(tag: string, pairs: readonly ImagePair[]): Promise<readonly (Uint8Array | null)[]>;
   /** Keeps what a page worked out of a pair under this tag, as it's sent, on someone's own machine. The cloud refuses with `read-only`. */
   keepDerived(pair: ImagePair, tag: string, bytes: Uint8Array): Promise<void>;
-  /** Null if the store doesn't hold both. */
-  diffStats(current: string, golden: string): Promise<PixelDiff | null>;
-  diffImage(current: string, golden: string): Promise<Uint8Array | null>;
 }
 
 /** The most pairs one `POST /api/derived/read` may ask for, which with `SYNC_LIMITS.derivedBytes` bounds what a Worker holds to answer it. */

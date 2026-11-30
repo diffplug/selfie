@@ -41,7 +41,6 @@ import {
   pruneOutput,
   requireBatch,
   batchDirectory,
-  writeReviewCache,
   type Project,
 } from "./project.ts";
 import { isDecidable, summarizeBatch } from "selfie-store";
@@ -248,7 +247,7 @@ async function exportDifference(project: Project, batchDir: string, render: Comp
   let pixelDiff: PixelDiff | null = null;
   if (render.state === "changed" && current !== null && golden !== null) {
     const images = async () => ({ current: current.image, golden: golden.image });
-    pixelDiff = (await keptRecord(project.diffs, { current: imageHash!, golden: goldenHash! }, images)).record.diff;
+    pixelDiff = (await keptRecord(project.derived, { current: imageHash!, golden: goldenHash! }, images)).record.diff;
   }
   return {
     story,
@@ -570,7 +569,7 @@ async function compareWith(project: Project, batch: RenderBatch, given: GivenBas
 
 /**
  * Where a review exports a batch's images. A given baseline answers one question and changes nothing
- * about the batch, so it has a directory of its own, and no `review.json`.
+ * about the batch, so it has a directory of its own.
  */
 function exportDirectory(project: Project, batchId: string, given: GivenBaseline | null): string {
   const batchDir = batchDirectory(project, batchId);
@@ -608,7 +607,7 @@ export async function diffStory(project: Project, options: { readonly batch: str
   const [current, golden] = await Promise.all([pixelsOf(project, pair.current), pixelsOf(project, pair.golden)]);
   const painted = await diffToPng(current, golden);
   const diff = path.join(await storyDirectory(exportDirectory(project, batch.id, given), story), "diff.png");
-  const [kept] = await Promise.all([keptRecord(project.diffs, pair, async () => ({ current, golden }), painted.diff), writeFile(diff, painted.png)]);
+  const [kept] = await Promise.all([keptRecord(project.derived, pair, async () => ({ current, golden }), painted.diff), writeFile(diff, painted.png)]);
   await pruneOutput(project, batch.id);
   return { batchId: batch.id, story, given, imageHash: pair.current, goldenHash: pair.golden, diff, pixelDiff: kept.record.diff };
 }
@@ -630,17 +629,11 @@ export async function review(project: Project, options: ReviewOptions): Promise<
   const comparison = await compareWith(project, batch, given);
   const compared = Date.now();
 
-  // 7. Export, keep a cache of what was exported, and prune older batches.
+  // 7. Export, and prune older batches.
   const exportDir = exportDirectory(project, batch.id, given);
   await mkdir(exportDir, { recursive: true });
   const { differences, failures } = await exportImages(project, exportDir, comparison);
   const diffed = Date.now();
-  if (given === null) {
-    await writeReviewCache(project, batch.id, {
-      differences: differences.map(({ story, current, golden, pixelDiff }) => ({ story, current, golden, pixelDiff })),
-      failures: failures.map(({ story, current }) => ({ story, current })),
-    });
-  }
   await pruneOutput(project, batch.id);
 
   return {

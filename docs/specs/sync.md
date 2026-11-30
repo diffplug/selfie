@@ -35,10 +35,7 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 | `PUT /storybooks/files/:hash` | A file's bytes, gzipped, with `Content-Encoding: gzip`, which must hash to that once decompressed | Upload |
 | `PUT /storybooks/:hash` | `{ files }`, each `{ path, fileHash }`, once all are here, or `missing-files` | Upload |
 | `POST /batches/:id/storybook` | `{ build }`, which built Storybook rendered this batch | Upload |
-| `GET /batches/:id/diffs/needed` | `{ pairs }`, each `{ current, golden }`, the changed pairs with no diff here, including those of what's been approved since its base (`docs/specs/renders.md` → Approved since a base) and of what's changed since it (`docs/specs/renders.md` → Changed since a base) | Upload |
-| `PUT /diffs/:current/:golden/image` | The diff image's bytes, sent first | Upload |
-| `PUT /diffs/:current/:golden` | Its `PixelDiff`, which says both are here | Upload |
-| `GET /batches/:id/derived/needed?tag=` | `{ pairs }`, each `{ current, golden }`, the same pairs as `diffs/needed`, but those with no derived blob under that tag here | Upload |
+| `GET /batches/:id/derived/needed?tag=` | `{ pairs }`, each `{ current, golden }`, the changed pairs with no derived blob under that tag here, including those of what's been approved since its base (`docs/specs/renders.md` → Approved since a base) and of what's changed since it (`docs/specs/renders.md` → Changed since a base) | Upload |
 | `PUT /derived/:current/:golden/:tag` | Keeps the body as a derived blob (`docs/specs/store.md` → Derived blobs), as sent, at most `SYNC_LIMITS.derivedBytes`, 64 KiB | Upload |
 | `POST /decisions` | `{ environment, decisions }`, at most 1,000, each with its `gitSha` and `batchId`, and a null `imageHash` for a removal | Decide |
 | `POST /decisions/reached` | `{ environment, commits }`, at most 1,000, answers `{ decisions }`: what counts of those made at them, each with its `gitSha` and `batchId` | View |
@@ -74,7 +71,7 @@ Reserved: a fork's render pass must not upload through this (`docs/specs/access.
 Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between two machines on real Git and a store standing in for the cloud's.
 
 - **Must try a request up to three times if the server can't be reached, or answers 429 or 5xx**, since every step is safe to send again.
-- **Must push one batch at a time, in this order: the batch, what its commit reaches, its built Storybook if it's kept, its images, its renders, finishing it, its decisions, saying its status, and the diffs and records the remote asks for**, so that a refused batch costs nothing, and nothing refers to what hasn't arrived.
+- **Must push one batch at a time, in this order: the batch, what its commit reaches, its built Storybook if it's kept, its images, its renders, finishing it, its decisions, saying its status, and the records the remote asks for**, so that a refused batch costs nothing, and nothing refers to what hasn't arrived.
 - **Must send each record the remote asks for, by `derived/needed?tag=diff-1`, reusing one this store keeps, and keeping here one it works out** (`docs/specs/system.md` → A pair's record). It skips one larger than the remote takes, which a reader works out for itself.
 - **Must take `not-found` from `derived/needed` as a remote that keeps no records, and send it none, never failing the push**, since a remote from before records answers so (rationale).
 - **Must make every step safe to send again**, so a push or pull that dies is finished by running it again, with nothing to clean up. A partly received batch stays `recording`, which nothing can compare.
@@ -92,7 +89,7 @@ Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between tw
 
 | Command | Prints | Exits |
 |---|---|---|
-| `selfie push [<batch>] [--remote <url>] [--native]` | `batchId`, `images: { sent, alreadyThere }`, `decisions`, null if the token can't decide, `storybook`, and `diffs`, how many pairs it sent a diff or a record of | 0 if it all went, 2 if it couldn't run |
+| `selfie push [<batch>] [--remote <url>] [--native]` | `batchId`, `images: { sent, alreadyThere }`, `decisions`, null if the token can't decide, `storybook`, and `diffs`, how many pairs it sent a record of | 0 if it all went, 2 if it couldn't run |
 | `selfie pull [<commit>] [--remote <url>] [--native]` | `sha`, `environment`, `images: { received, alreadyHere }`, `decisions`, and `base: { batchId, gitSha, images: { received, alreadyHere } }`, null if there's none to take | 0 if it all came, whether or not there was anything to take, 2 if it couldn't run |
 
 A push defaults to the newest finished batch from a clean tree at HEAD. A pull defaults to HEAD, and the base it takes is never at the commit pulled, so a push that follows doesn't send it.

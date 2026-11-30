@@ -56,7 +56,7 @@ export { BuiltStorybooks, type BuiltStorybookFile } from "./built-storybooks.ts"
 export { gunzip, gzip } from "./gzip.ts";
 export { filterStories, storyEntriesIn, type StoryEntry } from "./stories.ts";
 export { exactRows, staleDecisionMessage, summarizeBatch, type Attention, type BatchSummary, type BlockerReason, type ExactTarget } from "./summary.ts";
-export { isDerivedTag, StoredDiffs, type ImagePair } from "./stored-diffs.ts";
+export { isDerivedTag, DerivedBlobs, type ImagePair } from "./derived-blobs.ts";
 export {
   ImageHashMismatchError,
   imageInsertStatement,

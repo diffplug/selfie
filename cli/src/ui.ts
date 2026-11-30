@@ -10,16 +10,12 @@ import { batchViews } from "selfie-ui/batch-view";
 import type { DecisionTarget, FeedbackView, NewNote, RenderProgress, ReviewSource, StoriesView, StorybookLink } from "selfie-ui/app";
 import { resolveRenderSettings, resolveHunkMergeDistance } from "./config.ts";
 import { decide } from "./decisions.ts";
-import { diffToPng, type PixelDiff } from "./diff.ts";
 import { SelfieError } from "./errors.ts";
 import { currentBranch, dirtyPaths, gitUserEmail, headMovedAt, headSha } from "./git.ts";
 import { isOpenNote } from "selfie-ui/notes";
 import { advanceRenderProgress } from "selfie-ui/render-progress";
 import { sentNotes, textForAgent } from "./notes.ts";
 import { approvedSinceOf, sinceBaseOf, batchesAtHead, compareAsReviewed, reachableCommits, requireBatch, type Project } from "./project.ts";
-
-/** Each is about 20 KB of PNG. This is a reviewer going back and forth, not a cache of a batch. */
-const DIFFS_KEPT = 32;
 
 /** Records a batch from a hosted Storybook, of just these stories, or of every one, and says which batch. */
 export type RenderStories = (stories: readonly string[] | undefined, onProgress: (progress: RenderProgressEvent) => void) => Promise<string>;
@@ -75,9 +71,6 @@ export function localReviewSource(
     hunkMergeDistance: () => resolveHunkMergeDistance(repo),
   });
 
-  /** Diffs by content, so any batch that compares these two images shares the work. */
-  const diffs = new Map<string, Promise<{ diff: PixelDiff; png: Uint8Array } | null>>();
-
   const feedback = async (): Promise<FeedbackView> => ({
     folder: path.basename(repo.root),
     notes: await project.notes.list(),
@@ -89,32 +82,6 @@ export function localReviewSource(
     const actor = await gitUserEmail(repo);
     if (actor === null) throw new SelfieError("no-actor", `Git doesn't say who you are, so ${consequence}. Set git config user.email.`);
     return actor;
-  };
-
-  const diff = (current: string, golden: string): Promise<{ diff: PixelDiff; png: Uint8Array } | null> => {
-    const key = `${current}/${golden}`;
-    const known = diffs.get(key);
-    if (known !== undefined) {
-      // Newest last, so the oldest is the one to drop.
-      diffs.delete(key);
-      diffs.set(key, known);
-      return known;
-    }
-    // Kept while it's working too, since a page asks for a diff's stats and its image at once.
-    const working = (async () => {
-      const [currentImage, goldenImage] = await Promise.all([store.getPixels(current), store.getPixels(golden)]);
-      return currentImage === null || goldenImage === null ? null : diffToPng(currentImage, goldenImage);
-    })();
-    diffs.set(key, working);
-    for (const oldest of diffs.keys()) {
-      if (diffs.size <= DIFFS_KEPT) break;
-      diffs.delete(oldest);
-    }
-    const forget = () => void diffs.delete(key);
-    working.then((result) => {
-      if (result === null) forget();
-    }, forget);
-    return working;
   };
 
   return {
@@ -272,11 +239,8 @@ export function localReviewSource(
     image: (hash) => store.getImage(hash),
 
     // Only what `selfie review`, or a page, kept. A miss is worked out by whoever asked, never here.
-    derived: (tag, pairs) => project.diffs.derivedOf(pairs, tag),
+    derived: (tag, pairs) => project.derived.getEach(pairs, tag),
     // What a page worked out, kept as it sent it: whoever reads it checks it, as with what `selfie push` sends.
-    keepDerived: (pair, tag, bytes) => project.diffs.putDerived(pair, tag, bytes),
-
-    diffStats: async (current, golden) => (await diff(current, golden))?.diff ?? null,
-    diffImage: async (current, golden) => (await diff(current, golden))?.png ?? null,
+    keepDerived: (pair, tag, bytes) => project.derived.put(pair, tag, bytes),
   };
 }

@@ -53,7 +53,6 @@ Source of truth: `cli/src/index.ts`; tests in `cli/test/library.test.ts`.
 | `isDecidable(state)` | Whether a render in this state can take a decision: `changed` or `added`. Defined in `selfie-store` |
 | `compareAsReviewed(project, batchId, options)` | A batch compared with what history has approved |
 | `resolveRenderSettings(repo, { native })`, `gitUserEmail(repo)` | What the commands use for these |
-| `readReviewCache(project, batchId)` | The paths and pixel diffs a review exported, or null once pruned |
 | `SelfieError` | Has a `code`, so a caller can tell cases apart without reading its message |
 
 - **Must keep facts in results and compute verdicts.** A result never says what needs attention: `summarizeBatch` does, from a comparison, so a verdict can be recomputed after any decision.
@@ -73,7 +72,6 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
   blobs/images/<image hash>              Filesystem blobs, per docs/specs/store.md
   blobs/derived/<current>/<golden>/<tag> A pair's record, per docs/specs/store.md -> Derived blobs, from selfie review, selfie push, or a page of selfie ui
   notes/<image hash>[-<box>].png         What a note is about, with its box drawn on it
-  batches/<batch id>/review.json              A disposable cache of exported paths and pixel diffs, which the UI doesn't read
   batches/<batch id>/stories/<name>/*.png     current and golden, from selfie review, and diff, from selfie diff
   batches/<batch id>/against/<baseline>/stories/<name>/*.png     the same, for a --baseline
   render/<uuid>/                        One render's output, deleted when recording ends
@@ -98,12 +96,12 @@ A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, alw
 4. Checks HEAD didn't move.
 5. Unless a batch [already says all this](#recording-only-if-necessary), begins a batch recording whether the tree was dirty, its branch, and any filter. Stores each PNG with `Store.putImages`, which keeps new ones as WebP, or takes an earlier render's rows, and records and finishes the batch with `RenderBatches`. Rows carry the failure message and the `play` error.
 6. Compares the batch with `--baseline`, or else what history has approved (`docs/specs/renders.md` → Approvals).
-7. Exports images and pixel diffs for what isn't unchanged, keeps each changed pair's record, writes `review.json`, and prunes [output](#output-directories). It paints no diff image: [`selfie diff`](#selfie-diff) does, when asked.
+7. Exports images and pixel diffs for what isn't unchanged, keeps each changed pair's record, and prunes [output](#output-directories). It paints no diff image: [`selfie diff`](#selfie-diff) does, when asked.
 
 - **Must take `blockers`, `counts`, and the exit code from what this review compared with**, so a `--baseline` answers its own question, and says nothing about what history has approved.
 - **Must refuse a named batch with any flag for making a batch**, since it's already recorded.
 - **Must take `--baseline` as a batch ID, or else anything Git resolves to a commit, whose ancestors' approvals it means**, and fail with exit 2 if there's no such finished batch in this environment or no such commit.
-- **Must keep `--baseline` to this one review.** It changes nothing about the batch: `selfie approve` still compares with what history has approved, its exports go under `batches/<batch id>/against/<baseline>/`, and `review.json` isn't written. It exits 1 if anything differs, even when every image is approved, since the question was what differs (rationale).
+- **Must keep `--baseline` to this one review.** It changes nothing about the batch: `selfie approve` still compares with what history has approved, and its exports go under `batches/<batch id>/against/<baseline>/`. It exits 1 if anything differs, even when every image is approved, since the question was what differs (rationale).
 - **Must do diff work only on a `changed` render.** An `added` or `removed` one exports its one image, and an unchanged one nothing. A failed one exports the image it left, if it rendered that far.
 - **Must keep each changed pair's record in the local store, and report the `PixelDiff` of one it already keeps, if `readRecord` can read it, without running the differ** (`docs/specs/system.md` → A pair's record), whether or not it's a `--baseline` review, so `selfie push` and `selfie ui` have it, and a review of a batch already reviewed diffs nothing (rationale). **Never paint a diff image in a review** (rationale).
 - **Must write every exported image as a PNG, whatever the store keeps**, so a document's paths stay what they say and any agent can open them.
@@ -161,7 +159,7 @@ A review recognizes a built Storybook that already rendered, and skips rendering
 - **Must say why on stderr when a plain render of every story can't be reused**, naming the story and the error, since that's how a project finds out why it never hits.
 - **Must keep the built Storybook that rendered each new batch, reused or filtered or failed or not, named by `storybookHash` (`docs/specs/render.md` → Render identity), unless it changed while it rendered**, so `selfie ui` can open the very build that rendered a batch (`docs/specs/store.md` → Built Storybooks, rationale).
 - **Must keep the bytes it read for that hash**, so a built Storybook rewritten meanwhile can't be kept under another's name, **and must not fail a batch for failing to keep its built Storybook**, since the batch is sound, and only its stories' links are lost.
-- **Must keep what's remembered in one table in the local `store.db`, `render_keys(key, batch_id)`, reached only through `Project.renders`' `find` and `remember`, and out of the store's schema**, so D1 has no counterpart and a pruned `review.json` loses nothing.
+- **Must keep what's remembered in one table in the local `store.db`, `render_keys(key, batch_id)`, reached only through `Project.renders`' `find` and `remember`, and out of the store's schema**, so D1 has no counterpart and a pruned batch directory loses nothing.
 
 ### The document
 
@@ -210,7 +208,6 @@ Source of truth: `cli/src/project.ts`.
 - **Must give each review its own render directory and batch directory, named by UUID**, so concurrent reviews can't touch each other's files.
 - **Must delete a render directory when its review ends, however it ends.** A later review deletes one over 24 hours old, left by a crash.
 - **Must keep the newest 20 batch directories, and delete older ones at the end of each review and each `selfie diff`** (rationale). A batch is never deleted from the store, per `docs/specs/renders.md` → Open questions, and an image's blob stays with it.
-- **Must write `review.json` atomically.** It holds exported paths and pixel diffs, which are all it can lose.
 
 ## Approve and reject
 

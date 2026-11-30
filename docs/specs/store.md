@@ -82,15 +82,15 @@ Source of truth: `store/src/core/built-storybooks.ts`; tests in `store/test/buil
 
 ## Derived blobs
 
-Source of truth: `store/src/core/stored-diffs.ts`; tests in `store/test/stored-diffs.test.ts`. What's kept in one is `docs/specs/system.md` → A pair's record.
+Source of truth: `store/src/core/derived-blobs.ts`; tests in `store/test/derived-blobs.test.ts`. What's kept in one is `docs/specs/system.md` → A pair's record.
 
-A derived blob is what something worked out from two images, kept so nobody works it out twice. `StoredDiffs` holds them, and still holds the diff images and `PixelDiff`s that `selfie push` sends (`docs/specs/system.md` → Diffs and grouping).
+A derived blob is what something worked out from two images, kept so nobody works it out twice. `DerivedBlobs` holds them, and is all a store keeps of a diff (`docs/specs/system.md` → Diffs and grouping).
 
 - **Must key a derived blob by both image hashes and a tag, at `derived/<current>/<golden>/<tag>`**, so anything comparing those two images shares it, and a new kind or version is a new tag, with no schema change.
 - **Must take as a tag only lowercase letters and digits, in words joined by `-`, starting with a letter, at most 32 characters**, such as `diff-1`, and refuse anything else, or anything but two image hashes, before blob storage sees it.
 - **Never read a derived blob's bytes.** The store keeps them as given, and hands them back as kept. Whether they mean anything is their reader's to decide (rationale).
 - **Must make everything put under one tag for one pair interchangeable**, as [Adapters](#adapters) requires of every key, which holds since a tag changes whenever the same pair could give something different.
-- **Must read many at once, and check many at once, in the order asked, at most six at a time**, with `StoredDiffs.derivedOf` and `hasDerivedOf`, since a Worker holds at most six connections open, R2's among them, and more would only wait.
+- **Must read many at once, and check many at once, in the order asked, at most six at a time**, with `DerivedBlobs.getEach` and `hasEach`, since a Worker holds at most six connections open, R2's among them, and more would only wait.
 
 ## Adapters
 

@@ -1,6 +1,6 @@
 // The review routes' window on a project in the cloud. It reads what's been pushed, and it can't render,
-// decode an image, or ask Git, so it asks the store what a commit reaches, and is given diffs by whoever
-// could work them out. See docs/specs/cloud.md.
+// decode an image, or ask Git, so it asks the store what a commit reaches, and reads pairs' records only as
+// whoever could work them out sent them. See docs/specs/cloud.md.
 import {
   exactRows,
   newestRenders,
@@ -13,7 +13,7 @@ import {
   type RenderBatch,
   type RenderBatches,
   type RenderState,
-  type StoredDiffs,
+  type DerivedBlobs,
 } from "selfie-store";
 import {
   keptStorybookPath,
@@ -22,7 +22,6 @@ import {
   type FeedbackView,
   type ListedStory,
   type OpenPullRequest,
-  type PixelDiff,
   type ReviewedBatch,
   type ReviewSource,
   type ReviewsView,
@@ -40,7 +39,7 @@ export interface HostedProject {
   readonly batches: RenderBatches;
   readonly storybooks: BuiltStorybooks;
   readonly store: ReceivingStore;
-  readonly diffs: StoredDiffs;
+  readonly derived: DerivedBlobs;
   readonly name: string;
   readonly defaultBranch: string;
   /** Where this project's kept built Storybooks are, on an origin of their own, ending in no slash. */
@@ -95,7 +94,7 @@ export function hostedReviewSource(
     readonly decided: (comparison: Comparison) => Promise<void>;
   },
 ): ReviewSource {
-  const { batches, storybooks, store, diffs } = project;
+  const { batches, storybooks, store, derived } = project;
 
   const notHere = (): never => {
     throw refusal("read-only", "Notes and rendering are only in selfie ui, on your own machine.");
@@ -191,15 +190,10 @@ export function hostedReviewSource(
     resolveNote: async () => notHere(),
     sendNotes: async () => notHere(),
     image: (hash) => store.getImage(hash),
-    derived: (tag, pairs) => diffs.derivedOf(pairs, tag),
+    derived: (tag, pairs) => derived.getEach(pairs, tag),
     // Not yet: a cloud page works out what it lacks every time, until this is opened to whoever may decide.
     keepDerived: async () => {
       throw refusal("read-only", "Only selfie ui keeps what a page works out, on your own machine.");
     },
-    async diffStats(current, golden) {
-      const stats = await diffs.stats(current, golden);
-      return stats === null ? null : (JSON.parse(stats) as PixelDiff);
-    },
-    diffImage: (current, golden) => diffs.image(current, golden),
   };
 }

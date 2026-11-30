@@ -1,8 +1,8 @@
 # Plan: diffs without diff images
 
-> Draft for discussion, not a spec. How it works today is `docs/specs/system.md` → Diffs and grouping.
+> A plan, not a spec. Steps 0 to 6 are done, and step 7 is for later. How it works now is `docs/specs/system.md` → Diffs and grouping.
 
-## What's wrong today
+## What was wrong
 
 - **Diff images.** A PNG per pair, in batch directories, in the `selfie ui` server's memory, and in R2. A page can't restyle one, and must fetch and repaint it to take an accepted delta out.
 - **Only Node can diff.** A cloud page highlights only the pairs someone pushed, so a later approval, which changes what a story is compared with, leaves it with none.
@@ -74,18 +74,18 @@ flowchart LR
 
 ## Steps
 
-Each ships alone, and changes the specs it touches.
+Each shipped alone, and changed the specs it touched.
 
-| # | Step | Code | Removes or unlocks | Risk |
-|---|---|---|---|---|
-| 0 | Fix the two bugs | `ui/src/worker/app.ts` hands `hostedReviewSource` a lazy `actor`, awaited only by `batchView` and `decide` in `ui/src/server/hosted.ts`, so an image or a diff never asks the auth adapter. `part()` in `ui/src/client/deltas.ts` counts failures and retries a 429 or 5xx, and `DeltaOffers.tsx` says how many stories it couldn't look at | The cloud's batch page works signed in | Small |
-| 1 | Make the differ portable | `cli/src/hunks.ts`, `explain.ts`, and `diff.ts` move to `ui/src/shared/differ/`, typechecked with no Node or DOM types, as `store/tsconfig.core.json` does for the store. `createHash("sha1")` becomes a synchronous hash in TypeScript, and `Buffer.compare` a loop. `diffImages` returns `{ diff, mask }`, with `paintDiff(current, mask)` in `diff-image.ts` | Everything after. Nothing changes: the fixtures' diff PNGs stay byte for byte | Speed without native SHA-1, against 13 ms a pair now. A weaker hash must never change a hunk |
-| 2 | Keys in the differ | `hunkKeysOf` in `ui/src/shared/deltas.ts`, over RGB. The browser's `keyOf` hashes the same bytes, and `decoded()` checks the image hash. One fixture's keys are pinned from both sides | Keys can be cached. Measures the canvas in Chrome, Firefox, and Safari | Deltas accepted in `localStorage` are forgotten once, which undoes no approval |
-| 3 | The cache | `StoredDiffs` becomes a store of derived blobs, with the routes above. `selfie review` writes records to `Project.diffs` and reuses them, which is the diff cache `docs/specs/cli.md` → Future wants. `selfie push` sends them. The old routes stay | A batch's records in one request | A new CLI gets a 404 from an old Worker, which push must take as nothing to send |
-| 4 | The differ in a browser | `ui/src/client/differ.worker.ts`, and one `recordOf(pair)`: memory, then `derived/read`, then compute. A list's stats, a story's hunks, and deltas all read it. `RenderRow.pixelDiff` goes | 143 diffs and 286 images become one request. The cloud list gets pixel stats. A pair nobody pushed gets a diff. `review.json` has no reader | A cold batch's time, unmeasured. Screens' stories need the differ injected |
-| 5 | Paint in the browser | `ImageCompare.tsx` draws the diff layer from the mask, and `settledDiffImage` fades settled hunks in it | Nothing asks for a diff image | Memory on a tall image |
-| 6 | Delete diff images | `diffStats`, `diffImage`, the `/diffs` routes, the 32-pair cache in `cli/src/ui.ts`, the PNG in `uploadDiffs`, and `review.json` with its reader and writer all go. `selfie review` writes no `diff.png`, and `selfie diff` is added. R2's `diffs/` is deleted | The storage, and a schema nothing could change | Agents reading `diff` break: the README, the quickstart skill, and the changelog say what to do |
-| 7 | Later: any two checkpoints | One route and a page | The feature | None to this design |
+| # | Step | Code | Removes or unlocks | Risk | Done |
+|---|---|---|---|---|---|
+| 0 | Fix the two bugs | `ui/src/worker/app.ts` hands `hostedReviewSource` a lazy `actor`, awaited only by `batchView` and `decide` in `ui/src/server/hosted.ts`, so an image or a diff never asks the auth adapter. `part()` in `ui/src/client/deltas.ts` counts failures and retries a 429 or 5xx, and `DeltaOffers.tsx` says how many stories it couldn't look at | The cloud's batch page works signed in | Small | #112 |
+| 1 | Make the differ portable | `cli/src/hunks.ts`, `explain.ts`, and `diff.ts` move to `ui/src/shared/differ/`, typechecked with no Node or DOM types, as `store/tsconfig.core.json` does for the store. `createHash("sha1")` becomes a synchronous hash in TypeScript, and `Buffer.compare` a loop. `diffImages` returns `{ diff, mask }`, with `paintDiff(current, mask)` in `diff-image.ts` | Everything after. Nothing changes: the fixtures' diff PNGs stay byte for byte | Speed without native SHA-1, against 13 ms a pair now. A weaker hash must never change a hunk | #114 |
+| 2 | Keys in the differ | `hunkKeysOf` in `ui/src/shared/deltas.ts`, over RGB. The browser's `keyOf` hashes the same bytes, and `decoded()` checks the image hash. One fixture's keys are pinned from both sides | Keys can be cached. Measures the canvas in Chrome, Firefox, and Safari | Deltas accepted in `localStorage` are forgotten once, which undoes no approval | #113 |
+| 3 | The cache | `StoredDiffs` becomes a store of derived blobs, with the routes above. `selfie review` writes records to `Project.diffs` and reuses them, which is the diff cache `docs/specs/cli.md` → Future wants. `selfie push` sends them. The old routes stay | A batch's records in one request | A new CLI gets a 404 from an old Worker, which push must take as nothing to send | #115 |
+| 4 | The differ in a browser | `ui/src/client/differ.worker.ts`, and one `recordOf(pair)`: memory, then `derived/read`, then compute. A list's stats, a story's hunks, and deltas all read it. `RenderRow.pixelDiff` goes | 143 diffs and 286 images become one request. The cloud list gets pixel stats. A pair nobody pushed gets a diff. `review.json` has no reader | A cold batch's time, unmeasured. Screens' stories need the differ injected | #119 |
+| 5 | Paint in the browser | `ImageCompare.tsx` draws the diff layer from the mask, and `settledDiffImage` fades settled hunks in it | Nothing asks for a diff image | Memory on a tall image | #116 |
+| 6 | Delete diff images | `diffStats`, `diffImage`, the `/diffs` routes, the 32-pair cache in `cli/src/ui.ts`, the PNG in `uploadDiffs`, and `review.json` with its reader and writer all go. `StoredDiffs` keeps only derived blobs, as `DerivedBlobs`. `selfie review` writes no `diff.png`, and `selfie diff` is added. R2's `diffs/` is deleted once the Worker that reads it is gone (`OPERATIONS.md` → Deleting R2's diff images) | The storage, and a schema nothing could change | Agents reading `diff` break: the README, the quickstart skill, and the changelog say what to do | #118, #120 |
+| 7 | Later: any two checkpoints | One route and a page | The feature | None to this design | Later |
 
 ## Decisions
 

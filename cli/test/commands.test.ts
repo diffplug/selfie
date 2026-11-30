@@ -153,14 +153,14 @@ describe("comparing with what's approved", () => {
     const pair = { current: imageHash, golden: goldenHash };
     const project = await openProject({ cwd: h.repo, env: { SELFIE_HOME: h.home } });
     try {
-      const kept = async () => readRecord(new TextDecoder().decode((await project.diffs.derived(pair, DIFF_TAG))!));
+      const kept = async () => readRecord(new TextDecoder().decode((await project.derived.get(pair, DIFF_TAG))!));
       expect(await kept()).toEqual({ differ: 1, diff: pixelDiff, keys: [expect.stringMatching(/^4x2>4x2:[0-9a-f]{64}:[0-9a-f]{64}$/)] });
 
       const planted = { ...(await kept())!, diff: { ...pixelDiff, changedPixels: 7 } };
-      await project.diffs.putDerived(pair, DIFF_TAG, new TextEncoder().encode(JSON.stringify(planted)));
+      await project.derived.put(pair, DIFF_TAG, new TextEncoder().encode(JSON.stringify(planted)));
       expect((await review(json.batchId)).json.differences[0].pixelDiff.changedPixels).toBe(7);
 
-      await project.diffs.putDerived(pair, DIFF_TAG, new TextEncoder().encode("{ not a record"));
+      await project.derived.put(pair, DIFF_TAG, new TextEncoder().encode("{ not a record"));
       expect((await review(json.batchId)).json.differences[0].pixelDiff).toEqual(pixelDiff);
       expect((await kept())?.diff).toEqual(pixelDiff);
     } finally {
@@ -286,11 +286,11 @@ describe("selfie diff", () => {
     const pair = { current: imageHash, golden: goldenHash };
     const project = await openProject({ cwd: h.repo, env: { SELFIE_HOME: h.home } });
     try {
-      const kept = async () => readRecord(new TextDecoder().decode((await project.diffs.derived(pair, DIFF_TAG))!));
-      await project.diffs.putDerived(pair, DIFF_TAG, new TextEncoder().encode(JSON.stringify({ ...(await kept())!, diff: { ...pixelDiff, changedPixels: 7 } })));
+      const kept = async () => readRecord(new TextDecoder().decode((await project.derived.get(pair, DIFF_TAG))!));
+      await project.derived.put(pair, DIFF_TAG, new TextEncoder().encode(JSON.stringify({ ...(await kept())!, diff: { ...pixelDiff, changedPixels: 7 } })));
       expect((await h.cli("diff", reviewed.batchId, "a--one")).json.pixelDiff.changedPixels).toBe(7);
 
-      await project.diffs.putDerived(pair, DIFF_TAG, new TextEncoder().encode("{ not a record"));
+      await project.derived.put(pair, DIFF_TAG, new TextEncoder().encode("{ not a record"));
       expect((await h.cli("diff", reviewed.batchId, "a--one")).json.pixelDiff).toEqual(pixelDiff);
       expect((await kept())?.diff).toEqual(pixelDiff);
     } finally {
@@ -625,7 +625,7 @@ describe("a batch pruned from disk", () => {
     const { json } = await review();
     const [difference] = json.differences;
     const batchDir = path.join(await projectDirectory(), "batches", json.batchId);
-    expect(await exists(path.join(batchDir, "review.json"))).toBe(true);
+    expect(await exists(path.dirname(difference.current))).toBe(true);
     await rm(batchDir, { recursive: true });
 
     const blocked = await h.cli("review", json.batchId);
