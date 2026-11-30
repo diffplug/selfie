@@ -36,6 +36,7 @@ Every project here is public, and one person writes (rationale).
 - **Must know the writer by their GitHub account's numeric ID, never their login**, which can be renamed and taken by someone else.
 - **Must sign anyone else straight back out when GitHub returns them**, and never treat their session as the writer's (rationale). **Must then send them to selfie.dev's mailing list signup, `https://selfie.dev/#join=<email>`, with the verified email GitHub gave, or none**, in the URL's fragment, which a browser never sends to a server or in a `Referer` (rationale). `site/public/join.js` fills the form in and says the cloud isn't open yet, and joining stays their click.
 - **Must drive the adapter from the Worker, and let nothing outside reach it but GitHub's callback, `GET /api/auth/callback/github`.** Its CSRF token, its sign-in and sign-out writes, and its account list are only ever the Worker's own requests to it, and its email routes are reached by nothing. It's given only its own bindings, and an email sender that sends nothing.
+- **Must ask the adapter who a review request is from only where the answer is used: a batch's view, which says whether they may decide, and a decision.** An image, a diff, and every other read never reach it (rationale).
 - **Must refuse a sign-in or sign-out from another site, and send a person only to a path on this site after signing in**, held in a 10-minute `__Host-` cookie, since the adapter returns everyone to one fixed path.
 - **Must end a sign-in GitHub or the adapter failed at `/sign-in?failed=<error code>`**, logging what the adapter answered under that code, and show the code only if it's one the Worker could have made (`docs/specs/ui.md` → ReviewSource).
 - **Must keep `sameOriginWrites` and `pageHeaders` on the review routes.** The sync routes answer only to a bearer token, and never read a cookie.
@@ -76,7 +77,7 @@ GitHub decides. Selfie keeps no member list of its own.
 ### Serving images
 
 - **Never give an image a direct R2 URL.** Every image is served by the Worker after an access check, and the bucket issues no presigned URLs. Its public URLs are already off ([Who can do what](#who-can-do-what)).
-- **Never treat an image hash as a secret**, since anyone holding an image can compute it. Access depends on who is asking and which project they ask about.
+- **Never treat an image hash as a secret**, since anyone holding an image can compute it. Access depends on who is asking and which project they ask about, which is still never a question to the auth adapter per image ([Who can do what](#who-can-do-what)).
 - **Must serve images with `Cache-Control: private`, for public repositories too**, since a repository can become private and a shared cache would keep serving it.
 - **Must serve images with `X-Content-Type-Options: nosniff`, and a type read from their first bytes**, since the cloud doesn't read a file's body (`docs/specs/sync.md` → What a store takes).
 - **Must rate-limit anonymous requests**, since anyone can make them and each one costs an R2 read.

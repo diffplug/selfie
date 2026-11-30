@@ -236,7 +236,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     createReviewApi(async (context) => {
       const found = await readyProject(context);
       return hostedReviewSource(found.hosted, found.views, {
-        actor: await login.writerOf(context.req.raw),
+        actor: () => login.writerOf(context.req.raw),
         decided: (comparison) => afterResponse(context, publishDecided(found, comparison)),
       });
     }),

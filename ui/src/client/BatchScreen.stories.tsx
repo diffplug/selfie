@@ -130,6 +130,7 @@ export const ChangesApprovedEarlier: Story = { args: { view: viewOf([]), state: 
 export const ChangesApprovedEarlierListed: Story = { args: { view: viewOf([]), state: { approvedSince: APPROVED_EARLIER }, search: "?show=approved-earlier" } };
 export const LookingForRepeatedChanges: Story = { args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ progress: 40 }) } };
 export const RepeatedChanges: Story = { args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: OFFERS }) } };
+export const RepeatedChangesNotAllLookedAt: Story = { args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: OFFERS.slice(1), missed: 34 }) } };
 export const LookingThroughADelta: Story = {
   args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: OFFERS }) },
   play: async ({ canvasElement }) => {
