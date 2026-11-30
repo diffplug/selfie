@@ -20,6 +20,7 @@ export type SelfieErrorCode =
   | "bad-remote"
   | "unknown-note"
   | "unknown-story"
+  | "not-changed"
   | "render-busy"
   | "render-failed"
   | "already-waiting"

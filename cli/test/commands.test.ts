@@ -3,11 +3,24 @@ import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { encodePng } from "../src/png.ts";
 import { openProject } from "../src/project.ts";
 import { BLUE, commit, createHarness, git, GREEN, RED, solid, type Harness } from "./support.ts";
+
+/** How many times the differ ran, wherever it was called from, so a test can show it didn't. */
+const differ = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("selfie-ui/differ", async (original) => {
+  const actual = await original<typeof import("selfie-ui/differ")>();
+  return {
+    ...actual,
+    diffImages: (...args: Parameters<typeof actual.diffImages>) => {
+      differ.calls += 1;
+      return actual.diffImages(...args);
+    },
+  };
+});
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
@@ -43,7 +56,7 @@ describe("a first review, with nothing approved", () => {
   test("reports every story as added, with a current image, and exits 1", async () => {
     const { code, json, stderr } = await review();
     expect(code).toBe(1);
-    expect(json.schemaVersion).toBe(1);
+    expect(json.schemaVersion).toBe(2);
     expect(json.comparedWith).toEqual({ source: "approvals", sha: null, batch: null });
     expect(json.gitSha).toBe(git(h.repo, "rev-parse", "HEAD"));
     expect(json.dirtyPaths).toEqual([]);
@@ -54,7 +67,7 @@ describe("a first review, with nothing approved", () => {
       expect(difference.state).toBe("added");
       expect(await exists(difference.current)).toBe(true);
       expect(difference.golden).toBeNull();
-      expect(difference.diff).toBeNull();
+      expect(difference).not.toHaveProperty("diff");
       expect(difference.imageHash).toMatch(/^[0-9a-f]{64}$/);
       expect((await decodeImage(await readFile(difference.current))).width).toBe(8);
     }
@@ -98,7 +111,7 @@ describe("comparing with what's approved", () => {
     await approveAll();
   });
 
-  test("computes a pixel diff and writes all three images, only for what changed", async () => {
+  test("computes a pixel diff and writes both images, only for what changed, and no diff image", async () => {
     h.stories = [
       { id: "a--one", patch: [2, 3, 4, 2, [90, 30, 30]] },
       { id: "a--two" },
@@ -125,12 +138,12 @@ describe("comparing with what's approved", () => {
     });
     expect((await decodeImage(await readFile(difference.current))).pixels[(3 * 8 + 2) * 3]).toBe(90);
     expect((await decodeImage(await readFile(difference.golden))).pixels[(3 * 8 + 2) * 3]).toBe(200);
-    const diff = await decodeImage(await readFile(difference.diff));
-    expect([...diff.pixels.subarray((3 * 8 + 2) * 3, (3 * 8 + 2) * 3 + 3)]).toEqual([255, 0, 80]);
-    expect(diff.pixels[0]).toBe(diff.pixels[1]);
+    expect(difference).not.toHaveProperty("diff");
+    expect((await readdir(path.dirname(difference.current))).sort()).toEqual(["current.png", "golden.png"]);
 
     const storiesDir = path.dirname(path.dirname(difference.current));
     expect(await readdir(storiesDir)).toHaveLength(1);
+    expect(json.next.join(" ")).toContain(`selfie diff ${json.batchId} <story>`);
   });
 
   test("keeps each changed pair's record, reuses one it holds, and replaces one it can't read", async () => {
@@ -155,7 +168,18 @@ describe("comparing with what's approved", () => {
     }
   });
 
-  test("reports images of different sizes with a diff image", async () => {
+  test("runs no differ for a pair whose record it holds", async () => {
+    h.stories = [{ id: "a--one", patch: [2, 3, 4, 2, [90, 30, 30]] }, { id: "a--two", color: BLUE }, { id: "b--three" }];
+    differ.calls = 0;
+    const { json } = await review();
+    expect(differ.calls).toBe(2);
+    differ.calls = 0;
+    const again = await review(json.batchId);
+    expect(differ.calls).toBe(0);
+    expect(again.json.differences.map(({ pixelDiff }: any) => pixelDiff)).toEqual(json.differences.map(({ pixelDiff }: any) => pixelDiff));
+  });
+
+  test("reports images of different sizes", async () => {
     h.stories = [{ id: "a--one", width: 10, height: 4 }, { id: "a--two" }, { id: "b--three" }];
     const { code, json } = await review();
     expect(code).toBe(1);
@@ -164,10 +188,11 @@ describe("comparing with what's approved", () => {
       current: { width: 10, height: 4 },
       golden: { width: 8, height: 8 },
     });
-    expect(await exists(difference.diff)).toBe(true);
     expect(await exists(difference.current)).toBe(true);
     expect(await exists(difference.golden)).toBe(true);
     expect(reasons(json.blockers)).toEqual(["changed-unapproved"]);
+    const painted = await h.cli("diff", json.batchId, "a--one");
+    expect(await decodeImage(await readFile(painted.json.diff))).toMatchObject({ width: 10, height: 4 });
   });
 
   test("shows removals, and they block until approved", async () => {
@@ -220,6 +245,91 @@ describe("comparing with what's approved", () => {
 
     await writeTestConfig(h.repo);
     expect((await review()).json.counts).toMatchObject({ added: 0, unchanged: 3 });
+  });
+});
+
+describe("selfie diff", () => {
+  const PATCHED = [{ id: "a--one", patch: [2, 3, 4, 2, [90, 30, 30]] as const }, { id: "a--two" }, { id: "b--three" }];
+  let first: string;
+  beforeEach(async () => {
+    h.stories = [{ id: "a--one" }, { id: "a--two" }, { id: "b--three" }];
+    first = (await review()).json.batchId;
+    expect((await h.cli("approve", first, "--all")).code).toBe(0);
+    h.stories = PATCHED;
+  });
+
+  test("paints a changed story's highlight beside its images, with the pixel diff review reported", async () => {
+    const { json: reviewed } = await review();
+    const [difference] = reviewed.differences;
+    differ.calls = 0;
+    const { code, json } = await h.cli("diff", reviewed.batchId, "a--one");
+    expect(code).toBe(0);
+    expect(differ.calls).toBe(1);
+    expect(json).toEqual({
+      schemaVersion: 1,
+      batchId: reviewed.batchId,
+      story: "a--one",
+      comparedWith: { source: "approvals", sha: null, batch: null },
+      imageHash: difference.imageHash,
+      goldenHash: difference.goldenHash,
+      diff: path.join(path.dirname(difference.current), "diff.png"),
+      pixelDiff: difference.pixelDiff,
+    });
+    const diff = await decodeImage(await readFile(json.diff));
+    expect([...diff.pixels.subarray((3 * 8 + 2) * 3, (3 * 8 + 2) * 3 + 3)]).toEqual([255, 0, 80]);
+    expect(diff.pixels[0]).toBe(diff.pixels[1]);
+  });
+
+  test("reports the record it holds, and works one out and keeps it when it holds none it can read", async () => {
+    const { json: reviewed } = await review();
+    const [{ imageHash, goldenHash, pixelDiff }] = reviewed.differences;
+    const pair = { current: imageHash, golden: goldenHash };
+    const project = await openProject({ cwd: h.repo, env: { SELFIE_HOME: h.home } });
+    try {
+      const kept = async () => readRecord(new TextDecoder().decode((await project.diffs.derived(pair, DIFF_TAG))!));
+      await project.diffs.putDerived(pair, DIFF_TAG, new TextEncoder().encode(JSON.stringify({ ...(await kept())!, diff: { ...pixelDiff, changedPixels: 7 } })));
+      expect((await h.cli("diff", reviewed.batchId, "a--one")).json.pixelDiff.changedPixels).toBe(7);
+
+      await project.diffs.putDerived(pair, DIFF_TAG, new TextEncoder().encode("{ not a record"));
+      expect((await h.cli("diff", reviewed.batchId, "a--one")).json.pixelDiff).toEqual(pixelDiff);
+      expect((await kept())?.diff).toEqual(pixelDiff);
+    } finally {
+      project.close();
+    }
+  });
+
+  test("works on a batch no review exported, and with --baseline writes beside that review's images", async () => {
+    const second = (await h.cli("render")).json.batchId;
+    const painted = await h.cli("diff", second, "a--one");
+    expect(painted.code).toBe(0);
+    expect(await exists(painted.json.diff)).toBe(true);
+
+    const against = await h.cli("diff", second, "a--one", "--baseline", first);
+    expect(against.code).toBe(0);
+    expect(against.json.comparedWith).toEqual({ source: "given", sha: null, batch: first });
+    expect(against.json.diff).toContain(path.join(second, "against", first, "stories"));
+    expect(against.json.pixelDiff).toEqual(painted.json.pixelDiff);
+  });
+
+  test.each([
+    ["an unchanged story", ["a--two"], "not-changed"],
+    ["a story that isn't there", ["z--nothing"], "not-changed"],
+    ["no story", [], "usage"],
+    ["two stories", ["a--one", "a--two"], "usage"],
+  ])("refuses %s with exit 2", async (_, stories, error) => {
+    const { batchId } = (await review()).json;
+    const refused = await h.cli("diff", batchId, ...stories);
+    expect(refused.code).toBe(2);
+    expect(refused.json.error.code).toBe(error);
+  });
+
+  test("refuses an added story, since it has one image, and a bad or unknown batch", async () => {
+    h.stories = [...PATCHED, { id: "c--new" }];
+    const { batchId } = (await review()).json;
+    const added = await h.cli("diff", batchId, "c--new");
+    expect(added.json.error).toMatchObject({ code: "not-changed", message: expect.stringContaining("is added") });
+    expect((await h.cli("diff", "../escape", "a--one")).json.error.code).toBe("bad-batch-id");
+    expect((await h.cli("diff", "00000000-0000-4000-8000-000000000009", "a--one")).json.error.code).toBe("unknown-batch");
   });
 });
 
@@ -565,8 +675,8 @@ describe("untrusted names", () => {
       if (encodeURIComponent(id).length > 240) h.stories = [{ id: "plain", color: BLUE }, { id, failed: "too long" }];
       const { json } = await review();
       const batchesRoot = path.join(await projectDirectory(), "batches", json.batchId);
-      for (const { current, golden, diff } of json.differences) {
-        for (const file of [current, golden, diff]) {
+      for (const { current, golden } of json.differences) {
+        for (const file of [current, golden]) {
           if (file !== null) expect(isInside(batchesRoot, file)).toBe(true);
         }
       }
