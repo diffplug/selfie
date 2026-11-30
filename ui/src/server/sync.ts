@@ -137,7 +137,7 @@ function receivedBatch(id: string, body: Record<string, unknown>, now: number): 
     startedAt: Math.min(readWhole(startedAt, "startedAt"), now),
     dirty,
     storyFilter: orNull(storyFilter, readStoryFilter),
-    reusedFromBatch: orNull(reusedFromBatch, (batch) => readText(batch, "reusedFromBatch")),
+    reusedFromBatch: orNull(reusedFromBatch, readBatchId),
     scale,
     viewport: readViewport(viewport),
     branch: orNull(branch, (name) => readText(name, "branch")),
