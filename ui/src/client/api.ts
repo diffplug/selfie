@@ -1,5 +1,7 @@
 // Every request the page makes. Image URLs are built here too, so screens never spell out a route.
+import { chunks, type ImagePair } from "selfie-store";
 import {
+  MAX_DERIVED_PAIRS,
   REQUEST_HEADER,
   REQUEST_HEADER_VALUE,
   type ApiError,
@@ -8,7 +10,10 @@ import {
   type BatchContext,
   type DecisionKind,
   type DecisionTarget,
+  type DerivedReadAnswer,
+  type DerivedReadRequest,
   type FeedbackView,
+  type HeldDerived,
   type NewNote,
   type PixelDiff,
   type BatchView,
@@ -58,6 +63,16 @@ export const fetchBatch = (batchId: string, signal: AbortSignal) => request<Batc
 export const fetchBatchContext = (batchId: string, signal: AbortSignal) => request<BatchContext>(`/batches/${encodeURIComponent(batchId)}/context`, { signal });
 export const fetchUnchanged = async (batchId: string) => (await request<{ rows: readonly RenderRow[] }>(`${batchRoute(batchId)}/unchanged`)).rows;
 export const fetchDiff = (current: string, golden: string, signal: AbortSignal | null = null) => request<PixelDiff>(`/diffs/${current}/${golden}`, { signal });
+
+/**
+ * What's kept under a tag of each pair, such as `DIFF_TAG`'s records, as the text it was sent as, for
+ * `readRecord` to make sense of. A pair that isn't held is left out, and is the caller's to work out.
+ * As many requests as `MAX_DERIVED_PAIRS` takes, at once.
+ */
+export async function fetchDerived(tag: string, pairs: readonly ImagePair[], signal: AbortSignal | null = null): Promise<readonly HeldDerived[]> {
+  const answers = await Promise.all(chunks(pairs, MAX_DERIVED_PAIRS).map((group) => request<DerivedReadAnswer>("/derived/read", { method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({ tag, pairs: group } satisfies DerivedReadRequest), signal })));
+  return answers.flatMap(({ held }) => held);
+}
 
 export const fetchApprovedSince = (batchId: string, signal: AbortSignal) => request<ApprovedSinceView>(`${batchRoute(batchId)}/approved-since`, { signal });
 export const fetchSinceBase = (batchId: string, signal: AbortSignal) => request<SinceBaseView>(`${batchRoute(batchId)}/since-base`, { signal });

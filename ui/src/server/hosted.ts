@@ -184,6 +184,7 @@ export function hostedReviewSource(
     resolveNote: async () => notHere(),
     sendNotes: async () => notHere(),
     image: (hash) => store.getImage(hash),
+    derived: (tag, pairs) => diffs.derivedOf(pairs, tag),
     async diffStats(current, golden) {
       const stats = await diffs.stats(current, golden);
       return stats === null ? null : (JSON.parse(stats) as PixelDiff);

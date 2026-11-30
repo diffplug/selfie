@@ -420,4 +420,17 @@ describe("the cloud service", () => {
     expect((await review("POST", "/notes", { signedIn: true, body: { story: "a", batchId: FIRST, imageHash: hash, box: null, text: "hi" } })).status).toBe(403);
     expect((await review("POST", "/renders", { signedIn: true, body: { stories: ["a"] } })).status).toBe(403);
   });
+
+  it("keeps a record a client worked out, unread, and hands anyone a batch's worth in one answer", async () => {
+    const pairs = Array.from({ length: 20 }, (_, i) => ({ current: hash, golden: i.toString(16).padStart(64, "0") }));
+    const text = (i: number) => `{"not":"read here","i":${i}}`;
+    expect((await api("PUT", `/derived/${pairs[0]!.current}/${pairs[0]!.golden}/diff-1`, null, new TextEncoder().encode(text(0)))).status).toBe(403);
+    for (const [i, { current, golden }] of pairs.entries()) {
+      if (i % 2 === 0) expect((await api("PUT", `/derived/${current}/${golden}/diff-1`, UPLOAD, new TextEncoder().encode(text(i)))).status).toBe(200);
+    }
+    const read = await review("POST", "/derived/read", { body: { tag: "diff-1", pairs } });
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ held: pairs.flatMap((pair, i) => (i % 2 === 0 ? [{ ...pair, text: text(i) }] : [])) });
+    expect(await (await review("POST", "/derived/read", { body: { tag: "diff-2", pairs } })).json()).toEqual({ held: [] });
+  });
 });

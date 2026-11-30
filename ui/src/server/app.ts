@@ -4,10 +4,10 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { isImageHash } from "selfie-store";
+import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
 import { CONTENT_ADDRESSED, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "../shared/notes.ts";
-import { REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type NewNote, type ReviewSource } from "../shared/api.ts";
+import { MAX_DERIVED_PAIRS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type DerivedReadAnswer, type NewNote, type ReviewSource } from "../shared/api.ts";
 
 export type * from "../shared/api.ts";
 export { REQUEST_HEADER_VALUE };
@@ -114,6 +114,17 @@ function decisionTargets(value: unknown): DecisionTarget[] {
   });
 }
 
+function derivedPairs(value: unknown): ImagePair[] {
+  if (!Array.isArray(value) || value.length > MAX_DERIVED_PAIRS) throw new BadRequest(`pairs must be a list of at most ${MAX_DERIVED_PAIRS}.`);
+  return value.map((pair: unknown) => {
+    const { current, golden } = (pair ?? {}) as Record<string, unknown>;
+    if (typeof current !== "string" || !isImageHash(current) || typeof golden !== "string" || !isImageHash(golden)) {
+      throw new BadRequest("Each pair needs a current and a golden image hash.");
+    }
+    return { current, golden };
+  });
+}
+
 function noteBox(value: unknown): BoundingBox | null {
   if (value === null || value === undefined) return null;
   const { x, y, width, height } = value as Record<string, unknown>;
@@ -209,6 +220,20 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     if (!isImageHash(hash)) return context.json(failure("bad-image-hash", "That isn't an image hash."), 400);
     const bytes = await (await sourceOf(context)).image(hash);
     return bytes === null ? context.json(failure("unknown-image", "This store doesn't hold that image."), 404) : imageResponse(context, bytes);
+  });
+
+  // A POST only to carry a list, and it changes nothing. A page asks for a batch's records at once.
+  api.post("/derived/read", async (context) => {
+    const { tag, pairs } = await jsonBody(context);
+    if (typeof tag !== "string" || !isDerivedTag(tag)) throw new BadRequest("tag must name a kind of derived blob, such as diff-1.");
+    const asked = derivedPairs(pairs);
+    const found = await (await sourceOf(context)).derived(tag, asked);
+    const decoder = new TextDecoder();
+    const held = asked.flatMap((pair, at) => {
+      const bytes = found[at];
+      return bytes === null || bytes === undefined ? [] : [{ ...pair, text: decoder.decode(bytes) }];
+    });
+    return context.json({ held } satisfies DerivedReadAnswer);
   });
 
   api.use("/diffs/:current/:golden/*", async (context, next) => {

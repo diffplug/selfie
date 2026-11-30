@@ -3,7 +3,7 @@
 // so they run on any platform, and are tested with a stand-in for it.
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { assertViewport, decisionsThatCount, ImageDecodeError, isGitSha, isImageHash, isBatchId, BatchError, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type StoredDiffs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
+import { assertViewport, decisionsThatCount, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type ImagePair, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type StoredDiffs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
 import { afterResponse, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { sha256OfGzipped, TooLargeError } from "./gzipped-hash.ts";
@@ -43,6 +43,9 @@ export interface SyncHost {
 }
 
 const DEFAULT_MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+
+/** What a 413 says is too large, by its code. */
+const NOUNS = { image: "images", file: "files", derived: "derived blobs" } as const;
 
 class Refusal extends Error {
   readonly code: string;
@@ -97,6 +100,11 @@ const readWhole = (value: unknown, what: string): number => {
 
 function readHash(value: unknown): string {
   if (typeof value !== "string" || !isImageHash(value)) throw badRequest("That isn't an image hash.");
+  return value;
+}
+
+function readTag(value: unknown): string {
+  if (typeof value !== "string" || !isDerivedTag(value)) throw badRequest("tag must name a kind of derived blob, such as diff-1.");
   return value;
 }
 
@@ -181,11 +189,11 @@ export function createSyncApi(host: SyncHost): Hono {
   };
 
   /** Refused before reading it where its length says so, since it can't be checked without holding it. */
-  const tooLarge = (kind: "image" | "file", as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${kind}s of at most ${maxImageBytes} bytes${as}.`);
-  const readLimited = async (context: Context, kind: "image" | "file" = "file") => {
-    if (Number(context.req.header("content-length") ?? 0) > maxImageBytes) throw tooLarge(kind);
+  const tooLarge = (kind: keyof typeof NOUNS, most: number, as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${NOUNS[kind]} of at most ${most} bytes${as}.`);
+  const readLimited = async (context: Context, kind: keyof typeof NOUNS = "file", most = maxImageBytes) => {
+    if (Number(context.req.header("content-length") ?? 0) > most) throw tooLarge(kind, most);
     const bytes = new Uint8Array(await context.req.arrayBuffer());
-    if (bytes.length > maxImageBytes) throw tooLarge(kind);
+    if (bytes.length > most) throw tooLarge(kind, most);
     return bytes;
   };
 
@@ -311,7 +319,7 @@ export function createSyncApi(host: SyncHost): Hono {
     if ((await storybooks.missingFiles([hash])).length === 0) return context.json({ hash });
     // Whatever a built Storybook is, a file's name is its bytes' hash, so one file can't stand in for another.
     const kept = await storybooks.putGzippedFile(gzipped, (sent) => sha256OfGzipped(sent, maxImageBytes)).catch((error: unknown) => {
-      throw error instanceof TooLargeError ? tooLarge("file", ", decompressed") : error;
+      throw error instanceof TooLargeError ? tooLarge("file", maxImageBytes, ", decompressed") : error;
     });
     if (kept !== hash) throw badRequest(`Those bytes hash to ${kept}, not ${hash}.`);
     return context.json({ hash });
@@ -343,7 +351,8 @@ export function createSyncApi(host: SyncHost): Hono {
     return context.json({ build });
   });
 
-  api.get("/projects/:project/batches/:id/diffs/needed", async (context) => {
+  /** The changed pairs a batch's pages show, which this server can't compare for itself, that `held` says it lacks. */
+  const neededOf = async (context: Context, held: (diffs: StoredDiffs, pairs: readonly ImagePair[]) => Promise<readonly boolean[]>) => {
     const { batches, diffs, defaultBranch } = await uploadable(context);
     const batchId = readBatchId(context.req.param("id"));
     const { base, current, renders } = await batches.approvedSinceReached(batchId, defaultBranch);
@@ -351,8 +360,24 @@ export function createSyncApi(host: SyncHost): Hono {
     const sinceBase = base === null ? [] : (await batches.compareWithBatch(batchId, base.id)).renders;
     const unique = new Map([...current.renders, ...renders, ...sinceBase].map((render) => [`${render.imageHash}/${render.goldenHash}`, render]));
     const pairs = [...unique.values()].flatMap(({ state, imageHash, goldenHash }) => (state === "changed" && imageHash !== null && goldenHash !== null ? [{ current: imageHash, golden: goldenHash }] : []));
-    const held = await Promise.all(pairs.map(({ current, golden }) => diffs.has(current, golden)));
-    return context.json({ pairs: pairs.filter((_, i) => !held[i]) });
+    const isHeld = await held(diffs, pairs);
+    return context.json({ pairs: pairs.filter((_, i) => !isHeld[i]) });
+  };
+
+  api.get("/projects/:project/batches/:id/diffs/needed", (context) => neededOf(context, (diffs, pairs) => Promise.all(pairs.map(({ current, golden }) => diffs.has(current, golden)))));
+
+  api.get("/projects/:project/batches/:id/derived/needed", (context) => {
+    const tag = readTag(context.req.query("tag"));
+    return neededOf(context, (diffs, pairs) => diffs.hasDerivedOf(pairs, tag));
+  });
+
+  // Kept as it's sent, and never read here: whoever reads it checks it, and works it out again if it can't use it.
+  api.put("/projects/:project/derived/:current/:golden/:tag", async (context) => {
+    const { diffs } = await uploadable(context);
+    const { current, golden, tag } = context.req.param();
+    const pair = { current: readHash(current), golden: readHash(golden) };
+    await diffs.putDerived(pair, readTag(tag), await readLimited(context, "derived", SYNC_LIMITS.derivedBytes));
+    return context.json({ stored: true });
   });
 
   api.put("/projects/:project/diffs/:current/:golden/image", async (context) => {

@@ -29,7 +29,7 @@ import {
   type Viewport,
 } from "selfie-store";
 import { resolveRenderSettings, resolveHunkMergeDistance, type RenderSettings } from "./config.ts";
-import { diffToPng, type PixelDiff } from "./diff.ts";
+import { diffToPng, keptRecord, type PixelDiff } from "./diff.ts";
 import { SelfieError } from "./errors.ts";
 import { ancestorsOf, currentBranch, dirtyPaths, headSha, resolveCommit } from "./git.ts";
 import { isBatchId, regularFileInside, storyDirName } from "./paths.ts";
@@ -237,10 +237,12 @@ async function exportDifference(project: Project, batchDir: string, render: Comp
   let pixelDiff: PixelDiff | null = null;
   let diff: string | null = null;
   if (render.state === "changed" && current !== null && golden !== null) {
+    // The differ runs for the diff image's mask, so a record held already saves only its keys.
     const compared = await diffToPng(current.image, golden.image);
-    pixelDiff = compared.diff;
+    const images = async () => ({ current: current.image, golden: golden.image });
     diff = path.join(directory, "diff.png");
-    await writeFile(diff, compared.png);
+    const [kept] = await Promise.all([keptRecord(project.diffs, { current: imageHash!, golden: goldenHash! }, images, compared.diff), writeFile(diff, compared.png)]);
+    pixelDiff = kept.record.diff;
   }
   return {
     story,
