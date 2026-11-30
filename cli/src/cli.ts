@@ -97,7 +97,7 @@ Local data lives under ~/.config/selfie/<git-origin-slugified>/, or $SELFIE_HOME
 ~/.config/selfie. A project configures Selfie in selfie.config.json at its Git top level, and
 nowhere else. selfie alone, render, review, flakes, ui, push, and pull need one,
 holding at least storybookDir and buildCommand, which only selfie alone and --build run, from that
-top level. It may also set environment, initScript, settleMs, storyTimeoutMs, and hunkMergeDistance. A story pattern matches IDs, where * matches any batch of characters.
+top level. It may also set environment, initScript, settleMs, storyTimeoutMs, and hunkMergeDistance. A story pattern matches IDs, where * matches any run of characters.
 `;
 
 /** What a command reaches the outside through, so tests can supply their own. */
