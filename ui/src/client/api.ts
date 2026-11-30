@@ -55,7 +55,7 @@ async function reached(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-/** An image's bytes from `imageUrl` or `diffImageUrl`, or a `RequestError` saying what the server answered. */
+/** An image's bytes from `imageUrl`, or a `RequestError` saying what the server answered. */
 export async function fetchImage(url: string): Promise<Blob> {
   const response = await reached(url);
   if (!response.ok) throw new RequestError("bad-response", `The server answered ${response.status} for ${url}.`, null, response.status);
@@ -111,4 +111,3 @@ export const postResolve = (id: number) => post<FeedbackView>(`/notes/${id}/reso
 export const deleteNote = (id: number) => request<FeedbackView>(`/notes/${id}`, { method: "DELETE", headers: WRITE_HEADERS });
 
 export const imageUrl = (hash: string) => `${BASE}/api/images/${hash}`;
-export const diffImageUrl = (current: string, golden: string) => `${BASE}/api/diffs/${current}/${golden}/image`;

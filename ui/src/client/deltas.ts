@@ -1,7 +1,7 @@
 // Finding deltas, and drawing what accepting them leaves. All of it happens here: which are accepted
 // is this browser's, for this batch, and what reaches the server is only an approval of a whole image.
 import { useEffect, useMemo, useState } from "react";
-import { imageHashOf, mapConcurrently, type RawImage } from "selfie-store";
+import { mapConcurrently, type RawImage } from "selfie-store";
 import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
 import {
   acceptedDeltas,
@@ -26,9 +26,11 @@ import {
   type Sample,
   type ScannedRow,
 } from "../shared/deltas.ts";
-import { fade } from "../shared/diff-image.ts";
-import { diffImageUrl, fetchDiff, fetchImage, imageUrl, mightPassLater } from "./api.ts";
+import { fetchDiff, fetchImage, imageUrl, mightPassLater } from "./api.ts";
+import { highlightOf } from "./differ.ts";
 import { useFetched } from "./hooks.ts";
+import { Known } from "./known.ts";
+import { decoded, pixelsOf } from "./pixels.ts";
 
 /** Enough to go quickly, and few enough to leave room for whatever else the page is asking for. */
 const AT_ONCE = 4;
@@ -70,50 +72,6 @@ export async function workThrough<Item>(
 
 const pairOf = ({ imageHash, goldenHash }: Comparable) => `${imageHash}/${goldenHash}`;
 
-/**
- * What's been worked out, by content, so it never changes. At most one of each is on its way, and
- * it's never called off, since whoever asks next wants the same answer.
- */
-class Known<Value> {
-  private readonly held = new Map<string, Value>();
-  private readonly coming = new Map<string, Promise<Value>>();
-  private readonly limit: number;
-  private readonly dropped: (value: Value) => void;
-
-  constructor(limit = Infinity, dropped: (value: Value) => void = () => undefined) {
-    this.limit = limit;
-    this.dropped = dropped;
-  }
-
-  /** Counts as using it, so what's on screen is never the oldest. */
-  peek(id: string): Value | undefined {
-    const value = this.held.get(id);
-    if (value !== undefined) {
-      this.held.delete(id);
-      this.held.set(id, value);
-    }
-    return value;
-  }
-
-  private hold(id: string, value: Value): Value {
-    this.held.set(id, value);
-    if (this.held.size > this.limit) {
-      const [oldest, old] = this.held.entries().next().value as [string, Value];
-      this.held.delete(oldest);
-      this.dropped(old);
-    }
-    return value;
-  }
-
-  of(id: string, work: () => Promise<Value>): Promise<Value> {
-    const value = this.peek(id);
-    if (value !== undefined) return Promise.resolve(value);
-    const coming = this.coming.get(id) ?? work().then((done) => this.hold(id, done)).finally(() => this.coming.delete(id));
-    this.coming.set(id, coming);
-    return coming;
-  }
-}
-
 export interface PatchedImages {
   readonly golden: string;
   readonly diff: string;
@@ -132,62 +90,19 @@ const knownPatches = new Known<PatchedGolden>(PATCHES_KEPT, ({ images }) => {
   URL.revokeObjectURL(images.diff);
 });
 
-async function decoded(url: string): Promise<ImageBitmap> {
-  return createImageBitmap(await fetchImage(url), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-}
-
-/** Rows read back from a canvas at once, so a tall image is never held twice over while it's read. Fewer cost WebKit more: at 256, a 2400×9898 image took 2.5 times as long. */
-const STRIP_ROWS = 1024;
-
-/**
- * An image's pixels as the store has them, RGB. A canvas can disagree with the store's decoder, as on a
- * WebP that holds alpha its header says it hasn't, or with noise a browser adds against fingerprinting,
- * so they're only these pixels if they hash to the image they were fetched by.
- */
-async function pixelsOf(hash: string): Promise<RawImage> {
-  const image = await decoded(imageUrl(hash));
-  const { width, height } = image;
-  const pixels = new Uint8Array(width * height * 3);
-  try {
-    const context = new OffscreenCanvas(width, Math.min(height, STRIP_ROWS)).getContext("2d", { willReadFrequently: true })!;
-    context.globalCompositeOperation = "copy";
-    for (let top = 0; top < height; top += STRIP_ROWS) {
-      const rows = Math.min(height - top, STRIP_ROWS);
-      context.drawImage(image, 0, top, width, rows, 0, 0, width, rows);
-      const { data } = context.getImageData(0, 0, width, rows);
-      for (let from = 0, to = top * width * 3; from < data.length; from += 4, to += 3) {
-        pixels[to] = data[from]!;
-        pixels[to + 1] = data[from + 1]!;
-        pixels[to + 2] = data[from + 2]!;
-      }
-    }
-  } finally {
-    image.close();
-  }
-  const decodedAs = { width, height, pixels };
-  if ((await imageHashOf(decodedAs)) !== hash) throw new Error(`This browser decodes image ${hash} as other pixels, so it can't be part of a delta.`);
-  return decodedAs;
-}
-
 const withPixels = async <T>({ imageHash, goldenHash }: Comparable, work: (current: RawImage, golden: RawImage) => T | Promise<T>): Promise<T> => {
-  const [current, golden] = await Promise.all([pixelsOf(imageHash), pixelsOf(goldenHash)]);
+  const [current, golden] = await Promise.all([pixelsOf(imageUrl(imageHash), imageHash, fetchImage), pixelsOf(imageUrl(goldenHash), goldenHash, fetchImage)]);
   return work(current, golden);
 };
 
 async function withImages<T>({ imageHash, goldenHash }: Comparable, work: (current: ImageBitmap, golden: ImageBitmap) => Promise<T>): Promise<T> {
-  const [current, golden] = await Promise.all([decoded(imageUrl(imageHash)), decoded(imageUrl(goldenHash))]);
+  const [current, golden] = await Promise.all([decoded(imageUrl(imageHash), fetchImage), decoded(imageUrl(goldenHash), fetchImage)]);
   try {
     return await work(current, golden);
   } finally {
     current.close();
     golden.close();
   }
-}
-
-function pixelsIn(image: ImageBitmap, { x, y, width, height }: BoundingBox): ImageData {
-  const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
-  context.drawImage(image, x, y, width, height, 0, 0, width, height);
-  return context.getImageData(0, 0, width, height);
 }
 
 /** Always of these two images. A review's stats are by story, and a later approval can change what it's compared with, so they could be another pair's. */
@@ -229,20 +144,8 @@ const NO_JOINS: Joins = new Map();
 /** What each of a story's hunks holds, for saying which are accepted. */
 export const deltaKeysOf = (row: RenderRow) => (isComparable(row) ? hunkKeys(row) : Promise.resolve([]));
 
-/** The diff image with what's settled drawn as what didn't change, which the server's can't know. */
-async function settledDiffImage({ imageHash, goldenHash }: Comparable, { settled }: GoldenPatch, current: ImageBitmap): Promise<Blob> {
-  const image = await decoded(diffImageUrl(imageHash, goldenHash));
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  const context = canvas.getContext("2d")!;
-  context.drawImage(image, 0, 0);
-  image.close();
-  for (const box of settled) {
-    const pixels = pixelsIn(current, box);
-    for (let at = 0; at < pixels.data.length; at += 4) fade(pixels.data, pixels.data, at);
-    context.putImageData(pixels, box.x, box.y);
-  }
-  return canvas.convertToBlob({ type: "image/png" });
-}
+/** The diff image with what's settled drawn as what didn't change, which no stored diff can know. */
+const settledDiffImage = async ({ imageHash, goldenHash }: Comparable, { settled }: GoldenPatch): Promise<Blob> => (await highlightOf(imageHash, goldenHash, settled)).highlight;
 
 const drawPatch = (row: Comparable, patch: GoldenPatch): Promise<PatchedImages> =>
   withImages(row, async (current, golden) => {
@@ -252,7 +155,7 @@ const drawPatch = (row: Comparable, patch: GoldenPatch): Promise<PatchedImages> 
     for (const { from, box, toX, toY } of patch.blits) {
       context.drawImage(from === "golden" ? golden : current, box.x, box.y, box.width, box.height, toX, toY, box.width, box.height);
     }
-    const [goldenBlob, diffBlob] = await Promise.all([canvas.convertToBlob({ type: "image/png" }), settledDiffImage(row, patch, current)]);
+    const [goldenBlob, diffBlob] = await Promise.all([canvas.convertToBlob({ type: "image/png" }), settledDiffImage(row, patch)]);
     return { golden: URL.createObjectURL(goldenBlob), diff: URL.createObjectURL(diffBlob) };
   });
 
