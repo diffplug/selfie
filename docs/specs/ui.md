@@ -13,8 +13,9 @@ Source of truth: `ui/`.
 |---|---|
 | `ui/src/shared/api.ts` | The JSON on the wire, and `ReviewSource` |
 | `ui/src/shared/hunks.ts`, exported as `selfie-ui/hunks` | Grouping a diff's hunks for showing, for the client and the CLI's document |
-| `ui/src/shared/differ/`, exported as `selfie-ui/differ` | The differ: a pair's hunks, their kinds, and its mask (`docs/specs/cli.md` → Review), for the CLI; tests in `ui/test/differ.test.ts`, and in `cli/test/hunks.test.ts`, `explain.test.ts`, and `units.test.ts` |
-| `ui/src/shared/diff-image.ts`, exported as `selfie-ui/diff-image` | How a diff image is drawn: `paintDiff` from a mask, what didn't change, and where something was taken away, for the CLI and a page redrawing one |
+| `ui/src/shared/differ/`, exported as `selfie-ui/differ` | The differ: a pair's hunks, their kinds, and its mask (`docs/specs/cli.md` → Review), for the CLI and the browser's differ; tests in `ui/test/differ.test.ts`, and in `cli/test/hunks.test.ts`, `explain.test.ts`, and `units.test.ts` |
+| `ui/src/shared/diff-image.ts`, exported as `selfie-ui/diff-image` | How a diff image is drawn: `paintDiff` from a mask, what didn't change, and where something was taken away, for the CLI and the browser's differ |
+| `ui/src/client/differ.worker.ts`, `ui/src/client/differ.ts` | The browser's differ: a Vite module worker that decodes a pair through `ui/src/client/pixels.ts`, diffs it, and paints its diff image, and how a page asks it for one ([Screens](#screens)) |
 | `ui/src/shared/deltas.ts`, exported as `selfie-ui/deltas` | What a [delta](#screens) is, each hunk's key, which to offer, and what redrawing one leaves; tests in `ui/test/deltas.test.ts`, in `cli/test/deltas.test.ts` against the real differ, and in `cli/test/hunk-keys.test.ts`, which pins a fixture's keys as `PartlyAccepted` in `ui/src/client/DetailScreen.deltas.stories.tsx` pins them from a browser |
 | `ui/src/shared/notes.ts`, exported as `selfie-ui/notes` | Shared note validation and open-note state (`docs/specs/feedback.md`) |
 | `ui/src/shared/renderProgress.ts`, exported as `selfie-ui/render-progress` | A render's estimate and how it's said, for the client and `selfie flakes`; tests in `ui/test/renderProgress.test.ts` |
@@ -28,7 +29,7 @@ Source of truth: `ui/`.
 | `ui/storybook-fixtures/` | Images generated before each build of the Storybook, at the paths the server answers. Not in Git |
 
 - **Must keep `ui/src/server/app.ts` free of anything specific to a platform**: no Node, no file, no Git. It knows Hono, `selfie-store`'s core, and `ReviewSource`. `cli/test/ui-*.test.ts` checks what it loads.
-- **Must keep `ui/src/shared/differ/` and `ui/src/shared/diff-image.ts` to Web-standard types, with no Node or DOM**, so the same differ runs in Node, a browser's Web Worker, and a Worker. `tsconfig.differ.json` checks it, as `store/tsconfig.core.json` does the store's core (rationale).
+- **Must keep `ui/src/shared/differ/` and `ui/src/shared/diff-image.ts` to Web-standard types, with no Node or DOM**, so the same differ runs in Node, a browser's Web Worker, and a Worker, **and `ui/src/client/differ.worker.ts` to what a Web Worker has**. `tsconfig.differ.json` checks both, as `store/tsconfig.core.json` does the store's core (rationale).
 - **Must have `selfie-cli` depend on `selfie-ui`, never the reverse** (rationale). `docs/specs/cli.md` → ui owns how it loads it.
 - **Must define what crosses into `selfie-cli` once, in `ui/src/shared/api.ts`.** `isDecidable` and `isImageHash` are in `selfie-store`, since the client, the routes, and the CLI all need them at runtime.
 - **Must use Primer's components and tokens**, with `ui/src/client/styles.css` for layout only, and pin Primer's versions. Exceptions are the Selfie artwork in `branding/` and the list of every story, which uses Storybook's own icons and their colors ([Screens](#screens)).
@@ -88,7 +89,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | `POST /api/notes/send` | `{ via }`, where `via` is `agent` or `copy` |
 | `GET /api/images/:hash` | The stored file, with its media type |
 | `GET /api/diffs/:current/:golden` | The `PixelDiff` |
-| `GET /api/diffs/:current/:golden/image` | The diff PNG |
+| `GET /api/diffs/:current/:golden/image` | The diff PNG, which no page asks for |
 | `POST /api/derived/read` | `{ tag, pairs }`, at most `MAX_DERIVED_PAIRS`, 200, each `{ current, golden }`, answers `{ held }`: each pair held under that tag, in the order asked, with its `text` as it was kept, for `readRecord` (`docs/specs/system.md` → A pair's record). `fetchDerived` in `ui/src/client/api.ts` sends as many as a list takes |
 
 | Status | `error.code` | When |
@@ -175,7 +176,7 @@ Source of truth: `ui/src/client/`.
 - **Must let someone go through a delta's stories before accepting it**, one delta at a time, starting with the first and moving on once it's accepted: previous and next through its stories, wrapping around, naming each with a link to it, and showing that story's crop and all of its image on each side as it is on record, with the delta outlined where that story has it (rationale).
 - **Must say what's accepted, and let each be undone**, which brings its hunks back, the ones that joined it too, and takes back no approval. Accepting holds the key of every hunk it covers, so a story's page redraws the ones that joined it too, wherever it's opened.
 - **Must approve an image once every one of its hunks is an accepted delta, and only an undecided one**, so a rejection is never overturned, and confirm that as any [bulk decision](#screens) is, with accepting nothing if it's cancelled. A delta that finishes no image needs no confirming, since it decides nothing.
-- **Must redraw only on a batch's own pages.** One render's golden and diff are drawn from a pair's images and the server's diff image, with its pixel stats, hunk list, and outlines all from the hunks left, and it says that it's redrawn, that the golden on record hasn't changed, and offers that golden instead (rationale).
+- **Must redraw only on a batch's own pages.** One render's golden and diff are drawn from a pair's images, the diff by the browser's differ with what's accepted drawn as unchanged, with its pixel stats, hunk list, and outlines all from the hunks left, and it says that it's redrawn, that the golden on record hasn't changed, and offers that golden instead (rationale).
 - **Must keep what's on the golden to a note on all of it while it's redrawn**, since a box on it is in pixels the golden on record doesn't have in that place. Its existing boxes aren't shown then.
 
 **One render** shows its state and decision, pixel stats, and images.
@@ -196,7 +197,9 @@ Source of truth: `ui/src/client/`.
 - **Must leave the browser's history alone when moving a live story along**, so Back leaves the screen as it does anywhere else (rationale).
 - **Must keep how someone is looking when moving between stories**, and must never show one story's image under another's name while it loads.
 - **Must say when every image in a batch has a decision, and send someone on to the open pull request from the batch's branch, on GitHub, where it's merged or talked about, if there is one**, from the story they decided last and from the batch's page, and with none, from a story back to the list. Only the cloud knows a pull request, by `batchContext(id)`'s `pullRequest` (`docs/specs/cloud.md` → Pages).
-- **Must compute diff images, and pixel stats a batch's `review.json` no longer holds, on demand, from the store, by hash pair**, so a pruned batch reads like any other. A list shows stats only from `review.json`, and one render uses them rather than ask (rationale).
+- **Must draw a render's diff image in the browser, from the two images it shows, and never ask a server for one:** a Web Worker fetches and decodes both, uses them only if they hash to the images they were fetched by, runs `diffImages`, and paints its mask with `paintDiff`, off the page's own thread (rationale). It's drawn once the page has the pair's `PixelDiff`, and for the next story in the list. **Must never wait on it**: until it's drawn the diff layer shows the current image with no highlight, and if it can't be drawn, the page says why.
+- **Must compute pixel stats a batch's `review.json` no longer holds on demand, from the store, by hash pair**, so a pruned batch reads like any other. A list shows stats only from `review.json`, and one render uses them rather than ask (rationale).
+- **Must mark what a page is still working out for a render, a diff being drawn or pixels being compared, `data-pending`**, so its stories can wait for it ([Stories](#stories)).
 - **Must explain each kind of render:** added has no reference, removed has no current and takes a decision on the story being gone, failed shows its message, and a changed size says so, and shows the images from their top left corners.
 - **Must say when a changed render is only moves and spacing, in the list, the pixel stats, and a banner, and that it still needs a decision**, and offer those as a filter of the list, so they can be approved together (rationale).
 - **Must say what the diff image's colors mean wherever it has more than one.**
@@ -260,7 +263,8 @@ Source of truth: `ui/src/client/*.stories.tsx`, `ui/src/client/stories/`.
 - **Must show a page in the layout the app does, with its tree and top bar**, so what's reviewed is what ships.
 - **Must show a page that's its own document, the Worker's sign-in page and each of `site/public/`'s, whole and as it's served**: in a frame the viewport's width, laid out at the viewport's height and then grown to the page's, after its load, every image, and its fonts (`ui/src/client/stories/WholePage.tsx`). `.storybook/main.ts` serves what `site/public/`'s pages load at Storybook's root, as Cloudflare does, with its `index.html` as `home.html` (rationale).
 - **Must list pages in the order someone moves through them, then the parts they're made of, then `selfie.dev`**, through `storySort` in `ui/.storybook/preview.tsx`.
-- **Must show a screen through its props and fixtures, with no server.** Images come from `ui/storybook-fixtures/`, at the paths the server answers, so a screen doesn't know the difference.
+- **Must show a screen through its props and fixtures, with no server.** Images come from `ui/storybook-fixtures/`, at the paths the server answers, so a screen doesn't know the difference, and the browser's differ draws a diff from them as it would from a server's.
+- **Must count a story as mounted only once nothing on it is `data-pending`**, through `mount` in `ui/.storybook/preview.tsx`, since Selfie's renderer can't see a Web Worker's work (rationale). A play function that moves to a render whose diff isn't drawn waits for it itself.
 - **Must make fixture images real**, with their real hashes and pixel diffs, from `cli/scripts/generate-storybook-fixtures.ts`, which uses the CLI's own diff, so `selfie-ui` still doesn't depend on `selfie-cli`.
 - **Must set on `<html>` and `<body>` what `ui/index.html` sets**, since Primer's themes read it (rationale).
 
