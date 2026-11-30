@@ -22,7 +22,7 @@ const SOLID_COLORS: (Color | undefined)[] = [];
 for (const kind of Object.keys(PAINTED) as HunkKind[]) SOLID_COLORS[PAINTED[kind]] = COLORS[kind];
 
 /** What didn't change, at any stride. */
-export function fade(from: ArrayLike<number>, out: { [index: number]: number }, at: number): void {
+function fade(from: ArrayLike<number>, out: { [index: number]: number }, at: number): void {
   const luma = (from[at]! * 77 + from[at + 1]! * 150 + from[at + 2]! * 29) >> 8;
   const faded = FADED_FLOOR + ((luma * (255 - FADED_FLOOR)) >> 8);
   out[at] = faded;

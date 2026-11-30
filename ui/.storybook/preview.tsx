@@ -1,8 +1,17 @@
 import type { Preview } from "@storybook/react-vite";
+import { expect, waitFor } from "storybook/test";
 import { Page } from "../src/client/App.tsx";
 import { Shell } from "../src/client/Shell.tsx";
 
 const preview: Preview = {
+  // A story's page draws its diff in this browser after it renders, which Selfie's renderer can't see, so a
+  // story counts as mounted only once nothing's still `data-pending`, as Storybook's own mount is otherwise.
+  mount: (context) => async (ui?: unknown) => {
+    if (ui != null) context.originalStoryFn = () => ui;
+    await context.renderToCanvas();
+    await waitFor(() => expect(context.canvasElement.querySelector("[data-pending]")).toBeNull(), { timeout: 15_000 });
+    return context.canvas;
+  },
   parameters: {
     layout: "fullscreen",
     // In the order someone moves through the app.

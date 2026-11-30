@@ -6,8 +6,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { findRenames } from "../shared/renames.ts";
 import { isDecidable } from "selfie-store";
 import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
-import { diffImageUrl, fetchDiff, imageUrl } from "./api.ts";
+import { fetchDiff, imageUrl } from "./api.ts";
 import { prepareNext, usePatchedGolden, type PatchedGolden } from "./deltas.ts";
+import { prepareHighlight } from "./differ.ts";
 import { canDecide, signInHref } from "./base.ts";
 import { decisionRowOf, parseFilter, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
 import { useFetched, useHotkeys, useHunkSelection, useTitle, type FeedbackState, type BatchState } from "./hooks.ts";
@@ -231,19 +232,16 @@ export function DetailScreen({
   const groups = useMemo(() => (diff === null ? [] : groupHunks(diff.hunks, mergeDistance)), [diff, mergeDistance]);
   const selection = useHunkSelection(story);
 
-  // The next story's images are likely wanted within seconds, so have them ready. Across many batches,
-  // what comes next may not be in this one, and then it just loads when it's asked for.
+  // The next story's images and highlight are likely wanted within seconds, so have them ready. Across many
+  // batches, what comes next may not be in this one, and then it just loads when it's asked for.
   const preloading = useMemo(() => view.rows.find((candidate) => candidate.story === nextStory) ?? null, [view.rows, nextStory]);
   useEffect(() => {
     if (preloading === null) return;
-    const urls = [
-      preloading.imageHash === null ? null : imageUrl(preloading.imageHash),
-      preloading.goldenHash === null ? null : imageUrl(preloading.goldenHash),
-      preloading.state === "changed" && preloading.imageHash !== null && preloading.goldenHash !== null ? diffImageUrl(preloading.imageHash, preloading.goldenHash) : null,
-    ];
-    for (const url of urls) {
-      if (url !== null) new Image().src = url;
+    const { imageHash, goldenHash } = preloading;
+    for (const hash of [imageHash, goldenHash]) {
+      if (hash !== null) new Image().src = imageUrl(hash);
     }
+    if (preloading.state === "changed" && imageHash !== null && goldenHash !== null) prepareHighlight(imageHash, goldenHash);
     prepareNext(preloading, accepted);
   }, [preloading, accepted]);
 
@@ -329,7 +327,11 @@ export function DetailScreen({
         {decisionRow?.state === "added" && !comparedWithNote && renamedFrom === undefined && <Text className="selfie-muted">Nothing has been approved for this story yet. Approving makes this image what later batches compare with.</Text>}
         {decisionRow?.state === "removed" && <Text className="selfie-muted">This story was approved, and this batch doesn't have it. Approving says it's meant to be gone, so later batches stop asking.</Text>}
         {diff !== null && <PixelStats stats={diff} />}
-        {changedPair && diff === null && diffError === null && <Text className="selfie-muted">Comparing pixels…</Text>}
+        {changedPair && diff === null && diffError === null && (
+          <Text className="selfie-muted" data-pending>
+            Comparing pixels…
+          </Text>
+        )}
         {diffError !== null && <Text className="selfie-muted">The pixels couldn't be compared: <ErrorText error={diffError} /></Text>}
       </Stack>
 
