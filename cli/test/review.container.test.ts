@@ -77,10 +77,13 @@ describe.runIf(process.env.SELFIE_CLI_CONTAINER === "1")("in the pinned containe
     expect(changed.status).toBe(1);
     expect(changed.json.counts.changed).toBe(2);
     expect(changed.json.dirtyPaths).toContain("selfie.config.json");
-    for (const { current, golden, diff, pixelDiff } of changed.json.differences) {
+    for (const { story, current, golden, pixelDiff } of changed.json.differences) {
       expect(pixelDiff.changedPixels).toBeGreaterThan(0);
       expect(pixelDiff.maxChannelDelta).toBeGreaterThan(0);
-      const images = await Promise.all([current, golden, diff].map(async (file) => decodeImage(await readFile(file))));
+      const painted = await selfie("diff", changed.json.batchId, story);
+      expect(painted.status).toBe(0);
+      expect(painted.json.pixelDiff).toEqual(pixelDiff);
+      const images = await Promise.all([current, golden, painted.json.diff].map(async (file) => decodeImage(await readFile(file))));
       for (const image of images) expect(image).toMatchObject({ width: 1200, height: 900 });
     }
   }, 120_000);

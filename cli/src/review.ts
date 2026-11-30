@@ -19,6 +19,7 @@ import {
   ImageDecodeError,
   mapConcurrently,
   type ComparedRender,
+  type CompareOptions,
   type Comparison,
   type Decision,
   type RecordedRender,
@@ -73,16 +74,18 @@ export type ReviewOptions = ({ readonly batch: string } | (RenderBatchOptions & 
 /** What `--baseline` resolved to. */
 export type GivenBaseline = { readonly sha: string; readonly batch?: undefined } | { readonly batch: string; readonly sha?: undefined };
 
+/** The batch ID or commit SHA a given baseline names. */
+export const baselineName = (given: GivenBaseline): string => (given.batch !== undefined ? given.batch : given.sha);
+
 export interface Difference {
   readonly story: string;
   readonly state: "changed" | "added" | "removed";
   readonly decision: Decision | null;
   readonly imageHash: string | null;
   readonly goldenHash: string | null;
-  /** Absolute paths. `current` is null if removed, `golden` if added, `diff` unless pixels could be compared. */
+  /** Absolute paths. `current` is null if removed, `golden` if added. `diffStory` paints a changed one's highlight. */
   readonly current: string | null;
   readonly golden: string | null;
-  readonly diff: string | null;
   /** Null unless `changed`. */
   readonly pixelDiff: PixelDiff | null;
 }
@@ -207,6 +210,12 @@ async function storeRender(project: Project, renderDir: string, manifest: Manife
   return records;
 }
 
+async function pixelsOf(project: Project, hash: string): Promise<RawImage> {
+  const image = await project.store.getPixels(hash);
+  if (image === null) throw new SelfieError("missing-image", `Image ${hash} is missing from the local store.`);
+  return image;
+}
+
 /** Writes a stored image as a PNG an agent can open, whatever it's stored as, and returns its pixels with the path. */
 async function exportImage(
   project: Project,
@@ -214,8 +223,7 @@ async function exportImage(
   name: string,
   hash: string,
 ): Promise<{ file: string; image: RawImage }> {
-  const image = await project.store.getPixels(hash);
-  if (image === null) throw new SelfieError("missing-image", `Image ${hash} is missing from the local store.`);
+  const image = await pixelsOf(project, hash);
   const file = path.join(directory, name);
   await writeFile(file, await encodePng(image));
   return { file, image };
@@ -227,7 +235,10 @@ async function storyDirectory(batchDir: string, story: string): Promise<string> 
   return directory;
 }
 
-/** Writes one difference's files, and computes a pixel diff if it is `changed`. */
+/**
+ * Writes one difference's images, and gives its pixel diff if it is `changed`: from the record this
+ * store keeps, or else the differ's, which it then keeps. Nothing here needs the mask.
+ */
 async function exportDifference(project: Project, batchDir: string, render: ComparedRender): Promise<Difference> {
   const { story, imageHash, goldenHash, decision } = render;
   const directory = await storyDirectory(batchDir, story);
@@ -235,14 +246,9 @@ async function exportDifference(project: Project, batchDir: string, render: Comp
   const golden = goldenHash === null ? null : await exportImage(project, directory, "golden.png", goldenHash);
 
   let pixelDiff: PixelDiff | null = null;
-  let diff: string | null = null;
   if (render.state === "changed" && current !== null && golden !== null) {
-    // The differ runs for the diff image's mask, so a record held already saves only its keys.
-    const compared = await diffToPng(current.image, golden.image);
     const images = async () => ({ current: current.image, golden: golden.image });
-    diff = path.join(directory, "diff.png");
-    const [kept] = await Promise.all([keptRecord(project.diffs, { current: imageHash!, golden: goldenHash! }, images, compared.diff), writeFile(diff, compared.png)]);
-    pixelDiff = kept.record.diff;
+    pixelDiff = (await keptRecord(project.diffs, { current: imageHash!, golden: goldenHash! }, images)).record.diff;
   }
   return {
     story,
@@ -252,7 +258,6 @@ async function exportDifference(project: Project, batchDir: string, render: Comp
     goldenHash,
     current: current?.file ?? null,
     golden: golden?.file ?? null,
-    diff,
     pixelDiff,
   };
 }
@@ -556,6 +561,58 @@ async function resolveGiven(project: Project, given: string): Promise<GivenBasel
   return { sha };
 }
 
+/** A batch compared with what history has approved, or else with what `--baseline` resolved to. */
+async function compareWith(project: Project, batch: RenderBatch, given: GivenBaseline | null, options?: CompareOptions): Promise<Comparison> {
+  if (given === null) return compareAsReviewed(project, batch.id, options);
+  if (given.batch !== undefined) return project.batches.compareWithBatch(batch.id, given.batch, options);
+  return project.batches.compareFromHistory(batch.id, await project.batches.decisionsAt(batch.environment, await ancestorsOf(project.repo, given.sha)), options);
+}
+
+/**
+ * Where a review exports a batch's images. A given baseline answers one question and changes nothing
+ * about the batch, so it has a directory of its own, and no `review.json`.
+ */
+function exportDirectory(project: Project, batchId: string, given: GivenBaseline | null): string {
+  const batchDir = batchDirectory(project, batchId);
+  return given === null ? batchDir : path.join(batchDir, "against", baselineName(given));
+}
+
+/** One story's highlight, which `selfie review` leaves to be asked for. */
+export interface StoryDiff {
+  readonly batchId: string;
+  readonly story: string;
+  readonly given: GivenBaseline | null;
+  readonly imageHash: string;
+  readonly goldenHash: string;
+  /** An absolute path: a PNG of the current image, faded, with what differs painted by kind. */
+  readonly diff: string;
+  readonly pixelDiff: PixelDiff;
+}
+
+/**
+ * Paints what a story a batch changed differs by, compared as `review` compares it, to a PNG beside the
+ * images `review` exports for it. Its pixel diff is the record this store keeps, if it can read one, as
+ * `review` reports, and otherwise the differ's, which it then keeps.
+ */
+export async function diffStory(project: Project, options: { readonly batch: string; readonly story: string; readonly baseline?: string | undefined }): Promise<StoryDiff> {
+  const { story } = options;
+  const batch = await requireBatch(project, options.batch);
+  const given = options.baseline === undefined ? null : await resolveGiven(project, options.baseline);
+  const { renders } = await compareWith(project, batch, given, { includeUnchanged: true });
+  const render = renders.find((candidate) => candidate.story === story);
+  if (render?.state !== "changed") {
+    const what = render === undefined ? "isn't a story" : `is ${render.state}`;
+    throw new SelfieError("not-changed", `${story} ${what} in batch ${batch.id}, so there are no two images to diff.`);
+  }
+  const pair = { current: render.imageHash!, golden: render.goldenHash! };
+  const [current, golden] = await Promise.all([pixelsOf(project, pair.current), pixelsOf(project, pair.golden)]);
+  const painted = await diffToPng(current, golden);
+  const diff = path.join(await storyDirectory(exportDirectory(project, batch.id, given), story), "diff.png");
+  const [kept] = await Promise.all([keptRecord(project.diffs, pair, async () => ({ current, golden }), painted.diff), writeFile(diff, painted.png)]);
+  await pruneOutput(project, batch.id);
+  return { batchId: batch.id, story, given, imageHash: pair.current, goldenHash: pair.golden, diff, pixelDiff: kept.record.diff };
+}
+
 /**
  * Exports what differs from what's been approved in a batch: one it's told to look at, or else the one
  * for this built Storybook, recording it only if there's none. A story's failure is a fact in the result.
@@ -570,24 +627,17 @@ export async function review(project: Project, options: ReviewOptions): Promise<
 
   // 6. Compare.
   const comparing = Date.now();
-  const comparison =
-    given === null
-      ? await compareAsReviewed(project, batch.id)
-      : given.batch !== undefined
-        ? await project.batches.compareWithBatch(batch.id, given.batch)
-        : await project.batches.compareFromHistory(batch.id, await project.batches.decisionsAt(batch.environment, await ancestorsOf(project.repo, given.sha)));
+  const comparison = await compareWith(project, batch, given);
   const compared = Date.now();
 
-  // 7. Export, keep a cache of what was exported, and prune older batches. A given baseline answers
-  // one question and changes nothing about the batch, so it has its own directory and no cache.
-  const batchDir = batchDirectory(project, batch.id);
-  const exportDir = given === null ? batchDir : path.join(batchDir, "against", (given.batch ?? given.sha)!);
+  // 7. Export, keep a cache of what was exported, and prune older batches.
+  const exportDir = exportDirectory(project, batch.id, given);
   await mkdir(exportDir, { recursive: true });
   const { differences, failures } = await exportImages(project, exportDir, comparison);
   const diffed = Date.now();
   if (given === null) {
     await writeReviewCache(project, batch.id, {
-      differences: differences.map(({ story, current, golden, diff, pixelDiff }) => ({ story, current, golden, diff, pixelDiff })),
+      differences: differences.map(({ story, current, golden, pixelDiff }) => ({ story, current, golden, pixelDiff })),
       failures: failures.map(({ story, current }) => ({ story, current })),
     });
   }

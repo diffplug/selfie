@@ -164,7 +164,6 @@ export interface ReviewCache {
     readonly story: string;
     readonly current: string | null;
     readonly golden: string | null;
-    readonly diff: string | null;
     readonly pixelDiff: PixelDiff | null;
   }[];
   readonly failures: readonly { readonly story: string; readonly current: string | null }[];

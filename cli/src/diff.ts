@@ -7,7 +7,7 @@ import { encodePng } from "./png.ts";
 
 export type { BoundingBox, PixelDiff } from "selfie-ui/app";
 
-/** Two stored images compared: what `selfie review` exports, and what the review UI serves. */
+/** Two stored images compared, with the diff image painted: what `selfie diff` writes, `selfie push` sends, and the review UI's server serves. */
 export async function diffToPng(current: RawImage, golden: RawImage): Promise<{ readonly diff: PixelDiff; readonly png: Uint8Array }> {
   const { diff, mask } = diffImages(current, golden);
   return { diff, png: await encodePng(paintDiff(current, mask)) };

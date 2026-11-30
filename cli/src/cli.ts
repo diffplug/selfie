@@ -3,12 +3,12 @@ import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { render } from "selfie-render";
 import { resolveRenderSettings } from "./config.ts";
 import { decide } from "./decisions.ts";
-import { buildRenderDocument, buildReviewDocument } from "./document.ts";
+import { buildDiffDocument, buildRenderDocument, buildReviewDocument } from "./document.ts";
 import { SelfieError } from "./errors.ts";
 import { gitUserEmail, resolveCommit } from "./git.ts";
 import { selfieHome } from "./paths.ts";
 import { compareAsReviewed, openProject, type Project } from "./project.ts";
-import { renderBatch, review, replyToNote, runBuild } from "./review.ts";
+import { diffStory, renderBatch, review, replyToNote, runBuild } from "./review.ts";
 import { StoreSchemaError, summarizeBatch } from "selfie-store";
 import { pull, push, requireRemote, type Fetch } from "./sync.ts";
 import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "selfie-ui/notes";
@@ -39,6 +39,12 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       this review alone, and is how to look for flakiness: render twice, then review the second
       --baseline the first. Exits 0 if nothing blocks it, 1 if something does or
       anything differs from a --baseline, 2 if the review couldn't run.
+
+  diff <batch> <story> [--baseline <commit-or-batch>]
+      Paints what a story the batch changed differs by, compared as review compares it: its current
+      image faded, with changed pixels red, what moved blue, and spacing yellow. Writes it as a PNG
+      beside the images review exports, and prints its path and pixel diff. Exits 0 once it's
+      written, or 2 if it couldn't be, as for a story that isn't changed.
 
   flakes [--times <n>] [--concurrency <n>] [--build] [--story <pattern>]... [--native]
       Renders a built Storybook --times times, 3 by default, and prints what wasn't the same each
@@ -322,6 +328,15 @@ async function dispatch(command: string | undefined, args: string[], context: Co
         printJson(context, document);
         const differs = result.given !== null && document.differences.length > 0;
         return document.blockers.length > 0 || differs ? EXIT_NEEDS_ATTENTION : EXIT_OK;
+      });
+    }
+    case "diff": {
+      const { values, positionals } = parse(args, { baseline: { type: "string" } });
+      const [batch, story, ...extra] = positionals;
+      if (batch === undefined || story === undefined || extra.length > 0) throw new SelfieError("usage", "Expected a batch ID and one story ID.");
+      return withProject(context, async (project) => {
+        printJson(context, buildDiffDocument(await diffStory(project, { batch, story, baseline: values.baseline })));
+        return EXIT_OK;
       });
     }
     case "approve":

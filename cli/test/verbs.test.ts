@@ -72,7 +72,7 @@ describe("selfie review <batch>", () => {
     expect(reviewed.code).toBe(1);
     expect(reviewed.json).toMatchObject({ batchId: head.json.batchId, comparedWith: { source: "approvals", sha: null, batch: null } });
     expect(reviewed.json.differences.map(({ story }: any) => story)).toEqual(["a--one"]);
-    await readFile(reviewed.json.differences[0].diff);
+    await readFile(reviewed.json.differences[0].current);
   });
 
   test("reports a dirty batch as dirty, without knowing its paths", async () => {
@@ -179,7 +179,6 @@ describe("hunkMergeDistance", () => {
     await config({ hunkMergeDistance: 100 });
     const wide = await review();
     expect(wide.pixelDiff).toEqual(standard.pixelDiff);
-    expect(wide.diff.endsWith("diff.png")).toBe(true);
   });
 
   test.each([-1, "12"])("refuses %s", async (hunkMergeDistance) => {
