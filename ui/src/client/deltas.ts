@@ -3,7 +3,27 @@
 import { useEffect, useMemo, useState } from "react";
 import { mapConcurrently, sha256, toHex } from "selfie-store";
 import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "../shared/api.ts";
-import { acceptedDeltas, canApply, finishedBy, hunksAccepted, isComparable, offeredDeltas, patchGolden, repeatedSizes, sizeKey, type Comparable, type Delta, type GoldenPatch, type ScannedRow } from "../shared/deltas.ts";
+import {
+  acceptedDeltas,
+  canApply,
+  coveredBy,
+  finishedBy,
+  fitsWithin,
+  hunksAccepted,
+  isComparable,
+  joinsOf,
+  offeredDeltas,
+  patchGolden,
+  repeatedSizes,
+  sizeKey,
+  stragglersOf,
+  type Comparable,
+  type Delta,
+  type GoldenPatch,
+  type Sample,
+  type ScannedRow,
+  type Straggler,
+} from "../shared/deltas.ts";
 import { fade } from "../shared/diff-image.ts";
 import { isEmptyBox } from "../shared/hunks.ts";
 import { diffImageUrl, fetchDiff, imageUrl } from "./api.ts";
@@ -13,6 +33,8 @@ import { useFetched } from "./hooks.ts";
 const AT_ONCE = 4;
 /** Each holds two images, and this is plenty for what's on screen, what's next, and going back a little. */
 const PATCHES_KEPT = 16;
+/** A delta's own pixels, to fit stragglers to. Each is at most a few megabytes (`MAX_FIT_AREA`), and a batch has few deltas. */
+const SAMPLES_KEPT = 64;
 
 const pairOf = ({ imageHash, goldenHash }: Comparable) => `${imageHash}/${goldenHash}`;
 
@@ -116,6 +138,39 @@ const hunkKeys = (row: Comparable) =>
     return withImages(row, (current, golden) => Promise.all(diff.hunks.map((hunk) => (canApply(hunk, diff) ? keyOf(hunk, current, golden) : null))));
   });
 
+interface Crops {
+  readonly golden: Uint8ClampedArray;
+  readonly current: Uint8ClampedArray;
+}
+
+const cropOf = (image: ImageBitmap, box: BoundingBox) => (isEmptyBox(box) ? new Uint8ClampedArray() : pixelsIn(image, box).data);
+
+async function cropsOf({ row, index }: Sample): Promise<Crops> {
+  const hunk = (await diffOf(row)).hunks[index]!;
+  return withImages(row, async (current, golden) => ({ golden: cropOf(golden, hunk.golden), current: cropOf(current, hunk.current) }));
+}
+
+const knownSamples = new Known<Crops>(SAMPLES_KEPT);
+/** Whether a straggler's pixels fit a delta's, by both their keys, so it never changes. */
+const knownFits = new Map<string, boolean>();
+const fitId = (straggler: string, delta: string) => `${straggler}>${delta}`;
+
+/** Tries a straggler against each delta of its size in turn, stopping at the first it fits, which is the one it joins. */
+async function fitStraggler(straggler: Straggler): Promise<void> {
+  let own: Crops | undefined;
+  for (const delta of straggler.deltas) {
+    const id = fitId(straggler.key, delta.key);
+    let fit = knownFits.get(id);
+    if (fit === undefined) {
+      own ??= await cropsOf(straggler);
+      const sample = await knownSamples.of(delta.key, () => cropsOf(delta));
+      fit = fitsWithin(sample.golden, own.golden) && fitsWithin(sample.current, own.current);
+      knownFits.set(id, fit);
+    }
+    if (fit) return;
+  }
+}
+
 /** What each of a story's hunks holds, for saying which are accepted. */
 export const deltaKeysOf = (row: RenderRow) => (isComparable(row) ? hunkKeys(row) : Promise.resolve([]));
 
@@ -180,6 +235,7 @@ export function prepareNext(row: RenderRow, accepted: ReadonlySet<string>): void
 export interface DeltaState {
   /** How far through looking for them, in percent, or null once that's done. */
   readonly progress: number | null;
+  /** Every hunk key what's accepted covers, including what's joined a delta, for `hunksAccepted`. */
   readonly accepted: ReadonlySet<string>;
   readonly offers: readonly Delta[];
   /** What's been accepted, whichever stories still have it to show. */
@@ -222,8 +278,15 @@ function useAcceptedKeys(batchId: string) {
  * Every changed story's hunks and what's in them. `looking` is whether to go on finding that, since
  * only the batch's own screen shows what it finds, and a story's images come first. What's found stays.
  */
+const scansOf = (pairs: readonly Comparable[]) =>
+  pairs.flatMap((row): ScannedRow[] => {
+    const diff = knownDiffs.peek(pairOf(row));
+    const keys = knownKeys.peek(pairOf(row));
+    return diff === undefined || keys === undefined ? [] : [{ row, diff, keys }];
+  });
+
 export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean): DeltaState {
-  const [accepted, setAccepted] = useAcceptedKeys(batchId);
+  const [held, setHeld] = useAcceptedKeys(batchId);
   // How many times it's finished looking, since what it found is in what's known.
   const [looked, setLooked] = useState(0);
   const [progress, setProgress] = useState<number | null>(null);
@@ -236,21 +299,23 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
       return;
     }
     let stopped = false;
-    /** One half of the way there. A whole percent, so the page only draws again when that changes. One that can't be compared just can't be part of a delta. */
-    const halfway = async (items: readonly Comparable[], work: (row: Comparable) => Promise<unknown>, from: number) => {
+    /** One part of the way there, from one percent to another. A whole percent, so the page only draws again when that changes. One that can't be compared or fitted just can't be part of a delta. */
+    const part = async <Item,>(items: readonly Item[], work: (item: Item) => Promise<unknown>, from: number, to: number) => {
       let done = 0;
-      await mapConcurrently(items, AT_ONCE, async (row) => {
+      await mapConcurrently(items, AT_ONCE, async (item) => {
         if (stopped) return;
-        await work(row).catch(() => undefined);
-        if (!stopped) setProgress(from + Math.round((++done / items.length) * 50));
+        await work(item).catch(() => undefined);
+        if (!stopped) setProgress(from + Math.round((++done / items.length) * (to - from)));
       });
     };
     void (async () => {
       setProgress(0);
-      await halfway(pairs, diffOf, 0);
+      await part(pairs, diffOf, 0, 50);
       const diffOfRow = (row: Comparable) => knownDiffs.peek(pairOf(row));
       const sizes = repeatedSizes(pairs.flatMap((row) => diffOfRow(row) ?? []));
-      await halfway(pairs.filter((row) => diffOfRow(row)?.hunks.some((hunk) => sizes.has(sizeKey(hunk)))), hunkKeys, 50);
+      await part(pairs.filter((row) => diffOfRow(row)?.hunks.some((hunk) => sizes.has(sizeKey(hunk)))), hunkKeys, 50, 90);
+      if (stopped) return;
+      await part(stragglersOf(scansOf(pairs)), fitStraggler, 90, 100);
       if (stopped) return;
       setLooked((times) => times + 1);
       setProgress(null);
@@ -260,24 +325,18 @@ export function useDeltas(batchId: string, rows: readonly RenderRow[] | undefine
     };
   }, [looking, pairsId]);
 
-  const scans = useMemo(
-    () =>
-      pairs.flatMap((row): ScannedRow[] => {
-        const diff = knownDiffs.peek(pairOf(row));
-        const keys = knownKeys.peek(pairOf(row));
-        return diff === undefined || keys === undefined ? [] : [{ row, diff, keys }];
-      }),
-    [pairs, looked],
-  );
-  const offers = useMemo(() => offeredDeltas(scans, accepted), [scans, accepted]);
-  const taken = useMemo(() => acceptedDeltas(scans, accepted), [scans, accepted]);
+  const scans = useMemo(() => scansOf(pairs), [pairs, looked]);
+  const joins = useMemo(() => joinsOf(stragglersOf(scans), (straggler, delta) => knownFits.get(fitId(straggler, delta))), [scans]);
+  const accepted = useMemo(() => coveredBy(held, joins), [held, joins]);
+  const offers = useMemo(() => offeredDeltas(scans, held, joins), [scans, held, joins]);
+  const taken = useMemo(() => acceptedDeltas(scans, held, joins), [scans, held, joins]);
   return {
     progress,
     accepted,
     offers,
     taken,
-    finishes: ({ key }) => finishedBy(scans, new Set([...accepted, key])),
-    accept: ({ key }) => setAccepted(new Set([...accepted, key])),
-    undo: ({ key }) => setAccepted(new Set([...accepted].filter((held) => held !== key))),
+    finishes: ({ key }) => finishedBy(scans, new Set([...held, key]), joins),
+    accept: ({ key }) => setHeld(new Set([...held, key])),
+    undo: ({ key }) => setHeld(new Set([...held].filter((other) => other !== key))),
   };
 }

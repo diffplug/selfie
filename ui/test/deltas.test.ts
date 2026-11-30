@@ -1,6 +1,23 @@
 import { describe, expect, test } from "vitest";
 import type { ChangedHunk, PixelDiff, RenderRow } from "../src/shared/api.ts";
-import { type Comparable, type Delta, acceptedDeltas, canApply, finishedBy, hunksAccepted, MIN_AFFECTED, offeredDeltas, patchGolden, repeatedSizes, type ScannedRow } from "../src/shared/deltas.ts";
+import {
+  type Comparable,
+  type Delta,
+  acceptedDeltas,
+  canApply,
+  coveredBy,
+  finishedBy,
+  fitsWithin,
+  hunksAccepted,
+  joinsOf,
+  MAX_FIT_AREA,
+  MIN_AFFECTED,
+  offeredDeltas,
+  patchGolden,
+  repeatedSizes,
+  type ScannedRow,
+  stragglersOf,
+} from "../src/shared/deltas.ts";
 
 const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -113,6 +130,81 @@ describe("finishedBy", () => {
 
 test("hunksAccepted says which of a story's hunks", () => {
   expect(hunksAccepted(["x", null, "y", "x"], new Set(["x"]))).toEqual([0, 3]);
+});
+
+describe("growing a delta", () => {
+  /** One hunk of this size in each story. */
+  const sized = (story: string, key: string, width = 4, height = 4, decision: RenderRow["decision"] = null): ScannedRow => ({
+    ...scan(story, [key], decision),
+    diff: diffOf([hunk(box(0, 0, width, height), box(0, 0, width, height))]),
+  });
+  const keysOf = (stragglers: ReturnType<typeof stragglersOf>) => stragglers.map(({ key, deltas }) => [key, deltas.map(({ key }) => key)]);
+
+  test("a straggler is a key too few stories have, with each delta of its size, most stories first", () => {
+    const scans = [
+      ...["a", "b", "c", "d"].map((story) => sized(story, "x")),
+      ...["e", "f", "g"].map((story) => sized(story, "y")),
+      sized("h", "x2"),
+      sized("i", "x2"),
+      sized("j", "wide", 9, 4),
+      ...["k", "l", "m"].map((story) => sized(story, "other", 9, 9)),
+    ];
+    expect(keysOf(stragglersOf(scans))).toEqual([["x2", ["x", "y"]]]);
+  });
+
+  test("counts a decided story toward a delta, so what's joined doesn't change once it's approved", () => {
+    const scans = [sized("a", "x", 4, 4, approved), sized("b", "x"), sized("c", "x", 4, 4, rejected), sized("d", "x2")];
+    expect(keysOf(stragglersOf(scans))).toEqual([["x2", ["x"]]]);
+  });
+
+  test("never fits a hunk too large to hold its pixels", () => {
+    const side = Math.ceil(Math.sqrt(MAX_FIT_AREA / 2)) + 1;
+    const scans = [...["a", "b", "c"].map((story) => sized(story, "x", side, side)), sized("d", "x2", side, side)];
+    expect(stragglersOf(scans)).toEqual([]);
+  });
+
+  test("a straggler joins the first delta it fits, and none while that isn't known", () => {
+    const [straggler] = stragglersOf([...["a", "b", "c", "d"].map((story) => sized(story, "x")), ...["e", "f", "g"].map((story) => sized(story, "y")), sized("h", "x2")]);
+    expect(joinsOf([straggler!], (_, delta) => delta === "y")).toEqual(new Map([["x2", "y"]]));
+    expect(joinsOf([straggler!], () => true)).toEqual(new Map([["x2", "x"]]));
+    expect(joinsOf([straggler!], () => undefined)).toEqual(new Map());
+  });
+
+  test("fits within a level in every channel, and no further", () => {
+    expect(fitsWithin([10, 200, 0], [11, 199, 1])).toBe(true);
+    expect(fitsWithin([10, 200, 0], [12, 200, 0])).toBe(false);
+    expect(fitsWithin([10, 200], [10, 200, 0])).toBe(false);
+    expect(fitsWithin([], [])).toBe(true);
+  });
+
+  test("a delta takes in what's joined it, which counts toward offering it, and says it only fits", () => {
+    const scans = [sized("a", "x"), sized("b", "x2"), sized("c", "x"), sized("d", "x3")];
+    const joins = new Map([
+      ["x2", "x"],
+      ["x3", "x"],
+    ]);
+    expect(offeredDeltas(scans, new Set())).toEqual([]);
+    const [delta, ...rest] = offeredDeltas(scans, new Set(), joins);
+    expect(rest).toEqual([]);
+    expect(delta?.key).toBe("x");
+    expect(delta?.examples.map(({ story, near }) => [story, near])).toEqual([
+      ["a", false],
+      ["c", false],
+      ["b", true],
+      ["d", true],
+    ]);
+    expect(offeredDeltas(scans, new Set(["x"]), joins)).toEqual([]);
+    expect(acceptedDeltas(scans, new Set(["x"]), joins).map(({ examples }) => storiesOf(examples))).toEqual([["a", "c", "b", "d"]]);
+  });
+
+  test("accepting a delta covers and finishes what's joined it", () => {
+    const scans = [sized("a", "x"), sized("b", "x2"), scan("c", ["x2", "y"])];
+    const joins = new Map([["x2", "x"]]);
+    expect(coveredBy(new Set(["x"]), joins)).toEqual(new Set(["x", "x2"]));
+    expect(coveredBy(new Set(["y"]), joins)).toEqual(new Set(["y"]));
+    expect(finishedBy(scans, new Set(["x"]), joins).map(({ story }) => story)).toEqual(["a", "b"]);
+    expect(hunksAccepted(["x2", "y"], coveredBy(new Set(["x"]), joins))).toEqual([0]);
+  });
 });
 
 describe("patchGolden", () => {

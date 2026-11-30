@@ -186,8 +186,8 @@ export function stateOf(view: BatchView, overrides: Partial<BatchState> = {}): B
   };
 }
 
-/** A delta from the first hunk of a generated diff, in these stories. */
-export function deltaFrom(pair: keyof typeof PIXEL_DIFFS, stories: readonly string[]): Delta {
+/** A delta from the first hunk of a generated diff, in these stories, of which `near` only fit it. */
+export function deltaFrom(pair: keyof typeof PIXEL_DIFFS, stories: readonly string[], near: readonly string[] = []): Delta {
   const [current, golden] = pair.split("-") as [keyof typeof HASHES, keyof typeof HASHES];
   const diff = PIXEL_DIFFS[pair];
   const { kind, golden: goldenBox, current: currentBox } = diff.hunks[0]!;
@@ -195,6 +195,7 @@ export function deltaFrom(pair: keyof typeof PIXEL_DIFFS, stories: readonly stri
     story,
     golden: { hash: HASHES[golden], boxes: [goldenBox], image: diff.golden },
     current: { hash: HASHES[current], boxes: [currentBox], image: diff.current },
+    near: near.includes(story),
   }));
   return { key: pair, kind, examples };
 }
