@@ -54,9 +54,8 @@ export interface PixelDiff {
 
 export type { Attention, BlockerReason } from "selfie-store";
 
-/** A compared render, with the pixel stats its review exported, if they're still on disk. */
+/** A compared render, as a screen shows it. Its pixels' diff is in its pair's record, which a page reads for itself. */
 export interface RenderRow extends ComparedRender {
-  readonly pixelDiff: PixelDiff | null;
   /** The kept built Storybook of the batch whose image this is compared with, or null if there's none. */
   readonly goldenStorybookUrl: string | null;
   /** The size of its own that story declared in that batch, or null if it declared none. */
@@ -313,6 +312,8 @@ export interface ReviewSource {
   image(hash: string): Promise<Uint8Array | null>;
   /** What's kept under this tag of each pair, as it was sent, in order, or null for one not held. It never works one out. */
   derived(tag: string, pairs: readonly ImagePair[]): Promise<readonly (Uint8Array | null)[]>;
+  /** Keeps what a page worked out of a pair under this tag, as it's sent, on someone's own machine. The cloud refuses with `read-only`. */
+  keepDerived(pair: ImagePair, tag: string, bytes: Uint8Array): Promise<void>;
   /** Null if the store doesn't hold both. */
   diffStats(current: string, golden: string): Promise<PixelDiff | null>;
   diffImage(current: string, golden: string): Promise<Uint8Array | null>;

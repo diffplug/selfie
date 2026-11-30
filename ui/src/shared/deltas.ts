@@ -86,16 +86,6 @@ const digestOf = async (image: RawImage, box: BoundingBox) => (isEmptyBox(box) ?
 export const hunkKeysOf = (diff: PixelDiff, current: RawImage, golden: RawImage): Promise<readonly (string | null)[]> =>
   Promise.all(diff.hunks.map(async (hunk) => (canApply(hunk, diff) ? `${sizeKey(hunk)}:${await digestOf(golden, hunk.golden)}:${await digestOf(current, hunk.current)}` : null)));
 
-/** Only sizes enough stories share are worth decoding any images for. */
-export function repeatedSizes(diffs: readonly PixelDiff[]): ReadonlySet<string> {
-  const counts = new Map<string, number>();
-  for (const diff of diffs) {
-    const sizes = new Set(diff.hunks.filter((hunk) => canApply(hunk, diff)).map(sizeKey));
-    for (const size of sizes) counts.set(size, (counts.get(size) ?? 0) + 1);
-  }
-  return new Set([...counts].filter(([, count]) => count >= MIN_AFFECTED).map(([size]) => size));
-}
-
 const areaOf = ({ width, height }: BoundingBox) => width * height;
 
 const sideWith = (box: BoundingBox, hash: string, image: DeltaSide["image"], known: DeltaSide | undefined): DeltaSide => ({ hash, image, boxes: [...(known?.boxes ?? []), box] });

@@ -15,7 +15,6 @@ import {
   type FeedbackView,
   type HeldDerived,
   type NewNote,
-  type PixelDiff,
   type BatchView,
   type RenderProgress,
   type ReviewsView,
@@ -24,26 +23,9 @@ import {
   type StoriesView,
 } from "../shared/api.ts";
 import { BASE, isHosted } from "./base.ts";
+import { RequestError } from "./request-error.ts";
 
-/**
- * What went wrong, in words a screen can show. `code` tells the cases apart, `id` is the code the server logged it under,
- * if it did, and `status` is what the server answered, if it did.
- */
-export class RequestError extends Error {
-  readonly code: string;
-  readonly id: string | null;
-  readonly status: number | null;
-
-  constructor(code: string, message: string, id: string | null = null, status: number | null = null) {
-    super(message);
-    this.code = code;
-    this.id = id;
-    this.status = status;
-  }
-}
-
-/** Whether asking again could work: the connection dropped, the server was busy, or something went wrong there. */
-export const mightPassLater = (error: unknown) => error instanceof RequestError && (error.code === "unreachable" || error.status === 429 || (error.status ?? 0) >= 500);
+export { mightPassLater, RequestError } from "./request-error.ts";
 
 /** The server's answer, whatever it is, or a `RequestError` saying it couldn't be reached. */
 async function reached(url: string, init?: RequestInit): Promise<Response> {
@@ -81,17 +63,28 @@ const batchRoute = (batchId: string) => `/batches/${encodeURIComponent(batchId)}
 export const fetchBatch = (batchId: string, signal: AbortSignal) => request<BatchView>(batchRoute(batchId), { signal });
 export const fetchBatchContext = (batchId: string, signal: AbortSignal) => request<BatchContext>(`/batches/${encodeURIComponent(batchId)}/context`, { signal });
 export const fetchUnchanged = async (batchId: string) => (await request<{ rows: readonly RenderRow[] }>(`${batchRoute(batchId)}/unchanged`)).rows;
-export const fetchDiff = (current: string, golden: string, signal: AbortSignal | null = null) => request<PixelDiff>(`/diffs/${current}/${golden}`, { signal });
 
 /**
  * What's kept under a tag of each pair, such as `DIFF_TAG`'s records, as the text it was sent as, for
  * `readRecord` to make sense of. A pair that isn't held is left out, and is the caller's to work out.
- * As many requests as `MAX_DERIVED_PAIRS` takes, at once.
+ * As many requests as `MAX_DERIVED_PAIRS` takes, at once. A server from before derived blobs has no
+ * such route, and answers 404, which is the same as holding none.
  */
 export async function fetchDerived(tag: string, pairs: readonly ImagePair[], signal: AbortSignal | null = null): Promise<readonly HeldDerived[]> {
-  const answers = await Promise.all(chunks(pairs, MAX_DERIVED_PAIRS).map((group) => request<DerivedReadAnswer>("/derived/read", { method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({ tag, pairs: group } satisfies DerivedReadRequest), signal })));
-  return answers.flatMap(({ held }) => held);
+  const read = async (group: readonly ImagePair[]) => {
+    try {
+      return (await request<DerivedReadAnswer>("/derived/read", { method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({ tag, pairs: group } satisfies DerivedReadRequest), signal })).held;
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 404) return [];
+      throw error;
+    }
+  };
+  return (await Promise.all(chunks(pairs, MAX_DERIVED_PAIRS).map(read))).flat();
 }
+
+/** Keeps what this page worked out of a pair, as text, for any page after it. Only `selfie ui`'s server takes one. */
+export const putDerived = ({ current, golden }: ImagePair, tag: string, text: string) =>
+  request<{ readonly stored: true }>(`/derived/${current}/${golden}/${encodeURIComponent(tag)}`, { method: "PUT", headers: WRITE_HEADERS, body: text });
 
 export const fetchApprovedSince = (batchId: string, signal: AbortSignal) => request<ApprovedSinceView>(`${batchRoute(batchId)}/approved-since`, { signal });
 export const fetchSinceBase = (batchId: string, signal: AbortSignal) => request<SinceBaseView>(`${batchRoute(batchId)}/since-base`, { signal });

@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { findRenames } from "../shared/renames.ts";
 import { isDecidable } from "selfie-store";
 import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
-import { fetchDiff, imageUrl } from "./api.ts";
+import { imageUrl } from "./api.ts";
+import { useRecord } from "./records.ts";
 import { prepareNext, usePatchedGolden, type PatchedGolden } from "./deltas.ts";
 import { prepareHighlight } from "./differ.ts";
 import { canDecide, signInHref } from "./base.ts";
 import { decisionRowOf, parseFilter, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
-import { useFetched, useHotkeys, useHunkSelection, useTitle, type FeedbackState, type BatchState } from "./hooks.ts";
+import { useHotkeys, useHunkSelection, useTitle, type FeedbackState, type BatchState } from "./hooks.ts";
 import { imageCount, ImageCompare } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
 import { AppLink, navigate, storyPath } from "./router.tsx";
@@ -209,15 +210,13 @@ export function DetailScreen({
     if (href !== null) navigate(href, { replace: true });
   }, []);
 
-  // Its review's stats, if they're still on disk, and otherwise computed from the store.
+  // The record of the very pair on screen, which may be with the image a note was written on.
   const notedImage = newestNotedImage(feedback.view?.notes ?? [], story);
   const compared = row === null ? null : comparedImage(row, notedImage);
   const comparedWithNote = compared?.layer === "noted";
   const changedPair = row !== null && row.imageHash !== null && compared !== null && (row.state === "changed" || comparedWithNote);
-  const { data: fetched, error: diffError } = useFetched(changedPair && row.pixelDiff === null ? `${row.imageHash}/${compared.hash}` : null, (signal) =>
-    fetchDiff(row!.imageHash!, compared!.hash, signal),
-  );
-  const recordedDiff = row?.pixelDiff ?? fetched;
+  const { record, error: diffError } = useRecord(changedPair ? { current: row.imageHash!, golden: compared.hash } : null);
+  const recordedDiff = record?.diff ?? null;
   // Only what this batch lists takes a decision, which a row from another comparison of the very same image
   // goes to, and a delta is only ever accepted on the batch's own row.
   const ownDecidable = row !== null && row === inRows && isDecidable(row.state);

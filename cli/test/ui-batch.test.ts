@@ -4,9 +4,10 @@ import { decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
 import { MAX_DERIVED_PAIRS, type HeldDerived } from "selfie-ui/api";
 import { type StoriesView } from "selfie-ui/app";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
+import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { describe, expect, test } from "vitest";
 import { BLUE, commit, git } from "./support.ts";
-import { UNKNOWN_HASH, UNKNOWN_BATCH, h, project, review, get, change, decideOn, viewOf, approveAll } from "./ui-support.ts";
+import { UNKNOWN_HASH, UNKNOWN_BATCH, h, project, review, get, change, put, decideOn, viewOf, approveAll } from "./ui-support.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
@@ -97,7 +98,11 @@ describe("the batch view", () => {
     expect(view.blockers.map(({ reason }: any) => reason).sort()).toEqual(["added-unapproved", "changed-unapproved", "failed", "failed", "removed"]);
     expect(view.rows.find(({ story }: any) => story === "same")).toMatchObject({ failure: "play: It threw", imageHash: expect.any(String) });
     expect(view.rows.find(({ story }: any) => story === "breaks")).toMatchObject({ failure: "render: It broke", imageHash: null });
-    expect(view.rows.find(({ story }: any) => story === "differs").pixelDiff).toMatchObject({ changedPixels: 64 });
+    // A row's pixels are in its pair's record, which a page reads for itself.
+    const differs = view.rows.find(({ story }: any) => story === "differs");
+    expect(differs).not.toHaveProperty("pixelDiff");
+    const { held } = (await (await change("/api/derived/read", { tag: DIFF_TAG, pairs: [{ current: differs.imageHash, golden: differs.goldenHash }] })).json()) as { held: HeldDerived[] };
+    expect(readRecord(held[0]!.text)?.diff).toMatchObject({ changedPixels: 64 });
     expect(view.outsideFilter).toBe(0);
     expect(view.actor).toBe("tester@example.com");
     expect(view.siblings.map(({ id }: any) => id)).toContain(json.batchId);
@@ -196,8 +201,6 @@ describe("images", () => {
     await rm(path.join(batches, batchId), { recursive: true });
 
     const [row] = (await viewOf(batchId)).rows;
-    // Pixel stats in a list are a cache's. The detail's are computed, so they survive it.
-    expect(row.pixelDiff).toBeNull();
     const url = `/api/diffs/${row.imageHash}/${row.goldenHash}`;
     const stats = await get(url);
     expect(await stats.json()).toEqual({
@@ -259,6 +262,35 @@ describe("images", () => {
       expect(await refused.json()).toMatchObject({ error: { code: "bad-request" } });
     }
     expect(await (await read({ tag: DIFF_TAG, pairs: Array.from({ length: MAX_DERIVED_PAIRS }, () => first) })).json()).toMatchObject({ held: { length: MAX_DERIVED_PAIRS } });
+  });
+
+  test("keeps what a page worked out of a pair, as it was sent, and only from the review page", async () => {
+    h.stories = [{ id: "a" }];
+    await approveAll();
+    h.stories = [{ id: "a", color: BLUE }];
+    const [{ imageHash, goldenHash }] = (await viewOf((await review()).json.batchId)).rows;
+    // The other way round, which no review kept.
+    const pair = { current: goldenHash, golden: imageHash };
+    const url = `/api/derived/${pair.current}/${pair.golden}/${DIFF_TAG}`;
+    const heldNow = async () => ((await (await change("/api/derived/read", { tag: DIFF_TAG, pairs: [pair] })).json()) as { held: HeldDerived[] }).held;
+    const refusedWith = async (response: Response, status: number, code: string) => {
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ error: { code } });
+    };
+
+    await refusedWith(await put(url, "{}", { origin: "https://evil.example" }), 403, "bad-origin");
+    await refusedWith(await put(url, "{}", { "x-selfie-request": "a form" }), 403, "bad-request-kind");
+    await refusedWith(await put(url, "{}", { "content-type": "text/plain" }), 403, "bad-request-kind");
+    await refusedWith(await put(url, "x".repeat(SYNC_LIMITS.derivedBytes + 1)), 413, "derived-too-large");
+    await refusedWith(await put(`/api/derived/${pair.current}/${pair.golden}/Diff_1`, "{}"), 400, "bad-request");
+    await refusedWith(await put(`/api/derived/nope/${pair.golden}/${DIFF_TAG}`, "{}"), 400, "bad-image-hash");
+    expect(await heldNow()).toEqual([]);
+
+    // Never read here: whoever reads it checks it, and works it out again if it can't use it.
+    const text = '{"differ":"from the future"}';
+    expect(await (await put(url, text)).json()).toEqual({ stored: true });
+    expect(await heldNow()).toEqual([{ ...pair, text }]);
+    expect(readRecord(text)).toBeNull();
   });
 
   test("a different size has stats and a diff image", async () => {

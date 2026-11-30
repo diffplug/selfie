@@ -1,7 +1,7 @@
 // Everything a screen shows about a batch, from a comparison and what a platform can say about it. It
 // knows `selfie-store`'s core and nothing else, so a local server and a Worker show the same thing.
 import { storyEntriesIn, summarizeBatch, type ApprovedSince, type SinceBase, type BuiltStorybooks, type ComparedRender, type Comparison, type RenderBatch, type RenderBatches, type StoryEntry } from "selfie-store";
-import type { ApprovedSinceView, BatchView, PixelDiff, RenderRow, SinceBaseView, StorybookLink } from "../shared/api.ts";
+import type { ApprovedSinceView, BatchView, RenderRow, SinceBaseView, StorybookLink } from "../shared/api.ts";
 
 /** A person looks at a few batches at a time. */
 const KEPT_INDEXES_HELD = 8;
@@ -13,13 +13,11 @@ export interface BatchViewPlatform {
   keptStorybookUrl(batchId: string): Promise<string | null>;
   /** The Storybook to open a batch's stories in, which may not be the one that rendered it. */
   storybookFor(batchId: string): Promise<StorybookLink | null>;
-  /** The pixel stats known already for a batch's stories, for showing in a list. */
-  pixelDiffs(batchId: string): Promise<ReadonlyMap<string, PixelDiff>>;
   hunkMergeDistance(): Promise<number>;
 }
 
 export interface BatchViews {
-  toRows(batchId: string, compared: Comparison["renders"]): Promise<RenderRow[]>;
+  toRows(compared: Comparison["renders"]): Promise<RenderRow[]>;
   viewOf(comparison: Comparison, actor: string | null): Promise<BatchView>;
   approvedSinceView(approved: ApprovedSince): Promise<ApprovedSinceView>;
   sinceBaseView(since: SinceBase): Promise<SinceBaseView>;
@@ -63,7 +61,7 @@ export function batchViews(platform: BatchViewPlatform): BatchViews {
     return [...named.values()].map(({ id: story, title, name }) => ({ story, title, name }));
   };
 
-  const rowsWith = async <Compared extends ComparedRender>(compared: readonly Compared[], pixelDiffs: ReadonlyMap<string, PixelDiff>) => {
+  const toRows = async <Compared extends ComparedRender>(compared: readonly Compared[]) => {
     const references = new Map(
       await Promise.all(
         [...new Set(compared.flatMap(({ goldenBatchId }) => goldenBatchId ?? []))].map(
@@ -75,20 +73,17 @@ export function batchViews(platform: BatchViewPlatform): BatchViews {
       const reference = render.goldenBatchId === undefined ? undefined : references.get(render.goldenBatchId);
       return {
         ...render,
-        pixelDiff: pixelDiffs.get(render.story) ?? null,
         goldenStorybookUrl: reference?.url ?? null,
         goldenViewport: reference?.viewports[render.story] ?? null,
       };
     });
   };
 
-  const toRows = async (batchId: string, compared: Comparison["renders"]): Promise<RenderRow[]> => rowsWith(compared, await platform.pixelDiffs(batchId));
-
   /** Everything recomputed from what deciding compares with, which the caller already has. */
   const viewOf = async (comparison: Comparison, actor: string | null): Promise<BatchView> => {
     const { batch } = comparison;
     const summary = summarizeBatch(comparison);
-    const rows = await toRows(batch.id, summary.inFilter);
+    const rows = await toRows(summary.inFilter);
     const [storybook, storyViewports, hunkMergeDistance, storyNames, siblings] = await Promise.all([
       platform.storybookFor(batch.id),
       batches.storyViewportsOf(batch.id),
@@ -111,11 +106,8 @@ export function batchViews(platform: BatchViewPlatform): BatchViews {
     };
   };
 
-  /** Never a batch's cached stats, which are by story, of what it was compared with when it was reviewed. */
-  const approvedSinceView = async ({ base, renders }: ApprovedSince): Promise<ApprovedSinceView> => ({ base, rows: await rowsWith(renders, new Map()) });
+  /** What's approved since a base, or changed since it, each as a row. */
+  const withRows = async <Compared extends ComparedRender>({ base, renders }: { readonly base: RenderBatch | null; readonly renders: readonly Compared[] }) => ({ base, rows: await toRows(renders) });
 
-  /** Never a batch's cached stats either, which are of what it's compared with against approvals. */
-  const sinceBaseView = async ({ base, renders }: SinceBase): Promise<SinceBaseView> => ({ base, rows: await rowsWith(renders, new Map()) });
-
-  return { toRows, viewOf, approvedSinceView, sinceBaseView, storiesOfKept };
+  return { toRows, viewOf, approvedSinceView: withRows, sinceBaseView: withRows, storiesOfKept };
 }

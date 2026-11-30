@@ -71,9 +71,9 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
 <home>/<slug>/
   store.db                               SQLite, per docs/specs/store.md, with tables of its own (Recording only if necessary, and docs/specs/feedback.md)
   blobs/images/<image hash>              Filesystem blobs, per docs/specs/store.md
-  blobs/derived/<current>/<golden>/<tag> A pair's record, per docs/specs/store.md -> Derived blobs
+  blobs/derived/<current>/<golden>/<tag> A pair's record, per docs/specs/store.md -> Derived blobs, from selfie review, selfie push, or a page of selfie ui
   notes/<image hash>[-<box>].png         What a note is about, with its box drawn on it
-  batches/<batch id>/review.json              A disposable cache of exported paths and pixel diffs
+  batches/<batch id>/review.json              A disposable cache of exported paths and pixel diffs, which the UI doesn't read
   batches/<batch id>/stories/<name>/*.png     current and golden, from selfie review, and diff, from selfie diff
   batches/<batch id>/against/<baseline>/stories/<name>/*.png     the same, for a --baseline
   render/<uuid>/                        One render's output, deleted when recording ends

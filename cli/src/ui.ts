@@ -16,7 +16,7 @@ import { currentBranch, dirtyPaths, gitUserEmail, headMovedAt, headSha } from ".
 import { isOpenNote } from "selfie-ui/notes";
 import { advanceRenderProgress } from "selfie-ui/render-progress";
 import { sentNotes, textForAgent } from "./notes.ts";
-import { approvedSinceOf, sinceBaseOf, batchesAtHead, compareAsReviewed, reachableCommits, readReviewCache, requireBatch, type Project } from "./project.ts";
+import { approvedSinceOf, sinceBaseOf, batchesAtHead, compareAsReviewed, reachableCommits, requireBatch, type Project } from "./project.ts";
 
 /** Each is about 20 KB of PNG. This is a reviewer going back and forth, not a cache of a batch. */
 const DIFFS_KEPT = 32;
@@ -67,20 +67,11 @@ export function localReviewSource(
     return storybook !== undefined && isBuiltStorybook(storybook.dir) ? { url: storybook.url, exactStorybook: false } : null;
   };
 
-  /** A corrupt cache costs only pixel stats in a list, so it isn't worth failing a page over. */
-  const cachedDiffs = async (batchId: string): Promise<ReadonlyMap<string, PixelDiff>> => {
-    const cache = await readReviewCache(project, batchId).catch(() => null);
-    return new Map(
-      (cache?.differences ?? []).flatMap(({ story, pixelDiff }) => (pixelDiff === null ? [] : [[story, pixelDiff]])),
-    );
-  };
-
   const { toRows, viewOf, approvedSinceView, sinceBaseView } = batchViews({
     batches,
     storybooks: project.storybooks,
     keptStorybookUrl,
     storybookFor,
-    pixelDiffs: cachedDiffs,
     hunkMergeDistance: () => resolveHunkMergeDistance(repo),
   });
 
@@ -266,10 +257,7 @@ export function localReviewSource(
 
     async unchanged(batchId) {
       const { renders: compared } = await compareAsReviewed(project, batchId, { includeUnchanged: true });
-      return toRows(
-        batchId,
-        compared.filter(({ state }) => state === "unchanged"),
-      );
+      return toRows(compared.filter(({ state }) => state === "unchanged"));
     },
 
     approvedSince: async (batchId) => approvedSinceView(await approvedSinceOf(project, batchId)),
@@ -285,6 +273,8 @@ export function localReviewSource(
 
     // Only what `selfie review`, or a page, kept. A miss is worked out by whoever asked, never here.
     derived: (tag, pairs) => project.diffs.derivedOf(pairs, tag),
+    // What a page worked out, kept as it sent it: whoever reads it checks it, as with what `selfie push` sends.
+    keepDerived: (pair, tag, bytes) => project.diffs.putDerived(pair, tag, bytes),
 
     diffStats: async (current, golden) => (await diff(current, golden))?.diff ?? null,
     diffImage: async (current, golden) => (await diff(current, golden))?.png ?? null,

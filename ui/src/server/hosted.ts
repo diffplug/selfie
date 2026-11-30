@@ -64,7 +64,6 @@ export function hostedViews(project: HostedProject): BatchViews {
       const url = await keptStorybookUrl(batchId);
       return url === null ? null : { url, exactStorybook: true };
     },
-    pixelDiffs: async () => new Map<string, PixelDiff>(),
     hunkMergeDistance: async () => HUNK_MERGE_DISTANCE,
   });
 }
@@ -121,7 +120,7 @@ export function hostedReviewSource(
     },
     async unchanged(batchId) {
       const { renders } = await batches.compareReached(batchId, { includeUnchanged: true });
-      return views.toRows(batchId, renders.filter(({ state }) => state === "unchanged"));
+      return views.toRows(renders.filter(({ state }) => state === "unchanged"));
     },
     approvedSince: async (batchId) => views.approvedSinceView(await batches.approvedSinceReached(batchId, project.defaultBranch)),
     sinceBase: async (batchId) => views.sinceBaseView(await batches.sinceBaseReached(batchId, project.defaultBranch)),
@@ -193,6 +192,10 @@ export function hostedReviewSource(
     sendNotes: async () => notHere(),
     image: (hash) => store.getImage(hash),
     derived: (tag, pairs) => diffs.derivedOf(pairs, tag),
+    // Not yet: a cloud page works out what it lacks every time, until this is opened to whoever may decide.
+    keepDerived: async () => {
+      throw refusal("read-only", "Only selfie ui keeps what a page works out, on your own machine.");
+    },
     async diffStats(current, golden) {
       const stats = await diffs.stats(current, golden);
       return stats === null ? null : (JSON.parse(stats) as PixelDiff);

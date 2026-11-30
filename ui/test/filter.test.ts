@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { applyFilter, decidableIn, filterQuery, neighbors, NO_FILTER, parseFilter, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
-import type { ApprovedRow, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
+import type { ApprovedRow, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
 
 const row = (story: string, overrides: Partial<RenderRow> = {}): RenderRow => ({
   story,
@@ -11,7 +11,6 @@ const row = (story: string, overrides: Partial<RenderRow> = {}): RenderRow => ({
   decision: null,
   goldenStorybookUrl: null,
   goldenViewport: null,
-  pixelDiff: null,
   ...overrides,
 });
 
@@ -73,14 +72,10 @@ test("a filter survives the URL, and a bad one falls back", () => {
 });
 
 test("moved and spacing only is a changed row with nothing changed in it", () => {
-  const stats = (changedPixels: number) => ({ changedPixels, hunks: [{ changedPixels }] }) as unknown as RenderRow["pixelDiff"];
-  const candidates = [
-    row("only-moved", { pixelDiff: stats(0) }),
-    row("really-changed", { pixelDiff: stats(1) }),
-    row("not-compared-yet"),
-    row("new-story", { state: "added", goldenHash: null, pixelDiff: stats(0) }),
-  ];
-  expect(stories(applyFilter(candidates, { text: "", show: "layout" }))).toEqual(["only-moved"]);
+  const stats = (changedPixels: number) => ({ changedPixels, hunks: [{ changedPixels }] }) as unknown as PixelDiff;
+  const diffs: Record<string, PixelDiff> = { "only-moved": stats(0), "really-changed": stats(1), "new-story": stats(0) };
+  const candidates = [row("only-moved"), row("really-changed"), row("record-not-had-yet"), row("new-story", { state: "added", goldenHash: null })];
+  expect(stories(applyFilter(candidates, { text: "", show: "layout" }, ({ story }) => diffs[story] ?? null))).toEqual(["only-moved"]);
   expect(parseFilter("?show=layout").show).toBe("layout");
 });
 

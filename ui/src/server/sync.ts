@@ -5,7 +5,7 @@ import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { assertViewport, decisionsThatCount, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type ImagePair, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type StoredDiffs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
-import { afterResponse, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { afterResponse, boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { sha256OfGzipped, TooLargeError } from "./gzipped-hash.ts";
 
 /** What a token may do in a project. */
@@ -188,14 +188,8 @@ export function createSyncApi(host: SyncHost): Hono {
     return project;
   };
 
-  /** Refused before reading it where its length says so, since it can't be checked without holding it. */
   const tooLarge = (kind: keyof typeof NOUNS, most: number, as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${NOUNS[kind]} of at most ${most} bytes${as}.`);
-  const readLimited = async (context: Context, kind: keyof typeof NOUNS = "file", most = maxImageBytes) => {
-    if (Number(context.req.header("content-length") ?? 0) > most) throw tooLarge(kind, most);
-    const bytes = new Uint8Array(await context.req.arrayBuffer());
-    if (bytes.length > most) throw tooLarge(kind, most);
-    return bytes;
-  };
+  const readLimited = (context: Context, kind: keyof typeof NOUNS = "file", most = maxImageBytes) => boundedBody(context, most, () => tooLarge(kind, most));
 
   api.onError((error, context) => {
     if (error instanceof Refusal) return context.json(failure(error.code, error.message), error.status);
