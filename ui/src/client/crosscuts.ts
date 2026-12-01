@@ -204,6 +204,7 @@ export interface CrosscutState {
   readonly undo: (crosscut: Crosscut) => void;
 }
 
+// Still says deltas, their old name, so a browser keeps what it accepted before the rename.
 const storageKey = (batchId: string) => `selfie:accepted-deltas:${batchId}`;
 
 function readAccepted(batchId: string): ReadonlySet<string> {

@@ -127,7 +127,7 @@ flowchart LR
     near["groupHunks: within hunkMergeDistance"]
   end
   subgraph crosscuts["Crosscuts: browser only"]
-    same["Same size and pixels in 3 or more stories"]
+    same["Same size and pixels in 2 or more stories"]
     fit["Stragglers within a level join"]
   end
 

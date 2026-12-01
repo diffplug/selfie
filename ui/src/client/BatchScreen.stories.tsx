@@ -124,7 +124,7 @@ export const ConfirmApproveAll: Story = {
 };
 
 const AFFECTED = ["components-button--primary", "pages-settings--account", "components-list--with-new-row"];
-const OFFERS = [crosscutFrom("taller-golden", [...AFFECTED, "pages-home--rearranged"]), crosscutFrom("changed-golden", AFFECTED), crosscutFrom("spaced-golden", AFFECTED)];
+const OFFERS = [crosscutFrom("taller-golden", [...AFFECTED, "pages-home--rearranged"]), crosscutFrom("changed-golden", AFFECTED), crosscutFrom("spaced-golden", AFFECTED.slice(0, 2))];
 const APPROVED_EARLIER = { base: batchOf({ id: OTHER_BATCH_ID, branch: "main" }), rows: [{ ...rows.changed("components-button--primary", approved()), approvedIn: OTHER_BATCH_ID }, { ...rows.fresh("pages-home--new", approved()), approvedIn: OTHER_BATCH_ID }] };
 export const ChangesApprovedEarlier: Story = { args: { view: viewOf([]), state: { approvedSince: APPROVED_EARLIER } } };
 export const ChangesApprovedEarlierListed: Story = { args: { view: viewOf([]), state: { approvedSince: APPROVED_EARLIER }, search: "?show=approved-earlier" } };

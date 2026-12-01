@@ -35,7 +35,7 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 ## Screens
 
-**Repeated changes, in the browser.** A header that grew 15 rows made all 124 stories of one batch change, and each had to be looked at for whatever else was in it. Of 146 distinct hunks there, 28 were in at least 3 stories, and those accounted for all of 83 images. Whether accepting one should outlive a batch, or be something a team shares, is what **Scope: hunks** in `docs/specs/renders.md` is for. Nothing here narrows that, since a store only ever hears of an approval of a whole image.
+**Repeated changes, in the browser.** A header that grew 15 rows made all 124 stories of one batch change, and each had to be looked at for whatever else was in it. Of 146 distinct hunks there, 28 were in at least 3 stories, the minimum then, and those accounted for all of 83 images. Whether accepting one should outlive a batch, or be something a team shares, is what **Scope: hunks** in `docs/specs/renders.md` is for. Nothing here narrows that, since a store only ever hears of an approval of a whole image.
 
 **Why two stories.** A crosscut was first offered only at 3 stories, on the grounds that looking at 2 is about as quick as accepting one. But 2 stories with the same change, one after the other in the list, read as one change, and offering nothing looked like the page had missed it, which undermines trust in every crosscut it does offer.
 

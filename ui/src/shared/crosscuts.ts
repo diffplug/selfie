@@ -7,7 +7,7 @@ import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
 import { seamOf } from "./diff-image.ts";
 import { hull, isEmptyBox } from "./hunks.ts";
 
-/** Two stories with the same change already read as one change, and offering neither looks like a miss. */
+/** The fewest stories a crosscut is offered in (`docs/specs/ui.rationale.md` → Why two stories). */
 export const MIN_AFFECTED = 2;
 
 /** How far each channel may be from a crosscut's own pixels and still be that change, as when the same page composites a level apart. */
