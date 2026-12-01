@@ -1,12 +1,12 @@
 // A pair's record, for everything a page shows of its diff: a list's pixel stats, a story's hunks, and
-// the keys deltas are found by. What this tab has already, then what the server keeps, read for many
+// the keys crosscuts are found by. What this tab has already, then what the server keeps, read for many
 // pairs at once, then the differ in this browser's Web Worker, which a local page keeps on `selfie ui`'s
 // server so that no page works it out again. See docs/specs/system.md -> Diffs and grouping.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ImagePair } from "selfie-store";
 import type { HeldDerived, PixelDiff, RenderRow } from "../shared/api.ts";
 import { DIFF_TAG, readRecord, recordText, type DiffRecord } from "../shared/derived.ts";
-import { isComparable, type Comparable } from "../shared/deltas.ts";
+import { isComparable, type Comparable } from "../shared/crosscuts.ts";
 import { SYNC_LIMITS } from "../shared/sync-api.ts";
 import { fetchDerived, putDerived } from "./api.ts";
 import { isHosted } from "./base.ts";

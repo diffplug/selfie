@@ -4,8 +4,8 @@ import { describe, expect, test } from "vitest";
 import type { ChangedHunk, PixelDiff, RenderRow } from "../src/shared/api.ts";
 import {
   type Comparable,
-  type Delta,
-  acceptedDeltas,
+  type Crosscut,
+  acceptedCrosscuts,
   canApply,
   cropOf,
   finishedBy,
@@ -15,11 +15,11 @@ import {
   joinedScans,
   keysOf,
   MAX_FIT_AREA,
-  offeredDeltas,
+  offeredCrosscuts,
   patchGolden,
   type ScannedRow,
   stragglersOf,
-} from "../src/shared/deltas.ts";
+} from "../src/shared/crosscuts.ts";
 
 const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -44,7 +44,7 @@ const scan = (story: string, keys: readonly (string | null)[], decision: RenderR
   keys,
 });
 
-const storiesOf = (examples: Delta["examples"]) => examples.map(({ story }) => story);
+const storiesOf = (examples: Crosscut["examples"]) => examples.map(({ story }) => story);
 
 const approved = { decision: "approved", actor: "a", at: 1 } as const;
 const rejected = { decision: "rejected", actor: "a", at: 1 } as const;
@@ -59,24 +59,24 @@ describe("canApply", () => {
   });
 });
 
-describe("offeredDeltas", () => {
+describe("offeredCrosscuts", () => {
   test("offers only what enough stories share, most stories first", () => {
     const scans = [scan("a", ["x", "y"]), scan("b", ["x", "y"]), scan("c", ["x", "y"]), scan("d", ["x"]), scan("e", ["z"]), scan("f", ["z"])];
-    expect(offeredDeltas(scans, new Set()).map(({ key, examples }) => [key, storiesOf(examples)])).toEqual([
+    expect(offeredCrosscuts(scans, new Set()).map(({ key, examples }) => [key, storiesOf(examples)])).toEqual([
       ["x", ["a", "b", "c", "d"]],
       ["y", ["a", "b", "c"]],
     ]);
   });
 
-  test("counts a story once when it has a delta twice", () => {
-    expect(offeredDeltas([scan("a", ["x", "x"]), scan("b", ["x"])], new Set())).toEqual([]);
+  test("counts a story once when it has a crosscut twice", () => {
+    expect(offeredCrosscuts([scan("a", ["x", "x"]), scan("b", ["x"])], new Set())).toEqual([]);
   });
 
   test("never counts an image that has a decision, or offers what's accepted", () => {
     const scans = [scan("a", ["x"]), scan("b", ["x"]), scan("c", ["x"], approved), scan("d", ["x"], rejected)];
-    expect(offeredDeltas(scans, new Set())).toEqual([]);
-    expect(offeredDeltas([...scans, scan("e", ["x"])], new Set(["x"]))).toEqual([]);
-    expect(offeredDeltas([...scans, scan("e", ["x"])], new Set()).map(({ examples }) => storiesOf(examples))).toEqual([["a", "b", "e"]]);
+    expect(offeredCrosscuts(scans, new Set())).toEqual([]);
+    expect(offeredCrosscuts([...scans, scan("e", ["x"])], new Set(["x"]))).toEqual([]);
+    expect(offeredCrosscuts([...scans, scan("e", ["x"])], new Set()).map(({ examples }) => storiesOf(examples))).toEqual([["a", "b", "e"]]);
   });
 
   test("says where each story has it, which may be different in each", () => {
@@ -84,8 +84,8 @@ describe("offeredDeltas", () => {
       const placed = scan(story, ["x"]);
       return { ...placed, diff: diffOf([hunk(box(0, y, 4, 4), box(0, y + 15, 4, 4))]) };
     };
-    const [delta] = offeredDeltas([at("a", 10), at("b", 40), at("c", 70)], new Set());
-    expect(delta?.examples.map(({ story, golden, current }) => [story, golden.hash, golden.boxes[0]?.y, current.hash, current.boxes[0]?.y])).toEqual([
+    const [crosscut] = offeredCrosscuts([at("a", 10), at("b", 40), at("c", 70)], new Set());
+    expect(crosscut?.examples.map(({ story, golden, current }) => [story, golden.hash, golden.boxes[0]?.y, current.hash, current.boxes[0]?.y])).toEqual([
       ["a", "a-was", 10, "a-now", 25],
       ["b", "b-was", 40, "b-now", 55],
       ["c", "c-was", 70, "c-now", 85],
@@ -94,19 +94,19 @@ describe("offeredDeltas", () => {
 
   test("gives every place a story has it, and counts that story once", () => {
     const twice: ScannedRow = { ...scan("a", ["x", "x"]), diff: diffOf([hunk(box(0, 10, 4, 4), box(0, 10, 4, 4)), hunk(box(0, 90, 4, 4), box(0, 90, 4, 4))]) };
-    const [delta] = offeredDeltas([twice, scan("b", ["x"]), scan("c", ["x"])], new Set());
-    expect(delta?.examples[0]?.golden.boxes.map(({ y }) => y)).toEqual([10, 90]);
-    expect(delta?.examples).toHaveLength(3);
+    const [crosscut] = offeredCrosscuts([twice, scan("b", ["x"]), scan("c", ["x"])], new Set());
+    expect(crosscut?.examples[0]?.golden.boxes.map(({ y }) => y)).toEqual([10, 90]);
+    expect(crosscut?.examples).toHaveLength(3);
   });
 
   test("never offers a hunk that can't be applied", () => {
-    expect(offeredDeltas([scan("a", [null]), scan("b", [null]), scan("c", [null])], new Set())).toEqual([]);
+    expect(offeredCrosscuts([scan("a", [null]), scan("b", [null]), scan("c", [null])], new Set())).toEqual([]);
   });
 });
 
-test("acceptedDeltas lists every story, whatever's been decided since", () => {
+test("acceptedCrosscuts lists every story, whatever's been decided since", () => {
   const scans = [scan("a", ["x"], approved), scan("b", ["x"]), scan("c", ["y"])];
-  expect(acceptedDeltas(scans, new Set(["x"])).map(({ examples }) => storiesOf(examples))).toEqual([["a", "b"]]);
+  expect(acceptedCrosscuts(scans, new Set(["x"])).map(({ examples }) => storiesOf(examples))).toEqual([["a", "b"]]);
 });
 
 describe("finishedBy", () => {
@@ -124,8 +124,8 @@ test("hunksAccepted says which of a story's hunks", () => {
 test("a key nothing has, as one kept from before keys were RGB, accepts nothing and keeps nothing from being offered", () => {
   const scans = [scan("a", ["x"]), scan("b", ["x"]), scan("c", ["x"])];
   const stale = new Set(["4x4>4x4:" + "ab".repeat(32) + ":" + "cd".repeat(32)]);
-  expect(offeredDeltas(scans, stale).map(({ key }) => key)).toEqual(["x"]);
-  expect(acceptedDeltas(scans, stale)).toEqual([]);
+  expect(offeredCrosscuts(scans, stale).map(({ key }) => key)).toEqual(["x"]);
+  expect(acceptedCrosscuts(scans, stale)).toEqual([]);
   expect(finishedBy(scans, stale)).toEqual([]);
   expect(hunksAccepted(["x"], stale)).toEqual([]);
 });
@@ -156,15 +156,15 @@ describe("hunkKeysOf", () => {
   });
 });
 
-describe("growing a delta", () => {
+describe("growing a crosscut", () => {
   /** One hunk of this size in each story. */
   const sized = (story: string, key: string, width = 4, height = 4, decision: RenderRow["decision"] = null): ScannedRow => ({
     ...scan(story, [key], decision),
     diff: diffOf([hunk(box(0, 0, width, height), box(0, 0, width, height))]),
   });
-  const stragglersAndDeltas = (stragglers: ReturnType<typeof stragglersOf>) => stragglers.map(({ key, deltas }) => [key, deltas.map(({ key }) => key)]);
+  const stragglersAndCrosscuts = (stragglers: ReturnType<typeof stragglersOf>) => stragglers.map(({ key, crosscuts }) => [key, crosscuts.map(({ key }) => key)]);
 
-  test("a straggler is a key too few stories have, with each delta of its size, most stories first", () => {
+  test("a straggler is a key too few stories have, with each crosscut of its size, most stories first", () => {
     const scans = [
       ...["a", "b", "c", "d"].map((story) => sized(story, "x")),
       ...["e", "f", "g"].map((story) => sized(story, "y")),
@@ -173,12 +173,12 @@ describe("growing a delta", () => {
       sized("j", "wide", 9, 4),
       ...["k", "l", "m"].map((story) => sized(story, "other", 9, 9)),
     ];
-    expect(stragglersAndDeltas(stragglersOf(scans))).toEqual([["x2", ["x", "y"]]]);
+    expect(stragglersAndCrosscuts(stragglersOf(scans))).toEqual([["x2", ["x", "y"]]]);
   });
 
-  test("counts a decided story toward a delta, so what's joined doesn't change once it's approved", () => {
+  test("counts a decided story toward a crosscut, so what's joined doesn't change once it's approved", () => {
     const scans = [sized("a", "x", 4, 4, approved), sized("b", "x"), sized("c", "x", 4, 4, rejected), sized("d", "x2")];
-    expect(stragglersAndDeltas(stragglersOf(scans))).toEqual([["x2", ["x"]]]);
+    expect(stragglersAndCrosscuts(stragglersOf(scans))).toEqual([["x2", ["x"]]]);
   });
 
   test("never fits a hunk too large to hold its pixels", () => {
@@ -194,7 +194,7 @@ describe("growing a delta", () => {
     expect(fitsWithin([], [])).toBe(true);
   });
 
-  test("a delta takes in what's joined it, which counts toward offering it, and says it only fits", () => {
+  test("a crosscut takes in what's joined it, which counts toward offering it, and says it only fits", () => {
     const scans = [sized("a", "x"), sized("b", "x2"), sized("c", "x"), sized("d", "x3")];
     const joined = joinedScans(
       scans,
@@ -203,18 +203,18 @@ describe("growing a delta", () => {
         ["x3", "x"],
       ]),
     );
-    expect(offeredDeltas(scans, new Set())).toEqual([]);
-    const [delta, ...rest] = offeredDeltas(joined, new Set());
+    expect(offeredCrosscuts(scans, new Set())).toEqual([]);
+    const [crosscut, ...rest] = offeredCrosscuts(joined, new Set());
     expect(rest).toEqual([]);
-    expect(delta?.key).toBe("x");
-    expect(delta?.examples.map(({ story, near }) => [story, near])).toEqual([
+    expect(crosscut?.key).toBe("x");
+    expect(crosscut?.examples.map(({ story, near }) => [story, near])).toEqual([
       ["a", false],
       ["c", false],
       ["b", true],
       ["d", true],
     ]);
-    expect(offeredDeltas(joined, new Set(["x"]))).toEqual([]);
-    expect(acceptedDeltas(joined, new Set(["x"])).map(({ examples }) => storiesOf(examples))).toEqual([["a", "c", "b", "d"]]);
+    expect(offeredCrosscuts(joined, new Set(["x"]))).toEqual([]);
+    expect(acceptedCrosscuts(joined, new Set(["x"])).map(({ examples }) => storiesOf(examples))).toEqual([["a", "c", "b", "d"]]);
   });
 
   test("leaves a story nothing joined as it was", () => {
@@ -222,7 +222,7 @@ describe("growing a delta", () => {
     expect(joinedScans([untouched], new Map([["y2", "y"]]))).toEqual([untouched]);
   });
 
-  test("accepting a delta holds the keys of what's joined it, so it finishes and redraws them", () => {
+  test("accepting a crosscut holds the keys of what's joined it, so it finishes and redraws them", () => {
     const joins = new Map([["x2", "x"]]);
     const joined = joinedScans([sized("a", "x"), sized("b", "x2"), scan("c", ["x2", "y"])], joins);
     const accepted = new Set(keysOf({ key: "x" }, joins));

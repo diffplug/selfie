@@ -41,7 +41,7 @@ Source of truth: `ui/src/`, `cli/src/ui.ts`. `docs/specs/ui.md` owns how it work
 
 A map of what happens to a pair of images, a render's and what it's compared with, between the store and a screen. Each step's rules belong to the spec it names.
 
-Source of truth: `diffImages` in `ui/src/shared/differ/diff.ts`, `paintDiff` in `ui/src/shared/diff-image.ts`, `recordOf` and `readRecord` in `ui/src/shared/derived.ts`, `diffToPng` and `keptRecord` in `cli/src/diff.ts`, `DerivedBlobs` in `store/src/core/derived-blobs.ts`, `groupHunks` in `ui/src/shared/hunks.ts`, `ui/src/shared/deltas.ts`, `ui/src/client/deltas.ts`, `ui/src/client/records.ts`, `ui/src/client/differ.ts` and `ui/src/client/differ.worker.ts`.
+Source of truth: `diffImages` in `ui/src/shared/differ/diff.ts`, `paintDiff` in `ui/src/shared/diff-image.ts`, `recordOf` and `readRecord` in `ui/src/shared/derived.ts`, `diffToPng` and `keptRecord` in `cli/src/diff.ts`, `DerivedBlobs` in `store/src/core/derived-blobs.ts`, `groupHunks` in `ui/src/shared/hunks.ts`, `ui/src/shared/crosscuts.ts`, `ui/src/client/crosscuts.ts`, `ui/src/client/records.ts`, `ui/src/client/differ.ts` and `ui/src/client/differ.worker.ts`.
 
 ### A pair's diff
 
@@ -52,7 +52,7 @@ Nothing is diffed when a story renders. One differ, `diffImages`, runs in Node, 
 
 ### A pair's record
 
-A record is what the differ makes of a pair, without the mask: `{ differ: 1, diff, keys }`, its `PixelDiff` and each hunk's delta key from `hunkKeysOf`, or null for a hunk that can't be redrawn alone. The two images are its only source of truth, and a record is a cache of them.
+A record is what the differ makes of a pair, without the mask: `{ differ: 1, diff, keys }`, its `PixelDiff` and each hunk's key from `hunkKeysOf`, or null for a hunk that can't be redrawn alone. The two images are its only source of truth, and a record is a cache of them.
 
 - **Must make a record with `recordOf` and read one with `readRecord`, in `ui/src/shared/derived.ts`, everywhere**, so Node and a browser share one definition. It's checked with no Node or DOM types, as the differ is.
 - **Must keep a record as the text `recordText` makes, as a derived blob under the tag `DIFF_TAG`, `diff-1`, by both hashes** (`docs/specs/store.md` → Derived blobs).
@@ -90,7 +90,7 @@ flowchart LR
   images --> diffDiff --> diffPng --> agent(["Agent, by path"])
   images --> pushDiff --> r2
   images --> pageRecord --> held
-  images --> pageDiff --> held --> shown(["Its stats, hunks, deltas, and diff layer"])
+  images --> pageDiff --> held --> shown(["Its stats, hunks, crosscuts, and diff layer"])
   reviewDiff -. "record" .-> records
   records -. "held, not worked out again" .-> reviewDiff
   records -. "held, for its PixelDiff" .-> diffDiff
@@ -107,7 +107,7 @@ flowchart LR
 | `selfie review` (`docs/specs/cli.md` → Review) | Each changed pair it exports whose record the local store doesn't hold | Each pair's record in the local store, which it takes, without diffing, once it's there | Nothing removes one | An agent, by its JSON. A record, by `selfie diff`, `selfie push`, and a local page |
 | `selfie diff` (`docs/specs/cli.md` → selfie diff) | The one changed pair an agent names, by batch and story, always, for the mask | The diff image, as `diff.png` beside that story's exported images. The record, as `selfie review` keeps it, whose `PixelDiff` it reports once it's there | Its batch directory is pruned. A record stays | An agent, by the path in its JSON |
 | `selfie push` (`docs/specs/sync.md` → Routes) | Each one the Worker says it has no record for: a batch's own, and those of what's approved and changed since its base, fetching an image it doesn't hold | A record it works out, in the local store, as `selfie review` does. The Worker keeps the record in R2 under the project, at `derived/<current>/<golden>/diff-1`, as sent, with nothing in it checked | Nothing removes one | A cloud page |
-| A page (`docs/specs/ui.md` → Screens) | Each changed pair whose record it can't read, a list's ahead of what's on screen. For a story's diff layer, the pair on screen once it has that pair's record, and the next story's. All from the images the page shows, checked against their hashes | Each record, in memory, and a local page's on `selfie ui`'s server, which keeps it in the local store as `selfie review` does. The diff image, in memory, for the last 16 pairs | The tab closes. A record kept locally stays | Its list's pixel stats, a story's stats and hunks, deltas, and the diff layer. A record kept locally, by any local page after it, and by `selfie push` |
+| A page (`docs/specs/ui.md` → Screens) | Each changed pair whose record it can't read, a list's ahead of what's on screen. For a story's diff layer, the pair on screen once it has that pair's record, and the next story's. All from the images the page shows, checked against their hashes | Each record, in memory, and a local page's on `selfie ui`'s server, which keeps it in the local store as `selfie review` does. The diff image, in memory, for the last 16 pairs | The tab closes. A record kept locally stays | Its list's pixel stats, a story's stats and hunks, crosscuts, and the diff layer. A record kept locally, by any local page after it, and by `selfie push` |
 | `selfie flakes` (`docs/specs/cli.md` → Flakes) | Each of a story's distinct renders against its first, from the files it rendered, and never the store | The worst one's diff image, in `<project>/flakes/diffs/` | It next runs | An agent, by path |
 
 - Neither `selfie render` nor the Worker diffs, and the Worker can't decode an image (`docs/specs/cloud.md` → Without Git or a decoder). A cloud page works out what nobody pushed a record for, as any page does, and keeps it only for the tab.
@@ -126,7 +126,7 @@ flowchart LR
   subgraph hunkGroups["Hunk groups: Node and browser"]
     near["groupHunks: within hunkMergeDistance"]
   end
-  subgraph deltas["Deltas: browser only"]
+  subgraph crosscuts["Crosscuts: browser only"]
     same["Same size and pixels in 3 or more stories"]
     fit["Stragglers within a level join"]
   end
@@ -142,16 +142,22 @@ flowchart LR
 | Grouping | Where it runs | From | Kept |
 |---|---|---|---|
 | Hunk groups: a pair's hunks within `hunkMergeDistance` of each other (`docs/specs/cli.md` → Review) | Node, for `hunkGroups` in `selfie review`'s JSON. A browser, for a story's page | A pair's `PixelDiff` alone, a browser's from its record. The distance is the project's, or 12 in the cloud (`docs/specs/cloud.md` → Future), times the batch's scale | Nowhere |
-| Deltas: one change repeated across stories (`docs/specs/ui.md` → Screens, Repeated changes) | A browser, on a batch's page, for someone who may decide | Every changed pair's record, with each hunk's key, read all at once, or worked out in the Web Worker. Then the images of each straggler and of each delta it could join, decoded on the page, to fit it within a level | What's found, in memory, for the tab. What's accepted, in `localStorage`, by batch |
+| Crosscuts: one change repeated across stories (`docs/specs/ui.md` → Screens, Repeated changes) | A browser, on a batch's page, for someone who may decide | Every changed pair's record, with each hunk's key, read all at once, or worked out in the Web Worker. Then the images of each straggler and of each crosscut it could join, decoded on the page, to fit it within a level | What's found, in memory, for the tab. What's accepted, in `localStorage`, by batch |
 
 - What a key fits is worked out only in a browser, and kept nowhere.
-- Accepting a delta redraws a story's golden and diff image in the browser, from both images, with the diff image drawn again in the Web Worker with what's accepted as unchanged, and its `PixelDiff` from the hunks left (`docs/specs/ui.md` → Screens, Repeated changes).
+- Accepting a crosscut redraws a story's golden and diff image in the browser, from both images, with the diff image drawn again in the Web Worker with what's accepted as unchanged, and its `PixelDiff` from the hunks left (`docs/specs/ui.md` → Screens, Repeated changes).
 
 ## Future
 
 ### Any two checkpoints
 
 Comparing any two batches, as `docs/plans/diffs.md` step 7 says: one route, batch A's rows against batch B's, which `RenderBatches.compareWithBatch` already answers, and a page that reads or works out their records as every page does. Not scheduled. It's kept as a test of the design: a change that would make it need more than that route and page is one to rethink.
+
+### Composite hunks
+
+Two merges join changes now. The differ cuts a pair only at an identical span of 12 rows or columns (`MIN_GAP`), so changes closer than that are one hunk, and nothing keeps its pieces. A hunk group joins hunks for showing, and keeps them. So a logo change 8 pixels from something else in one story is a hunk no other story shares, and is in no crosscut.
+
+A composite hunk would be the one merge: the differ cuts down to raw hunks, and joins those near each other into a composite that keeps its pieces. A crosscut would be agnostic to which it holds, a raw hunk or a composite: a composite that's in no crosscut could be broken back into its pieces wherever one of them is. It changes the record, so it takes a new tag. Not scheduled.
 
 ### Environment selection
 

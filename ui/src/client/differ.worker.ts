@@ -75,7 +75,7 @@ interface Diffed {
 
 /**
  * The last pair diffed on screen, since its highlight usually comes right after its record, and redrawing it with
- * accepted deltas right after its own highlight. Without the golden, which nothing paints. A record asked for ahead
+ * accepted crosscuts right after its own highlight. Without the golden, which nothing paints. A record asked for ahead
  * isn't kept, since no highlight follows most of them.
  */
 let last: Diffed | null = null;

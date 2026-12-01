@@ -5,7 +5,7 @@ import { fetchBatchContext } from "./api.ts";
 import { canDecide } from "./base.ts";
 import { DetailScreen } from "./DetailScreen.tsx";
 import { FeedbackBar, NewerBatchBanner } from "./Feedback.tsx";
-import { useDeltas } from "./deltas.ts";
+import { useCrosscuts } from "./crosscuts.ts";
 import { useFeedback, useFetched, useBatch } from "./hooks.ts";
 import { StoriesRoutes } from "./StoriesScreen.tsx";
 import { AppLink, parseRoute, storyPath, useLocation, type Route, storiesPath } from "./router.tsx";
@@ -20,7 +20,7 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
   const feedback = useFeedback();
   const { data: context } = useFetched(batchId, (signal) => fetchBatchContext(batchId, signal));
   const tree = useBatchTree(state.view, state, search, route.kind === "story" ? route.story : null);
-  const deltas = useDeltas(batchId, state.view?.rows, route.kind === "batch" && state.view !== null && canDecide(state.view));
+  const crosscuts = useCrosscuts(batchId, state.view?.rows, route.kind === "batch" && state.view !== null && canDecide(state.view));
   // Where to put focus on coming back to the list.
   const lastStory = useRef<string | null>(null);
   if (state.view === null) {
@@ -35,9 +35,9 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
       )}
       <FeedbackBar feedback={feedback} storyHref={(story) => storyPath(batchId, story, "")} showList={route.kind === "batch"} />
       {route.kind === "story" && tree.navigation !== null ? (
-        <DetailScreen state={state} view={state.view} story={route.story} search={search} feedback={feedback} navigation={tree.navigation} accepted={deltas.accepted} pullRequest={context?.pullRequest ?? null} />
+        <DetailScreen state={state} view={state.view} story={route.story} search={search} feedback={feedback} navigation={tree.navigation} accepted={crosscuts.accepted} pullRequest={context?.pullRequest ?? null} />
       ) : (
-        <BatchScreen state={state} view={state.view} search={search} returningFrom={lastStory} deltas={deltas} pullRequest={context?.pullRequest ?? null} />
+        <BatchScreen state={state} view={state.view} search={search} returningFrom={lastStory} crosscuts={crosscuts} pullRequest={context?.pullRequest ?? null} />
       )}
     </BatchLayout>
   );

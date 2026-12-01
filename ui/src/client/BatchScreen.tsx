@@ -18,8 +18,8 @@ import { Blankslate } from "@primer/react/experimental";
 import { useEffect, useMemo, useState, type ComponentProps, type RefObject } from "react";
 import type { ApprovedSinceView, BlockerReason, DecisionKind, BatchView, OpenPullRequest, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
 import { BulkDialog } from "./BulkDialog.tsx";
-import { DeltaOffers } from "./DeltaOffers.tsx";
-import type { DeltaState } from "./deltas.ts";
+import { CrosscutOffers } from "./CrosscutOffers.tsx";
+import type { CrosscutState } from "./crosscuts.ts";
 import { applyFilter, decidableIn, diffOfFor, NO_ROWS, filterQuery, inheritedFrom, NO_FILTER, parseFilter, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
 import { useStoryFocusKeys, useTitle, type BatchState } from "./hooks.ts";
 import { useRowDiffs } from "./records.ts";
@@ -364,14 +364,14 @@ export function BatchScreen({
   view,
   search,
   returningFrom,
-  deltas,
+  crosscuts,
   pullRequest = null,
 }: {
   state: BatchState;
   view: BatchView;
   search: string;
   returningFrom: RefObject<string | null>;
-  deltas: DeltaState;
+  crosscuts: CrosscutState;
   /** In the cloud, the batch's branch's open pull request, which is where to go once nothing blocks. */
   pullRequest?: OpenPullRequest | null;
 }) {
@@ -406,7 +406,7 @@ export function BatchScreen({
         <AppLink href={storiesPath()}>Every story</AppLink>
       </Stack>
       <ActionFailure state={state} />
-      {canDecide(view) && <DeltaOffers deltas={deltas} state={state} batchId={batch.id} />}
+      {canDecide(view) && <CrosscutOffers crosscuts={crosscuts} state={state} batchId={batch.id} />}
       {newest !== undefined && newest.id !== batch.id && (
         <Banner
           variant="info"
