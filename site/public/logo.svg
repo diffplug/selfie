@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Selfie</title>
+  <defs>
+    <clipPath id="screen-clip">
+      <rect x="17.8" y="4.8" width="28.4" height="54.4" rx="5.2"/>
+    </clipPath>
+  </defs>
+  <g transform="rotate(-8 32 32)">
+    <g clip-path="url(#screen-clip)">
+      <rect x="16" y="3" width="32" height="58" fill="#bfd9f0"/>
+      <path d="M28.2 35.8 H35.8 L37.2 42.4 H26.8 Z" fill="#16191e"/>
+      <path d="M16.4 47.6 L19.2 40.6 L26.2 39.2 L28.6 41.8 H35.4 L37.8 39.2 L44.8 40.6 L47.6 47.6 Z" fill="#dcd6c9" stroke="#1f2328" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M22.2 21.2 L26 15.4 H38 L41.8 21.2 L41.8 28.8 L37.8 35.2 L34.8 37 H29.2 L26.2 35.2 L22.2 28.8 Z" fill="#e5e0d5" stroke="#1f2328" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M27.4 15.7 H36.6 L35.5 21.5 H28.5 Z" fill="#2563eb"/>
+      <rect x="24.2" y="23" width="15.6" height="7" rx="2.4" fill="#16191e"/>
+      <circle cx="28.4" cy="26.5" r="1.65" fill="#ffd60a"/>
+      <circle cx="35.6" cy="26.5" r="1.65" fill="#ffd60a"/>
+      <rect x="16" y="46.6" width="32" height="14.4" fill="#16191e"/>
+      <circle cx="32" cy="53.1" r="3.3" fill="#ffffff"/>
+    </g>
+    <circle cx="32" cy="8.8" r="1.5" fill="#1f2328"/>
+    <rect x="16.5" y="3.5" width="31" height="57" rx="6.5" fill="none" stroke="#1f2328" stroke-width="3"/>
+  </g>
+</svg>

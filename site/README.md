@@ -24,4 +24,4 @@ Selfie reviews these pages as stories of its own Storybook, `Site` in `ui/src/cl
 
 ## Licenses
 
-The video thumbnails come from the hackathon videos in [`demo-video/`](../demo-video/) and [`product-demo/`](../product-demo/), and [`branding/`](../branding/) is under Apache-2.0 ([LICENSE-branding](LICENSE-branding)). The icon is new. The hero's robot was generated with Codex's image tool; its sources and the script that cuts it into layers are in [`art/`](art/README.md). Jost and Neucha are under OFL-1.1.
+The video thumbnails come from the hackathon videos in [`demo-video/`](../demo-video/) and [`product-demo/`](../product-demo/). The favicon, UI mark, and hero robot are new; the hero's robot was generated with Codex's image tool, and its sources and the script that cuts it into layers are in [`art/`](art/README.md). Jost and Neucha are under OFL-1.1.
