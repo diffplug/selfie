@@ -8,7 +8,7 @@ import { isDecidable } from "selfie-store";
 import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
 import { imageUrl } from "./api.ts";
 import { useRecord } from "./records.ts";
-import { prepareNext, usePatchedGolden, type PatchedGolden } from "./deltas.ts";
+import { prepareNext, usePatchedGolden, type PatchedGolden } from "./crosscuts.ts";
 import { prepareHighlight } from "./differ.ts";
 import { canDecide, signInHref } from "./base.ts";
 import { decisionRowOf, parseFilter, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
@@ -132,9 +132,9 @@ function PatchedBanner({ patched, shown, onShown }: { patched: PatchedGolden; sh
   return (
     <Banner
       variant="info"
-      title={patched.diff.hunks.length === 0 ? "Accepted deltas account for every difference" : "Accepted deltas account for part of this"}
+      title={patched.diff.hunks.length === 0 ? "Accepted crosscuts account for every difference" : "Accepted crosscuts account for part of this"}
       description="They're drawn onto the golden on this page, in this browser, and the golden on record hasn't changed."
-      primaryAction={<Banner.PrimaryAction onClick={() => onShown(!shown)}>{shown ? "Show the golden on record" : "Show with deltas"}</Banner.PrimaryAction>}
+      primaryAction={<Banner.PrimaryAction onClick={() => onShown(!shown)}>{shown ? "Show the golden on record" : "Show with crosscuts"}</Banner.PrimaryAction>}
     />
   );
 }
@@ -179,7 +179,7 @@ export function DetailScreen({
   liveStories?: readonly [boolean, (open: boolean) => void];
   /** Someone asked to write a note on this story, and it's just been rendered so they can. */
   startNote?: boolean;
-  /** The deltas accepted on this batch, which only its own pages have. */
+  /** The crosscuts accepted on this batch, which only its own pages have. */
   accepted?: ReadonlySet<string>;
   /** In the cloud, the batch's branch's open pull request, which is where to go once every image has a decision. */
   pullRequest?: OpenPullRequest | null;
@@ -218,14 +218,14 @@ export function DetailScreen({
   const { record, error: diffError } = useRecord(changedPair ? { current: row.imageHash!, golden: compared.hash } : null);
   const recordedDiff = record?.diff ?? null;
   // Only what this batch lists takes a decision, which a row from another comparison of the very same image
-  // goes to, and a delta is only ever accepted on the batch's own row.
+  // goes to, and a crosscut is only ever accepted on the batch's own row.
   const ownDecidable = row !== null && row === inRows && isDecidable(row.state);
   const decisionRow = ownDecidable ? row : row !== null && sinceRow !== undefined ? decisionRowOf(row, view.rows) : null;
   const decidable = decisionRow !== null;
   const patched = usePatchedGolden(row, ownDecidable ? accepted : NOTHING_ACCEPTED);
   // Here, so that it stays as it is from story to story, like how someone's looking at the images.
-  const [deltasShown, setDeltasShown] = useState(true);
-  const applied = deltasShown ? patched : null;
+  const [crosscutsShown, setCrosscutsShown] = useState(true);
+  const applied = crosscutsShown ? patched : null;
   const diff = applied?.diff ?? recordedDiff;
   const mergeDistance = view.hunkMergeDistance * view.batch.scale;
   const groups = useMemo(() => (diff === null ? [] : groupHunks(diff.hunks, mergeDistance)), [diff, mergeDistance]);
@@ -364,7 +364,7 @@ export function DetailScreen({
           {decisionRow !== null && decisionRow.goldenHash !== row.goldenHash && " A decision here is on this image, as this batch compares it with what's approved."}
         </Text>
       )}
-      {patched !== null && <PatchedBanner patched={patched} shown={deltasShown} onShown={setDeltasShown} />}
+      {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
       <LiveStories row={row} view={view} open={liveOpen} onToggle={() => setLiveOpen(!liveOpen)} />
       <ImageCompare row={row} diff={diff} patched={applied?.images ?? null} scale={view.batch.scale} groups={groups} selection={selection} batchId={view.batch.id} feedback={feedback} startNote={startNote} />
       {helpOpen && <ShortcutsDialog images={imageCount(row, notedImage)} onClose={() => setHelpOpen(false)} />}

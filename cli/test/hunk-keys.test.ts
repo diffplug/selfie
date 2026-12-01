@@ -1,9 +1,9 @@
 // Node and a browser must make the same key of a hunk, so one can keep them for the other. These are the
 // keys of fixtures the review UI's stories show, decoded as the store decodes them. `PartlyAccepted` in
-// `ui/src/client/DetailScreen.deltas.stories.tsx` pins the same keys from a canvas, in the browser that
+// `ui/src/client/DetailScreen.crosscuts.stories.tsx` pins the same keys from a canvas, in the browser that
 // renders it.
 import { imageHashOf } from "selfie-store";
-import { hunkKeysOf } from "selfie-ui/deltas";
+import { hunkKeysOf } from "selfie-ui/crosscuts";
 import { expect, test } from "vitest";
 import { IMAGES } from "../scripts/storybook-images.ts";
 import { diffImages } from "selfie-ui/differ";

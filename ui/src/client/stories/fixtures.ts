@@ -12,8 +12,8 @@ import type {
   BatchView,
   RenderRow,
 } from "../../shared/api.ts";
-import type { Comparable, Delta } from "../../shared/deltas.ts";
-import type { DeltaState } from "../deltas.ts";
+import type { Comparable, Crosscut } from "../../shared/crosscuts.ts";
+import type { CrosscutState } from "../crosscuts.ts";
 import type { FeedbackState, BatchState } from "../hooks.ts";
 import type { DiffRecord } from "../../shared/derived.ts";
 import { RequestError } from "../api.ts";
@@ -199,8 +199,8 @@ export function stateOf(view: BatchView, overrides: Partial<BatchState> = {}): B
   };
 }
 
-/** A delta from the first hunk of a generated diff, in these stories, of which `near` only fit it. */
-export function deltaFrom(pair: keyof typeof RECORDS, stories: readonly string[], near: readonly string[] = []): Delta {
+/** A crosscut from the first hunk of a generated diff, in these stories, of which `near` only fit it. */
+export function crosscutFrom(pair: keyof typeof RECORDS, stories: readonly string[], near: readonly string[] = []): Crosscut {
   const { current, golden } = pairOf(pair);
   const { diff } = RECORDS[pair];
   const { kind, golden: goldenBox, current: currentBox } = diff.hunks[0]!;
@@ -214,7 +214,7 @@ export function deltaFrom(pair: keyof typeof RECORDS, stories: readonly string[]
 }
 
 /** Nothing found, with actions that are recorded but change nothing. */
-export function deltasOf(overrides: Partial<DeltaState> = {}): DeltaState {
+export function crosscutsOf(overrides: Partial<CrosscutState> = {}): CrosscutState {
   return { progress: null, missed: 0, retry: fn(), accepted: new Set(), offers: [], taken: [], finishes: () => [], accept: fn(), undo: fn(), ...overrides };
 }
 
