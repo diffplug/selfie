@@ -4,10 +4,11 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { isImageHash } from "selfie-store";
-import { CONTENT_ADDRESSED, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
+import { boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "../shared/notes.ts";
-import { REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type NewNote, type ReviewSource } from "../shared/api.ts";
+import { SYNC_LIMITS } from "../shared/sync-api.ts";
+import { MAX_DERIVED_PAIRS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type DerivedReadAnswer, type NewNote, type ReviewSource } from "../shared/api.ts";
 
 export type * from "../shared/api.ts";
 export { REQUEST_HEADER_VALUE };
@@ -34,10 +35,19 @@ const ERROR_STATUS: Readonly<Record<string, ContentfulStatusCode>> = {
   "not-signed-in": 401,
   "read-only": 403,
   "batch-not-finished": 409,
+  "derived-too-large": 413,
 };
 
 class BadRequest extends Error {
   readonly code = "bad-request";
+}
+
+/** An error whose code says its status, through `ERROR_STATUS`. */
+const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+function derivedTag(tag: unknown): string {
+  if (typeof tag !== "string" || !isDerivedTag(tag)) throw new BadRequest("tag must name a kind of derived blob, such as diff-1.");
+  return tag;
 }
 
 /**
@@ -114,6 +124,17 @@ function decisionTargets(value: unknown): DecisionTarget[] {
   });
 }
 
+function derivedPairs(value: unknown): ImagePair[] {
+  if (!Array.isArray(value) || value.length > MAX_DERIVED_PAIRS) throw new BadRequest(`pairs must be a list of at most ${MAX_DERIVED_PAIRS}.`);
+  return value.map((pair: unknown) => {
+    const { current, golden } = (pair ?? {}) as Record<string, unknown>;
+    if (typeof current !== "string" || !isImageHash(current) || typeof golden !== "string" || !isImageHash(golden)) {
+      throw new BadRequest("Each pair needs a current and a golden image hash.");
+    }
+    return { current, golden };
+  });
+}
+
 function noteBox(value: unknown): BoundingBox | null {
   if (value === null || value === undefined) return null;
   const { x, y, width, height } = value as Record<string, unknown>;
@@ -163,6 +184,7 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.use(noStoreByDefault);
 
   api.get("/stories", async (context) => context.json(await (await sourceOf(context)).storiesView()));
+  api.get("/reviews", async (context) => context.json({ reviews: await (await sourceOf(context)).reviews() }));
   api.post("/renders", async (context) => {
     const { stories } = await jsonBody(context);
     if (!Array.isArray(stories) || stories.length === 0 || stories.length > MAX_DECISION_TARGETS || !stories.every((story) => typeof story === "string" && story !== "")) {
@@ -210,27 +232,28 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     return bytes === null ? context.json(failure("unknown-image", "This store doesn't hold that image."), 404) : imageResponse(context, bytes);
   });
 
-  api.use("/diffs/:current/:golden/*", async (context, next) => {
-    const { current, golden } = context.req.param();
-    if (!isImageHash(current ?? "") || !isImageHash(golden ?? "")) {
-      return context.json(failure("bad-image-hash", "That isn't an image hash."), 400);
-    }
-    await next();
+  // A POST only to carry a list, and it changes nothing. A page asks for a batch's records at once.
+  api.post("/derived/read", async (context) => {
+    const { tag, pairs } = await jsonBody(context);
+    const asked = derivedPairs(pairs);
+    const found = await (await sourceOf(context)).derived(derivedTag(tag), asked);
+    const decoder = new TextDecoder();
+    const held = asked.flatMap((pair, at) => {
+      const bytes = found[at];
+      return bytes === null || bytes === undefined ? [] : [{ ...pair, text: decoder.decode(bytes) }];
+    });
+    return context.json({ held } satisfies DerivedReadAnswer);
   });
 
-  api.get("/diffs/:current/:golden", async (context) => {
-    const { current, golden } = context.req.param();
-    const diff = await (await sourceOf(context)).diffStats(current, golden);
-    if (diff === null) return context.json(failure("unknown-image", "This store doesn't hold those images."), 404);
-    context.header("Cache-Control", CONTENT_ADDRESSED);
-    return context.json(diff);
-  });
-
-  api.get("/diffs/:current/:golden/image", async (context) => {
-    const { current, golden } = context.req.param();
-    const png = await (await sourceOf(context)).diffImage(current, golden);
-    if (png === null) return context.json(failure("unknown-image", "This store doesn't hold those images."), 404);
-    return imageResponse(context, png);
+  // What a page worked out of a pair, kept as it's sent and never read here, as the sync routes keep what a push sends.
+  api.put("/derived/:current/:golden/:tag", async (context) => {
+    const { current, golden, tag } = context.req.param();
+    if (!isImageHash(current) || !isImageHash(golden)) return context.json(failure("bad-image-hash", "That isn't an image hash."), 400);
+    const kept = derivedTag(tag);
+    const most = SYNC_LIMITS.derivedBytes;
+    const bytes = await boundedBody(context, most, () => coded("derived-too-large", `This server takes derived blobs of at most ${most} bytes.`));
+    await (await sourceOf(context)).keepDerived({ current, golden }, kept, bytes);
+    return context.json({ stored: true });
   });
 
   // Here rather than `notFound`, which a parent app's own routes would come before.

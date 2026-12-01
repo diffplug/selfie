@@ -28,11 +28,19 @@
 
 **A dirty batch is recorded, not refused.** Rendering uncommitted work is the point of the loop. It can be compared and approved like any other.
 
+**A diff image only when asked.** Every review painted, encoded, and wrote a PNG for every changed story, which no page read once a browser drew its own (`docs/specs/ui.md` → Screens), and an agent opens a few at most. So the document gives each difference's images, `pixelDiff`, and `hunkGroups`, and `selfie diff` paints the one an agent asks for (`docs/plans/diffs.md` → Decisions).
+
+**Why a kept record skips the differ.** A reused batch with 80 changes spent 1,086 ms of its 1.36 s on diffs it had already computed, about 13 ms a story, and the differ ran then for the diff image's mask, which no record holds. Measured 2026-11-30 on a Mac busy with other work, on 80 of Selfie's own stories with one 60×20 block changed in each: a review of the batch again spent 1.0 to 1.6 s in its diff phase while it still painted, and 0.49 to 0.77 s without the differ, which is now all exporting the two images. One at a time, the differ took 160 ms for the 80 pairs, and painting and encoding the diff image another 510 ms.
+
 **A gitignored built Storybook isn't dirty.** It usually is ignored, so counting it would make every review dirty. The cost is the [open question](cli.md#open-questions) about stale built Storybooks.
 
 **`--baseline` exits 1 on any difference.** Blockers answer "what has nobody approved", and two batches that differ can have every image approved. Someone looking for flakiness is asking what differs.
 
 **Hunks, by a recursive 9-slice.** Whole-page render made any change in a page's height a size change, and a size change once compared nothing: on Selfie's own stories, moving one row put 5 of 18 changed stories there with nothing highlighted. Matching from the edges fixed that, but a heading changed near the top and rows moved near the bottom were then one band, where shifted rows ghost. Trimming all four sides and recursing gives the heading its own 182×18 box, and separates changes side by side, which rows alone can't.
+
+**Why a hash never decides a match.** The differ runs in plain TypeScript, so it hashes rows and blocks with a 32-bit MurmurHash3 instead of Node's SHA-1, and a 32-bit hash collides about once in 80,000 rows. Each hash only finds candidates, which are compared pixel for pixel, so a collision costs a comparison and the hunks and kinds stay those of the images. On 164 real pairs from Selfie's local stores, 1.6 megapixels on average, the old and new differs gave byte-identical diff images and `PixelDiff`s. Finding hunks and kinds went from a median of 5.0 ms to 4.1 ms a pair, and a mean of 25.2 ms to 22.9 ms, though painting used to be inside it and no longer is. With painting and PNG encoding, the median went from 8.5 ms to 9.8 ms, and the mean from 31.2 ms to 33.1 ms, on a machine busy with other work. Painting is a fade over every pixel and then a pass over the mask that skips four empty bytes at a time, about 0.7 ms more than the fade alone on 1.6 megapixels.
+
+**Why the mask counts tints.** The mask is what the differ hands a painter, so a page can draw the highlight itself, and it had to reproduce the diff image byte for byte. A kind per pixel isn't quite enough: the tint is blended over what's beneath it, so a block that landed where another left is tinted twice, and a seam can cross a hunk painted before it. Two bits of color and a count of tints say exactly what was painted, in order.
 
 **Why anchors must be unique.** The first prototype cut at the longest run of identical rows, and table rows matched the wrong table rows, pairing 27 rows of one image with 153 of the other. Requiring a row that appears once in each stopped that on Selfie's stories, and a story that had split into 11 hunks came out as 2.
 
@@ -72,7 +80,7 @@ It takes 4 to 10 ms an image on average, 17 ms at worst, and a story's stats com
 
 ## Output directories
 
-**Pruning loses no facts.** Batch directories were first where a batch's dirty flag and baseline lived, so pruning one stopped it being acted on. Those moved to the store (`docs/specs/renders.rationale.md` → Render batches), and `review.json` can be deleted at any time.
+**Pruning loses no facts.** Batch directories were first where a batch's dirty flag and baseline lived, so pruning one stopped it being acted on. Those moved to the store (`docs/specs/renders.rationale.md` → Render batches), and a batch directory can be deleted at any time.
 
 **Per-batch directories rather than one reused one.** A reused directory would be smaller to describe, but a concurrent review, or an agent still reading the last review's images, would see files change underneath it. A batch ID in the path also means a batch's JSON keeps pointing at its own images.
 
@@ -152,7 +160,7 @@ Without leaving these out, every built Storybook hashed differently and the feat
 
 **A batch's built Storybook isn't `render_keys`.** Those keys say what a later review may skip rendering, so they hold only a built Storybook's newest reusable render, and forget reused, filtered, and failed batches. `selfie ui` asked them first, and called all of those a different build. So a batch says for itself, by a hash of the built Storybook's own files, since the environment and the renderer's code don't change whether a story's page is the one in the image.
 
-**Provenance is on the batch, and the key is local.** `reused_from_batch` is a fact about the batch, which the UI, and later `trust`, both want, so it's read with the batch, with no second lookup. `render_keys` is only what this machine rendered, which nothing in the cloud needs. It must outlive a pruned `review.json`, and in `store.db` it lives and dies with the batches it names. After 15 batches here it held 2 rows.
+**Provenance is on the batch, and the key is local.** `reused_from_batch` is a fact about the batch, which the UI, and later `trust`, both want, so it's read with the batch, with no second lookup. `render_keys` is only what this machine rendered, which nothing in the cloud needs. It must outlive a pruned batch directory, and in `store.db` it lives and dies with the batches it names. After 15 batches here it held 2 rows.
 
 **A column added to `render_batches`, against the rule.** `docs/specs/store.md` → Open questions allows only new tables and indexes until migrations are decided, and `CREATE TABLE IF NOT EXISTS` can't add a column. It was made anyway since no project database holds this schema yet, and a separate table was the alternative. On a copy of an older store, `selfie review` renders and then fails with exit 2, `table render_batches has no column named reused_from_batch`, and `accept` fails with `no such column: reused_from_batch`. Anyone with a store from before this has to delete it.
 
@@ -165,8 +173,6 @@ Without leaving these out, every built Storybook hashed differently and the feat
 **The newest real render wins.** Pointing a key at the newest reused batch would let `reusedFromBatch` name a batch that rendered nothing, so reuse never chains. Forgetting a key after a bad render means `--no-reuse` can't uncover a deterministic failure only to have the next review hide it behind an older pass.
 
 **What a reused batch can't change.** It's still only as good as its built Storybook. A clean tree with a stale gitignored build records stale pixels against the new SHA whether or not it renders, so reuse neither fixes nor worsens [that open question](cli.md#open-questions).
-
-**What a diff cache would save.** A reused batch with 80 changes spent 1,086 ms of its 1.36 s on diffs it had already computed, about 13 ms a story, which is why it stays in `docs/specs/cli.md` → Future.
 
 **What copying rows costs.** Each reused batch writes 541 rows. A review of this feature estimated about 450 MB a year at 50 hits a day. In the store above, `renders` held 5,560 rows in 376,832 bytes by `dbstat`, or 68 bytes a row including page overhead and 2 stories' `play` messages, which comes to about 670 MB for the same 18,250 batches. Either is small beside D1's 10 GB, and these rows are local, but it has no bound, as `docs/specs/renders.md` → Storing only what changed says of every batch.
 

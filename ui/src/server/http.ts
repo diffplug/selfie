@@ -8,6 +8,17 @@ export const CONTENT_ADDRESSED = "private, max-age=31536000, immutable";
 
 export const failure = (code: string, message: string): ApiError => ({ error: { code, message } });
 
+/**
+ * A body of at most `most` bytes, or `tooLarge()` thrown, before reading it where its length says so, since
+ * it can't be checked without holding it.
+ */
+export async function boundedBody(context: Context, most: number, tooLarge: () => Error): Promise<Uint8Array> {
+  if (Number(context.req.header("content-length") ?? 0) > most) throw tooLarge();
+  const bytes = new Uint8Array(await context.req.arrayBuffer());
+  if (bytes.length > most) throw tooLarge();
+  return bytes;
+}
+
 export const INTERNAL_ERROR = failure("internal", "Something went wrong in the Selfie server. Its log says what.");
 
 /** Crockford's base 32, which has no I, L, O, or U to misread or mishear. */

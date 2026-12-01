@@ -6,8 +6,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactEventHandler, t
 import type { BoundingBox, Note, PixelDiff, RenderRow } from "../shared/api.ts";
 import { comparedImage, isOpenNote, newestNotedImage } from "../shared/notes.ts";
 import { hull, type HunkGroup } from "../shared/hunks.ts";
-import { diffImageUrl, imageUrl } from "./api.ts";
-import type { PatchedImages } from "./deltas.ts";
+import { ErrorText } from "./ActionFailure.tsx";
+import { imageUrl } from "./api.ts";
+import type { PatchedImages } from "./crosscuts.ts";
+import { useHighlight, type Highlight } from "./differ.ts";
 import { isHosted } from "./base.ts";
 import { useDevicePixelRatio, useHotkeys, type FeedbackState, type HunkSelection } from "./hooks.ts";
 import { Keys } from "./Keys.tsx";
@@ -38,22 +40,30 @@ interface Source {
   readonly words: string;
   /** Whether a box on this says where in `hash` it is, which it doesn't once a golden's been redrawn. */
   readonly boxable: boolean;
+  /** The image whose size this is, which for the diff is the current image, so it's sized before it's drawn. */
+  readonly sized: string;
+  /** Showing the current image, until the diff is drawn from it. */
+  readonly pending: boolean;
 }
 
-const sourceOf = (name: Layer, src: string, hash: string | null): Source => ({ name, src, hash, words: LAYER_WORDS[name], boxable: true });
+const sourceOf = (name: Layer, src: string, hash: string | null): Source => ({ name, src, hash, words: LAYER_WORDS[name], boxable: true, sized: src, pending: false });
 
-function sourcesOf({ imageHash, goldenHash }: RenderRow, hasDiffImage: boolean, noted: string | null, compared: string | null, patched: PatchedImages | null = null): readonly Source[] {
+function sourcesOf({ imageHash, goldenHash }: RenderRow, highlight: Highlight | null, noted: string | null, compared: string | null, patched: PatchedImages | null = null): readonly Source[] {
   const sources: Source[] = [];
   if (noted !== null && noted !== imageHash && noted !== goldenHash) sources.push(sourceOf("noted", imageUrl(noted), noted));
   // The same image twice is still one image to look at, as an unchanged story's are.
-  if (goldenHash !== null && goldenHash !== imageHash) sources.push(patched === null ? sourceOf("golden", imageUrl(goldenHash), goldenHash) : { ...sourceOf("golden", patched.golden, goldenHash), words: "Golden with deltas", boxable: false });
+  if (goldenHash !== null && goldenHash !== imageHash) sources.push(patched === null ? sourceOf("golden", imageUrl(goldenHash), goldenHash) : { ...sourceOf("golden", patched.golden, goldenHash), words: "Golden with crosscuts", boxable: false });
   if (imageHash !== null) sources.push(sourceOf("current", imageUrl(imageHash), imageHash));
-  if (hasDiffImage && imageHash !== null && compared !== null) sources.push(sourceOf("diff", patched?.diff ?? diffImageUrl(imageHash, compared), imageHash));
+  if (highlight !== null && imageHash !== null && compared !== null) {
+    // Until it's drawn, the current image without the highlight, so nothing waits on it.
+    const current = imageUrl(imageHash);
+    sources.push({ ...sourceOf("diff", patched?.diff ?? highlight.url ?? current, imageHash), sized: current, pending: patched === null && highlight.url === null && highlight.error === null });
+  }
   return sources;
 }
 
 /** How many images a story has to look at, and so whether there's anything to compare. */
-export const imageCount = (row: RenderRow, noted: string | null) => sourcesOf(row, false, noted, null).length;
+export const imageCount = (row: RenderRow, noted: string | null) => sourcesOf(row, null, noted, null).length;
 
 /**
  * Where a hunk is in whichever image is showing, where the diff is drawn on the current one. A
@@ -130,6 +140,7 @@ export function Pane({
   openLabel,
   onOpen,
   onLoad,
+  pending = false,
   children,
 }: {
   words: string;
@@ -139,6 +150,7 @@ export function Pane({
   openLabel: string;
   onOpen: () => void;
   onLoad?: ReactEventHandler<HTMLImageElement>;
+  pending?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -146,7 +158,7 @@ export function Pane({
       {captioned && <figcaption>{words}</figcaption>}
       <div className="selfie-pane-image">
         <button type="button" className="selfie-pane-button" onClick={onOpen} aria-label={openLabel}>
-          <img src={src} alt={`${words} image of ${story}`} loading="lazy" decoding="async" onLoad={onLoad} />
+          <img src={src} alt={`${words} image of ${story}`} loading="lazy" decoding="async" onLoad={onLoad} data-pending={pending || undefined} />
         </button>
         {children}
       </div>
@@ -157,7 +169,7 @@ export function Pane({
 interface ImageCompareProps {
   readonly row: RenderRow;
   readonly diff: PixelDiff | null;
-  /** The golden and diff to show instead, which have accepted deltas drawn on them, as `diff` already says. */
+  /** The golden and diff to show instead, which have accepted crosscuts drawn on them, as `diff` already says. */
   readonly patched: PatchedImages | null;
   readonly scale: number;
   readonly groups: readonly HunkGroup[];
@@ -175,7 +187,8 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   const openNotes = storyNotes.filter(isOpenNote);
   const notedImage = newestNotedImage(allNotes, story);
   const compared = comparedImage(row, notedImage);
-  const sources = sourcesOf(row, diff !== null, notedImage, compared?.hash ?? null, patched);
+  const highlight = useHighlight(diff === null ? null : imageHash, compared?.hash ?? null);
+  const sources = sourcesOf(row, diff === null ? null : highlight, notedImage, compared?.hash ?? null, patched);
   const oneImage = sources.length === 1;
   const canFlip = sources.length > 1 && compared !== null;
   // A failed story's one image may be its render or its golden, so it has to say which it is.
@@ -219,11 +232,11 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
       setSizes((known) => (known[src] === undefined ? { ...known, [src]: { width, height } } : known));
     };
 
-  const shownSize = shown === undefined ? undefined : sizes[shown.src];
+  const shownSize = shown === undefined ? undefined : sizes[shown.sized];
   const { drawn, clear: clearDrawn, handlers: drawing } = useDrawnBox({ story, cssPixels, size: shownSize, onDrawn: () => writing.current?.focus() });
   // Every image, since flipping between different heights moves what scrolling can reach, so
   // otherwise where this lands depends on which one loaded first.
-  const allSized = sources.every(({ src }) => sizes[src] !== undefined);
+  const allSized = sources.every(({ sized }) => sizes[sized] !== undefined);
 
   const focusedGroup = focused === null ? null : (groups[focused] ?? null);
 
@@ -438,12 +451,17 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
           </>
         )}
       </Text>
+      {hasDiffLayer && patched === null && highlight.error !== null && (
+        <Text as="p" className="selfie-muted selfie-small">
+          The diff couldn't be drawn here, so it shows the current image: <ErrorText error={highlight.error} />
+        </Text>
+      )}
       {mode === "side" ? (
         <div className="selfie-panes" data-count={sources.length}>
           {/* Keyed by image, so an added story never shows the last one's image while its own loads. */}
-          {sources.map(({ name, src, words }) => (
+          {sources.map(({ name, src, words, sized, pending }) => (
             <Pane
-              key={src}
+              key={`${name}:${src}`}
               words={words}
               src={src}
               story={story}
@@ -457,20 +475,21 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
                   setMode("flip");
                 }
               }}
-              onLoad={rememberSize(src)}
+              onLoad={rememberSize(sized)}
+              pending={pending}
             >
-              {outlinesOn(name, sizes[src])}
+              {outlinesOn(name, sizes[sized])}
             </Pane>
           ))}
         </div>
       ) : (
         <div className="selfie-viewport" ref={viewport} tabIndex={0} role="group" aria-label={`${shownWords} image, ${zoomWords(zoom).toLowerCase()}. Scroll to pan.`}>
           <div className="selfie-stack" {...(isHosted || !boxable ? {} : drawing)} style={shownSize === undefined ? undefined : { width: shownSize.width * cssPixels, height: shownSize.height * cssPixels }}>
-            {sources.map(({ name, src }) => {
-              const size = sizes[src];
+            {sources.map(({ name, src, sized, pending }) => {
+              const size = sizes[sized];
               return (
                 <img
-                  key={src}
+                  key={`${name}:${src}`}
                   src={src}
                   alt={name === layer ? `${shownWords} image of ${story}` : ""}
                   className="selfie-layer"
@@ -481,7 +500,8 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
                     imageRendering: Number.isInteger(devicePixels) ? "pixelated" : "auto",
                     ...(size === undefined ? {} : { width: size.width * cssPixels, height: size.height * cssPixels }),
                   }}
-                  onLoad={rememberSize(src)}
+                  onLoad={rememberSize(sized)}
+                  data-pending={pending || undefined}
                 />
               );
             })}

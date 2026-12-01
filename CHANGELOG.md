@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `selfie diff <batch> <story>` paints what changed in one story, highlighted on its current image, writes it as a PNG beside the images `selfie review` exports, and prints its path and pixel diff. `--baseline` compares as `selfie review --baseline` does ([#118](https://github.com/diffplug/selfie/pull/118)).
+
+### Changed
+
+- **Breaking for agents:** `selfie review` no longer paints a diff image for every changed story. Its document is `schemaVersion: 2`, and `differences[].diff` is gone. `current`, `golden`, `pixelDiff`, and `hunkGroups` are as they were. An agent that opened `diff` should run `selfie diff <batch> <story>` and open the `diff` path it prints, and `next` says so whenever anything changed.
+- `selfie review` doesn't run the differ for a pair whose result it already keeps, so reviewing a batch again is faster: about half a second less for 80 changed stories.
+- `selfie push` sends each changed pair's record, and no longer a diff image and pixel diff, which nothing read. `diffs` in its JSON counts the records it sent. Once `app.selfie.dev` no longer takes them, a `selfie push` from 0.1.0 fails at its last step, after everything else has gone, so upgrade ([#120](https://github.com/diffplug/selfie/pull/120)).
+
+### Removed
+
+- `selfie review` writes no `review.json` beside a batch's exported images, and the library no longer exports `readReviewCache` or `ReviewCache`. Its JSON already has each difference's paths and pixel diff, and the store has every fact about a batch ([#120](https://github.com/diffplug/selfie/pull/120)).
+
 ## [0.1.0] - 2026-11-28
 
 ### Added

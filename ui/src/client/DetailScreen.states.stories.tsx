@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 import { MIXED, rendering } from "./stories/everyStory.ts";
 import { navigationIn, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
-import { approved, batchOf, note, OTHER_BATCH_ID, rejected, rows, viewOf } from "./stories/fixtures.ts";
+import { approved, batchOf, crosscutFrom, note, OTHER_BATCH_ID, PULL_REQUEST, rejected, rows, viewOf } from "./stories/fixtures.ts";
 import { BUTTON, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/States", component: StoryPage } satisfies Meta<typeof StoryPage>;
@@ -19,6 +19,17 @@ const expectNoComparing = (canvasElement: HTMLElement) => {
   expect(canvas.queryByLabelText("Which image to show")).toBeNull();
   expect(canvas.queryByText("Side by side")).toBeNull();
   expect(canvas.queryByText("Stacked")).toBeNull();
+};
+
+// Someone came straight to a story whose change the batch offers to accept everywhere at once.
+const IN_A_CROSSCUT = rows.changed("components-button--primary");
+export const InAnOfferedCrosscut: Story = {
+  args: { row: IN_A_CROSSCUT, others: [rows.changed("pages-settings--account")], offers: [crosscutFrom("changed-golden", [IN_A_CROSSCUT.story, "pages-settings--account", "components-list--with-new-row"])] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    expect(canvas.getByText("A change here is in 2 other stories too")).toBeVisible();
+    expect(canvas.getByRole("button", { name: "Look through it" })).toBeVisible();
+  },
 };
 
 const APPROVED_EARLIER = { ...rows.changed("components-button--primary", approved()), approvedIn: OTHER_BATCH_ID };
@@ -91,6 +102,20 @@ export const Failed: Story = { args: { row: rows.failed("components-dialog--open
 export const FailedWithNoImage: Story = { args: { row: { ...rows.failed("components-dialog--open"), goldenHash: null } } };
 export const Approved: Story = { args: { row: rows.changed("components-button--primary", approved()) } };
 export const Rejected: Story = { args: { row: rows.changed("components-button--primary", rejected("reviewer@example.com")) } };
+// Deciding on the last undecided image: on someone's own machine, back to the list, and in the cloud, on to the pull request.
+const LAST_DECIDED = { row: rows.changed("components-button--primary", approved()), search: "?show=undecided" };
+export const EveryImageDecided: Story = {
+  args: LAST_DECIDED,
+  play: async ({ canvasElement }) => {
+    expect(within(canvasElement).getByRole("link", { name: "Back to the list" })).toBeVisible();
+  },
+};
+export const EveryImageDecidedInTheCloud: Story = {
+  args: { ...LAST_DECIDED, pullRequest: PULL_REQUEST },
+  play: async ({ canvasElement }) => {
+    expect(within(canvasElement).getByRole("link", { name: `#102 ${PULL_REQUEST.title}` })).toHaveAttribute("href", PULL_REQUEST.url);
+  },
+};
 export const PlayError: Story = {
   args: { row: rows.playFailed("components-tooltip--hover") },
 };

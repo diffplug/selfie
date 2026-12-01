@@ -80,7 +80,7 @@ beforeEach(async () => {
     // With no token, it's a public repository's anonymous viewer.
     open: async (project, token) => {
       const access = project === "42" ? ACCESS[token ?? "reader"] : undefined;
-      return access === undefined ? null : { access, defaultBranch: "main", batches: cloud.batches, store: cloud.store, storybooks: cloud.storybooks, diffs: cloud.diffs, hasCommit: async (sha) => PUSHED.has(sha) };
+      return access === undefined ? null : { access, defaultBranch: "main", batches: cloud.batches, store: cloud.store, storybooks: cloud.storybooks, derived: cloud.derived, hasCommit: async (sha) => PUSHED.has(sha) };
     },
     findProject: async (owner, name) => (owner === "diffplug" && name === "selfie" ? "42" : null),
   });
@@ -426,5 +426,53 @@ describe("a commit's base", () => {
     expect((await send("GET", `/batches/${BATCH}/renders`, "nobody")).status).toBe(404);
     const anonymous = await app.request(`/projects/42/batches/${BATCH}/renders`);
     expect(anonymous.status).toBe(200);
+  });
+});
+
+describe("derived blobs", () => {
+  const kept = new TextEncoder().encode("anything at all, since it's never read here");
+  const needed = async (tag = "diff-1", token = "ci") => send("GET", `/batches/${OTHER_BATCH}/derived/needed?tag=${tag}`, token);
+
+  /** `a` approved red at the first commit, and green at the next, so the second batch has one changed pair. */
+  async function changedPair() {
+    const red = await sendBatch(BATCH, RED);
+    await approve(red);
+    expect((await send("POST", "/commits", "writer", { commits: [{ sha: SHA, parents: [] }, { sha: OTHER_SHA, parents: [SHA] }] })).status).toBe(200);
+    const green = await sendBatch(OTHER_BATCH, GREEN, { gitSha: OTHER_SHA });
+    return { current: green, golden: red };
+  }
+
+  test("says which changed pairs of a batch lack a tag, and keeps one as it's sent", async () => {
+    const pair = await changedPair();
+    expect(await (await needed()).json()).toEqual({ pairs: [pair] });
+    expect((await send("PUT", `/derived/${pair.current}/${pair.golden}/diff-1`, "ci", kept)).status).toBe(200);
+    expect(await (await needed()).json()).toEqual({ pairs: [] });
+    expect(await (await needed("diff-2")).json()).toEqual({ pairs: [pair] });
+    expect(await cloud.derived.get(pair, "diff-1")).toEqual(kept);
+  });
+
+  test("takes one only from an uploader, by two hashes and a tag", async () => {
+    const pair = await changedPair();
+    expect((await send("PUT", `/derived/${pair.current}/${pair.golden}/diff-1`, "reader", kept)).status).toBe(403);
+    expect((await send("PUT", `/derived/${pair.current}/${pair.golden}/diff-1`, "nobody", kept)).status).toBe(404);
+    expect((await needed("diff-1", "reader")).status).toBe(403);
+    for (const route of [`/derived/${pair.current}/nope/diff-1`, `/derived/${pair.current}/${pair.golden}/Diff_1`]) {
+      const response = await send("PUT", route, "ci", kept);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: "bad-request" } });
+    }
+    expect((await send("GET", `/batches/${OTHER_BATCH}/derived/needed`, "ci")).status).toBe(400);
+    expect(await cloud.derived.has(pair, "diff-1")).toBe(false);
+  });
+
+  test("refuses one too large, before reading it", async () => {
+    const response = await app.request(`/projects/42/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, {
+      method: "PUT",
+      headers: { authorization: "Bearer ci", "content-length": String(SYNC_LIMITS.derivedBytes + 1) },
+      body: new Uint8Array(SYNC_LIMITS.derivedBytes + 1),
+    });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: { code: "derived-too-large" } });
+    expect((await send("PUT", `/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, "ci", new Uint8Array(SYNC_LIMITS.derivedBytes))).status).toBe(200);
   });
 });

@@ -297,6 +297,10 @@ describe("the hosted Storybook", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ stories: [] });
     });
+
+    test("has nothing up for review, since a checkout says where it stands instead", async () => {
+      expect(await (await get("/api/reviews")).json()).toEqual({ reviews: null });
+    });
   });
 
   describe("rendering from the page", () => {

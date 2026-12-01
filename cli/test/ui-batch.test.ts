@@ -1,10 +1,13 @@
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
+import { MAX_DERIVED_PAIRS, type HeldDerived } from "selfie-ui/api";
 import { type StoriesView } from "selfie-ui/app";
+import { DIFF_TAG, readRecord } from "selfie-ui/derived";
+import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { describe, expect, test } from "vitest";
 import { BLUE, commit, git } from "./support.ts";
-import { UNKNOWN_HASH, UNKNOWN_BATCH, h, project, review, get, decideOn, viewOf, approveAll } from "./ui-support.ts";
+import { UNKNOWN_HASH, UNKNOWN_BATCH, h, project, review, get, change, put, decideOn, viewOf, approveAll } from "./ui-support.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
@@ -13,10 +16,10 @@ describe("which batch", () => {
     h.stories = [{ id: "a" }];
     const { batchId } = (await review()).json;
     const head = git(h.repo, "rev-parse", "HEAD");
-    expect(await (await get(`/api/batches/${batchId}/context`)).json()).toEqual({ head, branch: "main" });
+    expect(await (await get(`/api/batches/${batchId}/context`)).json()).toEqual({ head, branch: "main", pullRequest: null });
     git(h.repo, "checkout", "--quiet", "-b", "topic");
     const moved = await commit(h.repo, "on a branch");
-    expect(await (await get(`/api/batches/${batchId}/context`)).json()).toEqual({ head: moved, branch: "topic" });
+    expect(await (await get(`/api/batches/${batchId}/context`)).json()).toEqual({ head: moved, branch: "topic", pullRequest: null });
     expect((await get(`/api/batches/${UNKNOWN_BATCH}/context`)).status).toBe(404);
   });
 
@@ -95,7 +98,11 @@ describe("the batch view", () => {
     expect(view.blockers.map(({ reason }: any) => reason).sort()).toEqual(["added-unapproved", "changed-unapproved", "failed", "failed", "removed"]);
     expect(view.rows.find(({ story }: any) => story === "same")).toMatchObject({ failure: "play: It threw", imageHash: expect.any(String) });
     expect(view.rows.find(({ story }: any) => story === "breaks")).toMatchObject({ failure: "render: It broke", imageHash: null });
-    expect(view.rows.find(({ story }: any) => story === "differs").pixelDiff).toMatchObject({ changedPixels: 64 });
+    // A row's pixels are in its pair's record, which a page reads for itself.
+    const differs = view.rows.find(({ story }: any) => story === "differs");
+    expect(differs).not.toHaveProperty("pixelDiff");
+    const { held } = (await (await change("/api/derived/read", { tag: DIFF_TAG, pairs: [{ current: differs.imageHash, golden: differs.goldenHash }] })).json()) as { held: HeldDerived[] };
+    expect(readRecord(held[0]!.text)?.diff).toMatchObject({ changedPixels: 64 });
     expect(view.outsideFilter).toBe(0);
     expect(view.actor).toBe("tester@example.com");
     expect(view.siblings.map(({ id }: any) => id)).toContain(json.batchId);
@@ -178,13 +185,9 @@ describe("images", () => {
       expect(await response.json()).toMatchObject({ error: { code: "bad-image-hash" } });
     }
     expect((await get(`/api/images/${UNKNOWN_HASH}`)).status).toBe(404);
-    expect((await get(`/api/diffs/nope/${UNKNOWN_HASH}`)).status).toBe(400);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/nope/image`)).status).toBe(400);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/${UNKNOWN_HASH}`)).status).toBe(404);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/${UNKNOWN_HASH}/image`)).status).toBe(404);
   });
 
-  test("computes a diff on demand, and still works once the batch's directory is pruned", async () => {
+  test("still serves a batch's images once its directory is pruned", async () => {
     h.stories = [{ id: "a" }];
     await approveAll();
     h.stories = [{ id: "a", patch: [1, 2, 1, 1, BLUE] }];
@@ -194,52 +197,62 @@ describe("images", () => {
     await rm(path.join(batches, batchId), { recursive: true });
 
     const [row] = (await viewOf(batchId)).rows;
-    // Pixel stats in a list are a cache's. The detail's are computed, so they survive it.
-    expect(row.pixelDiff).toBeNull();
-    const url = `/api/diffs/${row.imageHash}/${row.goldenHash}`;
-    const stats = await get(url);
-    expect(await stats.json()).toEqual({
-      current: { width: 8, height: 8 },
-      golden: { width: 8, height: 8 },
-      hunks: [{ current: { x: 1, y: 2, width: 1, height: 1 }, golden: { x: 1, y: 2, width: 1, height: 1 }, kind: "changed", changedPixels: 1, moved: [] }],
-      changedPixels: 1,
-      movedPixels: 0,
-      spacingPixels: 0,
-      totalPixels: 64,
-      boundingBox: { x: 1, y: 2, width: 1, height: 1 },
-      firstChanged: { x: 1, y: 2 },
-      maxChannelDelta: 170,
-    });
-    // Addressed by content, as the image is, so a browser needn't ask twice.
-    expect(stats.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
-    const image = await get(`${url}/image`);
-    expect(image.status).toBe(200);
-    expect(image.headers.get("cache-control")).toMatch(/^private\b/);
-    const { pixels, width } = await decodeImage(new Uint8Array(await image.arrayBuffer()));
-    expect([...pixels.subarray((2 * width + 1) * 3, (2 * width + 1) * 3 + 3)]).toEqual([255, 0, 80]);
     expect((await get(`/api/images/${row.goldenHash}`)).status).toBe(200);
     expect((await get(`/api/images/${row.imageHash}`)).status).toBe(200);
   });
 
-  test("a diff's stats and image asked for together both answer", async () => {
+  test("reads the records a review kept, many at once, and never works out one it lacks", async () => {
+    h.stories = [{ id: "a" }, { id: "b" }];
+    await approveAll();
+    h.stories = [{ id: "a", color: BLUE }, { id: "b", patch: [1, 2, 1, 1, BLUE] }];
+    const { batchId } = (await review()).json;
+    const [first, second] = (await viewOf(batchId)).rows.map(({ imageHash, goldenHash }: { imageHash: string; goldenHash: string }) => ({ current: imageHash, golden: goldenHash }));
+    const missing = { current: UNKNOWN_HASH, golden: first.golden };
+    const read = async (body: unknown) => change("/api/derived/read", body);
+
+    const response = await read({ tag: DIFF_TAG, pairs: [second, missing, first] });
+    expect(response.status).toBe(200);
+    const { held } = (await response.json()) as { held: HeldDerived[] };
+    expect(held.map(({ current, golden }) => ({ current, golden }))).toEqual([second, first]);
+    expect(held.map(({ text }) => readRecord(text))).toEqual([expect.objectContaining({ differ: 1 }), expect.objectContaining({ differ: 1 })]);
+    // Both images are here, but no review kept this pair, so it's the page's to work out.
+    expect(await (await read({ tag: DIFF_TAG, pairs: [{ current: first.golden, golden: first.current }] })).json()).toEqual({ held: [] });
+    expect(await (await read({ tag: "diff-0", pairs: [first] })).json()).toEqual({ held: [] });
+
+    for (const bad of [{ tag: "Diff 1", pairs: [] }, { tag: DIFF_TAG, pairs: [{ current: "nope", golden: first.golden }] }, { tag: DIFF_TAG, pairs: Array.from({ length: MAX_DERIVED_PAIRS + 1 }, () => first) }]) {
+      const refused = await read(bad);
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ error: { code: "bad-request" } });
+    }
+    expect(await (await read({ tag: DIFF_TAG, pairs: Array.from({ length: MAX_DERIVED_PAIRS }, () => first) })).json()).toMatchObject({ held: { length: MAX_DERIVED_PAIRS } });
+  });
+
+  test("keeps what a page worked out of a pair, as it was sent, and only from the review page", async () => {
     h.stories = [{ id: "a" }];
     await approveAll();
     h.stories = [{ id: "a", color: BLUE }];
-    const [row] = (await viewOf((await review()).json.batchId)).rows;
-    const url = `/api/diffs/${row.imageHash}/${row.goldenHash}`;
-    const [stats, image] = await Promise.all([get(url), get(`${url}/image`)]);
-    expect([stats.status, image.status]).toEqual([200, 200]);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/${row.goldenHash}`)).status).toBe(404);
-    expect((await get(`/api/diffs/${UNKNOWN_HASH}/${row.goldenHash}/image`)).status).toBe(404);
-  });
+    const [{ imageHash, goldenHash }] = (await viewOf((await review()).json.batchId)).rows;
+    // The other way round, which no review kept.
+    const pair = { current: goldenHash, golden: imageHash };
+    const url = `/api/derived/${pair.current}/${pair.golden}/${DIFF_TAG}`;
+    const heldNow = async () => ((await (await change("/api/derived/read", { tag: DIFF_TAG, pairs: [pair] })).json()) as { held: HeldDerived[] }).held;
+    const refusedWith = async (response: Response, status: number, code: string) => {
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ error: { code } });
+    };
 
-  test("a different size has stats and a diff image", async () => {
-    h.stories = [{ id: "a" }];
-    await approveAll();
-    h.stories = [{ id: "a", width: 10, height: 6 }];
-    const [row] = (await viewOf((await review()).json.batchId)).rows;
-    const url = `/api/diffs/${row.imageHash}/${row.goldenHash}`;
-    expect(await (await get(url)).json()).toMatchObject({ current: { width: 10, height: 6 }, golden: { width: 8, height: 8 } });
-    expect((await get(`${url}/image`)).status).toBe(200);
+    await refusedWith(await put(url, "{}", { origin: "https://evil.example" }), 403, "bad-origin");
+    await refusedWith(await put(url, "{}", { "x-selfie-request": "a form" }), 403, "bad-request-kind");
+    await refusedWith(await put(url, "{}", { "content-type": "text/plain" }), 403, "bad-request-kind");
+    await refusedWith(await put(url, "x".repeat(SYNC_LIMITS.derivedBytes + 1)), 413, "derived-too-large");
+    await refusedWith(await put(`/api/derived/${pair.current}/${pair.golden}/Diff_1`, "{}"), 400, "bad-request");
+    await refusedWith(await put(`/api/derived/nope/${pair.golden}/${DIFF_TAG}`, "{}"), 400, "bad-image-hash");
+    expect(await heldNow()).toEqual([]);
+
+    // Never read here: whoever reads it checks it, and works it out again if it can't use it.
+    const text = '{"differ":"from the future"}';
+    expect(await (await put(url, text)).json()).toEqual({ stored: true });
+    expect(await heldNow()).toEqual([{ ...pair, text }]);
+    expect(readRecord(text)).toBeNull();
   });
 });

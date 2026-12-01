@@ -20,11 +20,20 @@ import {
 import { STORIES_DIR, storyFileName, totalsOf, writeManifest } from "selfie-render/testing";
 import { decodeImage as decodeWith, type RawImage } from "selfie-store";
 import { sharpCodec } from "selfie-store/adapters/sharp-codec";
+import type { PixelDiff } from "selfie-ui/app";
+import { paintDiff } from "selfie-ui/diff-image";
+import { diffImages } from "selfie-ui/differ";
 import { runCli } from "../src/cli.ts";
 import { encodePng } from "../src/png.ts";
 
 /** Decoding as this client does, for tests that only need the pixels. */
 export const decodeImage = (file: Uint8Array): Promise<RawImage> => decodeWith(file, sharpCodec);
+
+/** What the differ says of two images, with the diff image painted from its mask. */
+export function highlight(current: RawImage, golden: RawImage): { readonly diff: PixelDiff; readonly highlighted: RawImage } {
+  const { diff, mask } = diffImages(current, golden);
+  return { diff, highlighted: paintDiff(current, mask) };
+}
 
 export type Color = readonly [number, number, number];
 

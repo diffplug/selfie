@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
 import { createLocalApp } from "selfie-ui/local";
+import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
+import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { runCli } from "../src/cli.ts";
 import { encodePng } from "../src/png.ts";
@@ -100,7 +102,7 @@ beforeEach(async () => {
   app = createSyncApi({
     open: async (project, token) => {
       const access = project === "42" && token !== null ? ACCESS[token] : undefined;
-      return access === undefined ? null : { access, defaultBranch: "main", batches: cloud.batches, store: cloud.store, storybooks: cloud.storybooks, diffs: cloud.diffs, hasCommit: async (sha) => pushedCommits === null || pushedCommits.has(sha) };
+      return access === undefined ? null : { access, defaultBranch: "main", batches: cloud.batches, store: cloud.store, storybooks: cloud.storybooks, derived: cloud.derived, hasCommit: async (sha) => pushedCommits === null || pushedCommits.has(sha) };
     },
     findProject: async (owner, name) => (owner === "diffplug" && name === "selfie" ? "42" : null),
   });
@@ -137,10 +139,10 @@ describe("pushing", () => {
     await commit(h.repo, "changes nothing");
     const after = (await imagesOf(await record()))[0]!;
     await laptop("writer", "push");
-    expect(await cloud.diffs.has(after, before)).toBe(true);
+    expect(await cloud.derived.has({ current: after, golden: before }, DIFF_TAG)).toBe(true);
   });
 
-  test("sends the diff of what a branch changed since its base, approved or not", async () => {
+  test("sends the record of what a branch changed since its base, approved or not", async () => {
     await approved();
     await laptop("writer", "push");
     // main makes `a` blue, and nobody approves it, so what's approved and what main renders differ.
@@ -153,7 +155,61 @@ describe("pushing", () => {
     stories = [{ id: "a", color: [1, 2, 3] }, { id: "b", color: GREEN }];
     const after = (await imagesOf(await record()))[0]!;
     await laptop("ci", "push");
-    expect(await cloud.diffs.has(after, base)).toBe(true);
+    expect(await cloud.derived.has({ current: after, golden: base }, DIFF_TAG)).toBe(true);
+  });
+
+  /** A batch on the laptop where `a` changed from what's approved and pushed, and the pair it changed. */
+  async function changedOnLaptop() {
+    const golden = (await imagesOf(await approved()))[0]!;
+    await laptop("writer", "push");
+    await commit(h.repo, "makes it blue");
+    stories = [{ id: "a", color: BLUE }, { id: "b", color: GREEN }];
+    const batchId = await record();
+    return { batchId, pair: { current: (await imagesOf(batchId))[0]!, golden } };
+  }
+
+  test("sends the record a review kept, as it kept it, and nothing the cloud holds", async () => {
+    const { batchId, pair } = await changedOnLaptop();
+    await laptop(null, "review", batchId);
+    const keptHere = await withStore(h.repo, h.home, (project) => project.derived.get(pair, DIFF_TAG));
+    expect(readRecord(new TextDecoder().decode(keptHere!))).toMatchObject({ differ: 1, keys: [expect.any(String)] });
+    expect((await laptop("writer", "push")).json.diffs).toBe(1);
+    expect(await cloud.derived.get(pair, DIFF_TAG)).toEqual(keptHere);
+    expect((await laptop("writer", "push")).json.diffs).toBe(0);
+  });
+
+  test("skips a kept record too large for the cloud to keep, and counts only what it sent", async () => {
+    const { batchId, pair } = await changedOnLaptop();
+    await laptop(null, "review", batchId);
+    await withStore(h.repo, h.home, async (project) => {
+      // Still readable, since a record's unknown fields are ignored, but past what the cloud keeps.
+      const kept = JSON.parse(new TextDecoder().decode((await project.derived.get(pair, DIFF_TAG))!));
+      const large = new TextEncoder().encode(JSON.stringify({ ...kept, padding: "x".repeat(SYNC_LIMITS.derivedBytes) }));
+      expect(readRecord(new TextDecoder().decode(large))).not.toBeNull();
+      await project.derived.put(pair, DIFF_TAG, large);
+    });
+    const { code, json } = await laptop("writer", "push");
+    expect(code).toBe(0);
+    expect(json.diffs).toBe(0);
+    expect(await cloud.derived.has(pair, DIFF_TAG)).toBe(false);
+  });
+
+  test("works out a record the cloud wants and this store lacks, and keeps it here too", async () => {
+    const { pair } = await changedOnLaptop();
+    await laptop("writer", "push");
+    const sent = await cloud.derived.get(pair, DIFF_TAG);
+    expect(sent).not.toBeNull();
+    expect(await withStore(h.repo, h.home, (project) => project.derived.get(pair, DIFF_TAG))).toEqual(sent);
+  });
+
+  test("takes a remote with no route for records as wanting none", async () => {
+    const { pair } = await changedOnLaptop();
+    const old = machine(h.repo, h.home, () => (async (url: string, init?: RequestInit) =>
+      url.includes("/derived/") ? Response.json({ error: { code: "not-found", message: "No such route." } }, { status: 404 }) : toCloud(url, init)) as typeof fetch);
+    const { code, json } = await old("writer", "push");
+    expect(code).toBe(0);
+    expect(json.diffs).toBe(0);
+    expect(await cloud.derived.has(pair, DIFF_TAG)).toBe(false);
   });
 
   test("names who pushed as a decision's author, not what the laptop says", async () => {

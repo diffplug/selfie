@@ -1,9 +1,9 @@
 // What the page relies on: the differ's hunks account for everything, so redrawing them onto the
 // golden gives exactly what's left, with no need to compare any pixels again.
 import type { RawImage } from "selfie-store";
-import { canApply, patchGolden } from "selfie-ui/deltas";
+import { canApply, patchGolden } from "selfie-ui/crosscuts";
 import { describe, expect, test } from "vitest";
-import { diffImages } from "../src/diff.ts";
+import { diffImages } from "selfie-ui/differ";
 
 const WIDTH = 120;
 

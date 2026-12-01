@@ -38,15 +38,19 @@ Source of truth: `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.
 
 - **Must keep every client path and request under that base**, through `BASE` in `ui/src/client/base.ts`, which is empty for a local server, whose paths don't change.
 - **Must show a project's page from the newest finished batch on its default branch, or else the newest anywhere**, since there's no checkout to have a HEAD.
+- **Must say what's up for review on a project's page, in place of where a checkout stands** (`docs/specs/ui.md` → Screens): the default branch, then each open pull request, most recently updated first, up to 30, each with its number, title, and branch, and its branch's newest finished batch, linked, with its commit and what that commit's status says, from the same rule as [Commit status](#commit-status) (rationale). It says when a pull request's newest commit isn't that batch's, when there's no batch, and when it's from a fork, whose branch name says nothing about this repository's. Source of truth: `statusOfBatch` and `reviews` in `ui/src/server/hosted.ts`, `openPullRequests` in `ui/src/worker/github.ts`, `ui/src/client/Reviews.tsx`.
+- **Must give a batch's context the open pull request from its branch**, from the same list, and never a fork's, so its pages can send someone on to it once every image has a decision (`docs/specs/ui.md` → Screens).
+- **Must keep a project's open pull requests for a minute, and GitHub's refusal to list them for 15 seconds, sharing one request among whoever asks meanwhile, and give up on GitHub after 5 seconds**, listing only the default branch then, so looking at the page doesn't ask GitHub each time, and GitHub being down or slow doesn't take the page with it.
 - **Never offer rendering or notes here.** `hostedReviewSource` answers `read-only`, and the client leaves them out, since they belong to a person's own machine (**Scope: remote-notes** in `docs/specs/feedback.md`).
 - **Must show someone signed out everything but the controls that decide**, in their place a link to sign in.
 
 ## Without Git or a decoder
 
-Source of truth: `ui/src/server/hosted.ts`, `RenderBatches.compareReached` and `recordCommits` in `store/src/core/render-batches.ts`, `StoredDiffs` in `store/src/core/stored-diffs.ts`; `uploadCommits` and `uploadDiffs` in `cli/src/sync.ts`.
+Source of truth: `ui/src/server/hosted.ts`, `RenderBatches.compareReached` and `recordCommits` in `store/src/core/render-batches.ts`, `DerivedBlobs` in `store/src/core/derived-blobs.ts`; `uploadCommits` and `uploadRecords` in `cli/src/sync.ts`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
 
 - **Must learn what a commit reaches from `commit_parents`, which a push fills from `git rev-list --parents`**, walked in SQL, through every parent, up to 1,000 commits, so what history reaches means here what it means locally (`docs/specs/renders.md` → Approvals), but for the commits of a branch's earlier batches, which aren't followed yet (rationale).
-- **Must be told a pair's diff by whoever pushed, who has to fetch what it's compared with to work it out**, since a Worker can't decode an image (rationale). **A pair with no diff shows its images with no highlight**, as when a later approval changed what a batch is compared with.
+- **Must be told a pair's record by whoever pushed, who has to fetch what it's compared with to work it out**, since a Worker can't decode an image (rationale), **and keep it in R2 unread** (`docs/specs/sync.md` → What a store takes), **and never work one out.** A pair with no record, as when a later approval changed what a batch is compared with, is worked out by each page that shows it (`docs/specs/ui.md` → Screens), which keeps nothing here (`docs/specs/access.md` → Who can do what).
+- **Must answer `POST /api/derived/read` for anyone who can see the project**, so up to 200 records (`docs/specs/ui.md` → Routes) are one request and one answer, read from R2 six at a time (`docs/specs/store.md` → Derived blobs).
 - **Must take a built Storybook's files, and only what's missing**, then write its row last, as `docs/specs/store.md` → Built Storybooks says.
 
 ## Commit status

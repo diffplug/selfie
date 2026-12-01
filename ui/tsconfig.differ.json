@@ -1,0 +1,13 @@
+// Checks the differ, and the records made of what it finds, with Web-standard types only and no Node
+// or DOM types, as the store core is, so a platform import or global in it fails typecheck, and it
+// runs unchanged in Node, a browser's Web Worker, and a Worker. The browser's Web Worker that runs it
+// is checked here too, so it uses nothing only a page has.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": []
+  },
+  "include": ["src/shared/differ", "src/shared/diff-image.ts", "src/shared/derived.ts", "src/client/differ.worker.ts"],
+  "exclude": []
+}

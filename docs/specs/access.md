@@ -14,14 +14,14 @@ There's no login on this server, since anyone who can reach loopback on the mach
 - **Must listen only on loopback and check the `Host` header**, so a website the user visits can't read their renders through it, by pointing its own DNS name at `127.0.0.1` for one (rationale). The header must be `127.0.0.1:<port>` or `localhost:<port>`, with the port it is listening on, and anything else gets 403.
 - **Must refuse a request whose `Origin` isn't this server's**, whatever its method.
 - **Must require `Content-Type: application/json` and the header `X-Selfie-Request: review-ui` on anything but GET and HEAD**, so a form or a page on another site can't approve anything, and must send no CORS headers, so a page's own attempt fails its preflight (rationale).
-- **Must refuse to be framed and to be embedded**, with `frame-ancestors 'none'`, `X-Frame-Options: DENY`, and `Cross-Origin-Resource-Policy: same-origin`, so another site can't steer a click on Approve (rationale), on every response, refusals included. `Content-Security-Policy` is exactly `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, with `frame-src` naming the hosted Storybook's origin if there is one, through `hono/secure-headers`.
+- **Must refuse to be framed and to be embedded**, with `frame-ancestors 'none'`, `X-Frame-Options: DENY`, and `Cross-Origin-Resource-Policy: same-origin`, so another site can't steer a click on Approve (rationale), on every response, refusals included. `Content-Security-Policy` is exactly `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, with `frame-src` naming the hosted Storybook's origin if there is one, through `hono/secure-headers`. Its `default-src 'self'` is what lets the page start the differ's Web Worker from `/assets/` (`docs/specs/ui.md` → Package), and draw the diff image it answers with as a `blob:`.
 - **Must host a Storybook on a loopback port of its own, read only, never on the review server's origin**, since its code is whatever branch was built, and on that origin it could approve its own images (rationale). The `Host` check applies to it too. It may be framed only by itself, since Storybook frames its own preview, and by the review page, and it serves nothing from a directory with no `iframe.html`. Kept built Storybooks share that origin (`docs/specs/ui.md` → Routes).
 - **Must let the review page frame only the hosted Storybook's origin, and sandbox every frame, without `allow-top-navigation`**, so a story can't steer the review page, and can't read it, being another origin (rationale).
 - **Must serve an image only through the app, by a validated hash, with `Cache-Control: private`**, and never name a file path in a response. Reserved: [Serving images](#serving-images) holds the same for the cloud.
 
 ## Who can do what
 
-Source of truth: `ui/src/worker/auth.ts`, `ui/src/worker/login.ts`, `accessOf` in `ui/src/worker/app.ts`, `ui/src/worker/github.ts`, `preflight` in `ui/scripts/production.mjs`; tests in `ui/test/workerd/cloud.workerd.test.ts`. `docs/specs/cloud.md` says what the Worker hosts.
+Source of truth: `ui/src/worker/auth.ts`, `ui/src/worker/login.ts`, `ui/src/worker/sign-in-page.ts`, `accessOf` in `ui/src/worker/app.ts`, `ui/src/worker/github.ts`, `preflight` in `ui/scripts/production.mjs`; tests in `ui/test/workerd/cloud.workerd.test.ts`. `docs/specs/cloud.md` says what the Worker hosts.
 
 Every project here is public, and one person writes (rationale).
 
@@ -36,10 +36,12 @@ Every project here is public, and one person writes (rationale).
 - **Must know the writer by their GitHub account's numeric ID, never their login**, which can be renamed and taken by someone else.
 - **Must sign anyone else straight back out when GitHub returns them**, and never treat their session as the writer's (rationale). **Must then send them to selfie.dev's mailing list signup, `https://selfie.dev/#join=<email>`, with the verified email GitHub gave, or none**, in the URL's fragment, which a browser never sends to a server or in a `Referer` (rationale). `site/public/join.js` fills the form in and says the cloud isn't open yet, and joining stays their click.
 - **Must drive the adapter from the Worker, and let nothing outside reach it but GitHub's callback, `GET /api/auth/callback/github`.** Its CSRF token, its sign-in and sign-out writes, and its account list are only ever the Worker's own requests to it, and its email routes are reached by nothing. It's given only its own bindings, and an email sender that sends nothing.
+- **Must ask the adapter who a review request is from only where the answer is used: a batch's view, which says whether they may decide, and a decision.** An image, a diff, and every other read never reach it (rationale).
 - **Must refuse a sign-in or sign-out from another site, and send a person only to a path on this site after signing in**, held in a 10-minute `__Host-` cookie, since the adapter returns everyone to one fixed path.
 - **Must end a sign-in GitHub or the adapter failed at `/sign-in?failed=<error code>`**, logging what the adapter answered under that code, and show the code only if it's one the Worker could have made (`docs/specs/ui.md` → ReviewSource).
 - **Must keep `sameOriginWrites` and `pageHeaders` on the review routes.** The sync routes answer only to a bearer token, and never read a cookie.
-- **Must use one GitHub App with only `statuses: write` and `contents: read` on repositories, `email addresses: read` on accounts, and no webhook**, to say whether a repository has a commit, to post a commit's status, and, through its OAuth client, to sign the writer in. The adapter reads a signed-in account's verified primary email, and fails a sign-in it can't read it for, so the account permission is what signing in needs. **Its private key and client secret stay in Worker secrets.**
+- **Never keep what a cloud page worked out of a pair**, whoever's signed in: `PUT /api/derived/...` answers `read-only` (`docs/specs/ui.md` → Routes), and a record reaches R2 only as an upload, through the sync routes (rationale). On someone's own machine the page keeps it, as any other change it makes.
+- **Must use one GitHub App with only `statuses: write`, `contents: read`, and `pull requests: read` on repositories, `email addresses: read` on accounts, and no webhook**, to say whether a repository has a commit, to post a commit's status, to list a project's open pull requests (`docs/specs/cloud.md` → Pages), and, through its OAuth client, to sign the writer in. The adapter reads a signed-in account's verified primary email, and fails a sign-in it can't read it for, so the account permission is what signing in needs. **Its private key and client secret stay in Worker secrets.**
 - **Must refuse a commit GitHub doesn't have**, as `docs/specs/sync.md` → What goes says, and treat any other answer from GitHub as an error.
 - **Never give an R2 bucket the Worker binds a public URL**, neither its `r2.dev` access nor a custom domain, so every image goes through the Worker. A release fails if one has either.
 
@@ -76,10 +78,14 @@ GitHub decides. Selfie keeps no member list of its own.
 ### Serving images
 
 - **Never give an image a direct R2 URL.** Every image is served by the Worker after an access check, and the bucket issues no presigned URLs. Its public URLs are already off ([Who can do what](#who-can-do-what)).
-- **Never treat an image hash as a secret**, since anyone holding an image can compute it. Access depends on who is asking and which project they ask about.
+- **Never treat an image hash as a secret**, since anyone holding an image can compute it. Access depends on who is asking and which project they ask about, which is still never a question to the auth adapter per image ([Who can do what](#who-can-do-what)).
 - **Must serve images with `Cache-Control: private`, for public repositories too**, since a repository can become private and a shared cache would keep serving it.
 - **Must serve images with `X-Content-Type-Options: nosniff`, and a type read from their first bytes**, since the cloud doesn't read a file's body (`docs/specs/sync.md` → What a store takes).
 - **Must rate-limit anonymous requests**, since anyone can make them and each one costs an R2 read.
+
+### Records from a page
+
+- **May keep what a cloud page worked out of a pair from someone who may decide**, by changing only `PUT /api/derived/...`'s access check, so a pair nobody pushed is worked out once ([Who can do what](#who-can-do-what)).
 
 ### Signing in
 

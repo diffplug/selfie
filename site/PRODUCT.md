@@ -29,7 +29,7 @@ Renders happen where the agent runs, with no cloud required and no bill per imag
 
 ## Operating Context
 
-- An agent runs `selfie review`, looks at the diff images it names, runs `selfie approve <batch> --all`, commits, and reviews again.
+- An agent runs `selfie review`, looks at the images it names, with `selfie diff <batch> <story>` for a picture of what changed, runs `selfie approve <batch> --all`, commits, and reviews again.
 - A person uses `selfie ui` for the same loop, and can leave notes on an image for the agent to act on and answer.
 - In CI, a GitHub Action renders each push, and the commit gets a `selfie` status linking to its review.
 - Setup starts from a checkout, by pasting the quickstart prompt into a coding agent. It needs Node 26 or later, pnpm, and Docker.

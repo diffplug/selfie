@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
+import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
 import type { CommitStatus } from "../../src/shared/commit-status.ts";
 
 const ORIGIN = "https://review.test";
@@ -24,6 +25,10 @@ const png = fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4
 const hash = "6fc35503986a1b85896ca807408798a0bbbf1ad557fd91ee6d19f5ba0469e636";
 
 const statuses: { sha: string; status: CommitStatus; url: string }[] = [];
+/** What GitHub says is open, or why it won't say. */
+let openPulls: readonly OpenPullRequest[] | Error = [];
+/** The service's clock, which only the pull requests' test moves. */
+let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
 let cookie = "";
 
@@ -80,10 +85,11 @@ const api = (method: string, route: string, token: string | null, body?: unknown
     ...(body === undefined ? {} : { body: body instanceof Uint8Array ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body) }),
   });
 
-const review = (method: string, route: string, { body, signedIn = false }: { body?: unknown; signedIn?: boolean } = {}) =>
+/** As the review page asks: signed in, with a session the auth adapter can't answer for, or neither. */
+const review = (method: string, route: string, { body, signedIn = false, session }: { body?: unknown; signedIn?: boolean; session?: string } = {}) =>
   app.request(`${ORIGIN}/diffplug/selfie/api${route}`, {
     method,
-    headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(signedIn ? { cookie } : {}) },
+    headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(signedIn ? { cookie } : session === undefined ? {} : { cookie: session }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
@@ -110,10 +116,14 @@ beforeAll(() => {
     login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/" }),
     writerToken: WRITER_TOKEN,
     uploadToken: UPLOAD,
-    now: () => 1_000_000,
+    now: () => clock,
     github: {
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
       postStatus: async (_repository, sha, status, url) => void statuses.push({ sha, status, url }),
+      openPullRequests: async () => {
+        if (openPulls instanceof Error) throw openPulls;
+        return openPulls;
+      },
     },
     assets: { fetch: async () => new Response("<!doctype html><html><head><title>Selfie</title></head></html>", { headers: { "content-type": "text/html" } }) },
   });
@@ -313,6 +323,45 @@ describe("the cloud service", () => {
     expect(statusOf(OWN_SHA)).toEqual({ state: "pending", description: "1 changed by this branch, and 1 inherited from main, waiting for approval" });
   });
 
+  it("lists the default branch, then each open pull request, saying what its newest batch's commit does", async () => {
+    const [MAIN_SHA, OWN_SHA, NEWER_SHA] = ["1".repeat(40), "3".repeat(40), "9".repeat(40)];
+    const pull = (number: number, branch: string, headSha: string, fromFork = false): OpenPullRequest => ({ number, title: `Pull ${number}`, url: `https://github.test/pull/${number}`, branch, headSha, fromFork, draft: false });
+    const reviews = async () => ((await (await review("GET", "/reviews")).json()) as { reviews: ReviewsView }).reviews;
+    const posted = (sha: string) => statuses.findLast((status) => status.sha === sha)!.status;
+    const mainRow = { branch: "main", batch: { id: "33333333-3333-4333-8333-333333333333", gitSha: MAIN_SHA, status: posted(MAIN_SHA) } };
+
+    // GitHub refusing is remembered for a while, so it isn't asked on every look.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    openPulls = new Error("GitHub is down");
+    expect(await reviews()).toEqual({ defaultBranch: mainRow, pullRequests: null });
+    openPulls = [];
+    expect(await reviews()).toEqual({ defaultBranch: mainRow, pullRequests: null });
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+
+    // A pull request from main itself is main's row, and a fork's branch is none of this repository's.
+    clock += 16_000;
+    openPulls = [pull(7, "topic", NEWER_SHA), pull(8, "unrendered", NEWER_SHA), pull(9, "main", NEWER_SHA, true), pull(10, "main", MAIN_SHA)];
+    const listed = await reviews();
+    expect(listed.defaultBranch).toEqual(mainRow);
+    expect(listed.pullRequests!.map(({ pullRequest, batch }) => [pullRequest.number, batch])).toEqual([
+      [7, { id: "55555555-5555-4555-8555-555555555555", gitSha: OWN_SHA, status: posted(OWN_SHA) }],
+      [8, null],
+      [9, null],
+    ]);
+
+    // A batch's page knows its branch's pull request, to send someone there once every image has a decision.
+    const context = async (batchId: string) => ((await (await review("GET", `/batches/${batchId}/context`)).json()) as BatchContext).pullRequest?.number ?? null;
+    expect(await context("55555555-5555-4555-8555-555555555555")).toBe(7);
+    expect(await context(FIRST)).toBe(10);
+
+    // An answer is kept for a minute.
+    openPulls = [];
+    expect((await reviews()).pullRequests).toHaveLength(3);
+    clock += 61_000;
+    expect((await reviews()).pullRequests).toEqual([]);
+  });
+
   it("turns every later commit in a stack green when one low in it is approved", async () => {
     const [low, high] = ["e".repeat(40), "f".repeat(40)];
     const [onLow, onHigh] = ["66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"];
@@ -360,16 +409,41 @@ describe("the cloud service", () => {
     expect(view.storybook).toEqual({ url: `${STORYBOOKS}/42/built-storybooks/${build}/`, exactStorybook: true });
   });
 
-  it("keeps a diff a client worked out, for showing", async () => {
-    const other = "9".repeat(64);
-    const stats = { hunks: [], changedPixels: 1 };
-    expect((await api("PUT", `/diffs/${hash}/${other}/image`, null, png)).status).toBe(403);
-    expect((await api("PUT", `/diffs/${hash}/${other}`, null, stats)).status).toBe(403);
-    expect((await api("PUT", `/diffs/${hash}/${other}/image`, UPLOAD, png)).status).toBe(200);
-    expect((await api("PUT", `/diffs/${hash}/${other}`, UPLOAD, stats)).status).toBe(200);
-    expect(await (await review("GET", `/diffs/${hash}/${other}`)).json()).toEqual(stats);
-    expect(await (await review("GET", `/diffs/${hash}/${other}/image`)).status).toBe(200);
+  it("takes no note or render from a cloud page", async () => {
     expect((await review("POST", "/notes", { signedIn: true, body: { story: "a", batchId: FIRST, imageHash: hash, box: null, text: "hi" } })).status).toBe(403);
     expect((await review("POST", "/renders", { signedIn: true, body: { stories: ["a"] } })).status).toBe(403);
+  });
+
+  it("never asks the auth adapter who's looking at an image or a record, since a page asks for hundreds at once", async () => {
+    // A session the adapter can't answer for fails any route that does ask.
+    const session = "__Host-pgstencil.session_token=broken";
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect((await review("GET", `/batches/${FIRST}`, { session })).status).toBe(500);
+    logged.mockRestore();
+    expect((await review("GET", `/images/${hash}`, { session })).status).toBe(200);
+    expect((await review("POST", "/derived/read", { session, body: { tag: "diff-1", pairs: [{ current: hash, golden: "9".repeat(64) }] } })).status).toBe(200);
+  });
+
+  it("keeps a record a client worked out, unread, and hands anyone a batch's worth in one answer", async () => {
+    const pairs = Array.from({ length: 20 }, (_, i) => ({ current: hash, golden: i.toString(16).padStart(64, "0") }));
+    const text = (i: number) => `{"not":"read here","i":${i}}`;
+    expect((await api("PUT", `/derived/${pairs[0]!.current}/${pairs[0]!.golden}/diff-1`, null, new TextEncoder().encode(text(0)))).status).toBe(403);
+    for (const [i, { current, golden }] of pairs.entries()) {
+      if (i % 2 === 0) expect((await api("PUT", `/derived/${current}/${golden}/diff-1`, UPLOAD, new TextEncoder().encode(text(i)))).status).toBe(200);
+    }
+    const read = await review("POST", "/derived/read", { body: { tag: "diff-1", pairs } });
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ held: pairs.flatMap((pair, i) => (i % 2 === 0 ? [{ ...pair, text: text(i) }] : [])) });
+    expect(await (await review("POST", "/derived/read", { body: { tag: "diff-2", pairs } })).json()).toEqual({ held: [] });
+  });
+
+  it("keeps nothing a page worked out, even from the writer, since only selfie ui's page writes one back yet", async () => {
+    const pair = { current: hash, golden: "f".repeat(64) };
+    for (const signedIn of [false, true]) {
+      const refused = await review("PUT", `/derived/${pair.current}/${pair.golden}/diff-1`, { signedIn, body: { differ: 1 } });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ error: { code: "read-only" } });
+    }
+    expect(await (await review("POST", "/derived/read", { body: { tag: "diff-1", pairs: [pair] } })).json()).toEqual({ held: [] });
   });
 });

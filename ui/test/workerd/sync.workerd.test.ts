@@ -3,7 +3,7 @@
 // order, each on what the last left. See docs/specs/sync.md.
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, StoredDiffs } from "selfie-store";
+import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs } from "selfie-store";
 import { D1BindingAdapter } from "selfie-store/adapters/d1-binding";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createSyncApi, type SyncAccess } from "../../src/server/sync.ts";
@@ -29,6 +29,7 @@ const ACCESS: Readonly<Record<string, SyncAccess>> = {
 };
 
 let app: ReturnType<typeof createSyncApi>;
+let batches: RenderBatches;
 
 const send = (method: string, route: string, token: string, body?: unknown) =>
   app.request(`/projects/42${route}`, {
@@ -47,12 +48,12 @@ beforeAll(async () => {
   const blob = new Blobs(new R2BlobStorage({ bucket: env.BLOBS as R2BucketLike, project: "42" }));
   const store = new ReceivingStore({ sql, blob });
   const storybooks = new BuiltStorybooks({ sql, blob });
-  const diffs = new StoredDiffs(blob);
-  const batches = new RenderBatches({ sql });
+  const derived = new DerivedBlobs(blob);
+  batches = new RenderBatches({ sql });
   app = createSyncApi({
     open: async (_project, token) => {
       const access = token === null ? undefined : ACCESS[token];
-      return access === undefined ? null : { access, defaultBranch: "main", batches, store, storybooks, diffs, hasCommit: async () => true };
+      return access === undefined ? null : { access, defaultBranch: "main", batches, store, storybooks, derived, hasCommit: async () => true };
     },
     findProject: async () => "42",
   });
@@ -80,6 +81,17 @@ describe("the sync routes, in a Worker", () => {
     expect(await sendJson("PUT", `/batches/${filtered}`, "writer", { ...batchFacts(SHA), storyFilter })).toEqual({ status: "recording" });
     for (const malformed of [{}, "a*", { patterns: "a*", unmatched: [] }, { patterns: ["a*"], unmatched: [7] }, { patterns: ["a*"] }]) {
       const response = await send("PUT", `/batches/55555555-5555-4555-8555-555555555555`, "writer", { ...batchFacts(SHA), storyFilter: malformed });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: "bad-request" } });
+    }
+  });
+
+  it("takes the batch a batch reused only as a batch ID, which it keeps as 16 bytes", async () => {
+    const reusing = "66666666-6666-4666-8666-666666666666";
+    expect(await sendJson("PUT", `/batches/${reusing}`, "writer", { ...batchFacts(SHA), reusedFromBatch: FIRST })).toEqual({ status: "recording" });
+    expect((await batches.getBatch(reusing))?.reusedFromBatch).toBe(FIRST);
+    for (const malformed of ["not-a-batch", "abcd", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", 7]) {
+      const response = await send("PUT", `/batches/77777777-7777-4777-8777-777777777777`, "writer", { ...batchFacts(SHA), reusedFromBatch: malformed });
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ error: { code: "bad-request" } });
     }

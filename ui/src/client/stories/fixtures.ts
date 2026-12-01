@@ -1,5 +1,5 @@
 // A batch's description as the server would give it, for stories. Screens are all props, so this is
-// the one thing they need. The rules for blockers really live in `summarizeBatch` in `selfie-cli`,
+// the one thing they need. The rules for blockers really live in `summarizeBatch` in `selfie-store`,
 // so these are only as faithful as a story needs.
 import { isDecidable } from "selfie-store";
 import { fn } from "storybook/test";
@@ -7,15 +7,18 @@ import type {
   Attention,
   ComparedRender,
   Note,
+  OpenPullRequest,
   RenderBatch,
   BatchView,
   RenderRow,
 } from "../../shared/api.ts";
-import type { Delta } from "../../shared/deltas.ts";
-import type { DeltaState } from "../deltas.ts";
+import type { Comparable, Crosscut } from "../../shared/crosscuts.ts";
+import type { CrosscutState } from "../crosscuts.ts";
 import type { FeedbackState, BatchState } from "../hooks.ts";
+import type { DiffRecord } from "../../shared/derived.ts";
 import { RequestError } from "../api.ts";
-import { HASHES, PIXEL_DIFFS } from "./images.generated.ts";
+import { pairOfRow, records } from "../records.ts";
+import { HASHES, RECORDS } from "./images.generated.ts";
 
 export const BATCH_ID = "4f8c2a10-7d3e-4b6a-9c11-2e5f0a7b8c9d";
 export const OTHER_BATCH_ID = "b1d7e3f4-1a2b-4c3d-8e5f-6a7b8c9d0e1f";
@@ -34,17 +37,28 @@ const render = (fields: Pick<ComparedRender, "story" | "state"> & Partial<Render
   goldenHash: null,
   failure: null,
   decision: null,
-  pixelDiff: null,
   goldenStorybookUrl: null,
   goldenViewport: null,
   ...fields,
 });
 
-/** Between the two images a generated diff is named for. */
-const changedBetween = (pair: keyof typeof PIXEL_DIFFS) => {
+const pairOf = (pair: keyof typeof RECORDS) => {
   const [current, golden] = pair.split("-") as [keyof typeof HASHES, keyof typeof HASHES];
-  return (story: string, extras: Extras = {}) =>
-    render({ story, state: "changed", imageHash: HASHES[current], goldenHash: HASHES[golden], pixelDiff: PIXEL_DIFFS[pair], ...extras });
+  return { current: HASHES[current], golden: HASHES[golden] };
+};
+
+/** Every generated record, held as a page holds what it read from a server, so a story's stats and hunks are there from its first frame. */
+export function holdRecords(): void {
+  for (const [pair, record] of Object.entries(RECORDS)) records.hold(pairOf(pair as keyof typeof RECORDS), record);
+}
+
+/** A record of these two images, which isn't what they really hold, until the next story holds every real one again. */
+export const holdRecord = (row: RenderRow, record: DiffRecord) => records.hold(pairOfRow(row as Comparable), record);
+
+/** Between the two images a generated record is named for. */
+const changedBetween = (pair: keyof typeof RECORDS) => {
+  const { current, golden } = pairOf(pair);
+  return (story: string, extras: Extras = {}) => render({ story, state: "changed", imageHash: current, goldenHash: golden, ...extras });
 };
 
 export const rows = {
@@ -185,22 +199,34 @@ export function stateOf(view: BatchView, overrides: Partial<BatchState> = {}): B
   };
 }
 
-/** A delta from the first hunk of a generated diff, in these stories. */
-export function deltaFrom(pair: keyof typeof PIXEL_DIFFS, stories: readonly string[]): Delta {
-  const [current, golden] = pair.split("-") as [keyof typeof HASHES, keyof typeof HASHES];
-  const diff = PIXEL_DIFFS[pair];
+/** A crosscut from the first hunk of a generated diff, in these stories, of which `near` only fit it. */
+export function crosscutFrom(pair: keyof typeof RECORDS, stories: readonly string[], near: readonly string[] = []): Crosscut {
+  const { current, golden } = pairOf(pair);
+  const { diff } = RECORDS[pair];
   const { kind, golden: goldenBox, current: currentBox } = diff.hunks[0]!;
   const examples = stories.map((story) => ({
     story,
-    golden: { hash: HASHES[golden], boxes: [goldenBox], image: diff.golden },
-    current: { hash: HASHES[current], boxes: [currentBox], image: diff.current },
+    golden: { hash: golden, boxes: [goldenBox], image: diff.golden },
+    current: { hash: current, boxes: [currentBox], image: diff.current },
+    near: near.includes(story),
   }));
   return { key: pair, kind, examples };
 }
 
 /** Nothing found, with actions that are recorded but change nothing. */
-export function deltasOf(overrides: Partial<DeltaState> = {}): DeltaState {
-  return { progress: null, accepted: new Set(), offers: [], taken: [], finishes: () => [], accept: fn(), undo: fn(), ...overrides };
+export function crosscutsOf(overrides: Partial<CrosscutState> = {}): CrosscutState {
+  return { progress: null, missed: 0, retry: fn(), accepted: new Set(), offers: [], taken: [], finishes: () => [], accept: fn(), undo: fn(), lookingThrough: null, lookThrough: fn(), ...overrides };
 }
 
 export const failure = (code: string, message: string) => new RequestError(code, message);
+
+/** The open pull request a batch's branch has, in the cloud. */
+export const PULL_REQUEST: OpenPullRequest = {
+  number: 102,
+  title: "Review selfie.dev and the sign-in page as stories",
+  url: "https://github.com/diffplug/selfie/pull/102",
+  branch: "topic",
+  headSha: SHA,
+  fromFork: false,
+  draft: false,
+};

@@ -9,6 +9,7 @@
 | Data | Across stores | Rule |
 |---|---|---|
 | Images | Named by hash, so never, unless a client [lied or broke](#what-a-store-takes) | Send what's missing |
+| Derived blobs | Named by both hashes and a tag, which changes whenever they could differ, so never, unless a client lied or broke | Send what's missing |
 | Finished batches | Keep their ID, and never change, so never | Send what's missing |
 | Decisions | One per name, hash, and commit, so yes | Latest wins (`docs/specs/renders.md` → Decisions) |
 
@@ -34,9 +35,8 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 | `PUT /storybooks/files/:hash` | A file's bytes, gzipped, with `Content-Encoding: gzip`, which must hash to that once decompressed | Upload |
 | `PUT /storybooks/:hash` | `{ files }`, each `{ path, fileHash }`, once all are here, or `missing-files` | Upload |
 | `POST /batches/:id/storybook` | `{ build }`, which built Storybook rendered this batch | Upload |
-| `GET /batches/:id/diffs/needed` | `{ pairs }`, each `{ current, golden }`, the changed pairs with no diff here, including those of what's been approved since its base (`docs/specs/renders.md` → Approved since a base) and of what's changed since it (`docs/specs/renders.md` → Changed since a base) | Upload |
-| `PUT /diffs/:current/:golden/image` | The diff image's bytes, sent first | Upload |
-| `PUT /diffs/:current/:golden` | Its `PixelDiff`, which says both are here | Upload |
+| `GET /batches/:id/derived/needed?tag=` | `{ pairs }`, each `{ current, golden }`, the changed pairs with no derived blob under that tag here, including those of what's been approved since its base (`docs/specs/renders.md` → Approved since a base) and of what's changed since it (`docs/specs/renders.md` → Changed since a base) | Upload |
+| `PUT /derived/:current/:golden/:tag` | Keeps the body as a derived blob (`docs/specs/store.md` → Derived blobs), as sent, at most `SYNC_LIMITS.derivedBytes`, 64 KiB | Upload |
 | `POST /decisions` | `{ environment, decisions }`, at most 1,000, each with its `gitSha` and `batchId`, and a null `imageHash` for a removal | Decide |
 | `POST /decisions/reached` | `{ environment, commits }`, at most 1,000, answers `{ decisions }`: what counts of those made at them, each with its `gitSha` and `batchId` | View |
 | `POST /batches/base` | `{ environment, branch, gitSha, commits }`, at most 1,000 commits, answers `{ batch }`: the newest finished batch of `branch` in `environment` at any of `commits` other than `gitSha`, which it may never have heard of, or null (`docs/specs/renders.md` → Approved since a base) | View |
@@ -48,7 +48,7 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 | 403 | `not-allowed` | The token can do something here, but not this |
 | 404 | `not-found`, `unknown-batch`, `unknown-image` | The project can't be seen, or doesn't hold that |
 | 409 | `batch-dirty`, `commit-not-pushed`, and `BatchError`'s other codes | The request can't apply to the data as it stands |
-| 413 | `image-too-large`, `file-too-large` | It's more than the server takes |
+| 413 | `image-too-large`, `file-too-large`, `derived-too-large` | It's more than the server takes |
 
 - **Must answer 404, identical to a project that doesn't exist, to anyone who can do nothing there, before reading anything else about the request, and 403 to anyone who can do something, but not this** (`docs/specs/access.md` → Who can do what).
 - **Must take who's asking only from a bearer token**, never a cookie, so another site's page can't make these requests on someone's behalf.
@@ -59,6 +59,7 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 - **Must refuse a batch from a dirty tree, and a batch whose commit GitHub doesn't have, with `commit-not-pushed`, when the batch is first sent, and before any of its images**, so a forgotten `git push` costs nothing, and nothing from an unpushed commit is ever stored, since anyone can view a public repository's images (rationale). That a batch is clean is only what its client says, so this holds for honest clients.
 - **Must take an image through `ReceivingStore.receiveImage`, and never decode it**, since anyone who can upload can already approve (rationale). It answers `bad-image` for a file that isn't in a form a store keeps. A corrupt body, or one holding another picture, gets through (`docs/specs/store.md` → Image identity), and stays until [something can replace it](#not-yet).
 - **Must refuse an image larger than the server takes, before reading it**, with `image-too-large`.
+- **Must keep a derived blob as it's sent, and never parse it, checking only its two hashes, its tag's shape, and that it's at most 64 KiB, refusing a larger one before reading it with `derived-too-large`**, so a record's reader is all that needs to know its shape (rationale).
 - **Must take a built Storybook's file only gzipped, and check its hash while decompressing it, never holding what it decompresses**, refusing with `file-too-large` once that passes what the server takes, so a small body can't make it do unbounded work (rationale). What was sent is kept as it came (`docs/specs/store.md` → Built Storybooks).
 - **Must take a decision only from someone who may decide, so a CI upload carries none**, and record a new one's author as whoever is pushing, as the server knows them, not what the client says (rationale). A decision the server already holds keeps its author. `docs/specs/renders.md` → Decisions says stores agree on the verdict, which the author need not match.
 - **Must not let a received decision's time, or a batch's, be later than the server's clock**, so a wrong clock can't win every later disagreement, or post-date a batch. Sending a batch again keeps the time it was first given.
@@ -70,7 +71,9 @@ Reserved: a fork's render pass must not upload through this (`docs/specs/access.
 Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between two machines on real Git and a store standing in for the cloud's.
 
 - **Must try a request up to three times if the server can't be reached, or answers 429 or 5xx**, since every step is safe to send again.
-- **Must push one batch at a time, in this order: the batch, what its commit reaches, its built Storybook if it's kept, its images, its renders, finishing it, its decisions, saying its status, and the diffs the remote asks for**, so that a refused batch costs nothing, and nothing refers to what hasn't arrived.
+- **Must push one batch at a time, in this order: the batch, what its commit reaches, its built Storybook if it's kept, its images, its renders, finishing it, its decisions, saying its status, and the records the remote asks for**, so that a refused batch costs nothing, and nothing refers to what hasn't arrived.
+- **Must send each record the remote asks for, by `derived/needed?tag=diff-1`, reusing one this store keeps, and keeping here one it works out** (`docs/specs/system.md` → A pair's record). It skips one larger than the remote takes, which a reader works out for itself.
+- **Must take `not-found` from `derived/needed` as a remote that keeps no records, and send it none, never failing the push**, since a remote from before records answers so (rationale).
 - **Must make every step safe to send again**, so a push or pull that dies is finished by running it again, with nothing to clean up. A partly received batch stays `recording`, which nothing can compare.
 - **Must send only the images the receiver lacks, and pull only those this store lacks, decoding each to check it's the image its hash names**, and stop with `corrupt-image` naming it if it isn't, leaving what's stored here as it was. A sender's check is the last that image gets, and a puller's is the only one that finds what another client sent wrongly.
 - **Must carry `reusedFromBatch`**, for `trust`. It may name a batch never pushed.
@@ -86,7 +89,7 @@ Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between tw
 
 | Command | Prints | Exits |
 |---|---|---|
-| `selfie push [<batch>] [--remote <url>] [--native]` | `batchId`, `images: { sent, alreadyThere }`, `decisions`, null if the token can't decide, `storybook`, and `diffs` | 0 if it all went, 2 if it couldn't run |
+| `selfie push [<batch>] [--remote <url>] [--native]` | `batchId`, `images: { sent, alreadyThere }`, `decisions`, null if the token can't decide, `storybook`, and `diffs`, how many pairs it sent a record of | 0 if it all went, 2 if it couldn't run |
 | `selfie pull [<commit>] [--remote <url>] [--native]` | `sha`, `environment`, `images: { received, alreadyHere }`, `decisions`, and `base: { batchId, gitSha, images: { received, alreadyHere } }`, null if there's none to take | 0 if it all came, whether or not there was anything to take, 2 if it couldn't run |
 
 A push defaults to the newest finished batch from a clean tree at HEAD. A pull defaults to HEAD, and the base it takes is never at the commit pulled, so a push that follows doesn't send it.

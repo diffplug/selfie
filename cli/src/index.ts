@@ -12,9 +12,7 @@ export { gitUserEmail } from "./git.ts";
 export {
   compareAsReviewed,
   openProject,
-  readReviewCache,
   type Project,
-  type ReviewCache,
 } from "./project.ts";
 export {
   renderBatch,

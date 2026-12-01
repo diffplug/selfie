@@ -33,3 +33,8 @@ All four batches reported the same environment ID and no failed stories. One bat
 **x86-64 emulating arm64 doesn't work yet.** On a GitHub x86-64 runner with QEMU, the same container started Chromium, then the browser closed on all 541 stories. The error kept only the start of the browser's log, so the cause is unknown. It was one attempt, under the renderer's locked-down container settings, and nothing else was tried.
 
 **Timers.** Playwright's `animations: 'disabled'` and `caret: 'hide'` didn't stop a terminal cursor's JavaScript blink, which changed 2 of 30 stories between batches. Dormouse's render flag did. A blinking cursor can also match by luck, so one repeat that matches is weak evidence.
+
+## Diffs and grouping
+
+**Why a reader checks a record, and a server doesn't.** A server that can't decode an image can't check what a record says of two images, so it could only check the record's shape, which would tie every server to the version of the code that wrote it. Keeping the text as sent leaves the check to the one place that knows the shape, `readRecord`, and lets a new tag reach an old server. Anyone who can upload a record can already approve the images it's about (`docs/specs/sync.rationale.md` → What a store takes), so a false one gains them nothing. A record the reader can't use costs one diff, which it could have had to work out anyway.
+

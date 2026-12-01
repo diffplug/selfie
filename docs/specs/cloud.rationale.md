@@ -12,11 +12,17 @@
 
 **A landing page on another origin.** The landing page loads third-party things, a mailing-list form and video thumbnails, and may load analytics. On its own origin none of it can read the app's pages or ride its cookie. The two are still the same site, so the app's routes keep their own `Origin` checks.
 
+## Pages
+
+**Pull requests from GitHub, when the page is asked for.** CI runs on `push`, before a branch's pull request may exist, and a title changes after, so CI can't be the one to say them. The batches and their statuses are the Worker's own, from D1, and a pull request only names a branch whose batches it already has. A branch with no open pull request is left out, since otherwise every merged branch would stay on the list, and the Worker can't tell merged from abandoned without asking GitHub about each one.
+
+**Worked out on each look, for now.** Each row's status comes from the same rule `publish` uses, run again, which is about four D1 calls a row, and the base comparison only for a yellow one. Thirty rows keep that well inside a Worker's budget. Keeping each status as it's posted would make the list one query, and is the next step if the list grows or slows, but it's a change to the store's schema.
+
 ## Without Git or a decoder
 
 **A graph, not a list per batch.** Sending what a batch reaches with each batch would store 40 KB per batch, and each commit only adds an edge or two. The graph also lets a later approval be found without asking CI anything, and any cache of references could be built from it.
 
-**Diffs from whoever pushed.** Decoding in a Worker needs a WebP decoder and a request's CPU for each pair, and in a browser it needs the diff's hashing rewritten. The machine that pushed has both images' decoder already, and `docs/specs/ui.md` → Future had already asked for diffs stored at review time.
+**Records from whoever pushed.** Decoding in a Worker needs a WebP decoder and a request's CPU for each pair. The machine that pushed has both images and a decoder already, and usually the records `selfie review` kept, so a cloud page reads them in one request, and works out only what nobody pushed.
 
 **Not following a branch's earlier batches.** It needs the earliest author time of a branch's own commits, which needs Git. It's only for a rebase or a force-push, which asks again rather than passing something unseen.
 

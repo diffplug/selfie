@@ -16,18 +16,20 @@ import {
 } from "@primer/react";
 import { Blankslate } from "@primer/react/experimental";
 import { useEffect, useMemo, useState, type ComponentProps, type RefObject } from "react";
-import type { ApprovedSinceView, BlockerReason, DecisionKind, BatchView, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
+import type { ApprovedSinceView, BlockerReason, DecisionKind, BatchView, OpenPullRequest, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
 import { BulkDialog } from "./BulkDialog.tsx";
-import { DeltaOffers } from "./DeltaOffers.tsx";
-import type { DeltaState } from "./deltas.ts";
-import { applyFilter, decidableIn, filterQuery, inheritedFrom, NO_FILTER, parseFilter, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
+import { CrosscutOffers } from "./CrosscutOffers.tsx";
+import type { CrosscutState } from "./crosscuts.ts";
+import { applyFilter, decidableIn, diffOfFor, NO_ROWS, filterQuery, inheritedFrom, NO_FILTER, parseFilter, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
 import { useStoryFocusKeys, useTitle, type BatchState } from "./hooks.ts";
+import { useRowDiffs } from "./records.ts";
 import { Keys } from "./Keys.tsx";
 import { AppLink, AppLinkButton, navigate, batchPath, storiesPath, storyPath } from "./router.tsx";
 import { ActionFailure } from "./ActionFailure.tsx";
+import { ReviewUndecided, useUndecided, type Undecided } from "./ReviewUndecided.tsx";
 import { StoryLinks } from "./StoryLinks.tsx";
 import { plural } from "../shared/plural.ts";
-import { BLOCKER_WORDS, ReusedPixels, Sha, shortSha } from "./words.tsx";
+import { BackToPullRequest, BLOCKER_WORDS, ReusedPixels, Sha, shortSha } from "./words.tsx";
 
 const PATTERNS_LISTED = 3;
 
@@ -160,7 +162,7 @@ const BLOCKERS: readonly { readonly reason: BlockerReason; readonly show?: Show 
   { reason: "pattern-unmatched" },
 ];
 
-function Blockers({ view, onShow }: { view: BatchView; onShow: (show: Show) => void }) {
+function Blockers({ view, onShow, pullRequest }: { view: BatchView; onShow: (show: Show) => void; pullRequest: OpenPullRequest | null }) {
   const byReason = Map.groupBy(view.blockers, ({ reason }) => reason);
   const present = BLOCKERS.filter(({ reason }) => byReason.has(reason));
   return (
@@ -171,6 +173,12 @@ function Blockers({ view, onShow }: { view: BatchView; onShow: (show: Show) => v
       {present.length === 0 ? (
         <Text as="p" className="selfie-muted">
           Nothing in its images: each is approved or unchanged, and nothing failed.
+          {pullRequest !== null && (
+            <>
+              {" "}
+              <BackToPullRequest pullRequest={pullRequest} />
+            </>
+          )}
         </Text>
       ) : (
         <ul className="selfie-attention">
@@ -248,11 +256,13 @@ function Differences({
   view,
   filter,
   setFilter,
+  undecided,
 }: {
   state: BatchState;
   view: BatchView;
   filter: RowFilter;
   setFilter: (filter: RowFilter, replace?: boolean) => void;
+  undecided: Undecided;
 }) {
   const [pending, setPending] = useState<PendingBulk | null>(null);
 
@@ -263,10 +273,10 @@ function Differences({
   }, [wantsUnchanged, unchanged, loadUnchanged]);
 
   const source = rowsFor(filter.show, view.rows, state);
-  const shown = useMemo(() => applyFilter(source ?? [], filter), [source, filter]);
+  const diffOf = diffOfFor(filter.show, useRowDiffs(source ?? NO_ROWS));
+  const shown = useMemo(() => applyFilter(source ?? NO_ROWS, filter, diffOf), [source, filter, diffOf]);
   const allDecidable = useMemo(() => decidableIn(view.rows), [view.rows]);
   const shownDecidable = useMemo(() => decidableIn(shown), [shown]);
-  const undecided = useMemo(() => applyFilter(view.rows, { ...NO_FILTER, show: "undecided" }), [view.rows]);
   const isFiltered = filter.text !== "" || filter.show !== "all";
 
   const confirm = async (confirmed: boolean) => {
@@ -281,11 +291,7 @@ function Differences({
         <Heading as="h3" id="differences-heading" variant="small">
           Differences
         </Heading>
-        {undecided.length > 0 && (
-          <AppLinkButton variant="primary" href={storyPath(view.batch.id, undecided[0]!.story, showQuery("undecided"))}>
-            Review {plural(undecided.length, "undecided image")}
-          </AppLinkButton>
-        )}
+        <ReviewUndecided undecided={undecided} />
       </Stack>
       <Stack direction="horizontal" wrap="wrap" align="end" gap="normal">
         <FormControl>
@@ -356,16 +362,20 @@ export function BatchScreen({
   view,
   search,
   returningFrom,
-  deltas,
+  crosscuts,
+  pullRequest = null,
 }: {
   state: BatchState;
   view: BatchView;
   search: string;
   returningFrom: RefObject<string | null>;
-  deltas: DeltaState;
+  crosscuts: CrosscutState;
+  /** In the cloud, the batch's branch's open pull request, which is where to go once nothing blocks. */
+  pullRequest?: OpenPullRequest | null;
 }) {
   const { batch, counts, outsideFilter } = view;
   const filter = useMemo(() => parseFilter(search), [search]);
+  const undecided = useUndecided(view);
   const setFilter = (next: RowFilter, replace = false) => navigate(batchPath(batch.id, filterQuery(next)), { replace });
   const showInList = (show: Show) => {
     setFilter({ ...NO_FILTER, show });
@@ -395,7 +405,7 @@ export function BatchScreen({
         <AppLink href={storiesPath()}>Every story</AppLink>
       </Stack>
       <ActionFailure state={state} />
-      {canDecide(view) && <DeltaOffers deltas={deltas} state={state} batchId={batch.id} />}
+      {canDecide(view) && <CrosscutOffers crosscuts={crosscuts} state={state} batchId={batch.id} undecided={undecided} />}
       {newest !== undefined && newest.id !== batch.id && (
         <Banner
           variant="info"
@@ -438,8 +448,8 @@ export function BatchScreen({
           description={`${plural(outsideFilter, "approved story", "approved stories")} ${outsideFilter === 1 ? "is" : "are"} outside its --story filter, so ${outsideFilter === 1 ? "it isn't" : "they aren't"} shown here, and ${outsideFilter === 1 ? "it stays" : "they stay"} approved.`}
         />
       )}
-      <Blockers view={view} onShow={showInList} />
-      <Differences state={state} view={view} filter={filter} setFilter={setFilter} />
+      <Blockers view={view} onShow={showInList} pullRequest={pullRequest} />
+      <Differences state={state} view={view} filter={filter} setFilter={setFilter} undecided={undecided} />
     </Stack>
   );
 }

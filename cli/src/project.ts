@@ -1,13 +1,12 @@
 // One project's local data: `<home>/<slug>/`, which holds its store, the per-batch directories
 // reviews write, and the scratch directories renders use. Every fact about a batch is in the
 // store: a batch directory is only a disposable cache of what was exported for it.
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { FilesystemBlobStorage } from "selfie-store/adapters/filesystem-blob";
 import { sharpCodec } from "selfie-store/adapters/sharp-codec";
 import { SqliteAdapter } from "selfie-store/adapters/sqlite";
-import { Blobs, initStoreSchema, RenderBatches, Sql, Store, BuiltStorybooks, StoredDiffs, type ApprovedSince, type SinceBase, type CompareOptions, type Comparison, type RenderBatch } from "selfie-store";
-import type { PixelDiff } from "./diff.ts";
+import { Blobs, initStoreSchema, RenderBatches, Sql, Store, BuiltStorybooks, DerivedBlobs, type ApprovedSince, type SinceBase, type CompareOptions, type Comparison, type RenderBatch } from "selfie-store";
 import { SelfieError } from "./errors.ts";
 import { ancestorsOf, defaultBranchOf, earliestAuthoredSince, headSha, openRepo, type Repo } from "./git.ts";
 import { CREATE_NOTES_TABLES, notesIn, type Notes } from "./notes.ts";
@@ -17,7 +16,6 @@ import { assertBatchId, isBatchId, projectSlug, selfieHome } from "./paths.ts";
 const BATCH_DIRECTORIES_KEPT = 20;
 /** A render directory this old belongs to a process that crashed. */
 const STALE_RENDER_MS = 24 * 60 * 60 * 1000;
-const CACHE_FILE = "review.json";
 
 /**
  * The newest real render of each built Storybook this machine can reuse. Local only: it's in the project's
@@ -63,7 +61,7 @@ export interface Project {
   readonly notes: Notes;
   readonly store: Store;
   readonly storybooks: BuiltStorybooks;
-  readonly diffs: StoredDiffs;
+  readonly derived: DerivedBlobs;
   readonly batches: RenderBatches;
   readonly close: () => void;
 }
@@ -87,7 +85,7 @@ export async function openProject({ cwd, env }: { cwd: string; env: NodeJS.Proce
     notes: notesIn(sql, repo.root),
     store: new Store({ sql, blob, codec: sharpCodec }),
     storybooks: new BuiltStorybooks({ sql, blob }),
-    diffs: new StoredDiffs(blob),
+    derived: new DerivedBlobs(blob),
     batches: new RenderBatches({ sql }),
     close: () => adapter.close(),
   };
@@ -157,32 +155,6 @@ export const batchDirectory = (project: Project, batchId: string) => path.join(p
 
 /** A new directory for one render, so concurrent reviews never share one. */
 export const renderDirectory = (project: Project, id: string) => path.join(project.directory, "render", id);
-
-/** What a review exported, kept beside the images. Losing it loses no fact: the store has them all. */
-export interface ReviewCache {
-  readonly differences: readonly {
-    readonly story: string;
-    readonly current: string | null;
-    readonly golden: string | null;
-    readonly diff: string | null;
-    readonly pixelDiff: PixelDiff | null;
-  }[];
-  readonly failures: readonly { readonly story: string; readonly current: string | null }[];
-}
-
-/** Atomic, so a reader never sees half of one. */
-export async function writeReviewCache(project: Project, batchId: string, cache: ReviewCache): Promise<void> {
-  const target = path.join(batchDirectory(project, batchId), CACHE_FILE);
-  await writeFile(`${target}.tmp`, `${JSON.stringify(cache, null, 2)}\n`);
-  await rename(`${target}.tmp`, target);
-}
-
-/** The paths and pixel diffs a review exported, or null if they've been pruned. */
-export async function readReviewCache(project: Project, batchId: string): Promise<ReviewCache | null> {
-  assertBatchId(batchId);
-  const text = await readFile(path.join(batchDirectory(project, batchId), CACHE_FILE), "utf8").catch(() => null);
-  return text === null ? null : (JSON.parse(text) as ReviewCache);
-}
 
 /**
  * Keeps the newest batches' directories, and drops render directories left by a crash. Only ever

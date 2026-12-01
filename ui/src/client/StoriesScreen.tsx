@@ -17,6 +17,8 @@ import { anyStoryPath, navigate, storiesPath } from "./router.tsx";
 import { matchingStories, StoryNavLayout } from "./StoryNav.tsx";
 import { inTreeOrder } from "./storyTree.ts";
 import { Checklist } from "./Checklist.tsx";
+import { LiveReviews } from "./Reviews.tsx";
+import { isHosted } from "./base.ts";
 import { LoadFailure, Loading } from "./Status.tsx";
 
 /** Every story at the left and whatever's being looked at on the right. */
@@ -73,13 +75,13 @@ function LiveRenderingStatus({ renders }: { renders: RenderingState }) {
   return <RenderingStatus renders={renders} progress={progress} now={now} />;
 }
 
-/** What's on the right with no story picked. */
-export function StoriesOverview({ view, renders, recheck }: { view: StoriesView; renders: RenderingState; recheck: () => void }) {
+/** What's on the right with no story picked: where this checkout stands, or in the cloud, what's up for review. */
+export function StoriesOverview({ view, standing }: { view: StoriesView; standing: ReactNode }) {
   useTitle("Every story");
   useStoryFocusKeys();
   return (
     <Stack gap="normal">
-      <Checklist view={view} renders={renders} recheck={recheck} />
+      {standing}
       {view.stories.length > 0 && (
         <Text as="p" className="selfie-muted">
           Pick a story from the list to look at it. <Keys keys="j" /> and <Keys keys="k" /> move through the list, <Keys keys="/" /> searches.
@@ -219,6 +221,8 @@ function OneStory({
 }) {
   // Which story someone asked to write on, whose note box opens once it's been rendered.
   const [noteOn, setNoteOn] = useState<string | null>(null);
+  // Only until someone moves to another story, so coming back to this one doesn't focus its note box again.
+  if (noteOn !== null && noteOn !== story) setNoteOn(null);
   const navigation = useMemo(() => navigationIn(view, story, search), [view, story, search]);
   const entry = view.stories.find((candidate) => candidate.story === story);
   if (entry === undefined) return <Banner variant="warning" title="This Storybook has no such story" description="Pick one from the list." />;
@@ -251,7 +255,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
       <FeedbackBar feedback={feedback} storyHref={(name) => anyStoryPath(name)} showList={story === null} />
       <LiveRenderingStatus renders={renders} />
       {story === null ? (
-        <StoriesOverview view={stories.view} renders={renders} recheck={stories.recheck} />
+        <StoriesOverview view={stories.view} standing={isHosted ? <LiveReviews /> : <Checklist view={stories.view} renders={renders} recheck={stories.recheck} />} />
       ) : (
         <OneStory
           view={stories.view}

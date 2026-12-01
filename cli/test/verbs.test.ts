@@ -72,7 +72,7 @@ describe("selfie review <batch>", () => {
     expect(reviewed.code).toBe(1);
     expect(reviewed.json).toMatchObject({ batchId: head.json.batchId, comparedWith: { source: "approvals", sha: null, batch: null } });
     expect(reviewed.json.differences.map(({ story }: any) => story)).toEqual(["a--one"]);
-    await readFile(reviewed.json.differences[0].diff);
+    await readFile(reviewed.json.differences[0].current);
   });
 
   test("reports a dirty batch as dirty, without knowing its paths", async () => {
@@ -179,7 +179,6 @@ describe("hunkMergeDistance", () => {
     await config({ hunkMergeDistance: 100 });
     const wide = await review();
     expect(wide.pixelDiff).toEqual(standard.pixelDiff);
-    expect(wide.diff.endsWith("diff.png")).toBe(true);
   });
 
   test.each([-1, "12"])("refuses %s", async (hunkMergeDistance) => {
@@ -222,12 +221,12 @@ describe("selfie review --baseline", () => {
       h.stories = [{ id: "a--one", color: GREEN }, { id: "a--two" }];
       const two = await record();
       const reviewed = await h.cli("review", two.json.batchId);
-      const cache = path.join(path.dirname(path.dirname(path.dirname(reviewed.json.differences[0].current))), "review.json");
-      const before = await readFile(cache, "utf8");
+      const exported = reviewed.json.differences[0].current;
+      const before = await readFile(exported);
 
       const against = await h.cli("review", two.json.batchId, "--baseline", one.json.batchId);
       expect(against.json.differences[0].current).toContain(path.join("against", one.json.batchId));
-      expect(await readFile(cache, "utf8")).toBe(before);
+      expect(await readFile(exported)).toEqual(before);
       expect((await h.cli("review", two.json.batchId)).json.comparedWith).toEqual({ source: "approvals", sha: null, batch: null });
 
       // Nothing is approved, and comparing with a batch holding the same image doesn't change that.

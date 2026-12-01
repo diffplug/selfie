@@ -1,9 +1,10 @@
 // What crosses between the browser and the server, and what the server needs from its platform.
 // Types only, so the client's bundle holds none of the server, and the server none of the client.
 // `selfie-cli` takes its own result types from here, so each has one definition.
-import type { Attention, ComparedRender, DecisionKind, RenderBatch, Viewport } from "selfie-store";
+import type { CommitStatus } from "./commit-status.ts";
+import type { Attention, ComparedRender, DecisionKind, ImagePair, RenderBatch, Viewport } from "selfie-store";
 
-export type { ComparedRender, DecisionKind, RenderBatch, RenderState } from "selfie-store";
+export type { ComparedRender, DecisionKind, ImagePair, RenderBatch, RenderState } from "selfie-store";
 
 export interface BoundingBox {
   readonly x: number;
@@ -53,9 +54,8 @@ export interface PixelDiff {
 
 export type { Attention, BlockerReason } from "selfie-store";
 
-/** A compared render, with the pixel stats its review exported, if they're still on disk. */
+/** A compared render, as a screen shows it. Its pixels' diff is in its pair's record, which a page reads for itself. */
 export interface RenderRow extends ComparedRender {
-  readonly pixelDiff: PixelDiff | null;
   /** The kept built Storybook of the batch whose image this is compared with, or null if there's none. */
   readonly goldenStorybookUrl: string | null;
   /** The size of its own that story declared in that batch, or null if it declared none. */
@@ -93,6 +93,8 @@ export interface BatchContext {
   readonly head: string | null;
   /** The branch HEAD is on, or null if it's detached. */
   readonly branch: string | null;
+  /** In the cloud, the open pull request from the batch's branch, where a review goes once every image has a decision. Null on someone's own machine, or with none open. */
+  readonly pullRequest: OpenPullRequest | null;
 }
 
 /** A Storybook to open a batch's stories in, on an origin of its own. */
@@ -189,6 +191,29 @@ export interface StoriesView {
   readonly setup: StorySetup | null;
 }
 
+/** An open pull request, as GitHub lists it. */
+export interface OpenPullRequest {
+  readonly number: number;
+  readonly title: string;
+  /** Its page on GitHub. */
+  readonly url: string;
+  readonly branch: string;
+  readonly headSha: string;
+  /** From another repository, whose branch says nothing about this one's batches. */
+  readonly fromFork: boolean;
+  readonly draft: boolean;
+}
+
+/** A branch's newest finished batch, with what that commit's status says, or null if it has none. */
+export type ReviewedBatch = { readonly id: string; readonly gitSha: string; readonly status: CommitStatus } | null;
+
+/** What's up for review in the cloud: the default branch, then each open pull request, most recently updated first. */
+export interface ReviewsView {
+  readonly defaultBranch: { readonly branch: string; readonly batch: ReviewedBatch };
+  /** Null if GitHub didn't say which are open. */
+  readonly pullRequests: readonly { readonly pullRequest: OpenPullRequest; readonly batch: ReviewedBatch }[] | null;
+}
+
 export interface ApiError {
   /** `id` is this one error's code, which the server logged it under. */
   readonly error: { readonly code: string; readonly message: string; readonly id?: string };
@@ -262,6 +287,8 @@ export interface RenderProgress {
  */
 export interface ReviewSource {
   storiesView(): Promise<StoriesView>;
+  /** What's up for review, in the cloud, or null on someone's own machine, where a checkout stands instead. */
+  reviews(): Promise<ReviewsView | null>;
   /** Records a batch of just these stories from the hosted Storybook, one at a time. */
   render(stories: readonly string[]): Promise<{ readonly batchId: string }>;
   /** How the render in flight is going, or null with none. */
@@ -283,9 +310,29 @@ export interface ReviewSource {
   sendNotes(via: SendVia): Promise<{ readonly feedback: FeedbackView; readonly text: string }>;
   /** The stored bytes, or null if this store doesn't hold it. */
   image(hash: string): Promise<Uint8Array | null>;
-  /** Null if the store doesn't hold both. */
-  diffStats(current: string, golden: string): Promise<PixelDiff | null>;
-  diffImage(current: string, golden: string): Promise<Uint8Array | null>;
+  /** What's kept under this tag of each pair, as it was sent, in order, or null for one not held. It never works one out. */
+  derived(tag: string, pairs: readonly ImagePair[]): Promise<readonly (Uint8Array | null)[]>;
+  /** Keeps what a page worked out of a pair under this tag, as it's sent, on someone's own machine. The cloud refuses with `read-only`. */
+  keepDerived(pair: ImagePair, tag: string, bytes: Uint8Array): Promise<void>;
+}
+
+/** The most pairs one `POST /api/derived/read` may ask for, which with `SYNC_LIMITS.derivedBytes` bounds what a Worker holds to answer it. */
+export const MAX_DERIVED_PAIRS = 200;
+
+/** What `POST /api/derived/read` takes: at most `MAX_DERIVED_PAIRS` pairs, and the one tag to read of each. */
+export interface DerivedReadRequest {
+  readonly tag: string;
+  readonly pairs: readonly ImagePair[];
+}
+
+/** One that's held, as the text it was sent as, for a reader such as `readRecord` in `derived.ts` to make sense of. */
+export interface HeldDerived extends ImagePair {
+  readonly text: string;
+}
+
+/** Every pair asked for that's held, in the order asked. One that isn't held is left out. */
+export interface DerivedReadAnswer {
+  readonly held: readonly HeldDerived[];
 }
 
 /** The custom header every state-changing request needs, since a form on another site can't send one. */

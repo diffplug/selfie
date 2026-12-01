@@ -3,9 +3,9 @@
 // so they run on any platform, and are tested with a stand-in for it.
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { assertViewport, decisionsThatCount, ImageDecodeError, isGitSha, isImageHash, isBatchId, BatchError, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type StoredDiffs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
+import { assertViewport, decisionsThatCount, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type DerivedBlobs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
-import { afterResponse, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { afterResponse, boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { sha256OfGzipped, TooLargeError } from "./gzipped-hash.ts";
 
 /** What a token may do in a project. */
@@ -24,7 +24,7 @@ export interface SyncProject {
   readonly batches: RenderBatches;
   readonly store: ReceivingStore;
   readonly storybooks: BuiltStorybooks;
-  readonly diffs: StoredDiffs;
+  readonly derived: DerivedBlobs;
   /** Whether the project's repository has this commit where anyone may see it. */
   hasCommit(gitSha: string): Promise<boolean>;
   /** Told when what a commit's batch reads as may have changed, so it can say so where people look. */
@@ -43,6 +43,9 @@ export interface SyncHost {
 }
 
 const DEFAULT_MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+
+/** What a 413 says is too large, by its code. */
+const NOUNS = { image: "images", file: "files", derived: "derived blobs" } as const;
 
 class Refusal extends Error {
   readonly code: string;
@@ -100,6 +103,11 @@ function readHash(value: unknown): string {
   return value;
 }
 
+function readTag(value: unknown): string {
+  if (typeof value !== "string" || !isDerivedTag(value)) throw badRequest("tag must name a kind of derived blob, such as diff-1.");
+  return value;
+}
+
 const readTexts = (value: unknown, what: string): readonly string[] => {
   if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) throw badRequest(`${what} must be a list of text.`);
   return value;
@@ -137,7 +145,7 @@ function receivedBatch(id: string, body: Record<string, unknown>, now: number): 
     startedAt: Math.min(readWhole(startedAt, "startedAt"), now),
     dirty,
     storyFilter: orNull(storyFilter, readStoryFilter),
-    reusedFromBatch: orNull(reusedFromBatch, (batch) => readText(batch, "reusedFromBatch")),
+    reusedFromBatch: orNull(reusedFromBatch, readBatchId),
     scale,
     viewport: readViewport(viewport),
     branch: orNull(branch, (name) => readText(name, "branch")),
@@ -180,14 +188,8 @@ export function createSyncApi(host: SyncHost): Hono {
     return project;
   };
 
-  /** Refused before reading it where its length says so, since it can't be checked without holding it. */
-  const tooLarge = (kind: "image" | "file", as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${kind}s of at most ${maxImageBytes} bytes${as}.`);
-  const readLimited = async (context: Context, kind: "image" | "file" = "file") => {
-    if (Number(context.req.header("content-length") ?? 0) > maxImageBytes) throw tooLarge(kind);
-    const bytes = new Uint8Array(await context.req.arrayBuffer());
-    if (bytes.length > maxImageBytes) throw tooLarge(kind);
-    return bytes;
-  };
+  const tooLarge = (kind: keyof typeof NOUNS, most: number, as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${NOUNS[kind]} of at most ${most} bytes${as}.`);
+  const readLimited = (context: Context, kind: keyof typeof NOUNS = "file", most = maxImageBytes) => boundedBody(context, most, () => tooLarge(kind, most));
 
   api.onError((error, context) => {
     if (error instanceof Refusal) return context.json(failure(error.code, error.message), error.status);
@@ -311,7 +313,7 @@ export function createSyncApi(host: SyncHost): Hono {
     if ((await storybooks.missingFiles([hash])).length === 0) return context.json({ hash });
     // Whatever a built Storybook is, a file's name is its bytes' hash, so one file can't stand in for another.
     const kept = await storybooks.putGzippedFile(gzipped, (sent) => sha256OfGzipped(sent, maxImageBytes)).catch((error: unknown) => {
-      throw error instanceof TooLargeError ? tooLarge("file", ", decompressed") : error;
+      throw error instanceof TooLargeError ? tooLarge("file", maxImageBytes, ", decompressed") : error;
     });
     if (kept !== hash) throw badRequest(`Those bytes hash to ${kept}, not ${hash}.`);
     return context.json({ hash });
@@ -343,29 +345,26 @@ export function createSyncApi(host: SyncHost): Hono {
     return context.json({ build });
   });
 
-  api.get("/projects/:project/batches/:id/diffs/needed", async (context) => {
-    const { batches, diffs, defaultBranch } = await uploadable(context);
+  // The changed pairs a batch's pages show, which this server can't compare for itself, that it holds nothing of under this tag.
+  api.get("/projects/:project/batches/:id/derived/needed", async (context) => {
+    const tag = readTag(context.req.query("tag"));
+    const { batches, derived, defaultBranch } = await uploadable(context);
     const batchId = readBatchId(context.req.param("id"));
     const { base, current, renders } = await batches.approvedSinceReached(batchId, defaultBranch);
     // And each against its base's image, which is what a page shows of what the branch changed.
     const sinceBase = base === null ? [] : (await batches.compareWithBatch(batchId, base.id)).renders;
     const unique = new Map([...current.renders, ...renders, ...sinceBase].map((render) => [`${render.imageHash}/${render.goldenHash}`, render]));
     const pairs = [...unique.values()].flatMap(({ state, imageHash, goldenHash }) => (state === "changed" && imageHash !== null && goldenHash !== null ? [{ current: imageHash, golden: goldenHash }] : []));
-    const held = await Promise.all(pairs.map(({ current, golden }) => diffs.has(current, golden)));
-    return context.json({ pairs: pairs.filter((_, i) => !held[i]) });
+    const isHeld = await derived.hasEach(pairs, tag);
+    return context.json({ pairs: pairs.filter((_, i) => !isHeld[i]) });
   });
 
-  api.put("/projects/:project/diffs/:current/:golden/image", async (context) => {
-    const { diffs } = await uploadable(context);
-    const { current, golden } = context.req.param();
-    await diffs.putImage(readHash(current), readHash(golden), await readLimited(context));
-    return context.json({ stored: true });
-  });
-
-  api.put("/projects/:project/diffs/:current/:golden", async (context) => {
-    const { diffs } = await uploadable(context);
-    const { current, golden } = context.req.param();
-    await diffs.putStats(readHash(current), readHash(golden), JSON.stringify(await bodyOf(context)));
+  // Kept as it's sent, and never read here: whoever reads it checks it, and works it out again if it can't use it.
+  api.put("/projects/:project/derived/:current/:golden/:tag", async (context) => {
+    const { derived } = await uploadable(context);
+    const { current, golden, tag } = context.req.param();
+    const pair = { current: readHash(current), golden: readHash(golden) };
+    await derived.put(pair, readTag(tag), await readLimited(context, "derived", SYNC_LIMITS.derivedBytes));
     return context.json({ stored: true });
   });
 
