@@ -136,10 +136,17 @@ describe("rejections", () => {
     expect(stories(decidableIn(rows, rejected))).toEqual(["button--small", "card--new", "gone"]);
   });
 
-  test("the cloud's text links each image, and never names a path", () => {
-    const note: Note = { ...noteOn("button--large", "a".repeat(64), "sent"), box: { x: 1, y: 2, width: 3, height: 4 }, messages: [{ id: 1, sender: "person", author: "", text: "Too quiet.", batchId: "b", at: 1, sent: true }] };
-    const text = textForAgentFromBrowser([note], "https://app.selfie.dev");
-    expect(text).toContain("as 1 rejection,");
-    expect(text).toContain(`Rejection 1, on button--large, in the box 3×4 at 1, 2:\nImage: https://app.selfie.dev/api/images/${"a".repeat(64)}\nToo quiet.`);
+  test("the cloud's text names each batch to pull, and each image by its hash, never a path or a link", () => {
+    const said = (text: string) => [{ id: 1, sender: "person" as const, author: "", text, batchId: "b", at: 1, sent: true }];
+    const notes: Note[] = [
+      { ...noteOn("button--large", "a".repeat(64), "sent"), box: { x: 1, y: 2, width: 3, height: 4 }, messages: said("Too quiet.") },
+      { ...noteOn("broken", null, "sent"), id: 2, batchId: "c", messages: said("Fix this first.") },
+    ];
+    const text = textForAgentFromBrowser(notes, "diffplug/selfie");
+    expect(text).toContain("of diffplug/selfie, as 2 rejections,");
+    expect(text).toContain("`selfie pull <batch>`");
+    expect(text).toContain(`Render batch b:\n\nRejection 1, on button--large, image ${"a".repeat(64)}, in the box 3×4 at 1, 2:\nToo quiet.`);
+    expect(text).toContain("Render batch c:\n\nRejection 2, on broken, which has no image:\nFix this first.");
+    expect(text).not.toMatch(/https?:/);
   });
 });

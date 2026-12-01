@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FeedbackView, NewNote, Note, NoteMessage, SendVia } from "../shared/api.ts";
 import { describeBox } from "../shared/hunks.ts";
 import { isOpenNote } from "../shared/notes.ts";
-import { imageUrl, RequestError } from "./api.ts";
+import { RequestError } from "./api.ts";
 import { BASE } from "./base.ts";
 import type { FeedbackState } from "./hooks.ts";
 
@@ -37,14 +37,23 @@ const stateOf = (messages: readonly NoteMessage[], resolved: boolean): Note["sta
 
 const withMessages = (note: Note, messages: readonly NoteMessage[]): Note => ({ ...note, messages, state: stateOf(messages, false) });
 
-/** What to paste into an agent: every open rejection, with a link to the image it's on, since an agent here has no `selfie notes` to run. */
-export function textForAgentFromBrowser(notes: readonly Note[], origin: string): string {
-  const header = `Feedback on Storybook stories, as ${notes.length === 1 ? "1 rejection" : `${notes.length} rejections`}, each with a link to the image it's about. When you've acted on them, push, so Selfie renders the change.`;
-  const bodies = notes.map(({ id, story, imageHash, box, messages }) => {
-    const said = messages.map(({ text }) => text).join("\n\n");
-    const where = imageHash === null ? "" : `\nImage: ${new URL(imageUrl(imageHash), origin).href}`;
-    return `Rejection ${id}, on ${story}${box === null ? "" : `, in the box ${describeBox(box)}`}:${where}\n${said}`;
-  });
+/**
+ * What to paste into an agent: every open rejection, under the batch it was made on, naming its image by hash. An agent
+ * has the repository and the CLI, so it pulls the batch and reviews it for the images, where a link would need a browser
+ * signed in to a private repository. See docs/specs/feedback.md -> In the cloud.
+ */
+export function textForAgentFromBrowser(notes: readonly Note[], project: string): string {
+  const header = `Feedback on Storybook stories of ${project}, as ${notes.length === 1 ? "1 rejection" : `${notes.length} rejections`}, made in Selfie's review in the cloud. For each render batch below, run \`selfie pull <batch>\` to bring it here, then \`selfie review <batch>\`, which gives each story's images as files with their hashes. Each rejection names the image it's about by its hash. When you've acted on them, push, so Selfie renders the change.`;
+  const batches = [...new Set(notes.map(({ batchId }) => batchId))];
+  const bodies = batches.flatMap((batchId) => [
+    `Render batch ${batchId}:`,
+    ...notes
+      .filter((note) => note.batchId === batchId)
+      .map(({ id, story, imageHash, box, messages }) => {
+        const said = messages.map(({ text }) => text).join("\n\n");
+        return `Rejection ${id}, on ${story}${imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${said}`;
+      }),
+  ]);
   return [header, ...bodies].join("\n\n");
 }
 
@@ -98,7 +107,7 @@ export function useBrowserFeedback(): FeedbackState {
         open = sent.filter(isOpenNote);
         return sent;
       });
-      return kept ? textForAgentFromBrowser(open, window.location.origin) : null;
+      return kept ? textForAgentFromBrowser(open, BASE.slice(1)) : null;
     },
   };
 }

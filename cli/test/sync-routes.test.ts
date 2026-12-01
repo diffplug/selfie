@@ -406,7 +406,8 @@ describe("a commit's base", () => {
     expect(first.renders).toHaveLength(SYNC_LIMITS.renders);
     expect(first.next).not.toBeNull();
     const last = (await (await send("GET", `/batches/${BATCH}/renders?after=${first.next}`, "reader")).json()) as any;
-    expect(last).toEqual({ renders: [expect.objectContaining({ imageHash: hash })], next: null });
+    expect(last).toEqual({ batch: expect.objectContaining({ id: BATCH, finishedAt: 600 }), renders: [expect.objectContaining({ imageHash: hash })], next: null });
+    expect(first.batch).toEqual(last.batch);
     expect([...first.renders, ...last.renders].map(({ story }: any) => story).sort()).toEqual(renders.map(({ story }) => story).sort());
   });
 

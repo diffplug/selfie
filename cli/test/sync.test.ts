@@ -742,6 +742,45 @@ describe("another machine", () => {
     });
   });
 
+  describe("a batch, by its ID", () => {
+    test("comes with its images and its commit's decisions, so a review here shows what CI rendered", async () => {
+      const batchId = await record();
+      await laptop("ci", "push");
+      await decideOnCloud(batchId);
+      const hashes = await imagesOf(batchId);
+
+      const { code, json } = await desktop("reader", "pull", batchId);
+      expect(code).toBe(0);
+      expect(json).toMatchObject({ batch: { batchId, gitSha: headOf(), images: { received: 2, alreadyHere: 0 } }, sha: headOf(), decisions: 2 });
+      expect(json.environment).toBe(json.batch.environment);
+      const held = await cloud.batches.readBatch(batchId);
+      await withStore(desktopRepo, desktopHome, async (local) => {
+        expect(await local.batches.readBatch(batchId)).toEqual(held);
+        for (const hash of hashes) expect(await local.store.getPixels(hash!)).not.toBeNull();
+      });
+
+      // Approved on the remote, so it's what the remote reads it as, and each image is on disk to open.
+      const reviewed = await desktop(null, "review", batchId);
+      expect(reviewed.json.batchId).toBe(batchId);
+      expect((await desktop("reader", "pull", batchId)).json.batch.images).toEqual({ received: 0, alreadyHere: 2 });
+    });
+
+    test("is only the batch, when this clone lacks its commit", async () => {
+      await commit(h.repo, "only on the laptop");
+      const batchId = await record();
+      await laptop("ci", "push");
+      const { code, json } = await desktop("reader", "pull", batchId);
+      expect(code).toBe(0);
+      expect(json).toMatchObject({ batch: { batchId, images: { received: 2, alreadyHere: 0 } }, decisions: 0, base: null });
+    });
+
+    test("that the remote doesn't hold is refused", async () => {
+      const { code, json } = await desktop("reader", "pull", "00000000-0000-4000-8000-000000000000");
+      expect(code).toBe(2);
+      expect(json.error).toBeDefined();
+    });
+  });
+
   describe("the base", () => {
     /** CI renders the default branch and pushes it, and the desktop, which never rendered it, starts a branch from there. */
     async function ciOnMain() {

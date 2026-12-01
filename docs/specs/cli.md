@@ -18,7 +18,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | `selfie review [<batch>]` | Prints the diff of a batch against what history has approved. With no batch, uses the one for this built Storybook, and records one [only if necessary](#recording-only-if-necessary) |
 | `selfie diff <batch> <story>` | Paints what one story the batch changed differs by, as a PNG, and prints its path ([selfie diff](#selfie-diff)) |
 | `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or undoes what's approved there, with `--all` or `--story <pattern>` |
-| `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, from one (`docs/specs/sync.md`) |
+| `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
 | `selfie notes` | Prints the open notes a person has sent to an agent from this folder (`docs/specs/feedback.md`) |
 | `selfie reply <note> <text>` | Answers a note (`docs/specs/feedback.md`) |
 | `selfie agent-await-feedback` | Blocks until a person sends notes from this folder (`docs/specs/feedback.md`) |

@@ -133,7 +133,7 @@ describe("the sync routes, in a Worker", () => {
     const base = { environment: ENV, branch: "main", gitSha: unheardOf, commits: [unheardOf, NEXT_SHA, SHA] };
     expect(await sendJson("POST", "/batches/base", "writer", base)).toMatchObject({ batch: { id: onMain, gitSha: SHA, branch: "main", status: "complete" } });
     expect(await sendJson("POST", "/batches/base", "writer", { ...base, gitSha: SHA })).toEqual({ batch: null });
-    expect(await sendJson("GET", `/batches/${onMain}/renders`, "writer")).toEqual({ renders: [{ story: "a", imageHash: hash }], next: null });
+    expect(await sendJson("GET", `/batches/${onMain}/renders`, "writer")).toEqual({ batch: expect.objectContaining({ id: onMain, branch: "main", finishedAt: 600 }), renders: [{ story: "a", imageHash: hash }], next: null });
   });
 
   it("serves an image's bytes back, from R2", async () => {

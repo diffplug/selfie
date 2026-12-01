@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- `selfie pull <batch>` takes a batch the remote holds, such as one CI rendered, with its images, and then pulls its commit, so `selfie review <batch>` shows what CI saw. A rejection copied from the cloud names its batch for this.
 - `selfie diff <batch> <story>` paints what changed in one story, highlighted on its current image, writes it as a PNG beside the images `selfie review` exports, and prints its path and pixel diff. `--baseline` compares as `selfie review --baseline` does ([#118](https://github.com/diffplug/selfie/pull/118)).
 
 ### Changed

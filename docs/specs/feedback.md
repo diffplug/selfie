@@ -113,7 +113,7 @@ Every open rejection, and how to hand them to an agent. **The default is to copy
 The cloud stores no rejections yet (Scope: remote-notes), so a page there keeps them in the browser.
 
 - **Must keep a project's rejections in this browser's `localStorage`, shared by its tabs**, and say so when the browser refuses, since then nothing was kept.
-- **Must only copy, and give text that links each rejection's image**, since there's no `selfie notes` for an agent to run, and nobody waiting. A note there is a draft until it's copied, then sent until it's resolved.
+- **Must only copy, and give text that names each render batch to `selfie pull`, and each rejection's image by its hash**, since there's no `selfie notes` for an agent to run, and nobody waiting. An agent has the repository and the CLI, where a link to an image would need a browser signed in to a private repository (rationale). A note there is a draft until it's copied, then sent until it's resolved.
 - **Must let anyone reject, signed in or not**, since nothing leaves the browser until the person copies it themselves.
 
 ## Future
