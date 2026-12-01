@@ -221,6 +221,8 @@ function OneStory({
 }) {
   // Which story someone asked to write on, whose note box opens once it's been rendered.
   const [noteOn, setNoteOn] = useState<string | null>(null);
+  // Only until someone moves to another story, so coming back to this one doesn't focus its note box again.
+  if (noteOn !== null && noteOn !== story) setNoteOn(null);
   const navigation = useMemo(() => navigationIn(view, story, search), [view, story, search]);
   const entry = view.stories.find((candidate) => candidate.story === story);
   if (entry === undefined) return <Banner variant="warning" title="This Storybook has no such story" description="Pick one from the list." />;
