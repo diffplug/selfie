@@ -1,5 +1,5 @@
 // One render: its images, its numbers, and its decision, with the keyboard doing most of the work.
-import { CheckIcon, UndoIcon } from "@primer/octicons-react";
+import { CheckIcon, UndoIcon, XIcon } from "@primer/octicons-react";
 import { Banner, Button, Dialog, Heading, RelativeTime, Stack, Text, LinkButton } from "@primer/react";
 import { AriaStatus } from "@primer/react/experimental";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -30,13 +30,13 @@ const SHORTCUTS: readonly (readonly [string, string, number])[] = [
   ["j", "Next story", 0],
   ["k", "Previous story", 0],
   ["a", "Approve, then go to the next", 0],
+  ["r", "Reject: say what's wrong, for your agent, then go to the next", 1],
   ["s", "Side by side", 2],
   ["f", "Stacked at the current zoom, then flip between current and what it's compared with", 2],
   ["d", "Show the diff", 2],
   ["z", "Next zoom: actual size, 1×, 2×, 4×, 8×", 1],
   ["c", "Center on the hunk being looked at, or else the change", 2],
   ["l", "Open or close the live stories", 0],
-  ["m", "Write a note for your agent", 1],
   ["w", "Show the image a note was written on", 2],
   ["n", "Next hunk", 2],
   ["p", "Previous hunk", 2],
@@ -219,6 +219,8 @@ export function DetailScreen({
   const { previous, next, nextStory, list: listHref, position } = navigation;
 
   const [helpOpen, setHelpOpen] = useState(false);
+  // How many times Reject was pressed, which the images below take as asking for a rejection.
+  const [rejectAsked, setRejectAsked] = useState(0);
   const [message, setMessage] = useState("");
   // Here, so that it stays as it is from story to story, like how someone's looking at the images.
   const ownLiveOpen = useState(false);
@@ -330,16 +332,23 @@ export function DetailScreen({
           </Heading>
           <StorybookLinkTo row={row} view={view} />
         </Stack>
-        {decidable && !mayDecide && <LinkButton href={signInHref()}>Sign in to approve</LinkButton>}
-        {decidable && mayDecide && (
+        {decidable && (
           <Stack direction="horizontal" gap="condensed">
-            {isApproved(decisionRow) ? (
+            {!mayDecide ? (
+              <LinkButton href={signInHref()}>Sign in to approve</LinkButton>
+            ) : isApproved(decisionRow) ? (
               <Button leadingVisual={UndoIcon} disabled={state.busy} onClick={() => void decide("undone")}>
                 Undo approval
               </Button>
             ) : (
               <Button variant="primary" leadingVisual={CheckIcon} disabled={state.busy} onClick={() => void decide("approved")} trailingVisual={() => <Keys keys="a" onPrimary />}>
                 Approve
+              </Button>
+            )}
+            {/* Rejecting stays in this browser until it's copied, so it needs nobody signed in. */}
+            {!isApproved(decisionRow) && (
+              <Button variant="danger" leadingVisual={XIcon} onClick={() => setRejectAsked((asked) => asked + 1)} trailingVisual={() => <Keys keys="r" />}>
+                Reject
               </Button>
             )}
           </Stack>
@@ -398,7 +407,22 @@ export function DetailScreen({
       <OfferedBanner offered={offered} onLookThrough={lookThrough} />
       {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
       <LiveStories row={row} view={view} open={liveOpen} onToggle={() => setLiveOpen(!liveOpen)} />
-      <ImageCompare row={row} diff={diff} patched={applied?.images ?? null} scale={view.batch.scale} groups={groups} selection={selection} batchId={view.batch.id} feedback={feedback} startNote={startNote} />
+      <ImageCompare
+        row={row}
+        diff={diff}
+        patched={applied?.images ?? null}
+        scale={view.batch.scale}
+        groups={groups}
+        selection={selection}
+        batchId={view.batch.id}
+        feedback={feedback}
+        startNote={startNote}
+        rejectAsked={rejectAsked}
+        onRejected={() => {
+          setMessage(next === null || !decidable ? `Rejected ${row.story}.` : `Rejected ${row.story}. On to the next.`);
+          if (decidable) go(next);
+        }}
+      />
       {helpOpen && <ShortcutsDialog images={imageCount(row, notedImage)} onClose={() => setHelpOpen(false)} />}
     </Stack>
   );

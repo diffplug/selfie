@@ -33,7 +33,7 @@ Source of truth: `cli/src/`. `docs/specs/cli.md` owns how it works.
 
 Source of truth: `ui/src/`, `cli/src/ui.ts`. `docs/specs/ui.md` owns how it works, and `docs/specs/access.md` → Local review server who may reach it.
 
-- **Must let a person review a batch in a browser, on their own machine:** `selfie ui` serves a Hono app using GitHub Primer, with approving, taking an approval back, and notes for an agent.
+- **Must let a person review a batch in a browser, on their own machine:** `selfie ui` serves a Hono app using GitHub Primer, with approving, undoing an approval, and rejecting, which says what's wrong for an agent.
 - **Must keep what's specific to a platform behind one seam**, so [`cloud-deploy`](#build-order) can serve the same routes and screens from a Worker.
 - **Never render from the UI.** A person runs `selfie review` and looks at what it recorded.
 
@@ -187,7 +187,7 @@ Selfie is for fully opaque images, and transparency is never allowed: `docs/spec
 
 **Scope: trust** — The cloud accepts local results without re-rendering.
 
-**Scope: change-grouping** — Muse Spark reads before/after renders with the code diff and the stated intent, groups changed renders by the code change that caused them, and flags changes nobody asked for, for batch approval, or a note to the agent. Is not ordered against `sync` or `trust`.
+**Scope: change-grouping** — Muse Spark reads before/after renders with the code diff and the stated intent, groups changed renders by the code change that caused them, and flags changes nobody asked for, for batch approval or rejection. Is not ordered against `sync` or `trust`.
 
 **Scope: platforms-upgrade** — Possible future: reach each project's existing D1 through Workers for Platforms bindings instead of the REST API, when the shared API rate limit constrains the service. Requires no data migration.
 

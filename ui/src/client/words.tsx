@@ -13,6 +13,7 @@ import {
   PencilIcon,
   StopIcon,
   UnfoldIcon,
+  XIcon,
 } from "@primer/octicons-react";
 import { Label, Link, Stack, VisuallyHidden, type LabelProps } from "@primer/react";
 import type { ReactNode } from "react";
@@ -20,6 +21,7 @@ import { isApproved, isDecidable } from "selfie-store";
 import type { BlockerReason, NoteState, OpenPullRequest, PixelDiff, HunkKind, RenderRow, RenderState } from "../shared/api.ts";
 import { isLayoutOnly } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
+import { useRejected } from "./rejected.ts";
 import { AppLink, batchPath } from "./router.tsx";
 
 export const shortSha = (sha: string) => sha.slice(0, 10);
@@ -125,9 +127,17 @@ export function StateLabel({ state }: { readonly state: RenderState }) {
   );
 }
 
-export function DecisionLabel({ row }: { readonly row: Pick<RenderRow, "state" | "decision"> }) {
+export function DecisionLabel({ row }: { readonly row: Pick<RenderRow, "story" | "state" | "decision"> }) {
+  const rejected = useRejected().has(row.story);
   if (row.state === "failed") return <span className="selfie-muted">Can't be approved until it's fixed</span>;
   if (!isDecidable(row.state)) return <span className="selfie-muted">No decision needed</span>;
+  if (rejected) {
+    return (
+      <IconLabel variant="danger" icon={<XIcon size={12} />}>
+        Rejected
+      </IconLabel>
+    );
+  }
   if (isApproved(row)) {
     return (
       <IconLabel variant="success" icon={<CheckIcon size={12} />}>

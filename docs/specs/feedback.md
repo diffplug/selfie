@@ -1,10 +1,10 @@
 # Feedback
 
-> How a person tells a coding agent what they see, on the images themselves.
+> How a person tells a coding agent what they see, on the images themselves: by rejecting them.
 >
-> - Owns notes and sessions. `docs/specs/ui.md` owns the routes and the screens they sit on, and `docs/specs/access.md` who may reach them.
+> - Owns rejections, the notes they're kept as, the shelf, and sessions. `docs/specs/ui.md` owns the routes and the screens they sit on, and `docs/specs/access.md` who may reach them.
 
-Source of truth: `cli/src/notes.ts`, `ui/src/client/Feedback.tsx`, and `ui/src/client/NotesPanel.tsx`; tests in `cli/test/notes.test.ts`, and stories in `Parts/Feedback bar` and `Pages/Batch`.
+Source of truth: `cli/src/notes.ts`, `ui/src/client/Feedback.tsx`, `ui/src/client/NotesPanel.tsx`, `ui/src/client/browserNotes.ts`, and `rejectedStories` in `ui/src/shared/notes.ts`; tests in `cli/test/notes.test.ts` and `ui/test/filter.test.ts`, and stories in `Parts/Shelf`, `Pages/Batch`, `Pages/Story/States`, and `Pages/Story/Rejections`.
 
 ## Sessions
 
@@ -42,16 +42,25 @@ A note is where something is. Its messages are the conversation about it.
 - **Must keep whether something's been sent on the message, and not on the note**, so an answer to a note that's already been read can be a draft (rationale).
 - **May delete only what hasn't been sent**, since what has been sent has been read. A note goes when nothing's left of it.
 
+## Rejections
+
+A rejection is a note, written by rejecting: what's wrong, for an agent to act on. Every page calls notes rejections. The CLI still says note.
+
+- **Must start a rejection on the image showing with Reject or `r`, and once it's saved, go on to the next story if this one takes a decision**, as approving does. A box drawn starts one too, and stays.
+- **Must read a story as rejected while an open note is on its very image, and that image isn't approved**, on every page of a batch: the Rejected label and filter, and out of Needs a decision and the way to the undecided. Resolving the note, or approving the image, ends it, and so does a new image, which the note isn't on.
+- **Never store a rejection as a decision**, so it never turns a commit red, blocks a review, or reaches another store (`docs/specs/renders.rationale.md` → A rejection isn't a decision).
+
 ## Starting from a Storybook
 
 `selfie` alone (`docs/specs/cli.md` → selfie alone) opens at every story (`docs/specs/ui.md` → Screens). An agent's answer is `selfie agent-await-feedback`, its change, `selfie render --story <story> --build`, and `selfie reply`.
 
-## Handing notes to an agent
+## The shelf
 
-**The default is to copy and paste**, since it needs nothing of the agent but that it can read.
+Every open rejection, and how to hand them to an agent. **The default is to copy and paste**, since it needs nothing of the agent but that it can read.
 
-- **Must show nothing about notes on a batch's screens until there's at least one, or an agent is waiting**, so someone not using an agent never sees any of this.
-- **Must offer Copy for agent on every screen of a batch, which sends every draft, and gives text with all that's been sent**, so copying again loses nothing.
+- **Must show nothing of the shelf until there's at least one open rejection, or an agent is waiting**, so someone not using an agent never sees any of this.
+- **Must dock it at the foot of every screen, as a mail draft is, and let it fold down to its title**, which this browser remembers, so it's always at hand and never moves what's on the page.
+- **Must offer Copy all for agent there, which sends every draft, and gives text with all that's been sent**, so copying again loses nothing.
 - **Must show that text as well as copying it**, since a browser can refuse the clipboard.
 - **Must never name a path in that text**, since a response never does (`docs/specs/access.md`). It names the folder, and tells the agent to run `selfie notes` there.
 
@@ -64,8 +73,8 @@ A note is where something is. Its messages are the conversation about it.
 
 `selfie agent-await-feedback [--timeout <seconds>]` blocks until the person sends notes, and prints `{ outcome, folder, notes[] }`, with each note as `selfie notes` prints it, and `new` on each message. Its exit codes are in `docs/specs/cli.md` → Commands.
 
-- **Must offer Send to agent as the primary button only while one is waiting, and say so**, with Copy for agent still offered.
-- **Must write a heartbeat to the store while waiting, and treat one older than 6 seconds as nobody waiting**, so the UI goes back to Copy for agent within seconds of an agent dying, and never says someone is listening when nobody is (rationale).
+- **Must offer Send to agent as the primary button only while one is waiting, and say so**, with Copy all for agent still offered.
+- **Must write a heartbeat to the store while waiting, and treat one older than 6 seconds as nobody waiting**, so the UI goes back to Copy all for agent within seconds of an agent dying, and never says someone is listening when nobody is (rationale).
 - **Must refuse a second one in the same folder**, and let the next one take over from one that's died.
 - **Must refuse to send to an agent that's stopped waiting, and send nothing**, so a person who pressed Send knows.
 - **Must give an agent each note with something new once, whole, with what's new marked**, so it has the conversation and can tell what it hasn't seen. An agent's own messages never count as new.
@@ -99,11 +108,19 @@ A note is where something is. Its messages are the conversation about it.
 - **Must say on a replied note, on the batch the agent answered from, when its image is identical to the story's there**, so a claimed fix that moved nothing shows at once (rationale). On an older batch, the note's image is simply what's there.
 - Decisions need nothing here, since they're on image hashes (`docs/specs/renders.md` → Decisions).
 
+## In the cloud
+
+The cloud stores no rejections yet (Scope: remote-notes), so a page there keeps them in the browser.
+
+- **Must keep a project's rejections in this browser's `localStorage`, shared by its tabs**, and say so when the browser refuses, since then nothing was kept.
+- **Must only copy, and give text that links each rejection's image**, since there's no `selfie notes` for an agent to run, and nobody waiting. A note there is a draft until it's copied, then sent until it's resolved.
+- **Must let anyone reject, signed in or not**, since nothing leaves the browser until the person copies it themselves.
+
 ## Future
 
 ### Scope: remote-notes
 
-Notes in the cloud service, keyed on the pull request and not a folder, and copy and paste only at first. The pasted text has image URLs in place of `selfie notes`. A private repository's only work for someone with access.
+Rejections in the cloud service itself, keyed on the pull request and not a browser, so they follow the person and reach a waiting agent. A private repository's image links only work for someone with access.
 
 Notes are instructions to an agent, so only someone with write access to the repository may send them, since anyone can view a public repository's renders.
 

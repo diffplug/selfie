@@ -212,7 +212,7 @@ Source of truth: `cli/src/project.ts`.
 
 Source of truth: `decide` in `cli/src/decisions.ts`.
 
-`selfie approve` approves, and `selfie unapprove` undoes an approval (`docs/specs/renders.md` → Decisions). Nothing rejects: what's wrong with an image is a note's to say (`docs/specs/feedback.md`).
+`selfie approve` approves, and `selfie unapprove` undoes an approval (`docs/specs/renders.md` → Decisions). Rejecting isn't a decision: it's the review UI's, which writes a note (`docs/specs/feedback.md` → Rejections).
 
 - **Must decide on exactly the batch's `changed`, `added`, and `removed` renders selected by `--all` or `--story`, and require exactly one of those.** Unchanged images get no decision. Failed ones have no image, and are listed under `skipped`, as is what `unapprove` selected that isn't approved here. A story its filter left out isn't selected.
 - **Must work on a dirty tree**, so a user can approve work before committing it (`docs/specs/renders.md` → Approvals).

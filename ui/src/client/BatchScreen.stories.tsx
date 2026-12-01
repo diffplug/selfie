@@ -6,6 +6,7 @@ import type { BatchState } from "./hooks.ts";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
+import { RejectedContext } from "./rejected.ts";
 import { approved, crosscutFrom, crosscutsOf, failure, OTHER_BATCH_ID, PULL_REQUEST, rows, batchOf, stateOf, viewOf, undone } from "./stories/fixtures.ts";
 
 interface Args {
@@ -14,17 +15,21 @@ interface Args {
   readonly search?: string;
   readonly crosscuts?: CrosscutState;
   readonly pullRequest?: OpenPullRequest;
+  /** Stories with a rejection on their image, as the page works out from its notes. */
+  readonly rejected?: readonly string[];
 }
 
-function Screen({ view, state, search = "", crosscuts = crosscutsOf(), pullRequest }: Args) {
+function Screen({ view, state, search = "", crosscuts = crosscutsOf(), pullRequest, rejected = [] }: Args) {
   const returningFrom = useRef<string | null>(null);
   // Held here, as the page holds it, so going through a crosscut works.
   const [lookingThrough, lookThrough] = useState<string | null>(null);
   const shown = stateOf(view, state);
   return (
-    <BatchFrame view={view} state={shown} search={search}>
-      {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} crosscuts={{ ...crosscuts, lookingThrough, lookThrough }} pullRequest={pullRequest ?? null} />}
-    </BatchFrame>
+    <RejectedContext.Provider value={new Set(rejected)}>
+      <BatchFrame view={view} state={shown} search={search}>
+        {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} crosscuts={{ ...crosscuts, lookingThrough, lookThrough }} pullRequest={pullRequest ?? null} />}
+      </BatchFrame>
+    </RejectedContext.Provider>
   );
 }
 
@@ -82,6 +87,7 @@ export const PlayErrors: Story = {
     ]),
   },
 };
+export const SomeRejected: Story = { args: { view: viewOf(SOME_CHANGES), rejected: ["pages-settings--account"] } };
 export const RecordedDirty: Story = { args: { view: viewOf(SOME_CHANGES, { batch: { dirty: true } }) } };
 export const ReusedPixels: Story = { args: { view: viewOf(SOME_CHANGES, { batch: { reusedFromBatch: OTHER_BATCH_ID } }) } };
 export const Filtered: Story = {

@@ -442,15 +442,49 @@ code {
   margin: 0;
 }
 
-.selfie-feedback {
+/* Docked at the foot of the page, as a mail draft is, so it's there on every screen without moving what's on it. */
+.selfie-shelf {
+  position: fixed;
+  right: var(--base-size-16);
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  width: min(30rem, calc(100vw - 2 * var(--base-size-16)));
+  max-height: 60vh;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-bottom: none;
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+  background: var(--bgColor-default);
+  box-shadow: var(--shadow-floating-medium);
+}
+
+/* Room for it, so the foot of a page can still be scrolled into view. */
+.selfie-page:has(.selfie-shelf) {
+  padding-bottom: var(--base-size-48);
+}
+
+.selfie-shelf-title {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  width: 100%;
+  padding: var(--base-size-8) var(--base-size-12);
+  border: none;
+  border-radius: inherit;
+  background: var(--bgColor-muted);
+  color: var(--fgColor-default);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.selfie-shelf-body {
   display: flex;
   flex-direction: column;
   gap: var(--base-size-8);
-  margin-bottom: var(--base-size-16);
-  padding: var(--base-size-8) var(--base-size-12);
-  border: var(--borderWidth-thin) solid var(--borderColor-accent-muted);
-  border-radius: var(--borderRadius-small);
-  background: var(--bgColor-accent-muted);
+  padding: var(--base-size-8) var(--base-size-12) var(--base-size-12);
+  overflow-y: auto;
 }
 
 .selfie-feedback-list,

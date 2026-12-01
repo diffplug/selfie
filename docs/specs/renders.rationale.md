@@ -42,7 +42,7 @@
 
 **Refusing a decision on an image that isn't here.** A decision used to hold its image's hash, so it could arrive first. Holding the key means the image must be here, and nothing lost by that: sync sends a batch's images, then its renders, then decisions on those same images.
 
-**No rejection.** A rejection said no, but not what's wrong, and what's wrong is what the agent making the change needs to hear. A note says that, on the image itself (`docs/specs/feedback.md`). Kept as a decision, a rejection also turned the commit red, and stuck to that image on every later batch, so nobody gained from recording it. What was left of it that anyone used was undoing an approval, which an undo still is. It's kept as a decision, not a deleted row, so it reaches every store the approval did, and a later sync can't bring the approval back.
+**A rejection isn't a decision.** Kept as a decision, a rejection said no, but not what's wrong, and what's wrong is what the agent making the change needs to hear. Now a rejection is a note, which says that on the image itself (`docs/specs/feedback.md`). As a decision, it also turned the commit red, and stuck to that image on every later batch, so nobody gained from recording it. What was left of it that anyone used was undoing an approval, which an undo still is. It's kept as a decision, not a deleted row, so it reaches every store the approval did, and a later sync can't bring the approval back.
 
 **Keeping no history.** A log of every decision would merge cleanly, but nothing in `selfie review` or the review UI reads one.
 

@@ -1,10 +1,12 @@
 import { Heading } from "@primer/react";
 import logo from "../../../branding/logo-icon.svg";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { rejectedStories } from "../shared/notes.ts";
 import { fetchBatchContext } from "./api.ts";
 import { canDecide } from "./base.ts";
 import { DetailScreen } from "./DetailScreen.tsx";
-import { FeedbackBar, NewerBatchBanner } from "./Feedback.tsx";
+import { NewerBatchBanner, Shelf } from "./Feedback.tsx";
+import { NOTHING_REJECTED, RejectedContext } from "./rejected.ts";
 import { useCrosscuts } from "./crosscuts.ts";
 import { useFeedback, useFetched, useBatch } from "./hooks.ts";
 import { StoriesRoutes } from "./StoriesScreen.tsx";
@@ -19,7 +21,10 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
   const state = useBatch(batchId);
   const feedback = useFeedback();
   const { data: context } = useFetched(batchId, (signal) => fetchBatchContext(batchId, signal));
-  const tree = useBatchTree(state.view, state, search, route.kind === "story" ? route.story : null);
+  const notes = feedback.view?.notes;
+  const rows = state.view?.rows;
+  const rejected = useMemo(() => (notes === undefined || rows === undefined ? NOTHING_REJECTED : rejectedStories(notes, rows)), [notes, rows]);
+  const tree = useBatchTree(state.view, state, search, route.kind === "story" ? route.story : null, rejected);
   const crosscuts = useCrosscuts(batchId, state.view?.rows, state.view !== null && canDecide(state.view), route.kind === "batch");
   // Where to put focus on coming back to the list.
   const lastStory = useRef<string | null>(null);
@@ -28,18 +33,20 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
   }
   if (route.kind === "story") lastStory.current = route.story;
   return (
+    <RejectedContext.Provider value={rejected}>
     <BatchLayout view={state.view} tree={tree} story={route.kind === "story" ? route.story : null} search={search} context={context}>
       {/* The batch's screen has its own banner for the newest at its commit, so this one isn't said twice. */}
       {(route.kind !== "batch" || feedback.view?.latestBatchId !== state.view.siblings.find(({ status }) => status !== "recording")?.id) && (
         <NewerBatchBanner latestBatchId={feedback.view?.latestBatchId} batchId={batchId} story={route.kind === "story" ? route.story : null} />
       )}
-      <FeedbackBar feedback={feedback} storyHref={(story) => storyPath(batchId, story, "")} showList={route.kind === "batch"} />
+      <Shelf feedback={feedback} storyHref={(story) => storyPath(batchId, story, "")} />
       {route.kind === "story" && tree.navigation !== null ? (
         <DetailScreen state={state} view={state.view} story={route.story} search={search} feedback={feedback} navigation={tree.navigation} crosscuts={crosscuts} pullRequest={context?.pullRequest ?? null} />
       ) : (
         <BatchScreen state={state} view={state.view} search={search} returningFrom={lastStory} crosscuts={crosscuts} pullRequest={context?.pullRequest ?? null} />
       )}
     </BatchLayout>
+    </RejectedContext.Provider>
   );
 }
 

@@ -5,7 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { ListedStory, RenderProgress, StoriesView } from "../shared/api.ts";
 import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.ts";
 import { DetailScreen, StoryPager } from "./DetailScreen.tsx";
-import { FeedbackBar } from "./Feedback.tsx";
+import { Shelf } from "./Feedback.tsx";
 import { navigationThrough, parseFilter, type StoryNavigation } from "./filter.ts";
 import { useRender, useRenderProgress, useFeedback, useHotkeys, useBatch, useStories, useStoryFocusKeys, useTitle, type RenderingState, type FeedbackState, type BatchState } from "./hooks.ts";
 import { Keys } from "./Keys.tsx";
@@ -163,7 +163,7 @@ export function UnrenderedStory({ view, story, navigation, renders, onWriteNote 
     onWriteNote();
     void renders.render([story]);
   };
-  useHotkeys({ j: () => go(navigation.next), k: () => go(navigation.previous), u: () => navigate(navigation.list), c: renderNow, m: writeNote });
+  useHotkeys({ j: () => go(navigation.next), k: () => go(navigation.previous), u: () => navigate(navigation.list), c: renderNow, r: writeNote });
   const { storybookUrl } = view;
   return (
     <Stack gap="condensed">
@@ -178,13 +178,13 @@ export function UnrenderedStory({ view, story, navigation, renders, onWriteNote 
       </Stack>
       {renders.can ? (
         <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
-          <Button variant="primary" disabled={renders.rendering > 0} onClick={writeNote} trailingVisual={() => <Keys keys="m" />}>
-            Write a note on this
+          <Button variant="primary" disabled={renders.rendering > 0} onClick={writeNote} trailingVisual={() => <Keys keys="r" />}>
+            Reject this
           </Button>
           <Button disabled={renders.rendering > 0} onClick={renderNow} trailingVisual={() => <Keys keys="c" />}>
             Render it
           </Button>
-          <Text className="selfie-muted">A note is written on an image, so writing one renders this story first.</Text>
+          <Text className="selfie-muted">A rejection is on an image, so rejecting renders this story first.</Text>
         </Stack>
       ) : (
         <Banner
@@ -252,7 +252,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
     <StoriesLayout view={stories.view} story={story} search={search}>
-      <FeedbackBar feedback={feedback} storyHref={(name) => anyStoryPath(name)} showList={story === null} />
+      <Shelf feedback={feedback} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
       {story === null ? (
         <StoriesOverview view={stories.view} standing={isHosted ? <LiveReviews /> : <Checklist view={stories.view} renders={renders} recheck={stories.recheck} />} />

@@ -168,6 +168,7 @@ Source of truth: `ui/src/client/`.
 
 **Bulk approval:** approve all, or all the current filter shows. Nothing undoes approvals in bulk but `selfie unapprove`.
 
+- **Never approve a rejected story in bulk, or by accepting a crosscut**, since it waits on the agent (`docs/specs/feedback.md` → Rejections).
 - **Must confirm every bulk approval in a dialog, with the count, how many are changed and added, how many are already approved, and which stories.** Focus starts on Cancel.
 - **Must hold the rows in the dialog from when it opens, and send those**, so what it listed is what's sent, whatever a filter or a read does meanwhile.
 
@@ -195,7 +196,7 @@ Source of truth: `ui/src/client/`.
 
 **One render** shows its state and decision, pixel stats, and images.
 
-- **Must offer Approve on an image that takes a decision here and isn't approved, and Undo approval on one that is, and nothing that rejects.** Approving goes on to the next, and undoing stays, since that image is likely to be looked at again. One undone reads as "Approval undone", which is undecided, with who undid it. What's wrong with an image is a note's to say ([`docs/specs/feedback.md`](feedback.md)).
+- **Must offer Approve and Reject on an image that takes a decision here and isn't approved, and Undo approval on one that is.** Approving goes on to the next, and undoing stays, since that image is likely to be looked at again. One undone reads as "Approval undone", which is undecided, with who undid it. Rejecting is in [`docs/specs/feedback.md`](feedback.md) → Rejections, and needs nobody signed in.
 
 - **Must offer the images side by side and stacked whenever a story has more than one to look at**, as an added story does with a note on an older image. Stacked, switching layers costs no scroll, and the zoom starts at actual size: the image's width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display.
 - **Must show a story's only image alone, under its state, and offer only zoom** (rationale), which includes an unchanged story's, whose render and reference are one image: nothing side by side or stacked, no choice of layer, and no word of them. Fit, which is its width as side by side, comes first among the zooms. It has no caption unless the story failed, since then it isn't that story's render.
@@ -228,7 +229,7 @@ Source of truth: `ui/src/client/`.
 - **Must keep the list beside `/` and each `/stories/:story`, on the left, as Storybook's sidebar is** (rationale), with what `/` says, or that story, on the right. A filter stays in the query from page to page, and may be cleared in one click.
 - **Must nest by a story's title, keep the built Storybook's order, and use its names**: a top-level section, then a component, then each story, with Storybook's own icons and colors, so a person finds what they know from it (rationale). Only the sections start open. Moving to a story opens the way to it, and a filter opens everything.
 - **Must mark each story in the list with its state, in words for a screen reader and on hover, and with any caveat**, and give a story's decision and when it was rendered on its page.
-- **Must list a story nothing has rendered, show it running at the project's environment's size, and offer to render it**, since it's still a real story to look at, and only rendering it says what size it declares. A note is written on an image, so starting one renders the story first, and then opens the note box. With no way to render here, it says what command does.
+- **Must list a story nothing has rendered, show it running at the project's environment's size, and offer to render it**, since it's still a real story to look at, and only rendering it says what size it declares. A rejection is on an image, so rejecting renders the story first, and then opens the rejection's box. With no way to render here, it says what command does.
 - **Must offer to render again whatever story is on screen, and every story with no render or one known to be from another built Storybook, as Render the rest**, which is how a change fans out to the rest of a Storybook, **and always to render all of them**. Asking for every story records a whole batch, not a filtered one, which can say what's been removed (rationale).
 - **Must render only from the hosted Storybook as it stands, and one at a time**, refusing a second with `render-busy`. It never builds, since a page must not be able to run a shell.
 - **Must say while it renders how long that's taken, from when it was asked for, and once there's an estimate, how many stories of how many are finished and about how long is left**, as in `12 of 568 stories, 0:14 elapsed, about 3:40 left`. The page reads the progress about once a second while rendering, and the time moves by itself between reads.
@@ -240,7 +241,7 @@ Source of truth: `ui/src/client/`.
 - **Must leave out a story the hosted built Storybook no longer has**, and with no built Storybook at all, list only what's been rendered, and say so.
 - **Must move next and previous through every story**, not through that story's batch. Decisions go to the batch that rendered the image.
 
-**Notes** are in `docs/specs/feedback.md`, with what they add to these screens.
+**Rejections** and the shelf are in `docs/specs/feedback.md`, with what they add to these screens.
 
 **Empty and failed:** an unfinished batch, an unknown batch, an unknown page, nothing matching a filter, nothing differing, and the server gone each have their own words and a way on.
 
@@ -256,8 +257,8 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 | `s`, `f`, `d` | A render | Side by side, stacked then flip, diff |
 | `z`, `c` | A render | Next zoom, center on the hunk being looked at or else the change |
 | `l` | A render | Open or close the live stories |
-| `m` | A render | Write a note |
-| `c`, `m` | A story with no render | Render it, or render it to write a note on it |
+| `r` | A render | Reject, then go to the next once it's saved |
+| `c`, `r` | A story with no render | Render it, or render it to reject it |
 | `w` | A render | Show the image a note was written on, or go back |
 | `n`, `p` | A render | Next and previous hunk |
 | `x` | A render | Select the hunk being looked at, or the first |

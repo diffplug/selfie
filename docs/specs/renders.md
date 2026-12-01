@@ -75,7 +75,7 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory`, 
 
 Source of truth: `RenderBatches.decide` in `store/src/core/render-batches.ts`.
 
-A decision is an approval, or an undo of one, by an actor, at the time it is recorded. An undo leaves the image undecided, and says who undid it. There's no rejection: what's wrong is a note's to say (`docs/specs/feedback.md`, rationale).
+A decision is an approval, or an undo of one, by an actor, at the time it is recorded. An undo leaves the image undecided, and says who undid it. A rejection isn't a decision: it's a note, which nothing here stores (`docs/specs/feedback.md`, rationale).
 
 - **Must record a decision against a render's name, an image hash or a removal, and the commit and batch it was made on.** A removal is a decision with no image, stored as an image key of 0, which [no image is ever given](store.md#image-keys). Its batch is held as [any batch ID is](#schema).
 - **Must keep one decision per name, hash, and commit, the one most recently recorded.** There is no history of replaced decisions.

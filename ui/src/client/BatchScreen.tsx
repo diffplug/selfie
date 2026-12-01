@@ -20,6 +20,7 @@ import type { ApprovedSinceView, BlockerReason, BatchView, OpenPullRequest, Rend
 import { BulkDialog } from "./BulkDialog.tsx";
 import { CrosscutOffers } from "./CrosscutOffers.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
+import { useRejected } from "./rejected.ts";
 import { applyFilter, decidableIn, diffOfFor, NO_ROWS, filterQuery, inheritedFrom, NO_FILTER, parseFilter, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
 import { useStoryFocusKeys, useTitle, type BatchState } from "./hooks.ts";
 import { useRowDiffs } from "./records.ts";
@@ -265,9 +266,10 @@ function Differences({
 
   const source = rowsFor(filter.show, view.rows, state);
   const diffOf = diffOfFor(filter.show, useRowDiffs(source ?? NO_ROWS));
-  const shown = useMemo(() => applyFilter(source ?? NO_ROWS, filter, diffOf), [source, filter, diffOf]);
-  const allDecidable = useMemo(() => decidableIn(view.rows), [view.rows]);
-  const shownDecidable = useMemo(() => decidableIn(shown), [shown]);
+  const rejected = useRejected();
+  const shown = useMemo(() => applyFilter(source ?? NO_ROWS, filter, { diffOf, rejected }), [source, filter, diffOf, rejected]);
+  const allDecidable = useMemo(() => decidableIn(view.rows, rejected), [view.rows, rejected]);
+  const shownDecidable = useMemo(() => decidableIn(shown, rejected), [shown, rejected]);
   const isFiltered = filter.text !== "" || filter.show !== "all";
 
   const confirm = async (confirmed: boolean) => {

@@ -101,6 +101,13 @@ export const Removed: Story = {
 export const Failed: Story = { args: { row: rows.failed("components-dialog--open") } };
 export const FailedWithNoImage: Story = { args: { row: { ...rows.failed("components-dialog--open"), goldenHash: null } } };
 export const Approved: Story = { args: { row: rows.changed("components-button--primary", approved()) } };
+// Someone said what's wrong, and it waits on the agent: no Approve in bulk, and out of what needs a decision.
+export const Rejected: Story = {
+  args: { row: BUTTON, notes: [note(3, { story: BUTTON.story, imageHash: BUTTON.imageHash, text: "The label's clipped on the right." })] },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getAllByText("Rejected")[0]).toBeVisible();
+  },
+};
 export const ApprovalUndone: Story = { args: { row: rows.changed("components-button--primary", undone("reviewer@example.com")) } };
 // Deciding on the last undecided image: on someone's own machine, back to the list, and in the cloud, on to the pull request.
 const LAST_DECIDED = { row: rows.changed("components-button--primary", approved()), search: "?show=undecided" };

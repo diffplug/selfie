@@ -4,7 +4,7 @@ import { note, OTHER_BATCH_ID, replied, rows } from "./stories/fixtures.ts";
 import { HASHES } from "./stories/images.generated.ts";
 import { BUTTON, SEVERAL, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
-const meta = { title: "Pages/Story/Notes", component: StoryPage } satisfies Meta<typeof StoryPage>;
+const meta = { title: "Pages/Story/Rejections", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
@@ -31,17 +31,17 @@ export const NotesOnThisStory: Story = {
   },
 };
 export const NotesOnThisStoryStacked: Story = { args: { row: BUTTON, notes: [note(11, onTheButton)] }, play: press("f") };
-export const WritingANote: Story = {
+export const Rejecting: Story = {
   args: { row: BUTTON },
   play: async () => {
-    await press("m")();
+    await press("r")();
     await userEvent.keyboard("This label is too quiet");
   },
 };
-export const WritingANoteOnSelectedHunks: Story = {
+export const RejectingSelectedHunks: Story = {
   args: { row: SEVERAL },
   play: async ({ canvasElement }) => {
-    await press("x", "m")();
+    await press("x", "r")();
     await expect(within(canvasElement).getByText(/on 1 selected hunk of the current image/)).toBeVisible();
   },
 };
