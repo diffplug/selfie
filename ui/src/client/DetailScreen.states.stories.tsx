@@ -39,7 +39,7 @@ export const ApprovedEarlier: Story = {
     const canvas = within(canvasElement);
     expect(canvas.getByRole("link", { name: "See it on the batch it was approved on" })).toBeVisible();
     expect(canvas.queryByRole("button", { name: /Approve/ })).toBeNull();
-    expect(canvas.queryByRole("button", { name: "Take back approval" })).toBeNull();
+    expect(canvas.queryByRole("button", { name: "Undo approval" })).toBeNull();
   },
 };
 

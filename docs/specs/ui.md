@@ -195,7 +195,7 @@ Source of truth: `ui/src/client/`.
 
 **One render** shows its state and decision, pixel stats, and images.
 
-- **Must offer Approve on an image that takes a decision here and isn't approved, and Take back approval on one that is, and nothing that rejects.** Approving goes on to the next, and taking back stays, since that image is likely to be looked at again. One taken back reads as undecided, with who took it back. What's wrong with an image is a note's to say ([`docs/specs/feedback.md`](feedback.md)).
+- **Must offer Approve on an image that takes a decision here and isn't approved, and Undo approval on one that is, and nothing that rejects.** Approving goes on to the next, and undoing stays, since that image is likely to be looked at again. One undone reads as "Approval undone", which is undecided, with who undid it. What's wrong with an image is a note's to say ([`docs/specs/feedback.md`](feedback.md)).
 
 - **Must offer the images side by side and stacked whenever a story has more than one to look at**, as an added story does with a note on an older image. Stacked, switching layers costs no scroll, and the zoom starts at actual size: the image's width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display.
 - **Must show a story's only image alone, under its state, and offer only zoom** (rationale), which includes an unchanged story's, whose render and reference are one image: nothing side by side or stacked, no choice of layer, and no word of them. Fit, which is its width as side by side, comes first among the zooms. It has no caption unless the story failed, since then it isn't that story's render.

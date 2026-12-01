@@ -35,7 +35,7 @@ export function BulkDialog({
       <Stack gap="condensed">
         <Text as="p">
           {why}{" "}
-          An approval of an image holds in later batches too, until it's replaced or taken back.
+          An approval of an image holds in later batches too, until it's replaced or undone.
         </Text>
         <ul className="selfie-bulk-facts">
           {facts

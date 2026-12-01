@@ -285,8 +285,8 @@ export function DetailScreen({
     }
     const recorded = await state.decide(decision, targetsOf([decisionRow!]));
     if (!recorded) return;
-    // Taking an approval back stays, since it's likely to be looked at again.
-    if (decision === "withdrawn") return setMessage(`Took back the approval of ${row.story}.`);
+    // Undoing an approval stays, since it's likely to be looked at again.
+    if (decision === "withdrawn") return setMessage(`Undid the approval of ${row.story}.`);
     setMessage(next === null ? `Approved ${row.story}. That's the last one here.` : `Approved ${row.story}.`);
     go(next);
   };
@@ -335,7 +335,7 @@ export function DetailScreen({
           <Stack direction="horizontal" gap="condensed">
             {isApproved(decisionRow) ? (
               <Button leadingVisual={UndoIcon} disabled={state.busy} onClick={() => void decide("withdrawn")}>
-                Take back approval
+                Undo approval
               </Button>
             ) : (
               <Button variant="primary" leadingVisual={CheckIcon} disabled={state.busy} onClick={() => void decide("approved")} trailingVisual={() => <Keys keys="a" onPrimary />}>

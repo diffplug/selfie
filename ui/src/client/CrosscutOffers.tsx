@@ -174,7 +174,7 @@ function AcceptedCrosscuts({ crosscuts }: { crosscuts: CrosscutState }) {
     <Details {...getDetailsProps()} className="selfie-details">
       <summary>{plural(crosscuts.taken.length, "crosscut")} accepted in this browser</summary>
       <Text as="p" className="selfie-muted selfie-small">
-        Undoing one brings its hunks back. Any approval it led to stays, and is taken back on that story's own page.
+        Undoing one brings its hunks back. Any approval it led to stays, and is undone on that story's own page.
       </Text>
       <ul className="selfie-attention">
         {crosscuts.taken.map((crosscut) => (
