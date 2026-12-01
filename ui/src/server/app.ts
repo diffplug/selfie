@@ -204,8 +204,8 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
 
   api.post("/batches/:batchId/decisions", async (context) => {
     const { decision, renders } = await jsonBody(context);
-    if (decision !== "approved" && decision !== "withdrawn") {
-      throw new BadRequest('decision must be "approved" or "withdrawn".');
+    if (decision !== "approved" && decision !== "undone") {
+      throw new BadRequest('decision must be "approved" or "undone".');
     }
     return context.json(await (await sourceOf(context)).decide(context.req.param("batchId"), decision, decisionTargets(renders)));
   });

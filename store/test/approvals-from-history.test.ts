@@ -11,7 +11,7 @@ const SHA = "e".repeat(40);
 
 const render = (story: string, imageHash: string | null) => ({ story, imageHash, failure: imageHash === null ? "broke" : null });
 const approved = (story: string, imageHash: string | null, at: number, batchId = OTHER): PlacedDecision => ({ story, imageHash, decision: "approved", actor: "a", at, batchId, gitSha: SHA });
-const withdrawn = (story: string, imageHash: string, at: number, batchId = OTHER): PlacedDecision => ({ story, imageHash, decision: "withdrawn", actor: "a", at, batchId, gitSha: SHA });
+const undone = (story: string, imageHash: string, at: number, batchId = OTHER): PlacedDecision => ({ story, imageHash, decision: "undone", actor: "a", at, batchId, gitSha: SHA });
 
 const states = (rendered: Parameters<typeof compareWithApprovals>[1], decisions: readonly PlacedDecision[]) =>
   compareWithApprovals(batch, rendered, decisions, { includeUnchanged: true }).renders.map(({ story, state, goldenHash, decision }) => [story, state, goldenHash, decision?.decision ?? null]);
@@ -38,13 +38,13 @@ describe("comparing with what history has approved", () => {
     expect(states([render("s", A)], [approved("s", A, 1), approved("s", B, 2)])).toEqual([["s", "changed", B, null]]);
   });
 
-  it("keeps a withdrawal that's newer than the reference, and forgets one that's older", () => {
-    expect(states([render("s", B)], [approved("s", A, 1), withdrawn("s", B, 2)])).toEqual([["s", "changed", A, "withdrawn"]]);
-    expect(states([render("s", B)], [withdrawn("s", B, 1), approved("s", A, 2)])).toEqual([["s", "changed", A, null]]);
+  it("keeps an undo that's newer than the reference, and forgets one that's older", () => {
+    expect(states([render("s", B)], [approved("s", A, 1), undone("s", B, 2)])).toEqual([["s", "changed", A, "undone"]]);
+    expect(states([render("s", B)], [undone("s", B, 1), approved("s", A, 2)])).toEqual([["s", "changed", A, null]]);
   });
 
-  it("at the same moment, takes a withdrawal over an approval", () => {
-    expect(states([render("s", A)], [approved("s", A, 1, THIS), withdrawn("s", A, 1, THIS)])[0]![3]).toBe("withdrawn");
+  it("at the same moment, takes an undo over an approval", () => {
+    expect(states([render("s", A)], [approved("s", A, 1, THIS), undone("s", A, 1, THIS)])[0]![3]).toBe("undone");
   });
 
   it("reads the same whichever order it's given decisions tied in time and verdict", () => {
@@ -109,7 +109,7 @@ describe("what another store needs of a history", () => {
   const ats = (decisions: readonly PlacedDecision[]) => decisions.map(({ story, at }) => [story, at]);
 
   it("keeps everything back through the second approval, and nothing older", () => {
-    const history = [approved("s", A, 1), withdrawn("s", C, 2), approved("s", B, 3), withdrawn("s", A, 4), approved("s", C, 5), withdrawn("s", B, 6)];
+    const history = [approved("s", A, 1), undone("s", C, 2), approved("s", B, 3), undone("s", A, 4), approved("s", C, 5), undone("s", B, 6)];
     expect(ats(decisionsThatCount(history))).toEqual([["s", 6], ["s", 5], ["s", 4], ["s", 3]]);
   });
 
@@ -120,22 +120,22 @@ describe("what another store needs of a history", () => {
     expect(ats(counted.filter(({ story }) => story === "t"))).toEqual([["t", 9], ["t", 3]]);
   });
 
-  it("keeps a withdrawal newer than the approvals", () => {
-    const withdrawal = withdrawn("s", C, 9);
-    expect(decisionsThatCount([approved("s", A, 1), approved("s", B, 2), withdrawal])).toContainEqual(withdrawal);
-    expect(ats(decisionsThatCount([approved("s", A, 1), approved("s", B, 2), approved("s", A, 3), withdrawal]))).toEqual([["s", 9], ["s", 3], ["s", 2]]);
+  it("keeps an undo newer than the approvals", () => {
+    const undo = undone("s", C, 9);
+    expect(decisionsThatCount([approved("s", A, 1), approved("s", B, 2), undo])).toContainEqual(undo);
+    expect(ats(decisionsThatCount([approved("s", A, 1), approved("s", B, 2), approved("s", A, 3), undo]))).toEqual([["s", 9], ["s", 3], ["s", 2]]);
   });
 
-  it("keeps a withdrawal at the same moment as the second approval, since it's read first", () => {
-    const history = [approved("s", A, 1), withdrawn("s", C, 2), approved("s", B, 2), approved("s", A, 3)];
+  it("keeps an undo at the same moment as the second approval, since it's read first", () => {
+    const history = [approved("s", A, 1), undone("s", C, 2), approved("s", B, 2), approved("s", A, 3)];
     expect(decisionsThatCount(history)).toHaveLength(3);
-    expect(decisionsThatCount(history)).toContainEqual(withdrawn("s", C, 2));
+    expect(decisionsThatCount(history)).toContainEqual(undone("s", C, 2));
   });
 
   it("keeps all of a story with fewer than two approvals", () => {
-    const none = [withdrawn("s", A, 1), withdrawn("s", B, 2)];
+    const none = [undone("s", A, 1), undone("s", B, 2)];
     expect(ats(decisionsThatCount(none))).toEqual([["s", 2], ["s", 1]]);
-    const one = [withdrawn("t", A, 1), approved("t", B, 2), withdrawn("t", C, 3)];
+    const one = [undone("t", A, 1), approved("t", B, 2), undone("t", C, 3)];
     expect(ats(decisionsThatCount(one))).toEqual([["t", 3], ["t", 2], ["t", 1]]);
     expect(decisionsThatCount([])).toEqual([]);
   });
@@ -146,7 +146,7 @@ describe("what another store needs of a history", () => {
   });
 
   it("gives what the whole history would, even for the batch that made the newest approval", () => {
-    const history = [approved("s", A, 1), withdrawn("s", C, 2), approved("s", B, 3), withdrawn("s", B, 4), approved("s", C, 5, THIS), approved("t", A, 1), approved("gone", A, 1), approved("gone", B, 2), approved("gone", null, 3, THIS)];
+    const history = [approved("s", A, 1), undone("s", C, 2), approved("s", B, 3), undone("s", B, 4), approved("s", C, 5, THIS), approved("t", A, 1), approved("gone", A, 1), approved("gone", B, 2), approved("gone", null, 3, THIS)];
     const rendered = [render("s", C), render("t", B)];
     expect(states(rendered, decisionsThatCount(history))).toEqual(states(rendered, history));
     expect(states(rendered, history)).toEqual([["s", "changed", B, "approved"], ["t", "changed", A, null], ["gone", "removed", B, "approved"]]);

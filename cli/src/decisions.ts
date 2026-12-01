@@ -20,7 +20,7 @@ export interface DecideRequest {
 export interface DecideResult {
   /** The renders that took the decision. */
   readonly decided: readonly ComparedRender[];
-  /** What was selected, but can't take this one: it failed to render, or there's no approval here to take back. */
+  /** What was selected, but can't take this one: it failed to render, or there's no approval here to undo. */
   readonly skipped: readonly ComparedRender[];
   /** Patterns that matched nothing, which a caller shouldn't read as a decision made. */
   readonly unmatchedPatterns: readonly string[];

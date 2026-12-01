@@ -478,14 +478,14 @@ describe("decisions", () => {
     await h.cli("approve", json.batchId, "--story", "a--*");
     const taken = await h.cli("unapprove", json.batchId, "--all", "--actor", "agent-7");
     expect(taken.code).toBe(0);
-    expect(taken.json).toMatchObject({ decision: "withdrawn", actor: "agent-7" });
+    expect(taken.json).toMatchObject({ decision: "undone", actor: "agent-7" });
     expect(taken.json.decided.map(({ story }: any) => story)).toEqual(["a--one", "a--two"]);
     expect(taken.json.skipped).toEqual([{ story: "b--three", state: "changed" }]);
 
     const next = await review();
     expect(next.code).toBe(1);
     expect(next.json.blockers[0]).toEqual({ story: "a--one", reason: "changed-unapproved", detail: null });
-    expect(next.json.differences[0].decision).toMatchObject({ decision: "withdrawn", actor: "agent-7" });
+    expect(next.json.differences[0].decision).toMatchObject({ decision: "undone", actor: "agent-7" });
     expect(next.json.counts.undecided).toBe(3);
 
     await h.cli("approve", next.json.batchId, "--all");

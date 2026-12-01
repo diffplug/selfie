@@ -137,7 +137,7 @@ export function DecisionLabel({ row }: { readonly row: Pick<RenderRow, "state" |
   }
   return (
     <IconLabel variant="secondary" icon={<ClockIcon size={12} />}>
-      {row.decision?.decision === "withdrawn" ? "Approval undone" : "Undecided"}
+      {row.decision?.decision === "undone" ? "Approval undone" : "Undecided"}
     </IconLabel>
   );
 }

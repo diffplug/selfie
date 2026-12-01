@@ -280,7 +280,7 @@ describe("the cloud service", () => {
     const decide = (decision: string) => review("POST", `/batches/${FIRST}/decisions`, { signedIn: true, body: { decision, renders: [{ story: "a", imageHash: hash }] } });
     expect((await decide("approved")).status).toBe(200);
     expect(statuses.at(-1)!.status.state).toBe("success");
-    expect((await decide("withdrawn")).status).toBe(200);
+    expect((await decide("undone")).status).toBe(200);
     expect(statuses.at(-1)!.status.state).toBe("pending");
     expect((await decide("approved")).status).toBe(200);
     expect(statuses.at(-1)!.status.state).toBe("success");

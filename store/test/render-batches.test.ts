@@ -391,8 +391,8 @@ describe("RenderBatches", () => {
       const baseline = await recordBatch(SHA_B, [rendered("a", 2)]);
       const batch = await recordBatch(SHA_A, [rendered("a", 1)]);
       clock = 1_000;
-      await decide("withdrawn", "bob");
-      expect(await decisionOn(batch.id, baseline.id)).toEqual({ decision: "withdrawn", actor: "bob", at: 1_000 });
+      await decide("undone", "bob");
+      expect(await decisionOn(batch.id, baseline.id)).toEqual({ decision: "undone", actor: "bob", at: 1_000 });
       clock = 2_000;
       await decide("approved", "ned");
       expect(await decisionOn(batch.id, baseline.id)).toEqual({ decision: "approved", actor: "ned", at: 2_000 });
@@ -713,7 +713,7 @@ describe("RenderBatches", () => {
     it("refuses a row whose batch or image isn't here, as D1 does", async () => {
       const sql = new Sql(adapter);
       await expect(sql.run({ sql: "INSERT INTO renders(batch_key, story_key, failure) VALUES (424242, 424242, 'boom')" })).rejects.toThrow(/FOREIGN KEY/);
-      await expect(sql.run({ sql: "INSERT INTO decisions(environment_key, commit_key, story_key, image_key, rejected, decided_at, actor_key, batch_uuid) VALUES (424242, 424242, 424242, 0, 0, 1, 424242, zeroblob(16))" })).rejects.toThrow(/FOREIGN KEY/);
+      await expect(sql.run({ sql: "INSERT INTO decisions(environment_key, commit_key, story_key, image_key, undone, decided_at, actor_key, batch_uuid) VALUES (424242, 424242, 424242, 0, 0, 1, 424242, zeroblob(16))" })).rejects.toThrow(/FOREIGN KEY/);
       const batch = await recordBatch(SHA_A, [rendered("a", 1)]);
       const [{ key }] = (await sql.run({ sql: "SELECT key FROM render_batches WHERE id = unhex(?1, '-')", params: [batch.id] })) as [{ key: number }];
       await sql.run({ sql: "INSERT INTO stories(id) VALUES ('never-rendered')" });

@@ -20,7 +20,8 @@
 | **Session** | Whose notes these are: a local Git worktree's top folder (`docs/specs/feedback.md`). |
 | **Approval** | A person's or agent's acceptance of a render, or of a story being gone, at the commit of the batch it was made on. It counts wherever that commit's history reaches, and may be made before the change is pushed (`docs/specs/renders.md` → Approvals). |
 | **Base** | The batch of the default branch that a batch's changes approved earlier are told apart from (`docs/specs/renders.md` → Approved since a base). |
-| **Decision** | An approval, or one taken back, recorded against a render name, an image hash or a removal, and a commit (`docs/specs/renders.md`). One taken back is a withdrawal, which reads as no approval. What's wrong with an image is a note's to say (`docs/specs/feedback.md`), not a decision's. |
+| **Decision** | An approval, or an undo of one, recorded against a render name, an image hash or a removal, and a commit (`docs/specs/renders.md` → Decisions). An undo is kept as an approval is, so it reaches every store the approval did. There's no rejection: what's wrong with an image is a note's to say. |
+| **Undecided** | A changed, added, or removed render that isn't approved: never approved, or its approval undone. It's what blocks a batch, and what a writer has to look at. |
 | **Render name** | What identifies a render across batches and stores: its story ID, with any render variant in it, and its environment ID. |
 | **Render state** | How a batch's render compares with its reference: unchanged, changed, added, removed, or failed (`docs/specs/renders.md`). |
 | **Project** | One GitHub repository's cloud render data, held in its own D1 database. Exists once the Worker lists that repository in its own code (`docs/specs/cloud.md` → Projects). |

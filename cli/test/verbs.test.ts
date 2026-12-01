@@ -110,7 +110,7 @@ describe("selfie review <batch>", () => {
   });
 });
 
-describe("an approval someone takes back", () => {
+describe("an approval someone undoes", () => {
   test("no longer counts, so its image blocks until approved again", async () => {
     const first = await reviewBuild();
     await h.cli("approve", first.json.batchId, "--all");

@@ -31,7 +31,7 @@ export interface BatchSummary {
   };
   /** Every render, but for what's in `notRendered`. */
   readonly inFilter: readonly ComparedRender[];
-  /** Changed, added, or removed, and not approved, which includes an approval taken back. */
+  /** Changed, added, or removed, and not approved, which includes one whose approval was undone. */
   readonly undecided: readonly ComparedRender[];
   readonly failed: readonly ComparedRender[];
   /** Approved stories this batch lacks, which a filter asked for. */

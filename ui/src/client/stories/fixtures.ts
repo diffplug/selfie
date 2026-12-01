@@ -81,7 +81,7 @@ export const rows = {
 };
 
 export const approved = (actor?: string) => ({ decision: decision("approved", actor) });
-export const withdrawn = (actor?: string) => ({ decision: decision("withdrawn", actor) });
+export const undone = (actor?: string) => ({ decision: decision("undone", actor) });
 
 export function batchOf(overrides: Partial<RenderBatch> = {}): RenderBatch {
   return {

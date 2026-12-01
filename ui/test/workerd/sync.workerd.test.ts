@@ -99,9 +99,9 @@ describe("the sync routes, in a Worker", () => {
 
   it("merges decisions by latest wins, in any order, on D1's own engine", async () => {
     const decisions = (decision: string, at: number) => ({ environment: ENV, decisions: [{ story: "a", imageHash: hash, decision, at, gitSha: SHA, batchId: FIRST }] });
-    expect((await send("POST", "/decisions", "writer", decisions("withdrawn", 700))).status).toBe(200);
+    expect((await send("POST", "/decisions", "writer", decisions("undone", 700))).status).toBe(200);
     expect((await send("POST", "/decisions", "writer", decisions("approved", 800))).status).toBe(200);
-    expect((await send("POST", "/decisions", "writer", decisions("withdrawn", 750))).status).toBe(200);
+    expect((await send("POST", "/decisions", "writer", decisions("undone", 750))).status).toBe(200);
     const reached = (await sendJson("POST", "/decisions/reached", "writer", { environment: ENV, commits: [SHA] })) as { decisions: unknown[] };
     expect(reached.decisions).toEqual([{ story: "a", imageHash: hash, decision: "approved", actor: "writer-login", at: 800, gitSha: SHA, batchId: FIRST }]);
   });

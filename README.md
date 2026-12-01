@@ -64,7 +64,7 @@ From a checkout, `pnpm selfie <command>` runs these.
 | `render` | Always renders the Storybook, and records a batch |
 | `review` | Shows a batch's diff against what its history has approved, as one JSON document whose exit code says whether anything blocks. With no batch, it uses the one for this exact built Storybook, and records one only if there's none yet. `--baseline` compares with what a commit's history approved, or with another batch |
 | `diff` | Paints what changed in one story of a batch, highlighted on its current image, and prints the PNG's path |
-| `approve`, `unapprove` | Approves what a batch changed, added, or removed, or takes that back, on any branch, on a dirty tree if you like |
+| `approve`, `unapprove` | Approves what a batch changed, added, or removed, or undoes that, on any branch, on a dirty tree if you like |
 | `ui` | Serves a local review page, to look at a batch's images, approve them, and write notes for your agent. It renders only when you ask it to on the page |
 | `selfie`, with no command | Opens every story of a built Storybook, running, to write notes on, which renders what they're on |
 | `notes`, `agent-await-feedback`, `reply` | How a person's notes on the images reach a coding agent, and how it answers |

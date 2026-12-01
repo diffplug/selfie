@@ -25,7 +25,7 @@ describe("what's been approved since a batch's base", () => {
     expect(rows.map(({ story, state, approvedIn, decision }: any) => [story, state, approvedIn, decision.decision])).toEqual([["a", "changed", onBranch, "approved"]]);
     expect(rows[0].goldenHash).not.toBe(rows[0].imageHash);
 
-    expect((await decideOn(batchId, "withdrawn", [{ story: "a", imageHash: rows[0].imageHash }])).status).toBe(409);
+    expect((await decideOn(batchId, "undone", [{ story: "a", imageHash: rows[0].imageHash }])).status).toBe(409);
     expect((await viewOf(batchId)).blockers).toEqual([]);
   });
 
@@ -100,9 +100,9 @@ describe("approving, and taking it back", () => {
 
   test("taking back an approval blocks, and a later approval replaces it", async () => {
     await decideOn(batchId, "approved", [target("a")]);
-    const taken = (await (await decideOn(batchId, "withdrawn", [target("a")])).json()) as any;
+    const taken = (await (await decideOn(batchId, "undone", [target("a")])).json()) as any;
     expect(taken.blockers.find(({ story }: any) => story === "a")).toMatchObject({ reason: "changed-unapproved" });
-    expect(taken.rows.find(({ story }: any) => story === "a").decision).toMatchObject({ decision: "withdrawn", actor: "tester@example.com" });
+    expect(taken.rows.find(({ story }: any) => story === "a").decision).toMatchObject({ decision: "undone", actor: "tester@example.com" });
     const approved = (await (await decideOn(batchId, "approved", [target("a")])).json()) as any;
     expect(approved.blockers.find(({ story }: any) => story === "a")).toBeUndefined();
   });

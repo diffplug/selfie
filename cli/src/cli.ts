@@ -58,7 +58,7 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
 
   approve <batch> (--all | --story <pattern>...) [--actor <who>]
   unapprove <batch> (--all | --story <pattern>...) [--actor <who>]
-      Approves what a batch changed, added, or removed, or takes back what's approved there. An
+      Approves what a batch changed, added, or removed, or undoes what's approved there. An
       approval counts from the batch's commit, for that commit and whatever comes after it, without
       rendering again. Works on a dirty tree. To say what's wrong with an image, write a note.
 
@@ -354,7 +354,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       return withProject(context, async (project) => {
         const actor = values.actor ?? (await gitUserEmail(project.repo));
         if (actor === null) throw new SelfieError("usage", "No actor: set git config user.email, or pass --actor.");
-        const decision = command === "approve" ? "approved" : "withdrawn";
+        const decision = command === "approve" ? "approved" : "undone";
         const result = await decide(project, { batchId, decision, actor, stories: values.story ?? "all" });
         printJson(context, {
           batchId,

@@ -85,7 +85,7 @@ async function withStore<T>(repo: string, home: string, work: (project: Project)
   }
 }
 
-/** An approval or a withdrawal of every image of a batch, as someone decides it on the remote itself. */
+/** An approval or an undo of every image of a batch, as someone decides it on the remote itself. */
 async function decideOnCloud(batchId: string, decision: DecisionKind = "approved") {
   const { batch, renders } = await cloud.batches.readBatch(batchId);
   await cloud.batches.decide({ environment: batch.environment, decision, actor: "someone-on-the-remote", renders: renders.map(({ story, imageHash }) => ({ story, imageHash: imageHash! })), on: { batchId, gitSha: batch.gitSha } });
@@ -628,7 +628,7 @@ describe("another machine", () => {
     expect(json).toMatchObject({ images: { received: 0, alreadyHere: 2 }, decisions: 2 });
     await withStore(desktopRepo, desktopHome, async (local) => {
       const decisions = await local.batches.decisionsAt(json.environment, [head]);
-      expect(decisions.map(({ decision, actor }) => [decision, actor])).toEqual([["withdrawn", "desktop@example.com"], ["withdrawn", "desktop@example.com"]]);
+      expect(decisions.map(({ decision, actor }) => [decision, actor])).toEqual([["undone", "desktop@example.com"], ["undone", "desktop@example.com"]]);
     });
   });
 

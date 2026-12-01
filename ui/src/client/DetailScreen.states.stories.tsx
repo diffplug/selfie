@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 import { MIXED, rendering } from "./stories/everyStory.ts";
 import { navigationIn, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
-import { approved, batchOf, crosscutFrom, note, OTHER_BATCH_ID, PULL_REQUEST, rows, viewOf, withdrawn } from "./stories/fixtures.ts";
+import { approved, batchOf, crosscutFrom, note, OTHER_BATCH_ID, PULL_REQUEST, rows, viewOf, undone } from "./stories/fixtures.ts";
 import { BUTTON, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/States", component: StoryPage } satisfies Meta<typeof StoryPage>;
@@ -101,7 +101,7 @@ export const Removed: Story = {
 export const Failed: Story = { args: { row: rows.failed("components-dialog--open") } };
 export const FailedWithNoImage: Story = { args: { row: { ...rows.failed("components-dialog--open"), goldenHash: null } } };
 export const Approved: Story = { args: { row: rows.changed("components-button--primary", approved()) } };
-export const ApprovalTakenBack: Story = { args: { row: rows.changed("components-button--primary", withdrawn("reviewer@example.com")) } };
+export const ApprovalUndone: Story = { args: { row: rows.changed("components-button--primary", undone("reviewer@example.com")) } };
 // Deciding on the last undecided image: on someone's own machine, back to the list, and in the cloud, on to the pull request.
 const LAST_DECIDED = { row: rows.changed("components-button--primary", approved()), search: "?show=undecided" };
 export const EveryImageDecided: Story = {

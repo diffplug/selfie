@@ -273,10 +273,10 @@ describe("decisions", () => {
 
   test("the latest wins, and a later one can't be later than now", async () => {
     const hash = await sendBatch();
-    await send("POST", "/decisions", "writer", { environment: ENV, decisions: [{ story: "a", imageHash: hash, decision: "withdrawn", at: NOW + 999, gitSha: SHA, batchId: BATCH }] });
-    expect(await decisionOn()).toEqual({ decision: "withdrawn", actor: "writer-login", at: NOW, gitSha: SHA, batchId: BATCH });
+    await send("POST", "/decisions", "writer", { environment: ENV, decisions: [{ story: "a", imageHash: hash, decision: "undone", at: NOW + 999, gitSha: SHA, batchId: BATCH }] });
+    expect(await decisionOn()).toEqual({ decision: "undone", actor: "writer-login", at: NOW, gitSha: SHA, batchId: BATCH });
     await approve(hash, NOW + 1);
-    expect((await decisionOn())?.decision).toBe("withdrawn");
+    expect((await decisionOn())?.decision).toBe("undone");
   });
 
   test("refuses a decision on an image this project doesn't hold", async () => {
@@ -290,9 +290,9 @@ describe("decisions", () => {
     const removal = { story: "gone", imageHash: null, decision: "approved", at: 700, gitSha: SHA, batchId: BATCH };
     expect((await send("POST", "/decisions", "writer", { environment: ENV, decisions: [{ ...removal, actor: "someone-else" }] })).status).toBe(200);
     expect(await cloud.batches.decisionsAt(ENV, [SHA])).toEqual([{ ...removal, actor: "writer-login" }]);
-    await send("POST", "/decisions", "writer", { environment: ENV, decisions: [{ ...removal, decision: "withdrawn", at: 800 }] });
+    await send("POST", "/decisions", "writer", { environment: ENV, decisions: [{ ...removal, decision: "undone", at: 800 }] });
     await send("POST", "/decisions", "writer", { environment: ENV, decisions: [{ ...removal, at: 750 }] });
-    expect(await cloud.batches.decisionsAt(ENV, [SHA])).toMatchObject([{ imageHash: null, decision: "withdrawn", at: 800 }]);
+    expect(await cloud.batches.decisionsAt(ENV, [SHA])).toMatchObject([{ imageHash: null, decision: "undone", at: 800 }]);
     expect((await send("POST", "/decisions", "ci", { environment: ENV, decisions: [removal] })).status).toBe(403);
   });
 
@@ -328,8 +328,8 @@ describe("what a commit reaches", () => {
     await decide("a", blue, 200, SHA);
     await decide("a", green, 300, OTHER_SHA);
     await decide("a", blue, 400, THIRD_SHA);
-    await decide("a", red, 500, THIRD_SHA, "withdrawn");
-    await decide("b", green, 150, SHA, "withdrawn");
+    await decide("a", red, 500, THIRD_SHA, "undone");
+    await decide("b", green, 150, SHA, "undone");
     const { decisions } = (await (await reached({ environment: ENV, commits: [THIRD_SHA, OTHER_SHA, SHA] })).json()) as any;
     expect(decisions.map(({ story, imageHash, at, gitSha }: any) => [story, imageHash, at, gitSha])).toEqual([
       ["a", red, 500, THIRD_SHA],

@@ -17,7 +17,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | `selfie skill <name>` | Prints a guide for a coding agent ([Flakes](#flakes)) |
 | `selfie review [<batch>]` | Prints the diff of a batch against what history has approved. With no batch, uses the one for this built Storybook, and records one [only if necessary](#recording-only-if-necessary) |
 | `selfie diff <batch> <story>` | Paints what one story the batch changed differs by, as a PNG, and prints its path ([selfie diff](#selfie-diff)) |
-| `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or takes back what's approved there, with `--all` or `--story <pattern>` |
+| `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or undoes what's approved there, with `--all` or `--story <pattern>` |
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, from one (`docs/specs/sync.md`) |
 | `selfie notes` | Prints the open notes a person has sent to an agent from this folder (`docs/specs/feedback.md`) |
 | `selfie reply <note> <text>` | Answers a note (`docs/specs/feedback.md`) |
@@ -133,7 +133,7 @@ Source of truth: `summarizeBatch` in `store/src/core/summary.ts`.
 | List | `reason` | When | `detail` |
 |---|---|---|---|
 | `blockers` | `failed` | The story failed to render, its image was unusable, or its `play` function threw (rationale) | The failure, such as `play: …` |
-| | `changed-unapproved`, `added-unapproved` | Its image isn't approved, which includes one whose approval was taken back | |
+| | `changed-unapproved`, `added-unapproved` | Its image is [undecided](glossary.md): never approved, or its approval undone | |
 | | `removed` | It has a reference, this batch doesn't have the story, and that isn't approved | |
 | | `pattern-unmatched` | A `--story` pattern matched nothing, while another did. `story` is null | The pattern |
 
@@ -212,14 +212,14 @@ Source of truth: `cli/src/project.ts`.
 
 Source of truth: `decide` in `cli/src/decisions.ts`.
 
-`selfie approve` approves, and `selfie unapprove` takes an approval back, as a withdrawal (`docs/specs/renders.md` → Decisions). Nothing rejects: what's wrong with an image is a note's to say (`docs/specs/feedback.md`).
+`selfie approve` approves, and `selfie unapprove` undoes an approval (`docs/specs/renders.md` → Decisions). Nothing rejects: what's wrong with an image is a note's to say (`docs/specs/feedback.md`).
 
 - **Must decide on exactly the batch's `changed`, `added`, and `removed` renders selected by `--all` or `--story`, and require exactly one of those.** Unchanged images get no decision. Failed ones have no image, and are listed under `skipped`, as is what `unapprove` selected that isn't approved here. A story its filter left out isn't selected.
 - **Must work on a dirty tree**, so a user can approve work before committing it (`docs/specs/renders.md` → Approvals).
 - **Must take the actor from `--actor`, or else `git config user.email`**, and fail if there's neither.
 - **Must record each decision at the batch's commit**, and compare against what history has approved (`docs/specs/renders.md` → Approvals).
 
-It prints `batchId`, `decision` (`approved` or `withdrawn`), `actor`, `decided`, `skipped`, `undecided` (what still isn't approved), and `unmatchedPatterns`.
+It prints `batchId`, `decision` (`approved` or `undone`), `actor`, `decided`, `skipped`, `undecided` (what still isn't approved), and `unmatchedPatterns`.
 
 A first batch needs every image approved: `selfie approve <batch> --all`. That's all it needs, on any branch.
 
