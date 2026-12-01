@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { RenderRow } from "../shared/api.ts";
-import { deltaKeysOf } from "./deltas.ts";
+import { hunkKeysOfRow } from "./crosscuts.ts";
 import { computedRecord } from "./differ.ts";
 import { useFetched } from "./hooks.ts";
 import { rows } from "./stories/fixtures.ts";
@@ -10,19 +10,19 @@ import { press, StoryPage } from "./stories/storyPage.tsx";
 
 /** A story with these of its hunks accepted, whose keys are what its images really hold. */
 function Accepted({ row, hunks }: { readonly row: RenderRow; readonly hunks: readonly number[] }) {
-  const { data: keys } = useFetched(row.story, () => deltaKeysOf(row));
+  const { data: keys } = useFetched(row.story, () => hunkKeysOfRow(row));
   if (keys === null) return null;
   const accepted = new Set(hunks.flatMap((hunk) => keys[hunk] ?? []));
   return <StoryPage row={row} accepted={accepted} />;
 }
 
-const meta = { title: "Pages/Story/Deltas", component: Accepted } satisfies Meta<typeof Accepted>;
+const meta = { title: "Pages/Story/Crosscuts", component: Accepted } satisfies Meta<typeof Accepted>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** Stacked or not, a redrawn golden is only there once it's been drawn and loaded. */
 const drawn = async (canvasElement: HTMLElement) => {
-  await within(canvasElement).findByText(/^Accepted deltas account for/);
+  await within(canvasElement).findByText(/^Accepted crosscuts account for/);
   await waitFor(() => {
     const images = [...canvasElement.querySelectorAll<HTMLImageElement>('img[src^="blob:"]')];
     expect(images.length).toBeGreaterThan(0);
@@ -73,6 +73,6 @@ export const GoldenOnRecord: Story = {
   play: async ({ canvasElement }) => {
     await drawn(canvasElement);
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Show the golden on record" }));
-    await expect(within(canvasElement).getByRole("button", { name: "Show with deltas" })).toBeVisible();
+    await expect(within(canvasElement).getByRole("button", { name: "Show with crosscuts" })).toBeVisible();
   },
 };

@@ -8,7 +8,7 @@
 // server checks the hashes, the tag's shape, and its size, and never parses it.
 import type { RawImage } from "selfie-store";
 import type { PixelDiff } from "./api.ts";
-import { hunkKeysOf } from "./deltas.ts";
+import { hunkKeysOf } from "./crosscuts.ts";
 import { diffImages } from "./differ/diff.ts";
 
 /**
@@ -22,7 +22,7 @@ export const DIFF_TAG = "diff-1";
 export interface DiffRecord {
   readonly differ: 1;
   readonly diff: PixelDiff;
-  /** By hunk, its delta key (`hunkKeysOf`), or null for a hunk that can't be redrawn alone. */
+  /** By hunk, its key (`hunkKeysOf`), or null for a hunk that can't be redrawn alone. */
   readonly keys: readonly (string | null)[];
 }
 

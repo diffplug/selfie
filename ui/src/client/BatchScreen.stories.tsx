@@ -1,27 +1,29 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 import type { BatchView, OpenPullRequest } from "../shared/api.ts";
 import type { BatchState } from "./hooks.ts";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
-import type { DeltaState } from "./deltas.ts";
-import { approved, deltaFrom, deltasOf, failure, OTHER_BATCH_ID, PULL_REQUEST, rejected, rows, batchOf, stateOf, viewOf } from "./stories/fixtures.ts";
+import type { CrosscutState } from "./crosscuts.ts";
+import { approved, crosscutFrom, crosscutsOf, failure, OTHER_BATCH_ID, PULL_REQUEST, rejected, rows, batchOf, stateOf, viewOf } from "./stories/fixtures.ts";
 
 interface Args {
   readonly view: BatchView;
   readonly state?: Partial<BatchState>;
   readonly search?: string;
-  readonly deltas?: DeltaState;
+  readonly crosscuts?: CrosscutState;
   readonly pullRequest?: OpenPullRequest;
 }
 
-function Screen({ view, state, search = "", deltas = deltasOf(), pullRequest }: Args) {
+function Screen({ view, state, search = "", crosscuts = crosscutsOf(), pullRequest }: Args) {
   const returningFrom = useRef<string | null>(null);
+  // Held here, as the page holds it, so going through a crosscut works.
+  const [lookingThrough, lookThrough] = useState<string | null>(null);
   const shown = stateOf(view, state);
   return (
     <BatchFrame view={view} state={shown} search={search}>
-      {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} deltas={deltas} pullRequest={pullRequest ?? null} />}
+      {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} crosscuts={{ ...crosscuts, lookingThrough, lookThrough }} pullRequest={pullRequest ?? null} />}
     </BatchFrame>
   );
 }
@@ -124,39 +126,47 @@ export const ConfirmApproveAll: Story = {
 };
 
 const AFFECTED = ["components-button--primary", "pages-settings--account", "components-list--with-new-row"];
-const OFFERS = [deltaFrom("taller-golden", [...AFFECTED, "pages-home--rearranged"]), deltaFrom("changed-golden", AFFECTED), deltaFrom("spaced-golden", AFFECTED)];
+const OFFERS = [crosscutFrom("taller-golden", [...AFFECTED, "pages-home--rearranged"]), crosscutFrom("changed-golden", AFFECTED), crosscutFrom("spaced-golden", AFFECTED.slice(0, 2))];
 const APPROVED_EARLIER = { base: batchOf({ id: OTHER_BATCH_ID, branch: "main" }), rows: [{ ...rows.changed("components-button--primary", approved()), approvedIn: OTHER_BATCH_ID }, { ...rows.fresh("pages-home--new", approved()), approvedIn: OTHER_BATCH_ID }] };
 export const ChangesApprovedEarlier: Story = { args: { view: viewOf([]), state: { approvedSince: APPROVED_EARLIER } } };
 export const ChangesApprovedEarlierListed: Story = { args: { view: viewOf([]), state: { approvedSince: APPROVED_EARLIER }, search: "?show=approved-earlier" } };
-export const LookingForRepeatedChanges: Story = { args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ progress: 40 }) } };
-export const RepeatedChanges: Story = { args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: OFFERS }) } };
-export const RepeatedChangesNotAllLookedAt: Story = { args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: OFFERS.slice(1), missed: 34 }) } };
-export const LookingThroughADelta: Story = {
-  args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: OFFERS }) },
+export const LookingForRepeatedChanges: Story = { args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ progress: 40 }) } };
+export const RepeatedChanges: Story = { args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: OFFERS }) } };
+export const RepeatedChangesNotAllLookedAt: Story = { args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: OFFERS.slice(1), missed: 34 }) } };
+export const LookingThroughACrosscut: Story = {
+  args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: OFFERS }) },
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getAllByRole("button", { name: "Look through 3 snapshots" })[0]!);
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Next" }));
     await expect(within(canvasElement).getByText("2 of 3")).toBeVisible();
   },
 };
-export const ADeltaThatGrew: Story = {
-  args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: [deltaFrom("changed-golden", [...AFFECTED, "pages-home--rearranged"], ["pages-home--rearranged"])] }) },
+export const ACrosscutThatGrew: Story = {
+  args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: [crosscutFrom("changed-golden", [...AFFECTED, "pages-home--rearranged"], ["pages-home--rearranged"])] }) },
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Previous" }));
     await expect(within(canvasElement).getByText("Not the same pixels: within a level of them in every channel")).toBeVisible();
   },
 };
-export const ConfirmAcceptingADelta: Story = {
-  args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: OFFERS, finishes: () => [rows.changed(AFFECTED[0]!), rows.changed(AFFECTED[1]!)] }) },
+export const ConfirmAcceptingACrosscut: Story = {
+  args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: OFFERS, finishes: () => [rows.changed(AFFECTED[0]!), rows.changed(AFFECTED[1]!)] }) },
   play: async ({ canvasElement }) => {
-    const [first] = within(canvasElement).getAllByRole("button", { name: "Accept this delta to all affected snapshots" });
+    const [first] = within(canvasElement).getAllByRole("button", { name: "Accept this crosscut to all affected snapshots" });
     await userEvent.click(first!);
   },
 };
-export const AcceptedDeltas: Story = {
-  args: { view: viewOf(SOME_CHANGES), deltas: deltasOf({ offers: OFFERS.slice(1), taken: OFFERS.slice(0, 1) }) },
+export const AcceptedCrosscuts: Story = {
+  args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: OFFERS.slice(1), taken: OFFERS.slice(0, 1) }) },
   play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByText(/1 delta accepted in this browser/));
+    await userEvent.click(within(canvasElement).getByText(/1 crosscut accepted in this browser/));
+  },
+};
+
+// Every crosscut is accepted, and what's left is a story at a time.
+export const AllCrosscutsAccepted: Story = {
+  args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ taken: OFFERS.slice(0, 1) }) },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/^Every crosscut is accepted/)).toBeVisible();
   },
 };
 

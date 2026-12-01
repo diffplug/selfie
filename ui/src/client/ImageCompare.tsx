@@ -8,7 +8,7 @@ import { comparedImage, isOpenNote, newestNotedImage } from "../shared/notes.ts"
 import { hull, type HunkGroup } from "../shared/hunks.ts";
 import { ErrorText } from "./ActionFailure.tsx";
 import { imageUrl } from "./api.ts";
-import type { PatchedImages } from "./deltas.ts";
+import type { PatchedImages } from "./crosscuts.ts";
 import { useHighlight, type Highlight } from "./differ.ts";
 import { isHosted } from "./base.ts";
 import { useDevicePixelRatio, useHotkeys, type FeedbackState, type HunkSelection } from "./hooks.ts";
@@ -52,7 +52,7 @@ function sourcesOf({ imageHash, goldenHash }: RenderRow, highlight: Highlight | 
   const sources: Source[] = [];
   if (noted !== null && noted !== imageHash && noted !== goldenHash) sources.push(sourceOf("noted", imageUrl(noted), noted));
   // The same image twice is still one image to look at, as an unchanged story's are.
-  if (goldenHash !== null && goldenHash !== imageHash) sources.push(patched === null ? sourceOf("golden", imageUrl(goldenHash), goldenHash) : { ...sourceOf("golden", patched.golden, goldenHash), words: "Golden with deltas", boxable: false });
+  if (goldenHash !== null && goldenHash !== imageHash) sources.push(patched === null ? sourceOf("golden", imageUrl(goldenHash), goldenHash) : { ...sourceOf("golden", patched.golden, goldenHash), words: "Golden with crosscuts", boxable: false });
   if (imageHash !== null) sources.push(sourceOf("current", imageUrl(imageHash), imageHash));
   if (highlight !== null && imageHash !== null && compared !== null) {
     // Until it's drawn, the current image without the highlight, so nothing waits on it.
@@ -169,7 +169,7 @@ export function Pane({
 interface ImageCompareProps {
   readonly row: RenderRow;
   readonly diff: PixelDiff | null;
-  /** The golden and diff to show instead, which have accepted deltas drawn on them, as `diff` already says. */
+  /** The golden and diff to show instead, which have accepted crosscuts drawn on them, as `diff` already says. */
   readonly patched: PatchedImages | null;
   readonly scale: number;
   readonly groups: readonly HunkGroup[];

@@ -8,6 +8,7 @@ import { createServer, type Server } from "node:http";
 import { createLocalApp } from "selfie-ui/local";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
+import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { runCli } from "../src/cli.ts";
 import { encodePng } from "../src/png.ts";
@@ -175,6 +176,22 @@ describe("pushing", () => {
     expect((await laptop("writer", "push")).json.diffs).toBe(1);
     expect(await cloud.derived.get(pair, DIFF_TAG)).toEqual(keptHere);
     expect((await laptop("writer", "push")).json.diffs).toBe(0);
+  });
+
+  test("skips a kept record too large for the cloud to keep, and counts only what it sent", async () => {
+    const { batchId, pair } = await changedOnLaptop();
+    await laptop(null, "review", batchId);
+    await withStore(h.repo, h.home, async (project) => {
+      // Still readable, since a record's unknown fields are ignored, but past what the cloud keeps.
+      const kept = JSON.parse(new TextDecoder().decode((await project.derived.get(pair, DIFF_TAG))!));
+      const large = new TextEncoder().encode(JSON.stringify({ ...kept, padding: "x".repeat(SYNC_LIMITS.derivedBytes) }));
+      expect(readRecord(new TextDecoder().decode(large))).not.toBeNull();
+      await project.derived.put(pair, DIFF_TAG, large);
+    });
+    const { code, json } = await laptop("writer", "push");
+    expect(code).toBe(0);
+    expect(json.diffs).toBe(0);
+    expect(await cloud.derived.has(pair, DIFF_TAG)).toBe(false);
   });
 
   test("works out a record the cloud wants and this store lacks, and keeps it here too", async () => {

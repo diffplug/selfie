@@ -18,14 +18,15 @@ import { Blankslate } from "@primer/react/experimental";
 import { useEffect, useMemo, useState, type ComponentProps, type RefObject } from "react";
 import type { ApprovedSinceView, BlockerReason, DecisionKind, BatchView, OpenPullRequest, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
 import { BulkDialog } from "./BulkDialog.tsx";
-import { DeltaOffers } from "./DeltaOffers.tsx";
-import type { DeltaState } from "./deltas.ts";
+import { CrosscutOffers } from "./CrosscutOffers.tsx";
+import type { CrosscutState } from "./crosscuts.ts";
 import { applyFilter, decidableIn, diffOfFor, NO_ROWS, filterQuery, inheritedFrom, NO_FILTER, parseFilter, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
 import { useStoryFocusKeys, useTitle, type BatchState } from "./hooks.ts";
 import { useRowDiffs } from "./records.ts";
 import { Keys } from "./Keys.tsx";
 import { AppLink, AppLinkButton, navigate, batchPath, storiesPath, storyPath } from "./router.tsx";
 import { ActionFailure } from "./ActionFailure.tsx";
+import { ReviewUndecided, useUndecided, type Undecided } from "./ReviewUndecided.tsx";
 import { StoryLinks } from "./StoryLinks.tsx";
 import { plural } from "../shared/plural.ts";
 import { BackToPullRequest, BLOCKER_WORDS, ReusedPixels, Sha, shortSha } from "./words.tsx";
@@ -255,11 +256,13 @@ function Differences({
   view,
   filter,
   setFilter,
+  undecided,
 }: {
   state: BatchState;
   view: BatchView;
   filter: RowFilter;
   setFilter: (filter: RowFilter, replace?: boolean) => void;
+  undecided: Undecided;
 }) {
   const [pending, setPending] = useState<PendingBulk | null>(null);
 
@@ -274,7 +277,6 @@ function Differences({
   const shown = useMemo(() => applyFilter(source ?? NO_ROWS, filter, diffOf), [source, filter, diffOf]);
   const allDecidable = useMemo(() => decidableIn(view.rows), [view.rows]);
   const shownDecidable = useMemo(() => decidableIn(shown), [shown]);
-  const undecided = useMemo(() => applyFilter(view.rows, { ...NO_FILTER, show: "undecided" }), [view.rows]);
   const isFiltered = filter.text !== "" || filter.show !== "all";
 
   const confirm = async (confirmed: boolean) => {
@@ -289,11 +291,7 @@ function Differences({
         <Heading as="h3" id="differences-heading" variant="small">
           Differences
         </Heading>
-        {undecided.length > 0 && (
-          <AppLinkButton variant="primary" href={storyPath(view.batch.id, undecided[0]!.story, showQuery("undecided"))}>
-            Review {plural(undecided.length, "undecided image")}
-          </AppLinkButton>
-        )}
+        <ReviewUndecided undecided={undecided} />
       </Stack>
       <Stack direction="horizontal" wrap="wrap" align="end" gap="normal">
         <FormControl>
@@ -364,19 +362,20 @@ export function BatchScreen({
   view,
   search,
   returningFrom,
-  deltas,
+  crosscuts,
   pullRequest = null,
 }: {
   state: BatchState;
   view: BatchView;
   search: string;
   returningFrom: RefObject<string | null>;
-  deltas: DeltaState;
+  crosscuts: CrosscutState;
   /** In the cloud, the batch's branch's open pull request, which is where to go once nothing blocks. */
   pullRequest?: OpenPullRequest | null;
 }) {
   const { batch, counts, outsideFilter } = view;
   const filter = useMemo(() => parseFilter(search), [search]);
+  const undecided = useUndecided(view);
   const setFilter = (next: RowFilter, replace = false) => navigate(batchPath(batch.id, filterQuery(next)), { replace });
   const showInList = (show: Show) => {
     setFilter({ ...NO_FILTER, show });
@@ -406,7 +405,7 @@ export function BatchScreen({
         <AppLink href={storiesPath()}>Every story</AppLink>
       </Stack>
       <ActionFailure state={state} />
-      {canDecide(view) && <DeltaOffers deltas={deltas} state={state} batchId={batch.id} />}
+      {canDecide(view) && <CrosscutOffers crosscuts={crosscuts} state={state} batchId={batch.id} undecided={undecided} />}
       {newest !== undefined && newest.id !== batch.id && (
         <Banner
           variant="info"
@@ -450,7 +449,7 @@ export function BatchScreen({
         />
       )}
       <Blockers view={view} onShow={showInList} pullRequest={pullRequest} />
-      <Differences state={state} view={view} filter={filter} setFilter={setFilter} />
+      <Differences state={state} view={view} filter={filter} setFilter={setFilter} undecided={undecided} />
     </Stack>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { RequestError } from "../src/client/api.ts";
-import { workThrough } from "../src/client/deltas.ts";
+import { workThrough } from "../src/client/crosscuts.ts";
 
 const answered = (status: number) => new RequestError("bad-response", `The server answered ${status}.`, null, status);
 const noWait = async () => undefined;

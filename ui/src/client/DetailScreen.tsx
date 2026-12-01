@@ -8,18 +8,20 @@ import { isDecidable } from "selfie-store";
 import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
 import { imageUrl } from "./api.ts";
 import { useRecord } from "./records.ts";
-import { prepareNext, usePatchedGolden, type PatchedGolden } from "./deltas.ts";
+import { prepareNext, usePatchedGolden, type CrosscutState, type PatchedGolden } from "./crosscuts.ts";
 import { prepareHighlight } from "./differ.ts";
 import { canDecide, signInHref } from "./base.ts";
 import { decisionRowOf, parseFilter, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
 import { useHotkeys, useHunkSelection, useTitle, type FeedbackState, type BatchState } from "./hooks.ts";
 import { imageCount, ImageCompare } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
-import { AppLink, navigate, storyPath } from "./router.tsx";
+import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
 import { ActionFailure, ErrorText } from "./ActionFailure.tsx";
 import { LiveStories, StorybookLinkTo } from "./LiveStories.tsx";
 import { LoadFailure, Loading } from "./Status.tsx";
+import type { Crosscut } from "../shared/crosscuts.ts";
 import { describeBox, groupHunks, isLayoutOnly } from "../shared/hunks.ts";
+import { plural } from "../shared/plural.ts";
 import { comparedImage, newestNotedImage } from "../shared/notes.ts";
 import { BackToPullRequest, DecisionLabel, describePixels, Sha, sizeChanged, StateLabel } from "./words.tsx";
 
@@ -126,15 +128,32 @@ function Notes({ row, diff, renamedFrom, renamedTo, approvedIn }: { row: RenderR
 }
 
 const NOTHING_ACCEPTED: ReadonlySet<string> = new Set();
+const NO_OFFERS: readonly Crosscut[] = [];
+
+/** Says what's here is a crosscut, offered to accept in every story at once, and the way to it. */
+function OfferedBanner({ offered, onLookThrough }: { offered: readonly Crosscut[]; onLookThrough: (key: string) => void }) {
+  const [first] = offered;
+  if (first === undefined) return null;
+  // Each story is in a crosscut once, and this one's among them.
+  const others = first.examples.length - 1;
+  return (
+    <Banner
+      variant="info"
+      title={offered.length === 1 ? `A change here is in ${plural(others, "other story", "other stories")} too` : `Changes here are in other stories too, as ${offered.length} crosscuts`}
+      description="Accepting it on the batch's page takes it out of each of them at once, and approves any that has nothing else."
+      primaryAction={<Banner.PrimaryAction onClick={() => onLookThrough(first.key)}>Look through {offered.length === 1 ? "it" : "the first"}</Banner.PrimaryAction>}
+    />
+  );
+}
 
 /** Says the golden on screen isn't the one on record, and how to see that one. */
 function PatchedBanner({ patched, shown, onShown }: { patched: PatchedGolden; shown: boolean; onShown: (shown: boolean) => void }) {
   return (
     <Banner
       variant="info"
-      title={patched.diff.hunks.length === 0 ? "Accepted deltas account for every difference" : "Accepted deltas account for part of this"}
+      title={patched.diff.hunks.length === 0 ? "Accepted crosscuts account for every difference" : "Accepted crosscuts account for part of this"}
       description="They're drawn onto the golden on this page, in this browser, and the golden on record hasn't changed."
-      primaryAction={<Banner.PrimaryAction onClick={() => onShown(!shown)}>{shown ? "Show the golden on record" : "Show with deltas"}</Banner.PrimaryAction>}
+      primaryAction={<Banner.PrimaryAction onClick={() => onShown(!shown)}>{shown ? "Show the golden on record" : "Show with crosscuts"}</Banner.PrimaryAction>}
     />
   );
 }
@@ -166,7 +185,7 @@ export function DetailScreen({
   navigation,
   liveStories,
   startNote = false,
-  accepted = NOTHING_ACCEPTED,
+  crosscuts,
   pullRequest = null,
 }: {
   state: BatchState;
@@ -179,8 +198,8 @@ export function DetailScreen({
   liveStories?: readonly [boolean, (open: boolean) => void];
   /** Someone asked to write a note on this story, and it's just been rendered so they can. */
   startNote?: boolean;
-  /** The deltas accepted on this batch, which only its own pages have. */
-  accepted?: ReadonlySet<string>;
+  /** What's accepted and offered on this batch, which only its own pages have. */
+  crosscuts?: Pick<CrosscutState, "accepted" | "offers" | "lookThrough">;
   /** In the cloud, the batch's branch's open pull request, which is where to go once every image has a decision. */
   pullRequest?: OpenPullRequest | null;
 }) {
@@ -218,14 +237,24 @@ export function DetailScreen({
   const { record, error: diffError } = useRecord(changedPair ? { current: row.imageHash!, golden: compared.hash } : null);
   const recordedDiff = record?.diff ?? null;
   // Only what this batch lists takes a decision, which a row from another comparison of the very same image
-  // goes to, and a delta is only ever accepted on the batch's own row.
+  // goes to, and a crosscut is only ever accepted on the batch's own row.
   const ownDecidable = row !== null && row === inRows && isDecidable(row.state);
   const decisionRow = ownDecidable ? row : row !== null && sinceRow !== undefined ? decisionRowOf(row, view.rows) : null;
   const decidable = decisionRow !== null;
+  const accepted = crosscuts?.accepted ?? NOTHING_ACCEPTED;
   const patched = usePatchedGolden(row, ownDecidable ? accepted : NOTHING_ACCEPTED);
+  const offers = crosscuts?.offers ?? NO_OFFERS;
+  const offered = useMemo(
+    () => (ownDecidable && row.decision === null ? offers.filter(({ examples }) => examples.some((example) => example.story === row.story)) : NO_OFFERS),
+    [ownDecidable, row, offers],
+  );
+  const lookThrough = (key: string) => {
+    crosscuts?.lookThrough(key);
+    navigate(batchPath(view.batch.id));
+  };
   // Here, so that it stays as it is from story to story, like how someone's looking at the images.
-  const [deltasShown, setDeltasShown] = useState(true);
-  const applied = deltasShown ? patched : null;
+  const [crosscutsShown, setCrosscutsShown] = useState(true);
+  const applied = crosscutsShown ? patched : null;
   const diff = applied?.diff ?? recordedDiff;
   const mergeDistance = view.hunkMergeDistance * view.batch.scale;
   const groups = useMemo(() => (diff === null ? [] : groupHunks(diff.hunks, mergeDistance)), [diff, mergeDistance]);
@@ -364,7 +393,8 @@ export function DetailScreen({
           {decisionRow !== null && decisionRow.goldenHash !== row.goldenHash && " A decision here is on this image, as this batch compares it with what's approved."}
         </Text>
       )}
-      {patched !== null && <PatchedBanner patched={patched} shown={deltasShown} onShown={setDeltasShown} />}
+      <OfferedBanner offered={offered} onLookThrough={lookThrough} />
+      {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
       <LiveStories row={row} view={view} open={liveOpen} onToggle={() => setLiveOpen(!liveOpen)} />
       <ImageCompare row={row} diff={diff} patched={applied?.images ?? null} scale={view.batch.scale} groups={groups} selection={selection} batchId={view.batch.id} feedback={feedback} startNote={startNote} />
       {helpOpen && <ShortcutsDialog images={imageCount(row, notedImage)} onClose={() => setHelpOpen(false)} />}

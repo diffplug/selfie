@@ -1,4 +1,4 @@
-// A delta is one change repeated across stories: hunks whose two sides are the same size and hold the
+// A crosscut is one change repeated across stories: hunks whose two sides are the same size and hold the
 // same pixels, wherever they sit, and then any other hunk of that size within a level of them. Accepting
 // one redraws its hunks onto the golden, in the browser and nowhere else, so what's left to look at is
 // smaller. Pure, so a test needs no browser.
@@ -7,16 +7,16 @@ import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
 import { seamOf } from "./diff-image.ts";
 import { hull, isEmptyBox } from "./hunks.ts";
 
-/** Fewer than this isn't worth stopping for, since looking at each is about as quick. */
-export const MIN_AFFECTED = 3;
+/** The fewest stories a crosscut is offered in (`docs/specs/ui.rationale.md` → Why two stories). */
+export const MIN_AFFECTED = 2;
 
-/** How far each channel may be from a delta's own pixels and still be that change, as when the same page composites a level apart. */
+/** How far each channel may be from a crosscut's own pixels and still be that change, as when the same page composites a level apart. */
 export const FIT_TOLERANCE = 1;
 
-/** The most pixels, both sides together, that a hunk can have to be fitted, so a delta's own pixels held to fit against stay at 1.5 MB. Larger ones group only exactly. */
+/** The most pixels, both sides together, that a hunk can have to be fitted, so a crosscut's own pixels held to fit against stay at 1.5 MB. Larger ones group only exactly. */
 export const MAX_FIT_AREA = 500_000;
 
-/** A changed render with both its images, which is all a delta can be between. */
+/** A changed render with both its images, which is all a crosscut can be between. */
 export type Comparable = RenderRow & { readonly imageHash: string; readonly goldenHash: string };
 export const isComparable = (row: RenderRow): row is Comparable => row.state === "changed" && row.imageHash !== null && row.goldenHash !== null;
 
@@ -26,33 +26,33 @@ export interface ScannedRow {
   readonly diff: PixelDiff;
   /** By hunk. */
   readonly keys: readonly (string | null)[];
-  /** By hunk, whether its key is a delta it only fits (`joinedScans`). None, if left out. */
+  /** By hunk, whether its key is a crosscut it only fits (`joinedScans`). None, if left out. */
   readonly near?: readonly boolean[];
 }
 
-/** Where one side of a delta is, in one story's image: every place it has it, which accepting covers, in the order of its hunks. */
-export interface DeltaSide {
+/** Where one side of a crosscut is, in one story's image: every place it has it, which accepting covers, in the order of its hunks. */
+export interface CrosscutSide {
   readonly hash: string;
   readonly boxes: readonly BoundingBox[];
   /** The whole image's, to crop it. */
   readonly image: { readonly width: number; readonly height: number };
 }
 
-/** One story a delta is in. */
-export interface DeltaExample {
+/** One story a crosscut is in. */
+export interface CrosscutExample {
   readonly story: string;
-  readonly golden: DeltaSide;
-  readonly current: DeltaSide;
-  /** Whether any of it only fits the delta's pixels, rather than being them exactly. */
+  readonly golden: CrosscutSide;
+  readonly current: CrosscutSide;
+  /** Whether any of it only fits the crosscut's pixels, rather than being them exactly. */
   readonly near: boolean;
 }
 
-export interface Delta {
+export interface Crosscut {
   /** Its own pixels' key, which is what accepting it holds. */
   readonly key: string;
   readonly kind: ChangedHunk["kind"];
   /** Each story once, in the order they're listed, but with those that are exactly its pixels first. */
-  readonly examples: readonly DeltaExample[];
+  readonly examples: readonly CrosscutExample[];
 }
 
 export const sizeKey = ({ golden, current }: ChangedHunk) => `${golden.width}x${golden.height}>${current.width}x${current.height}`;
@@ -88,10 +88,10 @@ export const hunkKeysOf = (diff: PixelDiff, current: RawImage, golden: RawImage)
 
 const areaOf = ({ width, height }: BoundingBox) => width * height;
 
-const sideWith = (box: BoundingBox, hash: string, image: DeltaSide["image"], known: DeltaSide | undefined): DeltaSide => ({ hash, image, boxes: [...(known?.boxes ?? []), box] });
+const sideWith = (box: BoundingBox, hash: string, image: CrosscutSide["image"], known: CrosscutSide | undefined): CrosscutSide => ({ hash, image, boxes: [...(known?.boxes ?? []), box] });
 
 /**
- * Which delta each straggler joined, by its key. A hunk's key is that of its own pixels, so two hunks
+ * Which crosscut each straggler joined, by its key. A hunk's key is that of its own pixels, so two hunks
  * a level apart have two, and only this says they're one change.
  */
 export type Joins = ReadonlyMap<string, string>;
@@ -103,9 +103,9 @@ export interface Sample {
   readonly index: number;
 }
 
-/** A key too few stories have to be a delta, and the deltas of its size it might fit, in the order to try them. */
+/** A key too few stories have to be a crosscut, and the crosscuts of its size it might fit, in the order to try them. */
 export interface Straggler extends Sample {
-  readonly deltas: readonly Sample[];
+  readonly crosscuts: readonly Sample[];
 }
 
 interface Ranked {
@@ -118,9 +118,9 @@ interface Ranked {
 const mostStoriesFirst = (p: Ranked, q: Ranked) => q.stories - p.stories || q.area - p.area || (p.key < q.key ? -1 : 1);
 
 /**
- * Each key too few stories have, with the keys enough do that it could join. Growing a delta only
- * ever adds these to it, and never joins two deltas, so it costs a comparison for each, and only
- * against the few deltas of its size, and only for a hunk up to `MAX_FIT_AREA`. Every story counts
+ * Each key too few stories have, with the keys enough do that it could join. Growing a crosscut only
+ * ever adds these to it, and never joins two crosscuts, so it costs a comparison for each, and only
+ * against the few crosscuts of its size, and only for a hunk up to `MAX_FIT_AREA`. Every story counts
  * here, whatever's decided, so what a hunk joins doesn't change when an image is approved.
  */
 export function stragglersOf(scans: readonly ScannedRow[]): readonly Straggler[] {
@@ -134,13 +134,13 @@ export function stragglersOf(scans: readonly ScannedRow[]): readonly Straggler[]
     });
   }
   const ranked = [...found.values()].map(({ stories, ...rest }) => ({ ...rest, stories: stories.size }));
-  const deltasBySize = new Map<string, Sample[]>();
+  const crosscutsBySize = new Map<string, Sample[]>();
   for (const { key, row, index, size } of ranked.filter(({ stories }) => stories >= MIN_AFFECTED).sort(mostStoriesFirst)) {
-    (deltasBySize.get(size) ?? deltasBySize.set(size, []).get(size)!).push({ key, row, index });
+    (crosscutsBySize.get(size) ?? crosscutsBySize.set(size, []).get(size)!).push({ key, row, index });
   }
   return ranked.flatMap(({ key, row, index, size, area, stories }) => {
-    const deltas = stories >= MIN_AFFECTED || area > MAX_FIT_AREA ? undefined : deltasBySize.get(size);
-    return deltas === undefined ? [] : [{ key, row, index, deltas }];
+    const crosscuts = stories >= MIN_AFFECTED || area > MAX_FIT_AREA ? undefined : crosscutsBySize.get(size);
+    return crosscuts === undefined ? [] : [{ key, row, index, crosscuts }];
   });
 }
 
@@ -151,7 +151,7 @@ export function fitsWithin(sample: ArrayLike<number>, other: ArrayLike<number>):
   return true;
 }
 
-/** The scans with each straggler's key taken as the delta it joined, and marked as only fitting it, so everything else here groups by delta. */
+/** The scans with each straggler's key taken as the crosscut it joined, and marked as only fitting it, so everything else here groups by crosscut. */
 export const joinedScans = (scans: readonly ScannedRow[], joins: Joins): readonly ScannedRow[] =>
   joins.size === 0
     ? scans
@@ -161,11 +161,11 @@ export const joinedScans = (scans: readonly ScannedRow[], joins: Joins): readonl
           : scan,
       );
 
-/** Every key accepting a delta holds: its own, and each that joined it, so a story's page redraws them all wherever it's opened. */
-export const keysOf = ({ key }: Pick<Delta, "key">, joins: Joins): readonly string[] => [key, ...[...joins].flatMap(([own, delta]) => (delta === key ? [own] : []))];
+/** Every key accepting a crosscut holds: its own, and each that joined it, so a story's page redraws them all wherever it's opened. */
+export const keysOf = ({ key }: Pick<Crosscut, "key">, joins: Joins): readonly string[] => [key, ...[...joins].flatMap(([own, crosscut]) => (crosscut === key ? [own] : []))];
 
-function deltasIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean): Delta[] {
-  const found = new Map<string, { readonly kind: Delta["kind"]; readonly examples: Map<string, DeltaExample> }>();
+function crosscutsIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean): Crosscut[] {
+  const found = new Map<string, { readonly kind: Crosscut["kind"]; readonly examples: Map<string, CrosscutExample> }>();
   for (const { row, diff, keys, near } of scans) {
     diff.hunks.forEach((hunk, index) => {
       const key = keys[index];
@@ -180,19 +180,19 @@ function deltasIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean
       });
     });
   }
-  const rank = ({ key, examples: [first, ...rest] }: Delta): Ranked => ({ key, stories: rest.length + 1, area: areaOf(first!.golden.boxes[0]!) + areaOf(first!.current.boxes[0]!) });
+  const rank = ({ key, examples: [first, ...rest] }: Crosscut): Ranked => ({ key, stories: rest.length + 1, area: areaOf(first!.golden.boxes[0]!) + areaOf(first!.current.boxes[0]!) });
   return [...found]
-    .map(([key, { kind, examples }]): Delta => ({ key, kind, examples: [...examples.values()].sort((p, q) => Number(p.near) - Number(q.near)) }))
+    .map(([key, { kind, examples }]): Crosscut => ({ key, kind, examples: [...examples.values()].sort((p, q) => Number(p.near) - Number(q.near)) }))
     .sort((p, q) => mostStoriesFirst(rank(p), rank(q)));
 }
 
 const isUndecided = ({ row }: ScannedRow) => row.decision === null;
 
 /** What to offer: only undecided stories are affected, since an image with a decision has had its look. */
-export const offeredDeltas = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly Delta[] =>
-  deltasIn(scans.filter(isUndecided), (key) => !accepted.has(key)).filter(({ examples }) => examples.length >= MIN_AFFECTED);
+export const offeredCrosscuts = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly Crosscut[] =>
+  crosscutsIn(scans.filter(isUndecided), (key) => !accepted.has(key)).filter(({ examples }) => examples.length >= MIN_AFFECTED);
 
-export const acceptedDeltas = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly Delta[] => deltasIn(scans, (key) => accepted.has(key));
+export const acceptedCrosscuts = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly Crosscut[] => crosscutsIn(scans, (key) => accepted.has(key));
 
 /** The undecided stories with nothing left once these are accepted, which is what an approval is for. */
 export const finishedBy = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly RenderRow[] =>
