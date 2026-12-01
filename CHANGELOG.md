@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Removed
 
+- **Breaking:** nothing rejects any more. `selfie reject` is gone, and so are the Reject buttons and the `rejected` filter in the review UI. To say what's wrong with an image, write a note, which an agent reads with `selfie notes`. To take back an approval, `selfie unapprove <batch>` or Take back approval on the story's page records a withdrawal: the image reads as undecided, and the decision says `withdrawn` and who took it back. A commit's status is red only when a story fails, and a rejection already recorded reads as a withdrawal. `blockers` has no `rejected` reason, and `summarizeBatch` no `unapproved`, which is now the same as `undecided`.
 - `selfie review` writes no `review.json` beside a batch's exported images, and the library no longer exports `readReviewCache` or `ReviewCache`. Its JSON already has each difference's paths and pixel diff, and the store has every fact about a batch ([#120](https://github.com/diffplug/selfie/pull/120)).
 
 ## [0.1.0] - 2026-11-28

@@ -25,7 +25,7 @@ Source of truth: `ui/src/worker/auth.ts`, `ui/src/worker/login.ts`, `ui/src/work
 
 Every project here is public, and one person writes (rationale).
 
-| Who | How they're known | View | Upload | Approve or reject |
+| Who | How they're known | View | Upload | Approve, or take back |
 |---|---|---|---|---|
 | Anyone | Nothing | Yes | No | No |
 | CI | `SELFIE_UPLOAD_TOKEN`, a repository secret and a Worker secret, as a bearer token | Yes | Yes | No |
@@ -65,7 +65,7 @@ GitHub decides. Selfie keeps no member list of its own.
 | Action | Public repository | Private repository |
 |---|---|---|
 | View images, batches, and reviews | Anyone, with no login | Anyone with read access on GitHub |
-| Approve or reject changes | Write access | Write access |
+| Approve changes, or take approvals back | Write access | Write access |
 | Upload batches | Write access | Write access |
 
 - **Must decide from the repository's `permissions` and `private` fields as GitHub reports them**, using the user's token for a signed-in user and an installation token for an anonymous viewer (rationale).
@@ -99,7 +99,7 @@ Browsers already sign in through the GitHub App's web application flow ([Who can
 
 - **Must authenticate CI uploads with GitHub Actions OIDC, so a repository stores no Selfie secret.**
 - **Must verify every OIDC token before accepting it:** an RS256 signature from GitHub's published keys, the issuer `https://token.actions.githubusercontent.com`, an unexpired token, an audience naming Selfie, and a `repository_id` that is the project being uploaded to (rationale). A token for any other audience was meant for another service.
-- **Must accept an OIDC token only for uploading to its own repository's project**, never to view a private project, approve, or reject, since it identifies a workflow and not a person.
+- **Must accept an OIDC token only for uploading to its own repository's project**, never to view a private project, or to approve or take one back, since it identifies a workflow and not a person.
 
 ### Pull requests from forks
 

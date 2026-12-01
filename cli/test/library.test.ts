@@ -75,8 +75,9 @@ describe("review", () => {
     expect(one.decided.map(({ story }) => story)).toEqual(["a"]);
     expect(summarizeBatch(one.comparison).counts.undecided).toBe(1);
 
-    const rest = await decide(project, { batchId, decision: "rejected", actor: "ui", stories: "all" });
-    expect(summarizeBatch(rest.comparison).blockers.map(({ reason }) => reason)).toEqual(["rejected", "rejected"]);
+    const rest = await decide(project, { batchId, decision: "withdrawn", actor: "ui", stories: "all" });
+    expect(rest.decided.map(({ story }) => story)).toEqual(["a"]);
+    expect(summarizeBatch(rest.comparison).blockers.map(({ reason }) => reason)).toEqual(["added-unapproved", "added-unapproved"]);
 
     const all = await decide(project, { batchId, decision: "approved", actor: "ui", stories: "all" });
     expect(summarizeBatch(all.comparison).blockers).toEqual([]);

@@ -54,6 +54,7 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   commit_key INTEGER NOT NULL REFERENCES commits(key),
   story_key INTEGER NOT NULL REFERENCES stories(key),
   image_key INTEGER NOT NULL,
+  -- 1 is an approval taken back. Still named for rejections, which it held before they became notes.
   rejected INTEGER NOT NULL CHECK (rejected IN (0, 1)),
   decided_at INTEGER NOT NULL,
   actor_key INTEGER NOT NULL REFERENCES actors(key),
@@ -126,7 +127,7 @@ const DECISION_ON_RENDER = `LEFT JOIN decisions d INDEXED BY decisions_by_image 
       AND (n.decided_at, n.rejected, n.batch_uuid, n.commit_key) > (d.decided_at, d.rejected, d.batch_uuid, d.commit_key))
 LEFT JOIN actors a ON a.key = d.actor_key`;
 
-const DECISION_WORD = "CASE d.rejected WHEN 1 THEN 'rejected' WHEN 0 THEN 'approved' END";
+const DECISION_WORD = "CASE d.rejected WHEN 1 THEN 'withdrawn' WHEN 0 THEN 'approved' END";
 
 /** A comparison's statements, of the batch named by ?1 against the one whose key `baselineKey` reads, with any condition `and` adds. */
 const againstBatch = (baselineKey: string, and = "") => ({
@@ -394,7 +395,8 @@ export interface RenderBatch {
   readonly branch: string | null;
 }
 
-export type DecisionKind = "approved" | "rejected";
+/** An approval, or one taken back, which reads as no approval but says who took it back. */
+export type DecisionKind = "approved" | "withdrawn";
 
 export interface Decision {
   readonly decision: DecisionKind;
@@ -407,6 +409,15 @@ export type RenderState = "unchanged" | "changed" | "added" | "removed" | "faile
 
 /** Whether a render in this state can take a decision: on its image, or on a story being gone. */
 export const isDecidable = (state: RenderState): boolean => state === "changed" || state === "added" || state === "removed";
+
+/** Whether a render's image is approved here. One taken back isn't. */
+export const isApproved = ({ decision }: { readonly decision: Decision | null }): boolean => decision?.decision === "approved";
+
+/** Whether a render still waits for someone: it takes a decision, and isn't approved. */
+export const isUndecided = (render: ComparedRender): boolean => isDecidable(render.state) && !isApproved(render);
+
+/** Whether a render takes this decision. Taking back what isn't approved would only say it's still undecided. */
+export const takesDecision = (decision: DecisionKind, render: ComparedRender): boolean => isDecidable(render.state) && (decision === "approved" || isApproved(render));
 
 export interface ComparedRender {
   readonly story: string;
@@ -883,7 +894,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
         sql: upsert,
         params: [environment, JSON.stringify(group.map(({ story, imageHash, gitSha, decision, at, actor, batchId }) => [
           story, imageHash, imageHash === null ? null : truncateHexHash(imageHash),
-          gitSha, decision === "rejected" ? 1 : 0, at, actor, batchId,
+          gitSha, decision === "withdrawn" ? 1 : 0, at, actor, batchId,
         ]))],
         idempotent: true,
       })),
@@ -912,7 +923,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /**
    * Takes decisions from another store. For one name, hash, and commit the latest wins, and at the
-   * same moment a rejection does, so two stores reach one verdict whichever order they hear
+   * same moment a withdrawal does, so two stores reach one verdict whichever order they hear
    * in. Who made it travels with it, and isn't compared, so sending a decision back to where
    * it came from can't change whose it is. Each must name an image this store holds.
    */

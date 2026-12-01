@@ -57,9 +57,10 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       way every time.
 
   approve <batch> (--all | --story <pattern>...) [--actor <who>]
-  reject <batch> (--all | --story <pattern>...) [--actor <who>]
-      Decides on what a batch changed, added, or removed. An approval counts from the batch's commit,
-      for that commit and whatever comes after it, without rendering again. Works on a dirty tree.
+  unapprove <batch> (--all | --story <pattern>...) [--actor <who>]
+      Approves what a batch changed, added, or removed, or takes back what's approved there. An
+      approval counts from the batch's commit, for that commit and whatever comes after it, without
+      rendering again. Works on a dirty tree. To say what's wrong with an image, write a note.
 
   ui [<batch>] [--port <n>] [--native]
       Serves the review UI on loopback until stopped, and prints its URL. Opens at this batch, or
@@ -340,7 +341,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       });
     }
     case "approve":
-    case "reject": {
+    case "unapprove": {
       const { values, positionals } = parse(args, {
         all: { type: "boolean" },
         story: { type: "string", multiple: true },
@@ -353,7 +354,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       return withProject(context, async (project) => {
         const actor = values.actor ?? (await gitUserEmail(project.repo));
         if (actor === null) throw new SelfieError("usage", "No actor: set git config user.email, or pass --actor.");
-        const decision = command === "approve" ? "approved" : "rejected";
+        const decision = command === "approve" ? "approved" : "withdrawn";
         const result = await decide(project, { batchId, decision, actor, stories: values.story ?? "all" });
         printJson(context, {
           batchId,

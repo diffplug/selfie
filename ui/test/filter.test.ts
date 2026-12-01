@@ -67,7 +67,7 @@ test("a read keeps the objects of rows it didn't change, so only a changed row r
 test("a filter survives the URL, and a bad one falls back", () => {
   expect(showQuery("failed")).toBe("?show=failed");
   expect(filterQuery(NO_FILTER)).toBe("");
-  expect(parseFilter(filterQuery({ text: "a b&c", show: "rejected" }))).toEqual({ text: "a b&c", show: "rejected" });
+  expect(parseFilter(filterQuery({ text: "a b&c", show: "approved" }))).toEqual({ text: "a b&c", show: "approved" });
   expect(parseFilter("?show=nonsense")).toEqual(NO_FILTER);
 });
 

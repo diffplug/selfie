@@ -8,6 +8,7 @@ import {
   type RecordedRender,
   type SqlAdapter,
   type SqlStatement,
+  type DecisionKind,
 } from "../../src/core/index.ts";
 import { hashOf, withParamMode, type ParamMode } from "../support/sql-params.ts";
 
@@ -461,7 +462,7 @@ export function describeBatchContract(
         reusedFromBatch: null,
         scale: 2, viewport: { width: 1200, height: 900 },
       });
-      const on = (decision: "approved" | "rejected", actor: string, at: number) => ({ story: "a", imageHash: hashOf(1), decision, actor, at, gitSha: ON.gitSha, batchId: ON.batchId });
+      const on = (decision: DecisionKind, actor: string, at: number) => ({ story: "a", imageHash: hashOf(1), decision, actor, at, gitSha: ON.gitSha, batchId: ON.batchId });
       const decisionsOn = async (batchId: string) => {
         const { environment } = (await batches.getBatch(batchId))!;
         const [newest] = decisionsThatCount(await batches.decisionsAt(environment, [ON.gitSha, SHA_0, SHA_1]));
@@ -512,7 +513,7 @@ export function describeBatchContract(
       });
 
       it("lets the latest decision win, whichever order they arrive in", async () => {
-        const [older, newer] = [on("rejected", "bob", 1_000), on("approved", "ned", 2_000)];
+        const [older, newer] = [on("withdrawn", "bob", 1_000), on("approved", "ned", 2_000)];
         for (const [environment, order] of [["merge-forward", [older, newer]], ["merge-backward", [newer, older]]] as const) {
           const batch = await finished(environment);
           for (const decision of order) await batches.mergeDecisions(environment, [decision]);
@@ -520,12 +521,12 @@ export function describeBatchContract(
         }
       });
 
-      it("settles the same moment the same way in either order, with a rejection winning", async () => {
-        const [approval, rejection] = [on("approved", "ned", 1_000), on("rejected", "bob", 1_000)];
-        for (const [environment, order] of [["tie-forward", [approval, rejection]], ["tie-backward", [rejection, approval]]] as const) {
+      it("settles the same moment the same way in either order, with a withdrawal winning", async () => {
+        const [approval, withdrawal] = [on("approved", "ned", 1_000), on("withdrawn", "bob", 1_000)];
+        for (const [environment, order] of [["tie-forward", [approval, withdrawal]], ["tie-backward", [withdrawal, approval]]] as const) {
           const batch = await finished(environment);
           for (const decision of order) await batches.mergeDecisions(environment, [decision]);
-          expect((await decisionsOn(batch.id))?.decision).toBe("rejected");
+          expect((await decisionsOn(batch.id))?.decision).toBe("withdrawn");
         }
       });
 
@@ -539,12 +540,12 @@ export function describeBatchContract(
         }
       });
 
-      it("reads a rejection first at the same moment, across commits", async () => {
+      it("reads a withdrawal first at the same moment, across commits", async () => {
         const batch = await finished("tie-across-commits");
-        await batches.mergeDecisions("tie-across-commits", [{ ...on("approved", "ned", 1_000), gitSha: SHA_0 }, { ...on("rejected", "bob", 1_000), gitSha: SHA_1 }]);
+        await batches.mergeDecisions("tie-across-commits", [{ ...on("approved", "ned", 1_000), gitSha: SHA_0 }, { ...on("withdrawn", "bob", 1_000), gitSha: SHA_1 }]);
         const { renders } = await batches.compareWithBatch(batch.id, batch.id, { includeUnchanged: true });
-        expect(renders.find(({ story }) => story === "a")?.decision?.decision).toBe("rejected");
-        expect((await decisionsOn(batch.id))?.decision).toBe("rejected");
+        expect(renders.find(({ story }) => story === "a")?.decision?.decision).toBe("withdrawn");
+        expect((await decisionsOn(batch.id))?.decision).toBe("withdrawn");
 });
 
       it("doesn't change whose a decision is when it's sent back", async () => {
@@ -589,8 +590,8 @@ export function describeBatchContract(
       });
 
       it("lets the latest say about a removal win, whichever order they arrive in", async () => {
-        const removal = (decision: "approved" | "rejected", actor: string, at: number) => ({ ...on(decision, actor, at), imageHash: null });
-        const [older, newer] = [removal("approved", "ned", 1_000), removal("rejected", "bob", 2_000)];
+        const removal = (decision: DecisionKind, actor: string, at: number) => ({ ...on(decision, actor, at), imageHash: null });
+        const [older, newer] = [removal("approved", "ned", 1_000), removal("withdrawn", "bob", 2_000)];
         for (const [environment, order] of [["removal-forward", [older, newer]], ["removal-backward", [newer, older]]] as const) {
           for (const decision of order) await batches.mergeDecisions(environment, [decision]);
           expect(await batches.decisionsAt(environment, [ON.gitSha])).toEqual([newer]);

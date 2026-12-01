@@ -16,7 +16,7 @@ import {
 } from "@primer/react";
 import { Blankslate } from "@primer/react/experimental";
 import { useEffect, useMemo, useState, type ComponentProps, type RefObject } from "react";
-import type { ApprovedSinceView, BlockerReason, DecisionKind, BatchView, OpenPullRequest, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
+import type { ApprovedSinceView, BlockerReason, BatchView, OpenPullRequest, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
 import { BulkDialog } from "./BulkDialog.tsx";
 import { CrosscutOffers } from "./CrosscutOffers.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
@@ -155,7 +155,6 @@ function StoryList(props: ComponentProps<typeof StoryLinks>) {
 
 const BLOCKERS: readonly { readonly reason: BlockerReason; readonly show?: Show }[] = [
   { reason: "failed", show: "failed" },
-  { reason: "rejected", show: "rejected" },
   { reason: "changed-unapproved", show: "undecided" },
   { reason: "added-unapproved", show: "undecided" },
   { reason: "removed", show: "removed" },
@@ -219,34 +218,26 @@ function Blockers({ view, onShow, pullRequest }: { view: BatchView; onShow: (sho
 }
 
 interface PendingBulk {
-  readonly decision: DecisionKind;
   readonly rows: readonly RenderRow[];
   /** All of the batch, as opposed to what a filter is showing. */
   readonly scope: "all" | "shown";
 }
 
 function BulkButton({
-  decision,
   scope,
   rows,
   busy,
   onPick,
 }: {
-  decision: DecisionKind;
   scope: PendingBulk["scope"];
   rows: readonly RenderRow[];
   busy: boolean;
   onPick: (pending: PendingBulk) => void;
 }) {
-  const verb = decision === "approved" ? "Approve" : "Reject";
   const count = rows.length.toLocaleString();
   return (
-    <Button
-      variant={decision === "rejected" && scope === "all" ? "danger" : "default"}
-      disabled={busy || rows.length === 0}
-      onClick={() => onPick({ decision, rows, scope })}
-    >
-      {scope === "all" ? `${verb} all (${count})` : `${verb} ${count} shown`}
+    <Button disabled={busy || rows.length === 0} onClick={() => onPick({ rows, scope })}>
+      {scope === "all" ? `Approve all (${count})` : `Approve ${count} shown`}
     </Button>
   );
 }
@@ -282,7 +273,7 @@ function Differences({
   const confirm = async (confirmed: boolean) => {
     const decided = pending;
     setPending(null);
-    if (confirmed && decided !== null) await state.decide(decided.decision, targetsOf(decided.rows));
+    if (confirmed && decided !== null) await state.decide("approved", targetsOf(decided.rows));
   };
 
   return (
@@ -305,15 +296,9 @@ function Differences({
           </Select>
         </FormControl>
         {canDecide(view) && (
-          <Stack direction="horizontal" wrap="wrap" gap="condensed" className="selfie-bulk" role="group" aria-label="Decide on many images">
-            {isFiltered && source === view.rows && (
-              <>
-                <BulkButton decision="approved" scope="shown" rows={shownDecidable} busy={state.busy} onPick={setPending} />
-                <BulkButton decision="rejected" scope="shown" rows={shownDecidable} busy={state.busy} onPick={setPending} />
-              </>
-            )}
-            <BulkButton decision="approved" scope="all" rows={allDecidable} busy={state.busy} onPick={setPending} />
-            <BulkButton decision="rejected" scope="all" rows={allDecidable} busy={state.busy} onPick={setPending} />
+          <Stack direction="horizontal" wrap="wrap" gap="condensed" className="selfie-bulk" role="group" aria-label="Approve many images">
+            {isFiltered && source === view.rows && <BulkButton scope="shown" rows={shownDecidable} busy={state.busy} onPick={setPending} />}
+            <BulkButton scope="all" rows={allDecidable} busy={state.busy} onPick={setPending} />
           </Stack>
         )}
       </Stack>
@@ -347,9 +332,8 @@ function Differences({
       )}
       {pending !== null && (
         <BulkDialog
-          decision={pending.decision}
           rows={pending.rows}
-          why={pending.scope === "all" ? "This decides on every image in this batch that has one to decide on." : "This decides on exactly the images the current filter shows."}
+          why={pending.scope === "all" ? "This approves every image in this batch that has a decision to make." : "This approves exactly the images the current filter shows."}
           onClose={(confirmed) => void confirm(confirmed)}
         />
       )}

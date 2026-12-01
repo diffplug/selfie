@@ -47,7 +47,7 @@ const scan = (story: string, keys: readonly (string | null)[], decision: RenderR
 const storiesOf = (examples: Crosscut["examples"]) => examples.map(({ story }) => story);
 
 const approved = { decision: "approved", actor: "a", at: 1 } as const;
-const rejected = { decision: "rejected", actor: "a", at: 1 } as const;
+const withdrawn = { decision: "withdrawn", actor: "a", at: 1 } as const;
 
 describe("canApply", () => {
   test("takes a hunk of one size anywhere, and one that changes height only across the whole image", () => {
@@ -74,11 +74,11 @@ describe("offeredCrosscuts", () => {
     expect(offeredCrosscuts([scan("a", ["x", "x"]), scan("b", ["x"])], new Set()).map(({ examples }) => storiesOf(examples))).toEqual([["a", "b"]]);
   });
 
-  test("never counts an image that has a decision, or offers what's accepted", () => {
-    const scans = [scan("a", ["x"]), scan("c", ["x"], approved), scan("d", ["x"], rejected)];
-    expect(offeredCrosscuts(scans, new Set())).toEqual([]);
-    expect(offeredCrosscuts([...scans, scan("e", ["x"])], new Set(["x"]))).toEqual([]);
-    expect(offeredCrosscuts([...scans, scan("e", ["x"])], new Set()).map(({ examples }) => storiesOf(examples))).toEqual([["a", "e"]]);
+  test("never counts an approved image, though it does one whose approval was taken back, or offers what's accepted", () => {
+    const scans = [scan("a", ["x"]), scan("c", ["x"], approved), scan("d", ["x"], withdrawn)];
+    expect(offeredCrosscuts(scans.slice(0, 2), new Set())).toEqual([]);
+    expect(offeredCrosscuts(scans, new Set(["x"]))).toEqual([]);
+    expect(offeredCrosscuts([...scans, scan("e", ["x"])], new Set()).map(({ examples }) => storiesOf(examples))).toEqual([["a", "d", "e"]]);
   });
 
   test("says where each story has it, which may be different in each", () => {
@@ -113,9 +113,9 @@ test("acceptedCrosscuts lists every story, whatever's been decided since", () =>
 
 describe("finishedBy", () => {
   test("is only the undecided images with nothing left", () => {
-    const scans = [scan("a", ["x"]), scan("b", ["x", "y"]), scan("c", ["x", null]), scan("d", ["x"], rejected), scan("e", ["x"], approved)];
-    expect(finishedBy(scans, new Set(["x"])).map(({ story }) => story)).toEqual(["a"]);
-    expect(finishedBy(scans, new Set(["x", "y"])).map(({ story }) => story)).toEqual(["a", "b"]);
+    const scans = [scan("a", ["x"]), scan("b", ["x", "y"]), scan("c", ["x", null]), scan("d", ["x"], withdrawn), scan("e", ["x"], approved)];
+    expect(finishedBy(scans, new Set(["x"])).map(({ story }) => story)).toEqual(["a", "d"]);
+    expect(finishedBy(scans, new Set(["x", "y"])).map(({ story }) => story)).toEqual(["a", "b", "d"]);
   });
 });
 
@@ -178,7 +178,7 @@ describe("growing a crosscut", () => {
   });
 
   test("counts a decided story toward a crosscut, so what's joined doesn't change once it's approved", () => {
-    const scans = [sized("a", "x", 4, 4, approved), sized("b", "x"), sized("c", "x", 4, 4, rejected), sized("d", "x2")];
+    const scans = [sized("a", "x", 4, 4, approved), sized("b", "x"), sized("c", "x", 4, 4, withdrawn), sized("d", "x2")];
     expect(stragglersAndCrosscuts(stragglersOf(scans))).toEqual([["x2", ["x"]]]);
   });
 

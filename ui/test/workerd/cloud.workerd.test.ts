@@ -235,7 +235,7 @@ describe("the cloud service", () => {
       const { error } = (await refused.json()) as { error: { code: string; id: string } };
       expect(error.code).toBe("not-signed-in");
       expect(error.id).toMatch(/^[0-9A-Z]{8}$/);
-      expect(lineOf(error.id)?.[0]).toBe(`Error ${error.id}: 401 for POST /diffplug/selfie/api/batches/${FIRST}/decisions, not-signed-in: Sign in to approve or reject.`);
+      expect(lineOf(error.id)?.[0]).toBe(`Error ${error.id}: 401 for POST /diffplug/selfie/api/batches/${FIRST}/decisions, not-signed-in: Sign in to approve.`);
 
       const broken = await app.request(`${ORIGIN}/diffplug/selfie/api/batches/${FIRST}`, { headers: { origin: ORIGIN, cookie: "__Host-pgstencil.session_token=broken" } });
       expect(broken.status).toBe(500);
@@ -276,10 +276,12 @@ describe("the cloud service", () => {
     expect((await app.request("https://selfie-app.example.workers.dev/diffplug/selfie")).status).toBe(421);
   });
 
-  it("turns green when the writer approves, and red when they reject", async () => {
+  it("turns green when the writer approves, and yellow again while they take it back", async () => {
     const decide = (decision: string) => review("POST", `/batches/${FIRST}/decisions`, { signedIn: true, body: { decision, renders: [{ story: "a", imageHash: hash }] } });
-    expect((await decide("rejected")).status).toBe(200);
-    expect(statuses.at(-1)!.status).toEqual({ state: "failure", description: "1 change rejected" });
+    expect((await decide("approved")).status).toBe(200);
+    expect(statuses.at(-1)!.status.state).toBe("success");
+    expect((await decide("withdrawn")).status).toBe(200);
+    expect(statuses.at(-1)!.status.state).toBe("pending");
     expect((await decide("approved")).status).toBe(200);
     expect(statuses.at(-1)!.status.state).toBe("success");
   });

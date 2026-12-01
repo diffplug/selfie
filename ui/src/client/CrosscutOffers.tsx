@@ -174,7 +174,7 @@ function AcceptedCrosscuts({ crosscuts }: { crosscuts: CrosscutState }) {
     <Details {...getDetailsProps()} className="selfie-details">
       <summary>{plural(crosscuts.taken.length, "crosscut")} accepted in this browser</summary>
       <Text as="p" className="selfie-muted selfie-small">
-        Undoing one brings its hunks back. Any approval it led to stays, and rejecting that image is how to take one back.
+        Undoing one brings its hunks back. Any approval it led to stays, and is taken back on that story's own page.
       </Text>
       <ul className="selfie-attention">
         {crosscuts.taken.map((crosscut) => (
@@ -273,7 +273,6 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
       {taken.length > 0 && <AcceptedCrosscuts crosscuts={crosscuts} />}
       {pending !== null && (
         <BulkDialog
-          decision="approved"
           rows={pending.rows}
           why={
             <>

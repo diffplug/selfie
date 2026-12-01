@@ -166,9 +166,9 @@ Source of truth: `ui/src/client/`.
 - **Must say when what needs a decision wasn't changed by this commit's history, but inherited from its base**, where nobody approved it, with how much was changed since the base, and that approving it here counts for the base's branch once merged (rationale).
 - **Must keep each row's decision since the base as the batch's own row for that image last said**, so a decision shows at once, with no read but the one every action answers with.
 
-**Bulk decisions:** approve or reject all, or all the current filter shows.
+**Bulk approval:** approve all, or all the current filter shows. Nothing takes approvals back in bulk but `selfie unapprove`.
 
-- **Must confirm every bulk decision in a dialog, with the count, how many are changed and added, how many are already decided, and which stories.** Focus starts on Cancel.
+- **Must confirm every bulk approval in a dialog, with the count, how many are changed and added, how many are already approved, and which stories.** Focus starts on Cancel.
 - **Must hold the rows in the dialog from when it opens, and send those**, so what it listed is what's sent, whatever a filter or a read does meanwhile.
 
 **Repeated changes:** a crosscut is one change repeated across stories (`docs/specs/glossary.md`). Source of truth: `ui/src/shared/crosscuts.ts`, `ui/src/client/crosscuts.ts`, `ui/src/client/CrosscutOffers.tsx`.
@@ -189,11 +189,13 @@ Source of truth: `ui/src/client/`.
 - **Must move on by itself, to the first undecided story in the `undecided` filter, once an accept leaves no crosscut offered**, as approving a story moves on to the next, and never when the approval it confirmed didn't go through (rationale). **Must then say on the batch's page that every crosscut is accepted, with the same way to the stories left as Differences has**, which starts from the first undecided story in the list's order, where next and previous go from.
 - **Must say on an undecided story's own page when its change is in an offered crosscut**, with how many other stories have it, and a way to go through that crosscut on the batch's page.
 - **Must say what's accepted, and let each be undone**, which brings its hunks back, the ones that joined it too, and takes back no approval. Accepting holds the key of every hunk it covers, so a story's page redraws the ones that joined it too, wherever it's opened.
-- **Must approve an image once every one of its hunks is an accepted crosscut, and only an undecided one**, so a rejection is never overturned, and confirm that as any [bulk decision](#screens) is, with accepting nothing if it's cancelled. A crosscut that finishes no image needs no confirming, since it decides nothing.
+- **Must approve an image once every one of its hunks is an accepted crosscut, and only one not approved**, and confirm that as any [bulk approval](#screens) is, with accepting nothing if it's cancelled. A crosscut that finishes no image needs no confirming, since it decides nothing.
 - **Must redraw only on a batch's own pages.** One render's golden and diff are drawn from a pair's images, the diff by the browser's differ with what's accepted drawn as unchanged, with its pixel stats, hunk list, and outlines all from the hunks left, and it says that it's redrawn, that the golden on record hasn't changed, and offers that golden instead (rationale).
 - **Must keep what's on the golden to a note on all of it while it's redrawn**, since a box on it is in pixels the golden on record doesn't have in that place. Its existing boxes aren't shown then.
 
 **One render** shows its state and decision, pixel stats, and images.
+
+- **Must offer Approve on an image that takes a decision here and isn't approved, and Take back approval on one that is, and nothing that rejects.** Approving goes on to the next, and taking back stays, since that image is likely to be looked at again. One taken back reads as undecided, with who took it back. What's wrong with an image is a note's to say ([`docs/specs/feedback.md`](feedback.md)).
 
 - **Must offer the images side by side and stacked whenever a story has more than one to look at**, as an added story does with a note on an older image. Stacked, switching layers costs no scroll, and the zoom starts at actual size: the image's width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display.
 - **Must show a story's only image alone, under its state, and offer only zoom** (rationale), which includes an unchanged story's, whose render and reference are one image: nothing side by side or stacked, no choice of layer, and no word of them. Fit, which is its width as side by side, comes first among the zooms. It has no caption unless the story failed, since then it isn't that story's render.
@@ -250,7 +252,7 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 |---|---|---|
 | `j`, `k` | The batch, a render | Next and previous, in the current filter |
 | `/` | The batch | Search |
-| `a`, `r` | A render | Approve or reject, then go to the next |
+| `a` | A render | Approve, then go to the next |
 | `s`, `f`, `d` | A render | Side by side, stacked then flip, diff |
 | `z`, `c` | A render | Next zoom, center on the hunk being looked at or else the change |
 | `l` | A render | Open or close the live stories |
@@ -309,9 +311,9 @@ Also its own guard in place of `loopbackHosts`, keeping `sameOriginWrites` and `
 ### Not built
 
 - Picking up a render's progress on a page opened or reloaded while it runs. `GET /api/renders/progress` would answer it, but only the page that asked shows a banner, as with the render's outcome.
-- Approving or rejecting a selection. Those are still on a whole image, until there are decisions on hunks (`docs/specs/renders.md` → Future). A note can be on one.
+- Approving a selection. That's still on a whole image, until there are decisions on hunks (`docs/specs/renders.md` → Future). A note can be on one.
 - Selecting one hunk out of a group. Lowering `hunkMergeDistance` separates them.
-- A way to clear a decision. One can be replaced, and a batch can be reviewed again, but `RenderBatches.decide` has no way to remove one.
+- A way to clear a decision. One can be replaced, and an approval taken back, but `RenderBatches.decide` has no way to remove one.
 - Finding batches at other commits. `/batches/:id` opens any of them, and `selfie ui <batch>` prints that URL, but nothing lists them: `render_batches` has no index that would serve it without a scan.
 - Keeping how someone's looking at the images when the next story's render is from another batch, since each batch's page is its own, and it reads that batch again. The live stories do stay as they were.
 - Sorting the list by size of change.

@@ -1,10 +1,10 @@
 // One render: its images, its numbers, and its decision, with the keyboard doing most of the work.
-import { CheckIcon, XIcon } from "@primer/octicons-react";
+import { CheckIcon, UndoIcon } from "@primer/octicons-react";
 import { Banner, Button, Dialog, Heading, RelativeTime, Stack, Text, LinkButton } from "@primer/react";
 import { AriaStatus } from "@primer/react/experimental";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { findRenames } from "../shared/renames.ts";
-import { isDecidable } from "selfie-store";
+import { isApproved, isDecidable, isUndecided } from "selfie-store";
 import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
 import { imageUrl } from "./api.ts";
 import { useRecord } from "./records.ts";
@@ -30,7 +30,6 @@ const SHORTCUTS: readonly (readonly [string, string, number])[] = [
   ["j", "Next story", 0],
   ["k", "Previous story", 0],
   ["a", "Approve, then go to the next", 0],
-  ["r", "Reject, then go to the next", 0],
   ["s", "Side by side", 2],
   ["f", "Stacked at the current zoom, then flip between current and what it's compared with", 2],
   ["d", "Show the diff", 2],
@@ -245,7 +244,7 @@ export function DetailScreen({
   const patched = usePatchedGolden(row, ownDecidable ? accepted : NOTHING_ACCEPTED);
   const offers = crosscuts?.offers ?? NO_OFFERS;
   const offered = useMemo(
-    () => (ownDecidable && row.decision === null ? offers.filter(({ examples }) => examples.some((example) => example.story === row.story)) : NO_OFFERS),
+    () => (ownDecidable && isUndecided(row) ? offers.filter(({ examples }) => examples.some((example) => example.story === row.story)) : NO_OFFERS),
     [ownDecidable, row, offers],
   );
   const lookThrough = (key: string) => {
@@ -277,7 +276,7 @@ export function DetailScreen({
   const decide = async (decision: DecisionKind) => {
     if (row === null || state.busy) return;
     if (!mayDecide) {
-      setMessage("Sign in to approve or reject.");
+      setMessage("Sign in to approve.");
       return;
     }
     if (!decidable) {
@@ -286,8 +285,9 @@ export function DetailScreen({
     }
     const recorded = await state.decide(decision, targetsOf([decisionRow!]));
     if (!recorded) return;
-    const word = decision === "approved" ? "Approved" : "Rejected";
-    setMessage(next === null ? `${word} ${row.story}. That's the last one here.` : `${word} ${row.story}.`);
+    // Taking an approval back stays, since it's likely to be looked at again.
+    if (decision === "withdrawn") return setMessage(`Took back the approval of ${row.story}.`);
+    setMessage(next === null ? `Approved ${row.story}. That's the last one here.` : `Approved ${row.story}.`);
     go(next);
   };
 
@@ -296,7 +296,6 @@ export function DetailScreen({
     j: () => go(next),
     k: () => go(previous),
     a: () => void decide("approved"),
-    r: () => void decide("rejected"),
     u: () => navigate(listHref),
     l: () => setLiveOpen(!liveOpen),
     "?": () => setHelpOpen(true),
@@ -334,12 +333,15 @@ export function DetailScreen({
         {decidable && !mayDecide && <LinkButton href={signInHref()}>Sign in to approve</LinkButton>}
         {decidable && mayDecide && (
           <Stack direction="horizontal" gap="condensed">
-            <Button variant="primary" leadingVisual={CheckIcon} disabled={state.busy} onClick={() => void decide("approved")} trailingVisual={() => <Keys keys="a" onPrimary />}>
-              Approve
-            </Button>
-            <Button variant="danger" leadingVisual={XIcon} disabled={state.busy} onClick={() => void decide("rejected")} trailingVisual={() => <Keys keys="r" />}>
-              Reject
-            </Button>
+            {isApproved(decisionRow) ? (
+              <Button leadingVisual={UndoIcon} disabled={state.busy} onClick={() => void decide("withdrawn")}>
+                Take back approval
+              </Button>
+            ) : (
+              <Button variant="primary" leadingVisual={CheckIcon} disabled={state.busy} onClick={() => void decide("approved")} trailingVisual={() => <Keys keys="a" onPrimary />}>
+                Approve
+              </Button>
+            )}
           </Stack>
         )}
       </Stack>

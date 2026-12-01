@@ -1,7 +1,7 @@
 // A batch's description as the server would give it, for stories. Screens are all props, so this is
 // the one thing they need. The rules for blockers really live in `summarizeBatch` in `selfie-store`,
 // so these are only as faithful as a story needs.
-import { isDecidable } from "selfie-store";
+import { isUndecided, type DecisionKind } from "selfie-store";
 import { fn } from "storybook/test";
 import type {
   Attention,
@@ -28,7 +28,7 @@ export const SHA = "c2a01c2f9d8e7b6a5c4d3e2f1a0b9c8d7e6f5a4b";
 const NOW = Date.UTC(2026, 0, 15, 12);
 const STARTED = NOW - 2 * 60 * 60 * 1000;
 
-const decision = (kind: "approved" | "rejected", actor = "ned@example.com") => ({ decision: kind, actor, at: NOW - 60 * 60 * 1000 });
+const decision = (kind: DecisionKind, actor = "ned@example.com") => ({ decision: kind, actor, at: NOW - 60 * 60 * 1000 });
 
 type Extras = Partial<Pick<RenderRow, "decision">>;
 
@@ -81,7 +81,7 @@ export const rows = {
 };
 
 export const approved = (actor?: string) => ({ decision: decision("approved", actor) });
-export const rejected = (actor?: string) => ({ decision: decision("rejected", actor) });
+export const withdrawn = (actor?: string) => ({ decision: decision("withdrawn", actor) });
 
 export function batchOf(overrides: Partial<RenderBatch> = {}): RenderBatch {
   return {
@@ -107,20 +107,15 @@ export function viewOf(
   { batch: batchOverrides, unchanged = 512, ...overrides }: Partial<Omit<BatchView, "batch">> & { readonly batch?: Partial<RenderBatch>; readonly unchanged?: number } = {},
 ): BatchView {
   const inState = (state: RenderRow["state"]) => list.filter((row) => row.state === state);
-  const undecided = list.filter((row) => isDecidable(row.state) && row.decision === null);
-  const unapproved = list.filter((row) => isDecidable(row.state) && row.decision?.decision !== "approved");
+  const undecided = list.filter(isUndecided);
   const failed = inState("failed");
   const removed = inState("removed");
   const batch = batchOf({ failedCount: failed.length, status: failed.length > 0 ? "failed" : "complete", ...batchOverrides });
 
   const blockers: Attention[] = [
     ...failed.map(({ story, failure }) => ({ story, reason: "failed" as const, detail: failure })),
-    ...unapproved.map(({ story, state, decision: made }) =>
-      made?.decision === "rejected"
-        ? { story, reason: "rejected" as const, detail: made.actor }
-        : state === "removed"
-          ? { story, reason: "removed" as const, detail: null }
-          : { story, reason: `${state}-unapproved` as "changed-unapproved" | "added-unapproved", detail: null },
+    ...undecided.map(({ story, state }) =>
+      state === "removed" ? { story, reason: "removed" as const, detail: null } : { story, reason: `${state}-unapproved` as "changed-unapproved" | "added-unapproved", detail: null },
     ),
     ...(batch.storyFilter?.unmatched ?? []).map((pattern) => ({ story: null, reason: "pattern-unmatched" as const, detail: pattern })),
   ];

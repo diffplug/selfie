@@ -6,7 +6,7 @@ import type { BatchState } from "./hooks.ts";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
-import { approved, crosscutFrom, crosscutsOf, failure, OTHER_BATCH_ID, PULL_REQUEST, rejected, rows, batchOf, stateOf, viewOf } from "./stories/fixtures.ts";
+import { approved, crosscutFrom, crosscutsOf, failure, OTHER_BATCH_ID, PULL_REQUEST, rows, batchOf, stateOf, viewOf, withdrawn } from "./stories/fixtures.ts";
 
 interface Args {
   readonly view: BatchView;
@@ -56,7 +56,7 @@ export const SomeDecided: Story = {
   args: {
     view: viewOf([
       rows.changed("components-button--primary", approved()),
-      rows.tall("pages-settings--account", rejected("reviewer@example.com")),
+      rows.tall("pages-settings--account", withdrawn("reviewer@example.com")),
       rows.taller("components-list--with-new-row"),
       rows.fresh("components-badge--new", approved("agent@example.com")),
     ]),

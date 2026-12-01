@@ -15,6 +15,7 @@ import {
   type RecordedRender,
   type SqlAdapter,
   type SqlStatement,
+  type DecisionKind,
 } from "../src/core/index.ts";
 import {
   describeBatchContract,
@@ -377,7 +378,7 @@ describe("RenderBatches", () => {
 
   describe("decisions", () => {
     const decisionOn = async (batchId: string, baseline: string) => (await batches.compareWithBatch(batchId, baseline)).renders[0]?.decision;
-    const decide = (decision: "approved" | "rejected", actor: string) =>
+    const decide = (decision: DecisionKind, actor: string) =>
       batches.decide({ on: ON,
         environment: ENV,
         decision,
@@ -390,8 +391,8 @@ describe("RenderBatches", () => {
       const baseline = await recordBatch(SHA_B, [rendered("a", 2)]);
       const batch = await recordBatch(SHA_A, [rendered("a", 1)]);
       clock = 1_000;
-      await decide("rejected", "bob");
-      expect(await decisionOn(batch.id, baseline.id)).toEqual({ decision: "rejected", actor: "bob", at: 1_000 });
+      await decide("withdrawn", "bob");
+      expect(await decisionOn(batch.id, baseline.id)).toEqual({ decision: "withdrawn", actor: "bob", at: 1_000 });
       clock = 2_000;
       await decide("approved", "ned");
       expect(await decisionOn(batch.id, baseline.id)).toEqual({ decision: "approved", actor: "ned", at: 2_000 });

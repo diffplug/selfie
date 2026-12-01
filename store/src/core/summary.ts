@@ -1,12 +1,11 @@
 // Verdicts, computed from a comparison's facts, so a caller can recompute them after any decision.
-import { isDecidable, type ComparedRender, type Comparison, type RenderState } from "./render-batches.ts";
+import { isDecidable, isUndecided, type ComparedRender, type Comparison, type RenderState } from "./render-batches.ts";
 import { filterStories } from "./stories.ts";
 
 export type BlockerReason =
   | "failed"
   | "changed-unapproved"
   | "added-unapproved"
-  | "rejected"
   | "removed"
   | "pattern-unmatched";
 
@@ -14,7 +13,7 @@ export interface Attention {
   /** Null only for `pattern-unmatched`. */
   readonly story: string | null;
   readonly reason: BlockerReason;
-  /** The fact behind it, if there's more than its name: a message, an actor, or a pattern. */
+  /** The fact behind it, if there's more than its name: a message or a pattern. */
   readonly detail: string | null;
 }
 
@@ -32,10 +31,8 @@ export interface BatchSummary {
   };
   /** Every render, but for what's in `notRendered`. */
   readonly inFilter: readonly ComparedRender[];
-  /** Changed, added, or removed, with no decision. */
+  /** Changed, added, or removed, and not approved, which includes an approval taken back. */
   readonly undecided: readonly ComparedRender[];
-  /** Changed, added, or removed, and not approved, which includes rejected. */
-  readonly unapproved: readonly ComparedRender[];
   readonly failed: readonly ComparedRender[];
   /** Approved stories this batch lacks, which a filter asked for. */
   readonly removed: readonly ComparedRender[];
@@ -79,17 +76,12 @@ export function summarizeBatch({ batch, renders, unchangedCount }: Comparison): 
   // A story a filter left out says nothing about whether that story is gone, so it takes no decision.
   const outside = new Set(notRendered);
   const inFilter = renders.filter((render) => !outside.has(render));
-  const unapproved = inFilter.filter(({ state, decision }) => isDecidable(state) && decision?.decision !== "approved");
-  const undecided = unapproved.filter(({ decision }) => decision === null);
+  const undecided = inFilter.filter(isUndecided);
 
   const blockers: Attention[] = [
     ...failed.map(({ story, failure }) => ({ story, reason: "failed" as const, detail: failure })),
-    ...unapproved.map(({ story, state, decision }) =>
-      decision?.decision === "rejected"
-        ? { story, reason: "rejected" as const, detail: decision.actor }
-        : state === "removed"
-          ? { story, reason: "removed" as const, detail: null }
-          : { story, reason: `${state}-unapproved` as "changed-unapproved" | "added-unapproved", detail: null },
+    ...undecided.map(({ story, state }) =>
+      state === "removed" ? { story, reason: "removed" as const, detail: null } : { story, reason: `${state}-unapproved` as "changed-unapproved" | "added-unapproved", detail: null },
     ),
     ...(batch.storyFilter?.unmatched ?? []).map((pattern) => ({
       story: null,
@@ -112,7 +104,6 @@ export function summarizeBatch({ batch, renders, unchangedCount }: Comparison): 
     },
     inFilter,
     undecided,
-    unapproved,
     failed,
     removed,
     notRendered,

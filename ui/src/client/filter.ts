@@ -1,5 +1,5 @@
 // Which rows a filter shows, and where next and previous go. Pure, so a test needs no browser.
-import { isDecidable } from "selfie-store";
+import { isApproved, isDecidable, isUndecided } from "selfie-store";
 import type { BatchState } from "./hooks.ts";
 import type { DecisionTarget, PixelDiff, RenderRow, SinceBaseRow } from "../shared/api.ts";
 import { isLayoutOnly } from "../shared/hunks.ts";
@@ -14,7 +14,6 @@ export const SHOW_OPTIONS = [
   ["removed", "Removed"],
   ["failed", "Failed"],
   ["approved", "Approved"],
-  ["rejected", "Rejected"],
   ["unchanged", "Unchanged"],
   ["approved-earlier", "Approved earlier"],
   ["since-base", "Changed since the base, approved or not"],
@@ -47,10 +46,9 @@ function inShow(row: RenderRow, show: Show, diffOf: DiffOf): boolean {
     case "all":
       return row.state !== "unchanged";
     case "undecided":
-      return isDecidable(row.state) && row.decision === null;
+      return isUndecided(row);
     case "approved":
-    case "rejected":
-      return isDecidable(row.state) && row.decision?.decision === show;
+      return isDecidable(row.state) && isApproved(row);
     case "approved-earlier":
     case "since-base":
       return true;

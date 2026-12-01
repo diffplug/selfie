@@ -154,7 +154,7 @@ function receivedBatch(id: string, body: Record<string, unknown>, now: number): 
 
 function receivedDecision(value: unknown, decider: string, now: number): PlacedDecision {
   const { story, imageHash, decision, at, gitSha, batchId } = asRecord(value);
-  if (decision !== "approved" && decision !== "rejected") throw badRequest('decision must be "approved" or "rejected".');
+  if (decision !== "approved" && decision !== "withdrawn") throw badRequest('decision must be "approved" or "withdrawn".');
   return { story: readText(story, "story"), imageHash: imageHash === null ? null : readHash(imageHash), decision, actor: decider, at: Math.min(readWhole(at, "at"), now), gitSha: readSha(gitSha, "gitSha"), batchId: readBatchId(batchId) };
 }
 

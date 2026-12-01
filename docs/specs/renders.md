@@ -75,12 +75,13 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory`, 
 
 Source of truth: `RenderBatches.decide` in `store/src/core/render-batches.ts`.
 
-A decision is an approval or a rejection, by an actor, at the time it is recorded.
+A decision is an approval, or a withdrawal that takes one back, by an actor, at the time it is recorded. A withdrawal reads as no approval: the image is undecided, and only says who took it back. There's no rejection: what's wrong is a note's to say (`docs/specs/feedback.md`, rationale).
 
 - **Must record a decision against a render's name, an image hash or a removal, and the commit and batch it was made on.** A removal is a decision with no image, stored as an image key of 0, which [no image is ever given](store.md#image-keys). Its batch is held as [any batch ID is](#schema).
 - **Must keep one decision per name, hash, and commit, the one most recently recorded.** There is no history of replaced decisions.
-- **Must merge decisions for the same name, image hash or removal, and commit by decision time, with rejection winning an equal-time tie, and then the greater batch ID.** When the incoming time, verdict, and batch all match, the stored decision keeps its actor. Replaying a decision changes nothing (rationale).
+- **Must merge decisions for the same name, image hash or removal, and commit by decision time, with a withdrawal winning an equal-time tie, and then the greater batch ID.** When the incoming time, verdict, and batch all match, the stored decision keeps its actor. Replaying a decision changes nothing (rationale).
 - **Must order every decision a comparison reads by that same rule, then by the greater commit SHA and image hash**, a total order, so two stores holding the same decisions read them alike, whatever order they were given them in (rationale).
+- **Must take a withdrawal only on an approved image, as its caller compares it**, since one on anything else would only say it's still undecided. `takesDecision` is the rule, which `selfie unapprove` and the cloud's decisions route apply; the store records what it's given.
 - **Must refuse every decision in a request if any names an image this store doesn't hold**, with `unknown-image`, as a render already must, so a decision can hold the image's key (rationale). Sync sends a batch's images before its decisions (`docs/specs/sync.md` → Pushing and pulling).
 
 ## Approvals
@@ -93,8 +94,8 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory` i
 - **Must reach, from a batch: its commit's ancestors through every parent, up to 1,000 commits, and if it's on a branch other than the default, every commit its branch's batches were recorded at, from the earliest author time of the commits that branch has and the default doesn't, up to when this batch started** (rationale). A branch with no commits of its own reaches only its ancestors. A detached batch reaches only its ancestors. A commit this clone doesn't have reaches only itself.
 - **Must leave Git to the caller.** The store is told which commits are reachable, and runs no Git.
 - **Must leave out approvals made on the batch being compared**, or a story would read as unchanged the moment someone approved it, and vanish from its review. Later batches see them, including later ones at the same commit (rationale).
-- **Must count an image's decision only if it's no older than the reference's approval**, so a bug that brings back an image approved long ago asks again, and a rejection of an older image doesn't stick to a newer reference (rationale).
-- **Must let a rejection leave the reference alone, unless it replaces the approval of that image at that commit**, which is how a person takes one back ([Decisions](#decisions)). Otherwise it only says what's blocked.
+- **Must count an image's decision only if it's no older than the reference's approval**, so a bug that brings back an image approved long ago asks again, and a withdrawal on an older image doesn't stick to a newer reference (rationale).
+- **Must let a withdrawal leave the reference alone, unless it replaces the approval of that image at that commit**, which is what taking one back is ([Decisions](#decisions)). Otherwise it only says who took it back.
 - **Must make a removal a decision like any other.** Once approved, the story has no reference for later batches, and reads as `added` if it comes back.
 - **Never read a story that a batch's filter left out as gone.** It's for `summarizeBatch` to set these apart (`docs/specs/cli.md` → What blocks), and they take no decision.
 - **Must let a batch recorded on a dirty tree take approvals**, which count from its commit.
@@ -145,6 +146,7 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 ```
 
 - **Must declare every table `STRICT`**, so a value of the wrong type is refused rather than kept (rationale).
+- **Must hold a withdrawal as `decisions.rejected` = 1.** The column keeps the name rejections gave it, since renaming it would be a new schema version, which a store, D1's too, takes only by being reset.
 - **Must leave out the CLI's local table** (`docs/specs/cli.md` → Recording only if necessary): it's in a local `store.db`, not this schema, and D1 doesn't have it.
 - **Must keep the store's schema version in `schema_version`, and check it before setting anything up**, in a request of its own: a store with none of these tables gets this version, `STORE_SCHEMA_VERSION`, and one at any other version, or with some of them and no version, is refused with `StoreSchemaError`, with nothing added but an empty `schema_version` (rationale).
 - **Must then only add missing tables and indexes**, in one request.

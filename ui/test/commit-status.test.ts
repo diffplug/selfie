@@ -43,9 +43,9 @@ describe("a commit's status", () => {
 
   it("keeps red and green as they are, whatever the base", () => {
     const approved = { decision: "approved", actor: "ned", at: 1 } as const;
-    expect(commitStatusOf(comparison([render("a", "failed"), render("b", "changed", { ...approved, decision: "rejected" })]), base())).toEqual({
+    expect(commitStatusOf(comparison([render("a", "failed"), render("b", "changed", { ...approved, decision: "withdrawn" })]), base())).toEqual({
       state: "failure",
-      description: "1 story failed, 1 change rejected",
+      description: "1 story failed",
     });
     expect(commitStatusOf(comparison([render("a", "changed", approved)], 144), base("a"))).toEqual({ state: "success", description: "145 stories match what's approved" });
   });
