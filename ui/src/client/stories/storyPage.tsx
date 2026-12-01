@@ -1,9 +1,9 @@
 // What the stories of a story's page share.
-import { expect, fn, userEvent, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor } from "storybook/test";
 import type { ApprovedRow, Note, BatchView, OpenPullRequest, RenderRow, SinceBaseView } from "../../shared/api.ts";
 import type { Crosscut } from "../../shared/crosscuts.ts";
 import { DetailScreen } from "../DetailScreen.tsx";
-import { feedbackOf, rows, stateOf, viewOf } from "./fixtures.ts";
+import { crosscutsOf, feedbackOf, rows, stateOf, viewOf } from "./fixtures.ts";
 import { BatchFrame } from "./BatchFrame.tsx";
 
 export interface StoryPageArgs {
@@ -33,7 +33,7 @@ export function StoryPage({ row, others = [], view, notes = [], accepted, offers
   const search = asked ?? (approvedEarlier !== undefined ? "?show=approved-earlier" : sinceBase !== undefined ? "?show=since-base" : "");
   return (
     <BatchFrame view={shown} state={state} story={row.story} search={search}>
-      {(navigation) => navigation !== null && <DetailScreen state={state} view={shown} story={row.story} search={search} feedback={feedbackOf(notes)} navigation={navigation} pullRequest={pullRequest ?? null} {...(accepted === undefined ? {} : { accepted })} {...(offers === undefined ? {} : { offers, onLookThrough: fn() })} />}
+      {(navigation) => navigation !== null && <DetailScreen state={state} view={shown} story={row.story} search={search} feedback={feedbackOf(notes)} navigation={navigation} pullRequest={pullRequest ?? null} crosscuts={crosscutsOf({ ...(accepted === undefined ? {} : { accepted }), ...(offers === undefined ? {} : { offers }) })} />}
     </BatchFrame>
   );
 }

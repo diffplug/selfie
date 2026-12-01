@@ -1,6 +1,6 @@
 // Finding crosscuts, and drawing what accepting them leaves. All of it happens here: which are accepted
 // is this browser's, for this batch, and what reaches the server is only an approval of a whole image.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { mapConcurrently, type RawImage } from "selfie-store";
 import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
 import {
@@ -203,8 +203,8 @@ export interface CrosscutState {
   readonly accept: (crosscut: Crosscut) => void;
   readonly undo: (crosscut: Crosscut) => void;
   /** The crosscut to go through on the batch's page, by key, or null for the first offered. Here, so a story's page can open one. */
-  readonly opened: string | null;
-  readonly open: (key: string) => void;
+  readonly lookingThrough: string | null;
+  readonly lookThrough: (key: string) => void;
 }
 
 // Still says deltas, their old name, so a browser keeps what it accepted before the rename.
@@ -248,14 +248,17 @@ const scannedId = (scans: readonly ScannedRow[]) => scans.map(({ row }) => pairO
  * Every changed story's hunks and what's in them. `looking` is whether to go on finding that, since
  * only the batch's own screen shows what it finds, and a story's images come first. What's found stays.
  */
-export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean): CrosscutState {
+/** `showing` is whether the page shows how far along it is, which only the batch's own does, so no other page draws again for each percent. */
+export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean, showing: boolean): CrosscutState {
   const [accepted, setAccepted] = useAcceptedKeys(batchId);
   // How many times it's finished looking, since what it found is in what's known.
   const [looked, setLooked] = useState(0);
   const [progress, setProgress] = useState<number | null>(null);
+  const shown = useRef(showing);
+  shown.current = showing;
   const [missed, setMissed] = useState(0);
   const [tries, setTries] = useState(0);
-  const [opened, open] = useState<string | null>(null);
+  const [lookingThrough, lookThrough] = useState<string | null>(null);
   const pairs = useMemo(() => (rows ?? []).filter(isComparable), [rows]);
   const pairsId = useMemo(() => pairs.map(pairOf).join(), [pairs]);
 
@@ -268,7 +271,7 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
     const missedPairs = new Set<string>();
     /** One part of the way there, from one percent to another. A whole percent, so the page only draws again when that changes. What it never could do, it counts by story. */
     const part = async <Item>(items: readonly Item[], rowOf: (item: Item) => Comparable, work: (item: Item) => Promise<unknown>, from: number, to: number) => {
-      const failed = await workThrough(items, work, { stopped: () => stopped, done: (share) => setProgress(from + Math.round(share * (to - from))) });
+      const failed = await workThrough(items, work, { stopped: () => stopped, done: (share) => shown.current && setProgress(from + Math.round(share * (to - from))) });
       for (const item of failed) missedPairs.add(pairOf(rowOf(item)));
     };
     const itself = (row: Comparable) => row;
@@ -335,7 +338,7 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
       const keys = new Set(keysOf(crosscut, joins));
       setAccepted(new Set([...accepted].filter((key) => !keys.has(key))));
     },
-    opened,
-    open,
+    lookingThrough,
+    lookThrough,
   };
 }

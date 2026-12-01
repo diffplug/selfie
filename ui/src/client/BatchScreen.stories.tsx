@@ -164,7 +164,7 @@ export const AcceptedCrosscuts: Story = {
 export const AllCrosscutsAccepted: Story = {
   args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ taken: OFFERS.slice(0, 1) }) },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/^4 stories still need a look\./)).toBeVisible();
+    await expect(within(canvasElement).getByText(/^Every crosscut is accepted/)).toBeVisible();
   },
 };
 
