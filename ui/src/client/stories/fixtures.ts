@@ -215,7 +215,7 @@ export function crosscutFrom(pair: keyof typeof RECORDS, stories: readonly strin
 
 /** Nothing found, with actions that are recorded but change nothing. */
 export function crosscutsOf(overrides: Partial<CrosscutState> = {}): CrosscutState {
-  return { progress: null, missed: 0, retry: fn(), accepted: new Set(), offers: [], taken: [], finishes: () => [], accept: fn(), undo: fn(), ...overrides };
+  return { progress: null, missed: 0, retry: fn(), accepted: new Set(), offers: [], taken: [], finishes: () => [], accept: fn(), undo: fn(), opened: null, open: fn(), ...overrides };
 }
 
 export const failure = (code: string, message: string) => new RequestError(code, message);

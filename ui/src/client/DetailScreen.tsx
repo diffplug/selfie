@@ -19,7 +19,9 @@ import { AppLink, navigate, storyPath } from "./router.tsx";
 import { ActionFailure, ErrorText } from "./ActionFailure.tsx";
 import { LiveStories, StorybookLinkTo } from "./LiveStories.tsx";
 import { LoadFailure, Loading } from "./Status.tsx";
+import type { Crosscut } from "../shared/crosscuts.ts";
 import { describeBox, groupHunks, isLayoutOnly } from "../shared/hunks.ts";
+import { plural } from "../shared/plural.ts";
 import { comparedImage, newestNotedImage } from "../shared/notes.ts";
 import { BackToPullRequest, DecisionLabel, describePixels, Sha, sizeChanged, StateLabel } from "./words.tsx";
 
@@ -126,6 +128,22 @@ function Notes({ row, diff, renamedFrom, renamedTo, approvedIn }: { row: RenderR
 }
 
 const NOTHING_ACCEPTED: ReadonlySet<string> = new Set();
+const NO_OFFERS: readonly Crosscut[] = [];
+
+/** Says what's here is a crosscut, offered to accept in every story at once, and the way to it. */
+function OfferedBanner({ offered, story, onLookThrough }: { offered: readonly Crosscut[]; story: string; onLookThrough: (key: string) => void }) {
+  const [first] = offered;
+  if (first === undefined) return null;
+  const others = first.examples.filter((example) => example.story !== story).length;
+  return (
+    <Banner
+      variant="info"
+      title={offered.length === 1 ? `A change here is in ${plural(others, "other story", "other stories")} too` : `Changes here are in other stories too, as ${offered.length} crosscuts`}
+      description="Accepting it on the batch's page takes it out of each of them at once, and approves any that has nothing else."
+      primaryAction={<Banner.PrimaryAction onClick={() => onLookThrough(first.key)}>Look through {offered.length === 1 ? "it" : "the first"}</Banner.PrimaryAction>}
+    />
+  );
+}
 
 /** Says the golden on screen isn't the one on record, and how to see that one. */
 function PatchedBanner({ patched, shown, onShown }: { patched: PatchedGolden; shown: boolean; onShown: (shown: boolean) => void }) {
@@ -167,6 +185,8 @@ export function DetailScreen({
   liveStories,
   startNote = false,
   accepted = NOTHING_ACCEPTED,
+  offers = NO_OFFERS,
+  onLookThrough,
   pullRequest = null,
 }: {
   state: BatchState;
@@ -181,6 +201,9 @@ export function DetailScreen({
   startNote?: boolean;
   /** The crosscuts accepted on this batch, which only its own pages have. */
   accepted?: ReadonlySet<string>;
+  /** The crosscuts offered on this batch, which only its own pages have, and how to go through one there. */
+  offers?: readonly Crosscut[];
+  onLookThrough?: (key: string) => void;
   /** In the cloud, the batch's branch's open pull request, which is where to go once every image has a decision. */
   pullRequest?: OpenPullRequest | null;
 }) {
@@ -223,6 +246,10 @@ export function DetailScreen({
   const decisionRow = ownDecidable ? row : row !== null && sinceRow !== undefined ? decisionRowOf(row, view.rows) : null;
   const decidable = decisionRow !== null;
   const patched = usePatchedGolden(row, ownDecidable ? accepted : NOTHING_ACCEPTED);
+  const offered = useMemo(
+    () => (ownDecidable && row.decision === null ? offers.filter(({ examples }) => examples.some((example) => example.story === row.story)) : NO_OFFERS),
+    [ownDecidable, row, offers],
+  );
   // Here, so that it stays as it is from story to story, like how someone's looking at the images.
   const [crosscutsShown, setCrosscutsShown] = useState(true);
   const applied = crosscutsShown ? patched : null;
@@ -364,6 +391,7 @@ export function DetailScreen({
           {decisionRow !== null && decisionRow.goldenHash !== row.goldenHash && " A decision here is on this image, as this batch compares it with what's approved."}
         </Text>
       )}
+      {onLookThrough !== undefined && <OfferedBanner offered={offered} story={row.story} onLookThrough={onLookThrough} />}
       {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
       <LiveStories row={row} view={view} open={liveOpen} onToggle={() => setLiveOpen(!liveOpen)} />
       <ImageCompare row={row} diff={diff} patched={applied?.images ?? null} scale={view.batch.scale} groups={groups} selection={selection} batchId={view.batch.id} feedback={feedback} startNote={startNote} />

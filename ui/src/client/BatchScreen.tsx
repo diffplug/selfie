@@ -406,7 +406,7 @@ export function BatchScreen({
         <AppLink href={storiesPath()}>Every story</AppLink>
       </Stack>
       <ActionFailure state={state} />
-      {canDecide(view) && <CrosscutOffers crosscuts={crosscuts} state={state} batchId={batch.id} />}
+      {canDecide(view) && <CrosscutOffers crosscuts={crosscuts} state={state} view={view} />}
       {newest !== undefined && newest.id !== batch.id && (
         <Banner
           variant="info"

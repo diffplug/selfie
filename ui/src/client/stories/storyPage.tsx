@@ -1,6 +1,7 @@
 // What the stories of a story's page share.
-import { expect, userEvent, waitFor } from "storybook/test";
+import { expect, fn, userEvent, waitFor } from "storybook/test";
 import type { ApprovedRow, Note, BatchView, OpenPullRequest, RenderRow, SinceBaseView } from "../../shared/api.ts";
+import type { Crosscut } from "../../shared/crosscuts.ts";
 import { DetailScreen } from "../DetailScreen.tsx";
 import { feedbackOf, rows, stateOf, viewOf } from "./fixtures.ts";
 import { BatchFrame } from "./BatchFrame.tsx";
@@ -11,6 +12,8 @@ export interface StoryPageArgs {
   readonly view?: BatchView;
   readonly notes?: readonly Note[];
   readonly accepted?: ReadonlySet<string>;
+  /** The crosscuts offered on the batch. */
+  readonly offers?: readonly Crosscut[];
   /** What's approved since this batch's base, and that it's being looked at. */
   readonly approvedEarlier?: readonly ApprovedRow[];
   /** What's changed since this batch's base, and that it's being looked at, with `row` among its rows. */
@@ -21,7 +24,7 @@ export interface StoryPageArgs {
   readonly pullRequest?: OpenPullRequest;
 }
 
-export function StoryPage({ row, others = [], view, notes = [], accepted, approvedEarlier, sinceBase, search: asked, pullRequest }: StoryPageArgs) {
+export function StoryPage({ row, others = [], view, notes = [], accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest }: StoryPageArgs) {
   const shown = view ?? viewOf(approvedEarlier === undefined && sinceBase === undefined ? [row, ...others] : others);
   const state = stateOf(shown, {
     ...(approvedEarlier === undefined ? {} : { approvedSince: { base: null, rows: approvedEarlier } }),
@@ -30,7 +33,7 @@ export function StoryPage({ row, others = [], view, notes = [], accepted, approv
   const search = asked ?? (approvedEarlier !== undefined ? "?show=approved-earlier" : sinceBase !== undefined ? "?show=since-base" : "");
   return (
     <BatchFrame view={shown} state={state} story={row.story} search={search}>
-      {(navigation) => navigation !== null && <DetailScreen state={state} view={shown} story={row.story} search={search} feedback={feedbackOf(notes)} navigation={navigation} pullRequest={pullRequest ?? null} {...(accepted === undefined ? {} : { accepted })} />}
+      {(navigation) => navigation !== null && <DetailScreen state={state} view={shown} story={row.story} search={search} feedback={feedbackOf(notes)} navigation={navigation} pullRequest={pullRequest ?? null} {...(accepted === undefined ? {} : { accepted })} {...(offers === undefined ? {} : { offers, onLookThrough: fn() })} />}
     </BatchFrame>
   );
 }

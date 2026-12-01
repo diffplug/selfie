@@ -202,6 +202,9 @@ export interface CrosscutState {
   readonly finishes: (crosscut: Crosscut) => readonly RenderRow[];
   readonly accept: (crosscut: Crosscut) => void;
   readonly undo: (crosscut: Crosscut) => void;
+  /** The crosscut to go through on the batch's page, by key, or null for the first offered. Here, so a story's page can open one. */
+  readonly opened: string | null;
+  readonly open: (key: string) => void;
 }
 
 // Still says deltas, their old name, so a browser keeps what it accepted before the rename.
@@ -252,6 +255,7 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
   const [progress, setProgress] = useState<number | null>(null);
   const [missed, setMissed] = useState(0);
   const [tries, setTries] = useState(0);
+  const [opened, open] = useState<string | null>(null);
   const pairs = useMemo(() => (rows ?? []).filter(isComparable), [rows]);
   const pairsId = useMemo(() => pairs.map(pairOf).join(), [pairs]);
 
@@ -331,5 +335,7 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
       const keys = new Set(keysOf(crosscut, joins));
       setAccepted(new Set([...accepted].filter((key) => !keys.has(key))));
     },
+    opened,
+    open,
   };
 }

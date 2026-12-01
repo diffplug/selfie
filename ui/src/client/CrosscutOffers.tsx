@@ -1,18 +1,18 @@
 // The changes that repeat across stories, to accept once instead of looking at each.
 import { Banner, Button, Details, Heading, ProgressBar, Stack, Text, useDetails } from "@primer/react";
 import { ScrollableRegion } from "@primer/react/experimental";
-import { useState, type ReactNode } from "react";
-import type { RenderRow } from "../shared/api.ts";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { BatchView, RenderRow } from "../shared/api.ts";
 import type { Crosscut, CrosscutExample, CrosscutSide } from "../shared/crosscuts.ts";
 import { describeBox, isEmptyBox } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 import { imageUrl } from "./api.ts";
 import { BulkDialog } from "./BulkDialog.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
-import { showQuery, targetsOf } from "./filter.ts";
+import { applyFilter, NO_FILTER, showQuery, targetsOf } from "./filter.ts";
 import type { BatchState } from "./hooks.ts";
 import { Pane, placed, share } from "./ImageCompare.tsx";
-import { AppLink, navigate, storyPath } from "./router.tsx";
+import { AppLink, AppLinkButton, navigate, storyPath } from "./router.tsx";
 import { stepped } from "./selection.ts";
 import { KindLabel, sizeChangeWords } from "./words.tsx";
 
@@ -188,12 +188,23 @@ function AcceptedCrosscuts({ crosscuts }: { crosscuts: CrosscutState }) {
   );
 }
 
-export function CrosscutOffers({ crosscuts, state, batchId }: { crosscuts: CrosscutState; state: BatchState; batchId: string }) {
+export function CrosscutOffers({ crosscuts, state, view }: { crosscuts: CrosscutState; state: BatchState; view: BatchView }) {
   const [pending, setPending] = useState<{ readonly crosscut: Crosscut; readonly rows: readonly RenderRow[] } | null>(null);
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  // Set once an accept has gone through, and cleared once what it left is known.
+  const [movingOn, setMovingOn] = useState(false);
   const { progress, missed, offers, taken } = crosscuts;
+  const batchId = view.batch.id;
   // One's always open, so accepting one moves on to the next to look at.
-  const open = offers.find(({ key }) => key === openKey) ?? offers[0];
+  const open = offers.find(({ key }) => key === crosscuts.opened) ?? offers[0];
+  const undecided = useMemo(() => applyFilter(view.rows, { ...NO_FILTER, show: "undecided" }), [view.rows]);
+  const reviewHref = undecided[0] === undefined ? null : storyPath(batchId, undecided[0].story, showQuery("undecided"));
+
+  // Once the last one is accepted, what's left is a story at a time, as approving one moves on to the next.
+  useEffect(() => {
+    if (!movingOn) return;
+    setMovingOn(false);
+    if (offers.length === 0 && reviewHref !== null) navigate(reviewHref);
+  }, [movingOn, offers, reviewHref]);
 
   if (progress !== null) {
     return (
@@ -207,8 +218,12 @@ export function CrosscutOffers({ crosscuts, state, batchId }: { crosscuts: Cross
 
   const pick = (crosscut: Crosscut) => {
     const rows = crosscuts.finishes(crosscut);
-    if (rows.length === 0) crosscuts.accept(crosscut);
-    else setPending({ crosscut, rows });
+    if (rows.length > 0) {
+      setPending({ crosscut, rows });
+      return;
+    }
+    crosscuts.accept(crosscut);
+    setMovingOn(true);
   };
 
   const confirm = async (confirmed: boolean) => {
@@ -216,7 +231,7 @@ export function CrosscutOffers({ crosscuts, state, batchId }: { crosscuts: Cross
     setPending(null);
     if (!confirmed || chosen === null) return;
     crosscuts.accept(chosen.crosscut);
-    await state.decide("approved", targetsOf(chosen.rows));
+    if (await state.decide("approved", targetsOf(chosen.rows))) setMovingOn(true);
   };
 
   return (
@@ -240,7 +255,7 @@ export function CrosscutOffers({ crosscuts, state, batchId }: { crosscuts: Cross
           <ScrollableRegion className="selfie-crosscuts" aria-label="Changes that repeat across stories">
             <ul className="selfie-attention">
               {offers.map((crosscut) => (
-                <CrosscutRow key={crosscut.key} crosscut={crosscut} more={crosscut === open ? <CrosscutExamples crosscut={crosscut} batchId={batchId} /> : <ClosedCrosscut crosscut={crosscut} onOpen={() => setOpenKey(crosscut.key)} />}>
+                <CrosscutRow key={crosscut.key} crosscut={crosscut} more={crosscut === open ? <CrosscutExamples crosscut={crosscut} batchId={batchId} /> : <ClosedCrosscut crosscut={crosscut} onOpen={() => crosscuts.open(crosscut.key)} />}>
                   <Button disabled={state.busy} onClick={() => pick(crosscut)}>
                     Accept this crosscut to all affected snapshots
                   </Button>
@@ -249,6 +264,14 @@ export function CrosscutOffers({ crosscuts, state, batchId }: { crosscuts: Cross
             </ul>
           </ScrollableRegion>
         </>
+      )}
+      {offers.length === 0 && taken.length > 0 && reviewHref !== null && (
+        <Stack direction="horizontal" align="center" justify="space-between" wrap="wrap" gap="condensed">
+          <Text>{plural(undecided.length, "story", "stories")} still {undecided.length === 1 ? "needs" : "need"} a look.</Text>
+          <AppLinkButton variant="primary" href={reviewHref}>
+            Review {plural(undecided.length, "undecided image")}
+          </AppLinkButton>
+        </Stack>
       )}
       {taken.length > 0 && <AcceptedCrosscuts crosscuts={crosscuts} />}
       {pending !== null && (

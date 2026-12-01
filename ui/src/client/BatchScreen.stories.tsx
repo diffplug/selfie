@@ -160,6 +160,14 @@ export const AcceptedCrosscuts: Story = {
   },
 };
 
+// Every crosscut is accepted, and what's left is a story at a time.
+export const AllCrosscutsAccepted: Story = {
+  args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ taken: OFFERS.slice(0, 1) }) },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/^4 stories still need a look\./)).toBeVisible();
+  },
+};
+
 // The base has its own changes nobody approved, which every branch from it inherits.
 const BASE = batchOf({ id: OTHER_BATCH_ID, branch: "main", gitSha: "157c71787d1b9f2a3c4d5e6f708192a3b4c5d6e7" });
 const INHERITED = [rows.changed("components-button--primary"), rows.fresh("components-badge--new"), rows.tall("pages-settings--account")];
