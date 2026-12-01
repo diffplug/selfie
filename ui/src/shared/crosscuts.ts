@@ -7,8 +7,8 @@ import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
 import { seamOf } from "./diff-image.ts";
 import { hull, isEmptyBox } from "./hunks.ts";
 
-/** Fewer than this isn't worth stopping for, since looking at each is about as quick. */
-export const MIN_AFFECTED = 3;
+/** Two stories with the same change already read as one change, and offering neither looks like a miss. */
+export const MIN_AFFECTED = 2;
 
 /** How far each channel may be from a crosscut's own pixels and still be that change, as when the same page composites a level apart. */
 export const FIT_TOLERANCE = 1;

@@ -61,22 +61,24 @@ describe("canApply", () => {
 
 describe("offeredCrosscuts", () => {
   test("offers only what enough stories share, most stories first", () => {
-    const scans = [scan("a", ["x", "y"]), scan("b", ["x", "y"]), scan("c", ["x", "y"]), scan("d", ["x"]), scan("e", ["z"]), scan("f", ["z"])];
+    const scans = [scan("a", ["x", "y"]), scan("b", ["x", "y"]), scan("c", ["x", "y"]), scan("d", ["x"]), scan("e", ["z"]), scan("f", ["z"]), scan("g", ["w"])];
     expect(offeredCrosscuts(scans, new Set()).map(({ key, examples }) => [key, storiesOf(examples)])).toEqual([
       ["x", ["a", "b", "c", "d"]],
       ["y", ["a", "b", "c"]],
+      ["z", ["e", "f"]],
     ]);
   });
 
   test("counts a story once when it has a crosscut twice", () => {
-    expect(offeredCrosscuts([scan("a", ["x", "x"]), scan("b", ["x"])], new Set())).toEqual([]);
+    expect(offeredCrosscuts([scan("a", ["x", "x"])], new Set())).toEqual([]);
+    expect(offeredCrosscuts([scan("a", ["x", "x"]), scan("b", ["x"])], new Set()).map(({ examples }) => storiesOf(examples))).toEqual([["a", "b"]]);
   });
 
   test("never counts an image that has a decision, or offers what's accepted", () => {
-    const scans = [scan("a", ["x"]), scan("b", ["x"]), scan("c", ["x"], approved), scan("d", ["x"], rejected)];
+    const scans = [scan("a", ["x"]), scan("c", ["x"], approved), scan("d", ["x"], rejected)];
     expect(offeredCrosscuts(scans, new Set())).toEqual([]);
     expect(offeredCrosscuts([...scans, scan("e", ["x"])], new Set(["x"]))).toEqual([]);
-    expect(offeredCrosscuts([...scans, scan("e", ["x"])], new Set()).map(({ examples }) => storiesOf(examples))).toEqual([["a", "b", "e"]]);
+    expect(offeredCrosscuts([...scans, scan("e", ["x"])], new Set()).map(({ examples }) => storiesOf(examples))).toEqual([["a", "e"]]);
   });
 
   test("says where each story has it, which may be different in each", () => {
@@ -169,7 +171,6 @@ describe("growing a crosscut", () => {
       ...["a", "b", "c", "d"].map((story) => sized(story, "x")),
       ...["e", "f", "g"].map((story) => sized(story, "y")),
       sized("h", "x2"),
-      sized("i", "x2"),
       sized("j", "wide", 9, 4),
       ...["k", "l", "m"].map((story) => sized(story, "other", 9, 9)),
     ];
@@ -195,7 +196,7 @@ describe("growing a crosscut", () => {
   });
 
   test("a crosscut takes in what's joined it, which counts toward offering it, and says it only fits", () => {
-    const scans = [sized("a", "x"), sized("b", "x2"), sized("c", "x"), sized("d", "x3")];
+    const scans = [sized("a", "x"), sized("b", "x2"), sized("d", "x3")];
     const joined = joinedScans(
       scans,
       new Map([
@@ -209,12 +210,11 @@ describe("growing a crosscut", () => {
     expect(crosscut?.key).toBe("x");
     expect(crosscut?.examples.map(({ story, near }) => [story, near])).toEqual([
       ["a", false],
-      ["c", false],
       ["b", true],
       ["d", true],
     ]);
     expect(offeredCrosscuts(joined, new Set(["x"]))).toEqual([]);
-    expect(acceptedCrosscuts(joined, new Set(["x"])).map(({ examples }) => storiesOf(examples))).toEqual([["a", "c", "b", "d"]]);
+    expect(acceptedCrosscuts(joined, new Set(["x"])).map(({ examples }) => storiesOf(examples))).toEqual([["a", "b", "d"]]);
   });
 
   test("leaves a story nothing joined as it was", () => {
