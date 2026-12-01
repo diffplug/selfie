@@ -105,7 +105,9 @@ export const Approved: Story = { args: { row: rows.changed("components-button--p
 export const Rejected: Story = {
   args: { row: BUTTON, notes: [note(3, { story: BUTTON.story, imageHash: BUTTON.imageHash, text: "The label's clipped on the right." })] },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByText("Rejected")[0]).toBeVisible();
+    // The page's own label, since the list's is hidden at this width.
+    const page = within(within(canvasElement).getByRole("main"));
+    await expect(page.getAllByText("Rejected")[0]).toBeVisible();
   },
 };
 export const ApprovalUndone: Story = { args: { row: rows.changed("components-button--primary", undone("reviewer@example.com")) } };

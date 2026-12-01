@@ -234,6 +234,8 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     if (rejectAsked > 0) reject();
     // Only a new press, and not a new story, asks again.
   }, [rejectAsked]);
+  // Leaving a story without saving drops the ask, so a box drawn there later stays.
+  useEffect(() => setRejectingStory(null), [story]);
   const [sizes, setSizes] = useState<Readonly<Record<string, Size>>>({});
   const viewport = useRef<HTMLDivElement>(null);
   const section = useRef<HTMLDivElement>(null);
