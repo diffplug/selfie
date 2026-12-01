@@ -35,7 +35,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | 3 | Nothing yet, and it's worth asking again | `agent-await-feedback` past its `--timeout` |
 | 130 | Stopped by a signal, where stopping isn't success | `agent-await-feedback` |
 
-- **Must take a story pattern as `docs/specs/render.md` → Render defines it:** an ID, where `*` matches any batch of characters.
+- **Must take a story pattern as `docs/specs/render.md` → Render defines it:** an ID, where `*` matches any run of characters.
 
 ## Library
 
@@ -45,7 +45,7 @@ Source of truth: `cli/src/index.ts`; tests in `cli/test/library.test.ts`.
 
 | Export | Does |
 |---|---|
-| `openProject({ cwd, env })` | The repository's `Project`: its `repo`, `directory`, `renders`, `notes`, `store`, `renders`, and `close()` |
+| `openProject({ cwd, env })` | The repository's `Project`: its `repo`, `directory`, `renderKeys`, `notes`, `store`, `storybooks`, `derived`, `batches`, and `close()` |
 | `renderBatch(project, options)` | Returns a `RenderBatchResult`: the `batch`, `dirtyPaths`, `warnings`, and `timings`. `options.onProgress` is `render`'s (`docs/specs/render.md` → Render) |
 | `review(project, options)` | `options` is a `batch`, or what `renderBatch` takes. Returns a `ReviewResult`: the `comparison`, `given`, `dirtyPaths`, `differences`, `failures`, `warnings`, and `timings` |
 | `decide(project, { batchId, decision, actor, stories })` | `stories` is `"all"`, patterns, or `{ targets }`: exact stories and image hashes, for a caller that showed them, refused whole with `stale-decision` if any isn't a changed or added image the batch holds, or a removed story of it, with a null hash. Returns `decided`, `skipped`, `unmatchedPatterns`, and the `comparison` after it. It compares twice, and reads unchanged rows only for patterns |
@@ -126,7 +126,7 @@ A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, alw
 
 ### What blocks
 
-Source of truth: `summarizeBatch` in `cli/src/summary.ts`.
+Source of truth: `summarizeBatch` in `store/src/core/summary.ts`.
 
 - **Must exit 1 if `blockers` isn't empty.** Each entry has a `story`, a `reason`, and a `detail` holding the fact behind it, if there is one:
 
@@ -159,7 +159,7 @@ A review recognizes a built Storybook that already rendered, and skips rendering
 - **Must say why on stderr when a plain render of every story can't be reused**, naming the story and the error, since that's how a project finds out why it never hits.
 - **Must keep the built Storybook that rendered each new batch, reused or filtered or failed or not, named by `storybookHash` (`docs/specs/render.md` → Render identity), unless it changed while it rendered**, so `selfie ui` can open the very build that rendered a batch (`docs/specs/store.md` → Built Storybooks, rationale).
 - **Must keep the bytes it read for that hash**, so a built Storybook rewritten meanwhile can't be kept under another's name, **and must not fail a batch for failing to keep its built Storybook**, since the batch is sound, and only its stories' links are lost.
-- **Must keep what's remembered in one table in the local `store.db`, `render_keys(key, batch_id)`, reached only through `Project.renders`' `find` and `remember`, and out of the store's schema**, so D1 has no counterpart and a pruned batch directory loses nothing.
+- **Must keep what's remembered in one table in the local `store.db`, `render_keys(key, batch_id)`, reached only through `Project.renderKeys`' `find` and `remember`, and out of the store's schema**, so D1 has no counterpart and a pruned batch directory loses nothing.
 
 ### The document
 

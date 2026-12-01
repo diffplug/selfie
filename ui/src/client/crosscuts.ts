@@ -135,7 +135,7 @@ const NO_JOINS: Joins = new Map();
 /** What each of a story's hunks holds, for saying which are accepted. */
 export const hunkKeysOfRow = async (row: RenderRow): Promise<readonly (string | null)[]> => (isComparable(row) ? (await recordOfRow(row)).keys : []);
 
-/** The diff image with what's settled drawn as what didn't change, which no stored diff can know. */
+/** The diff image with what's settled drawn as what didn't change. */
 const settledDiffImage = ({ imageHash, goldenHash }: Comparable, { settled }: GoldenPatch, ahead: boolean): Promise<Blob> => highlightOf(imageHash, goldenHash, { settled, ahead });
 
 /** Asks for the diff image first, so it's posted as soon as the patch starts, and `hurry` can find it from then on. */
