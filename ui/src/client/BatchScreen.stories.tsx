@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 import type { BatchView, OpenPullRequest } from "../shared/api.ts";
 import type { BatchState } from "./hooks.ts";
@@ -18,10 +18,12 @@ interface Args {
 
 function Screen({ view, state, search = "", crosscuts = crosscutsOf(), pullRequest }: Args) {
   const returningFrom = useRef<string | null>(null);
+  // Held here, as the page holds it, so going through a crosscut works.
+  const [lookingThrough, lookThrough] = useState<string | null>(null);
   const shown = stateOf(view, state);
   return (
     <BatchFrame view={view} state={shown} search={search}>
-      {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} crosscuts={crosscuts} pullRequest={pullRequest ?? null} />}
+      {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} crosscuts={{ ...crosscuts, lookingThrough, lookThrough }} pullRequest={pullRequest ?? null} />}
     </BatchFrame>
   );
 }
@@ -157,6 +159,14 @@ export const AcceptedCrosscuts: Story = {
   args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: OFFERS.slice(1), taken: OFFERS.slice(0, 1) }) },
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByText(/1 crosscut accepted in this browser/));
+  },
+};
+
+// Every crosscut is accepted, and what's left is a story at a time.
+export const AllCrosscutsAccepted: Story = {
+  args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ taken: OFFERS.slice(0, 1) }) },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/^Every crosscut is accepted/)).toBeVisible();
   },
 };
 

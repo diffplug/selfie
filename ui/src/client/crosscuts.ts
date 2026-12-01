@@ -1,6 +1,6 @@
 // Finding crosscuts, and drawing what accepting them leaves. All of it happens here: which are accepted
 // is this browser's, for this batch, and what reaches the server is only an approval of a whole image.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { mapConcurrently, type RawImage } from "selfie-store";
 import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
 import {
@@ -202,6 +202,9 @@ export interface CrosscutState {
   readonly finishes: (crosscut: Crosscut) => readonly RenderRow[];
   readonly accept: (crosscut: Crosscut) => void;
   readonly undo: (crosscut: Crosscut) => void;
+  /** The crosscut to go through on the batch's page, by key, or null for the first offered. Here, so a story's page can open one. */
+  readonly lookingThrough: string | null;
+  readonly lookThrough: (key: string) => void;
 }
 
 // Still says deltas, their old name, so a browser keeps what it accepted before the rename.
@@ -242,35 +245,49 @@ const scansOf = (pairs: readonly Comparable[]) =>
 const scannedId = (scans: readonly ScannedRow[]) => scans.map(({ row }) => pairOf(row)).join();
 
 /**
- * Every changed story's hunks and what's in them. `looking` is whether to go on finding that, since
- * only the batch's own screen shows what it finds, and a story's images come first. What's found stays.
+ * Every changed story's hunks and what's in them. `looking` is whether to go on finding that, which every
+ * page of a batch does for someone who may decide, so a story's page can say its change is offered. What's
+ * found stays. `showing` is whether the page shows how far along it is, which only the batch's own does, so
+ * no other page draws again for each percent.
  */
-export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean): CrosscutState {
+export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean, showing: boolean): CrosscutState {
   const [accepted, setAccepted] = useAcceptedKeys(batchId);
   // How many times it's finished looking, since what it found is in what's known.
   const [looked, setLooked] = useState(0);
   const [progress, setProgress] = useState<number | null>(null);
+  // How far along it is, whether or not that's shown, so the batch's page has it right on arriving.
+  const latest = useRef<number | null>(null);
+  const shown = useRef(showing);
+  shown.current = showing;
+  const report = (percent: number | null) => {
+    latest.current = percent;
+    if (percent === null || shown.current) setProgress(percent);
+  };
+  useEffect(() => {
+    if (showing) setProgress(latest.current);
+  }, [showing]);
   const [missed, setMissed] = useState(0);
   const [tries, setTries] = useState(0);
+  const [lookingThrough, lookThrough] = useState<string | null>(null);
   const pairs = useMemo(() => (rows ?? []).filter(isComparable), [rows]);
   const pairsId = useMemo(() => pairs.map(pairOf).join(), [pairs]);
 
   useEffect(() => {
     if (!looking || pairs.length === 0) {
-      setProgress(null);
+      report(null);
       return;
     }
     let stopped = false;
     const missedPairs = new Set<string>();
     /** One part of the way there, from one percent to another. A whole percent, so the page only draws again when that changes. What it never could do, it counts by story. */
     const part = async <Item>(items: readonly Item[], rowOf: (item: Item) => Comparable, work: (item: Item) => Promise<unknown>, from: number, to: number) => {
-      const failed = await workThrough(items, work, { stopped: () => stopped, done: (share) => setProgress(from + Math.round(share * (to - from))) });
+      const failed = await workThrough(items, work, { stopped: () => stopped, done: (share) => report(from + Math.round(share * (to - from))) });
       for (const item of failed) missedPairs.add(pairOf(rowOf(item)));
     };
     const itself = (row: Comparable) => row;
     const firstRow = (samples: readonly Sample[]) => samples[0]!.row;
     void (async () => {
-      setProgress(0);
+      report(0);
       // Asked for all at once, so what the server keeps is read in as few requests as it takes, and then gone through
       // a few at a time, trying again what failed. What it doesn't keep, the differ works out behind what's on screen.
       for (const row of pairs) recordOfRow(row, true).catch(() => undefined);
@@ -306,7 +323,7 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
       setLooked((times) => times + 1);
       // By story, since stories that look the same share a pair.
       setMissed(pairs.filter((row) => missedPairs.has(pairOf(row))).length);
-      setProgress(null);
+      report(null);
     })();
     return () => {
       stopped = true;
@@ -331,5 +348,7 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
       const keys = new Set(keysOf(crosscut, joins));
       setAccepted(new Set([...accepted].filter((key) => !keys.has(key))));
     },
+    lookingThrough,
+    lookThrough,
   };
 }
