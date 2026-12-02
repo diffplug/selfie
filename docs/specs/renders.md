@@ -75,12 +75,13 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory`, 
 
 Source of truth: `RenderBatches.decide` in `store/src/core/render-batches.ts`.
 
-A decision is an approval or a rejection, by an actor, at the time it is recorded.
+A decision is an approval, or an undo of one, by an actor, at the time it is recorded. An undo leaves the image undecided, and says who undid it. A rejection isn't a decision: it's a note, which nothing here stores (`docs/specs/feedback.md`, rationale).
 
 - **Must record a decision against a render's name, an image hash or a removal, and the commit and batch it was made on.** A removal is a decision with no image, stored as an image key of 0, which [no image is ever given](store.md#image-keys). Its batch is held as [any batch ID is](#schema).
 - **Must keep one decision per name, hash, and commit, the one most recently recorded.** There is no history of replaced decisions.
-- **Must merge decisions for the same name, image hash or removal, and commit by decision time, with rejection winning an equal-time tie, and then the greater batch ID.** When the incoming time, verdict, and batch all match, the stored decision keeps its actor. Replaying a decision changes nothing (rationale).
+- **Must merge decisions for the same name, image hash or removal, and commit by decision time, with an undo winning an equal-time tie, and then the greater batch ID.** When the incoming time, verdict, and batch all match, the stored decision keeps its actor. Replaying a decision changes nothing (rationale).
 - **Must order every decision a comparison reads by that same rule, then by the greater commit SHA and image hash**, a total order, so two stores holding the same decisions read them alike, whatever order they were given them in (rationale).
+- **Must take an undo only on an approved image, as its caller compares it**, since one on anything else would only say it's still undecided. `takesDecision` is the rule, which `selfie unapprove` and the cloud's decisions route apply; the store records what it's given.
 - **Must refuse every decision in a request if any names an image this store doesn't hold**, with `unknown-image`, as a render already must, so a decision can hold the image's key (rationale). Sync sends a batch's images before its decisions (`docs/specs/sync.md` → Pushing and pulling).
 
 ## Approvals
@@ -93,8 +94,8 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory` i
 - **Must reach, from a batch: its commit's ancestors through every parent, up to 1,000 commits, and if it's on a branch other than the default, every commit its branch's batches were recorded at, from the earliest author time of the commits that branch has and the default doesn't, up to when this batch started** (rationale). A branch with no commits of its own reaches only its ancestors. A detached batch reaches only its ancestors. A commit this clone doesn't have reaches only itself.
 - **Must leave Git to the caller.** The store is told which commits are reachable, and runs no Git.
 - **Must leave out approvals made on the batch being compared**, or a story would read as unchanged the moment someone approved it, and vanish from its review. Later batches see them, including later ones at the same commit (rationale).
-- **Must count an image's decision only if it's no older than the reference's approval**, so a bug that brings back an image approved long ago asks again, and a rejection of an older image doesn't stick to a newer reference (rationale).
-- **Must let a rejection leave the reference alone, unless it replaces the approval of that image at that commit**, which is how a person takes one back ([Decisions](#decisions)). Otherwise it only says what's blocked.
+- **Must count an image's decision only if it's no older than the reference's approval**, so a bug that brings back an image approved long ago asks again, and an undo on an older image doesn't stick to a newer reference (rationale).
+- **Must let an undo leave the reference alone, unless it replaces the approval of that image at that commit**, which is what undoing an approval is ([Decisions](#decisions)). Otherwise it only says who undid it.
 - **Must make a removal a decision like any other.** Once approved, the story has no reference for later batches, and reads as `added` if it comes back.
 - **Never read a story that a batch's filter left out as gone.** It's for `summarizeBatch` to set these apart (`docs/specs/cli.md` → What blocks), and they take no decision.
 - **Must let a batch recorded on a dirty tree take approvals**, which count from its commit.
@@ -138,7 +139,7 @@ render_batches(key PK, id BLOB UNIQUE, commit_key → commits.key, environment_k
   INDEX batches_by_commit(commit_key, environment_key, started_at)
   INDEX batches_by_branch(branch, environment_key, started_at)
 renders(batch_key → render_batches.key, story_key → stories.key, image_key → images.key, failure, viewport_width, viewport_height)  PK (batch_key, story_key)  WITHOUT ROWID
-decisions(environment_key → environments.key, commit_key → commits.key, story_key → stories.key, image_key, rejected, decided_at, actor_key → actors.key, batch_uuid BLOB)  PK (environment_key, commit_key, story_key, image_key)  WITHOUT ROWID
+decisions(environment_key → environments.key, commit_key → commits.key, story_key → stories.key, image_key, undone, decided_at, actor_key → actors.key, batch_uuid BLOB)  PK (environment_key, commit_key, story_key, image_key)  WITHOUT ROWID
   INDEX decisions_by_image(environment_key, story_key, image_key)
 commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (commit_key, parent_key)  WITHOUT ROWID
   INDEX commit_parents_by_parent(parent_key, commit_key)

@@ -1,35 +1,32 @@
-// The confirmation every decision on many images goes through.
+// The confirmation every approval of many images goes through.
 import { ConfirmationDialog, Stack, Text } from "@primer/react";
 import { ScrollableRegion } from "@primer/react/experimental";
 import type { ReactNode } from "react";
-import type { DecisionKind, RenderRow } from "../shared/api.ts";
+import type { RenderRow } from "../shared/api.ts";
+import { isApproved } from "selfie-store";
 import { plural } from "../shared/plural.ts";
 
 export function BulkDialog({
-  decision,
   rows,
   why,
   onClose,
 }: {
-  decision: DecisionKind;
   /** Each decidable, as they were when the dialog opened, which is exactly what gets sent. */
   rows: readonly RenderRow[];
-  /** What's being decided on, and how it came to be these. */
+  /** What's being approved, and how it came to be these. */
   why: ReactNode;
   onClose: (confirmed: boolean) => void;
 }) {
-  const verb = decision === "approved" ? "Approve" : "Reject";
   const count = (test: (row: RenderRow) => boolean) => rows.filter(test).length;
   const facts = [
     [count(({ state }) => state === "changed"), "changed"],
     [count(({ state }) => state === "added"), "added"],
-    [count(({ decision: made }) => made?.decision === "approved"), "already approved"],
-    [count(({ decision: made }) => made?.decision === "rejected"), "already rejected"],
+    [count(isApproved), "already approved"],
   ] as const;
   return (
     <ConfirmationDialog
-      title={`${verb} ${plural(rows.length, "image")}?`}
-      confirmButtonContent={`${verb} ${plural(rows.length, "image")}`}
+      title={`Approve ${plural(rows.length, "image")}?`}
+      confirmButtonContent={`Approve ${plural(rows.length, "image")}`}
       cancelButtonContent="Cancel"
       confirmButtonType="danger"
       width="large"
@@ -38,7 +35,7 @@ export function BulkDialog({
       <Stack gap="condensed">
         <Text as="p">
           {why}{" "}
-          A decision on an image holds in later batches too, until it's replaced.
+          An approval of an image holds in later batches too, until it's replaced or undone.
         </Text>
         <ul className="selfie-bulk-facts">
           {facts
@@ -49,7 +46,7 @@ export function BulkDialog({
               </li>
             ))}
         </ul>
-        <ScrollableRegion className="selfie-bulk-sample" aria-label="The images this decides on">
+        <ScrollableRegion className="selfie-bulk-sample" aria-label="The images this approves">
           {rows.slice(0, 200).map(({ story }) => (
             <div key={story}>{story}</div>
           ))}

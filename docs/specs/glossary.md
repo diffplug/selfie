@@ -16,12 +16,14 @@
 | **Crosscut** | One change repeated across stories: hunks in 2 or more stories whose two sides are the same size and hold the same pixels, and any other hunk of that size within a level of them (`docs/specs/ui.md` → Screens). Grouped by what its hunks hold, across stories, where a hunk group is by where hunks are, in one story. Not "delta" or "group". |
 | **Record** | What the differ makes of a pair of images: its `PixelDiff`, and each hunk's key, kept by both image hashes as a derived blob (`docs/specs/system.md` → A pair's record). A cache of the two images: whoever lacks one works it out from them. |
 | **Baseline** | What `selfie review --baseline` compares with, for one review: a batch, or a commit's history. |
-| **Note** | What a person says about a story, for an agent to act on: on an image, and maybe a box of it (`docs/specs/feedback.md`). |
+| **Rejection** | Saying a story's image is wrong, for an agent to act on: what's wrong, on that image, and maybe a box of it. It waits on the shelf until it's copied to the agent, and the image reads as rejected while it's open and not approved. Never a decision, so it never blocks a commit or reaches another store (`docs/specs/feedback.md`). |
+| **Note** | What a rejection is kept as, with what's been said about it since. The CLI and code still say note, as in `selfie notes` and `Note`, until that's renamed (`docs/specs/feedback.md`). |
+| **Shelf** | Every open rejection, docked on every screen, with the way to copy them all to an agent (`docs/specs/feedback.md` → The shelf). |
 | **Session** | Whose notes these are: a local Git worktree's top folder (`docs/specs/feedback.md`). |
 | **Approval** | A person's or agent's acceptance of a render, or of a story being gone, at the commit of the batch it was made on. It counts wherever that commit's history reaches, and may be made before the change is pushed (`docs/specs/renders.md` → Approvals). |
-| **Rejection** | A person's or agent's refusal of a render change. |
 | **Base** | The batch of the default branch that a batch's changes approved earlier are told apart from (`docs/specs/renders.md` → Approved since a base). |
-| **Decision** | An approval or a rejection, recorded against a render name, an image hash or a removal, and a commit (`docs/specs/renders.md`). |
+| **Decision** | An approval, or an undo of one, recorded against a render name, an image hash or a removal, and a commit (`docs/specs/renders.md` → Decisions). An undo is kept as an approval is, so it reaches every store the approval did. A rejection isn't a decision. |
+| **Undecided** | A changed, added, or removed render that isn't approved: never approved, or its approval undone. It's what blocks a batch, and what a writer has to look at. |
 | **Render name** | What identifies a render across batches and stores: its story ID, with any render variant in it, and its environment ID. |
 | **Render state** | How a batch's render compares with its reference: unchanged, changed, added, removed, or failed (`docs/specs/renders.md`). |
 | **Project** | One GitHub repository's cloud render data, held in its own D1 database. Exists once the Worker lists that repository in its own code (`docs/specs/cloud.md` → Projects). |

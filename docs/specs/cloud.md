@@ -59,8 +59,8 @@ Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish`
 
 | State | When | Says, for example |
 |---|---|---|
-| `failure`, red | A story failed, or a person rejected a change, so someone has to change the code | "1 story failed, 1 change rejected" |
-| `pending`, yellow | Something is changed, added, or removed with no decision, so a writer has to look | "21 changed, 11 added, waiting for approval"; on a branch, "Changes nothing from main; 32 inherited changes wait for approval" or "3 changed by this branch, and 29 inherited from main, waiting for approval" |
+| `failure`, red | A story failed, so someone has to change the code | "1 story failed" |
+| `pending`, yellow | Something is changed, added, or removed and not approved, so a writer has to look. That includes one whose approval was undone | "21 changed, 11 added, waiting for approval"; on a branch, "Changes nothing from main; 32 inherited changes wait for approval" or "3 changed by this branch, and 29 inherited from main, waiting for approval" |
 | `success`, green | Every story matches what its history approved | "145 stories match what's approved" |
 
 - **Must post one status per commit, in the context `selfie`, linking to its batch's page.**

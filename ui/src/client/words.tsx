@@ -17,10 +17,11 @@ import {
 } from "@primer/octicons-react";
 import { Label, Link, Stack, VisuallyHidden, type LabelProps } from "@primer/react";
 import type { ReactNode } from "react";
-import { isDecidable } from "selfie-store";
+import { isApproved, isDecidable } from "selfie-store";
 import type { BlockerReason, NoteState, OpenPullRequest, PixelDiff, HunkKind, RenderRow, RenderState } from "../shared/api.ts";
 import { isLayoutOnly } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
+import { useRejected } from "./rejected.ts";
 import { AppLink, batchPath } from "./router.tsx";
 
 export const shortSha = (sha: string) => sha.slice(0, 10);
@@ -126,26 +127,27 @@ export function StateLabel({ state }: { readonly state: RenderState }) {
   );
 }
 
-export function DecisionLabel({ row }: { readonly row: Pick<RenderRow, "state" | "decision"> }) {
+export function DecisionLabel({ row }: { readonly row: Pick<RenderRow, "story" | "state" | "decision"> }) {
+  const rejected = useRejected().has(row.story);
   if (row.state === "failed") return <span className="selfie-muted">Can't be approved until it's fixed</span>;
   if (!isDecidable(row.state)) return <span className="selfie-muted">No decision needed</span>;
-  if (row.decision?.decision === "approved") {
-    return (
-      <IconLabel variant="success" icon={<CheckIcon size={12} />}>
-        Approved
-      </IconLabel>
-    );
-  }
-  if (row.decision?.decision === "rejected") {
+  if (rejected) {
     return (
       <IconLabel variant="danger" icon={<XIcon size={12} />}>
         Rejected
       </IconLabel>
     );
   }
+  if (isApproved(row)) {
+    return (
+      <IconLabel variant="success" icon={<CheckIcon size={12} />}>
+        Approved
+      </IconLabel>
+    );
+  }
   return (
     <IconLabel variant="secondary" icon={<ClockIcon size={12} />}>
-      Undecided
+      {row.decision?.decision === "undone" ? "Approval undone" : "Undecided"}
     </IconLabel>
   );
 }
@@ -167,9 +169,8 @@ export function describePixels(diff: PixelDiff | null): string {
 
 export const BLOCKER_WORDS: Readonly<Record<BlockerReason, (count: number) => string>> = {
   failed: (count) => `${plural(count, "story", "stories")} failed`,
-  "changed-unapproved": (count) => `${plural(count, "changed image")} with no decision`,
-  "added-unapproved": (count) => `${plural(count, "added image")} with no decision`,
-  rejected: (count) => `${plural(count, "image")} rejected`,
-  removed: (count) => `${plural(count, "approved story", "approved stories")} this batch doesn't have, with no decision`,
+  "changed-unapproved": (count) => `${plural(count, "changed image")} not approved`,
+  "added-unapproved": (count) => `${plural(count, "added image")} not approved`,
+  removed: (count) => `${plural(count, "approved story", "approved stories")} this batch doesn't have, not approved as gone`,
   "pattern-unmatched": (count) => `${plural(count, "--story pattern")} that matched nothing`,
 };

@@ -31,3 +31,7 @@
 **Why a banner, and not switching.** A person reading an image shouldn't have it change under them because an agent finished. Whether someone actively waiting would rather it switched is an open question for using it.
 
 **Why say when nothing moved.** An agent can sincerely believe it fixed something, when its change didn't reach the story. `imageChanged` tells the agent before it replies, and the note tells the person.
+
+## In the cloud
+
+**Hashes, not links.** An agent acting on a rejection has the repository and `selfie`, and a link to an image works only in a browser signed in to a private repository, which an agent's fetch isn't. A batch and a hash name the image exactly, `selfie pull <batch>` brings it, and `selfie review <batch>` gives it as a file, beside the image it's compared with.

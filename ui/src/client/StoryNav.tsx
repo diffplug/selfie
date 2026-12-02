@@ -52,7 +52,7 @@ function StoryRow({ entry, depth, href, current, renamedFrom, more }: { entry: L
                 {renamedFrom !== undefined ? "Renamed" : <StateLabel state={entry.render.state} />}
               </span>
               <span className="selfie-nav-col">
-                <DecisionLabel row={entry.render} />
+                <DecisionLabel row={{ ...entry.render, story: entry.story }} />
               </span>
             </span>
             {more !== undefined && <span className="selfie-nav-more">{more}</span>}

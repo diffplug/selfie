@@ -6,6 +6,7 @@ import {
   newestRenders,
   staleDecisionMessage,
   summarizeBatch,
+  takesDecision,
   type BuiltStorybooks,
   type Comparison,
   type DecisionKind,
@@ -125,12 +126,13 @@ export function hostedReviewSource(
     sinceBase: async (batchId) => views.sinceBaseView(await batches.sinceBaseReached(batchId, project.defaultBranch)),
     async decide(batchId: string, decision: DecisionKind, targets: readonly DecisionTarget[]) {
       const who = await actor();
-      if (who === null) throw refusal("not-signed-in", "Sign in to approve or reject.");
+      if (who === null) throw refusal("not-signed-in", "Sign in to approve.");
       const before = await batches.compareReached(batchId);
-      const { stale } = exactRows(summarizeBatch(before).inFilter, targets);
+      const { rows, stale } = exactRows(summarizeBatch(before).inFilter, targets);
       if (stale > 0) throw refusal("stale-decision", staleDecisionMessage(stale));
       const { batch } = before;
-      await batches.decide({ environment: batch.environment, decision, actor: who, renders: targets, on: { batchId, gitSha: batch.gitSha } });
+      const renders = rows.filter((render) => takesDecision(decision, render));
+      await batches.decide({ environment: batch.environment, decision, actor: who, renders, on: { batchId, gitSha: batch.gitSha } });
       const after = await batches.compareReached(batchId);
       await decided(after);
       return views.viewOf(after, who);

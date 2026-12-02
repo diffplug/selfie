@@ -2,7 +2,7 @@
 // same pixels, wherever they sit, and then any other hunk of that size within a level of them. Accepting
 // one redraws its hunks onto the golden, in the browser and nowhere else, so what's left to look at is
 // smaller. Pure, so a test needs no browser.
-import { sha256, toHex, type RawImage } from "selfie-store";
+import { isUndecided, sha256, toHex, type RawImage } from "selfie-store";
 import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
 import { seamOf } from "./diff-image.ts";
 import { hull, isEmptyBox } from "./hunks.ts";
@@ -186,17 +186,17 @@ function crosscutsIn(scans: readonly ScannedRow[], wanted: (key: string) => bool
     .sort((p, q) => mostStoriesFirst(rank(p), rank(q)));
 }
 
-const isUndecided = ({ row }: ScannedRow) => row.decision === null;
+const undecidedScan = ({ row }: ScannedRow) => isUndecided(row);
 
 /** What to offer: only undecided stories are affected, since an image with a decision has had its look. */
 export const offeredCrosscuts = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly Crosscut[] =>
-  crosscutsIn(scans.filter(isUndecided), (key) => !accepted.has(key)).filter(({ examples }) => examples.length >= MIN_AFFECTED);
+  crosscutsIn(scans.filter(undecidedScan), (key) => !accepted.has(key)).filter(({ examples }) => examples.length >= MIN_AFFECTED);
 
 export const acceptedCrosscuts = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly Crosscut[] => crosscutsIn(scans, (key) => accepted.has(key));
 
 /** The undecided stories with nothing left once these are accepted, which is what an approval is for. */
 export const finishedBy = (scans: readonly ScannedRow[], accepted: ReadonlySet<string>): readonly RenderRow[] =>
-  scans.filter((scan) => isUndecided(scan) && scan.keys.length > 0 && scan.keys.every((key) => key !== null && accepted.has(key))).map(({ row }) => row);
+  scans.filter((scan) => undecidedScan(scan) && scan.keys.length > 0 && scan.keys.every((key) => key !== null && accepted.has(key))).map(({ row }) => row);
 
 /** The hunks of a story that these say to accept. */
 export const hunksAccepted = (keys: readonly (string | null)[], accepted: ReadonlySet<string>): readonly number[] =>

@@ -8,10 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- `selfie pull <batch>` takes a batch the remote holds, such as one CI rendered, with its images, and then pulls its commit, so `selfie review <batch>` shows what CI saw. A rejection copied from the cloud names its batch for this.
 - `selfie diff <batch> <story>` paints what changed in one story, highlighted on its current image, writes it as a PNG beside the images `selfie review` exports, and prints its path and pixel diff. `--baseline` compares as `selfie review --baseline` does ([#118](https://github.com/diffplug/selfie/pull/118)).
 
 ### Changed
 
+- **Breaking:** a rejection isn't a decision any more. Reject, or `r`, on a story's page asks what's wrong, on that image, for your agent, and goes on to the next. Rejections wait on a shelf docked at the foot of every screen until Copy all for agent; in the cloud, the shelf is kept in your browser. A rejected story reads as Rejected, has its own filter, and is never approved in bulk or by a crosscut. Pages call notes rejections, and `r` replaces `m`. `selfie reject` is gone, and so is the `rejected` blocker: a commit's status is red only when a story fails. `summarizeBatch` has no `unapproved`, which is now the same as `undecided`.
+- **Breaking:** to undo an approval, `selfie unapprove <batch>`, or Undo approval on the story's page: the image reads as undecided, and its decision says `undone` and who undid it. The store's schema is version 2, with `decisions.undone`, so every store, local and in the cloud, must be reset ([OPERATIONS.md](OPERATIONS.md#resetting-a-project-store)).
 - **Breaking for agents:** `selfie review` no longer paints a diff image for every changed story. Its document is `schemaVersion: 2`, and `differences[].diff` is gone. `current`, `golden`, `pixelDiff`, and `hunkGroups` are as they were. An agent that opened `diff` should run `selfie diff <batch> <story>` and open the `diff` path it prints, and `next` says so whenever anything changed.
 - `selfie review` doesn't run the differ for a pair whose result it already keeps, so reviewing a batch again is faster: about half a second less for 80 changed stories.
 - `selfie push` sends each changed pair's record, and no longer a diff image and pixel diff, which nothing read. `diffs` in its JSON counts the records it sent. Once `app.selfie.dev` no longer takes them, a `selfie push` from 0.1.0 fails at its last step, after everything else has gone, so upgrade ([#120](https://github.com/diffplug/selfie/pull/120)).

@@ -154,7 +154,7 @@ function receivedBatch(id: string, body: Record<string, unknown>, now: number): 
 
 function receivedDecision(value: unknown, decider: string, now: number): PlacedDecision {
   const { story, imageHash, decision, at, gitSha, batchId } = asRecord(value);
-  if (decision !== "approved" && decision !== "rejected") throw badRequest('decision must be "approved" or "rejected".');
+  if (decision !== "approved" && decision !== "undone") throw badRequest('decision must be "approved" or "undone".');
   return { story: readText(story, "story"), imageHash: imageHash === null ? null : readHash(imageHash), decision, actor: decider, at: Math.min(readWhole(at, "at"), now), gitSha: readSha(gitSha, "gitSha"), batchId: readBatchId(batchId) };
 }
 
@@ -390,8 +390,7 @@ export function createSyncApi(host: SyncHost): Hono {
     const { batches } = await viewable(context);
     const after = context.req.query("after") ?? "";
     if (!/^\d{0,19}$/.test(after)) throw badRequest("after must be where the last page ended.");
-    const { renders, next } = await batches.readBatch(readBatchId(context.req.param("id")), after, SYNC_LIMITS.renders);
-    return context.json({ renders, next } satisfies RendersPage);
+    return context.json((await batches.readBatch(readBatchId(context.req.param("id")), after, SYNC_LIMITS.renders)) satisfies RendersPage);
   });
 
   api.all("*", (context) => context.json(failure("not-found", "No such route."), 404));

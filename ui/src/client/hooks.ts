@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } fr
 import { isHosted } from "./base.ts";
 import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, FeedbackView, StoriesView, NewNote, BatchView, SendVia, RenderProgress, RenderRow } from "../shared/api.ts";
 import { deleteNote, fetchApprovedSince, fetchSinceBase, fetchFeedback, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postAnswer, postRender, postDecision, postNote, postResolve, postSendNotes, RequestError } from "./api.ts";
+import { useBrowserFeedback } from "./browserNotes.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { toggled } from "./selection.ts";
 
@@ -159,8 +160,10 @@ export interface FeedbackState {
 /** How often to look for what an agent or another tab did, since nothing tells this page. */
 const FEEDBACK_READ_MS = 2_000;
 
-/** One folder's notes, as the server last described them. */
-export function useFeedback(): FeedbackState {
+/** One folder's notes, as the server last described them, or in the cloud, this browser's. A page is one or the other for its life. */
+export const useFeedback: () => FeedbackState = isHosted ? useBrowserFeedback : useServerFeedback;
+
+function useServerFeedback(): FeedbackState {
   const [view, setView] = useState<FeedbackView | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
   // At most one read is on its way, and an action's answer aborts it, so a slow read can't undo it.
@@ -169,8 +172,6 @@ export function useFeedback(): FeedbackState {
   const apply = useCallback((next: FeedbackView) => setView((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next)), []);
 
   useEffect(() => {
-    // Notes stay on a person's own machine, so there's nothing to ask for.
-    if (isHosted) return;
     const read = () => {
       reading.current?.abort();
       const controller = new AbortController();

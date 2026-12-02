@@ -110,17 +110,17 @@ describe("selfie review <batch>", () => {
   });
 });
 
-describe("an approval someone takes back", () => {
+describe("an approval someone undoes", () => {
   test("no longer counts, so its image blocks until approved again", async () => {
     const first = await reviewBuild();
     await h.cli("approve", first.json.batchId, "--all");
     await commit(h.repo, "moves on");
-    await h.cli("reject", first.json.batchId, "--story", "a--one");
+    await h.cli("unapprove", first.json.batchId, "--story", "a--one");
     await writeFile(path.join(build, "iframe.html"), "<html>changed</html>");
 
     const { code, json } = await reviewBuild();
     expect(code).toBe(1);
-    expect(json.blockers).toEqual([{ story: "a--one", reason: "rejected", detail: "tester@example.com" }]);
+    expect(json.blockers).toEqual([{ story: "a--one", reason: "added-unapproved", detail: null }]);
     expect(json.differences.map(({ story, state }: any) => [story, state])).toEqual([["a--one", "added"]]);
 
     await h.cli("approve", json.batchId, "--story", "a--one");

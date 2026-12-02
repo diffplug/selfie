@@ -161,7 +161,6 @@ Measured in headless Chromium through Playwright on a Mac, on a copy of the end-
 | Image requests after scrolling 9,000 px | 136 |
 | A keystroke in the filter, to the next frame | 14 to 25 ms |
 | 10 presses of `j` | 67 ms |
-| Reject 512 at once, to the words on screen changing | 140 ms |
 | Approve 512 at once, to the words on screen changing | 367 ms |
 
 Comparing before and after the reduction in comparisons, each from the same copy of the store and median of several, with SQL requests counted at the adapter, one of which is one D1 request:

@@ -12,6 +12,7 @@ import type { CrosscutState } from "./crosscuts.ts";
 import { showQuery, targetsOf } from "./filter.ts";
 import type { BatchState } from "./hooks.ts";
 import { Pane, placed, share } from "./ImageCompare.tsx";
+import { useRejected } from "./rejected.ts";
 import { ReviewUndecided, type Undecided } from "./ReviewUndecided.tsx";
 import { AppLink, navigate, storyPath } from "./router.tsx";
 import { stepped } from "./selection.ts";
@@ -174,7 +175,7 @@ function AcceptedCrosscuts({ crosscuts }: { crosscuts: CrosscutState }) {
     <Details {...getDetailsProps()} className="selfie-details">
       <summary>{plural(crosscuts.taken.length, "crosscut")} accepted in this browser</summary>
       <Text as="p" className="selfie-muted selfie-small">
-        Undoing one brings its hunks back. Any approval it led to stays, and rejecting that image is how to take one back.
+        Undoing one brings its hunks back. Any approval it led to stays, and is undone on that story's own page.
       </Text>
       <ul className="selfie-attention">
         {crosscuts.taken.map((crosscut) => (
@@ -197,6 +198,7 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
   // One's always open, so accepting one moves on to the next to look at.
   const open = offers.find(({ key }) => key === crosscuts.lookingThrough) ?? offers[0];
   const reviewHref = undecided.href;
+  const rejected = useRejected();
 
   // Once the last one is accepted, what's left is a story at a time, as approving one moves on to the next.
   useEffect(() => {
@@ -216,7 +218,8 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
   if (offers.length === 0 && taken.length === 0 && missed === 0) return null;
 
   const pick = (crosscut: Crosscut) => {
-    const rows = crosscuts.finishes(crosscut);
+    // A rejected image waits on the agent, so a crosscut never approves it.
+    const rows = crosscuts.finishes(crosscut).filter(({ story }) => !rejected.has(story));
     if (rows.length > 0) {
       setPending({ crosscut, rows });
       return;
@@ -273,7 +276,6 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
       {taken.length > 0 && <AcceptedCrosscuts crosscuts={crosscuts} />}
       {pending !== null && (
         <BulkDialog
-          decision="approved"
           rows={pending.rows}
           why={
             <>

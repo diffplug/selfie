@@ -10,7 +10,6 @@ import { ErrorText } from "./ActionFailure.tsx";
 import { imageUrl } from "./api.ts";
 import type { PatchedImages } from "./crosscuts.ts";
 import { useHighlight, type Highlight } from "./differ.ts";
-import { isHosted } from "./base.ts";
 import { useDevicePixelRatio, useHotkeys, type FeedbackState, type HunkSelection } from "./hooks.ts";
 import { Keys } from "./Keys.tsx";
 import { NotesPanel } from "./NotesPanel.tsx";
@@ -178,9 +177,13 @@ interface ImageCompareProps {
   readonly feedback: FeedbackState;
   /** Puts someone in the note box from the start, having just asked to write one. */
   readonly startNote?: boolean;
+  /** Changes each time the page's Reject is pressed, which starts a rejection as `r` does. */
+  readonly rejectAsked?: number;
+  /** A rejection started by Reject or `r` was saved, which a page may move on from. */
+  readonly onRejected?: () => void;
 }
 
-export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, startNote = false }: ImageCompareProps) {
+export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, startNote = false, rejectAsked = 0, onRejected }: ImageCompareProps) {
   const { story, imageHash, goldenHash } = row;
   const allNotes = feedback.view?.notes ?? [];
   const storyNotes = allNotes.filter((note) => note.story === story);
@@ -221,6 +224,18 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   useEffect(() => {
     if (startNote) writing.current?.focus();
   }, [startNote]);
+  // Asked for by Reject or `r`, as opposed to a box drawn, so saving it is a verdict on this story, and not only a remark.
+  const [rejectingStory, setRejectingStory] = useState<string | null>(null);
+  const reject = () => {
+    setRejectingStory(story);
+    writing.current?.focus();
+  };
+  useEffect(() => {
+    if (rejectAsked > 0) reject();
+    // Only a new press, and not a new story, asks again.
+  }, [rejectAsked]);
+  // Leaving a story without saving drops the ask, so a box drawn there later stays.
+  useEffect(() => setRejectingStory(null), [story]);
   const [sizes, setSizes] = useState<Readonly<Record<string, Size>>>({});
   const viewport = useRef<HTMLDivElement>(null);
   const section = useRef<HTMLDivElement>(null);
@@ -313,6 +328,10 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     if (saved) {
       clearDrawn();
       setSelected(new Set());
+      if (rejectingStory === story) {
+        setRejectingStory(null);
+        onRejected?.();
+      }
     }
     return saved;
   };
@@ -339,7 +358,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
       pickZoom(zoomOptions[(zoomOptions.indexOf(oneImage ? zoomShown : zoom) + 1) % zoomOptions.length]!);
     },
     c: center,
-    m: () => writing.current?.focus(),
+    r: reject,
     w: () => {
       if (!hasNotedLayer) return;
       setMode("flip");
@@ -365,20 +384,19 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   return (
     <Stack as="section" aria-label="Images" gap="condensed" ref={section}>
       {groups.length > 0 && <HunkList groups={groups} selection={selection} onGo={goToHunk} outlined={outlined} onOutlined={setOutlined} />}
-      {!isHosted && (
-        <NotesPanel
-          notes={storyNotes}
-          batchId={batchId}
-          currentImage={imageHash}
-          target={noteTarget}
-          onAdd={addNote}
-          onRemove={(id) => void feedback.remove(id)}
-          onAnswer={(id, text) => feedback.answer(id, text, batchId)}
-          onResolve={(id) => void feedback.resolve(id)}
-          writing={writing}
-          drawsOn={oneImage ? "a zoomed image" : "a stacked image"}
-        />
-      )}
+      <NotesPanel
+        notes={storyNotes}
+        batchId={batchId}
+        currentImage={imageHash}
+        target={noteTarget}
+        onAdd={addNote}
+        onRemove={(id) => void feedback.remove(id)}
+        onAnswer={(id, text) => feedback.answer(id, text, batchId)}
+        onResolve={(id) => void feedback.resolve(id)}
+        writing={writing}
+        rejecting={rejectingStory === story && onRejected !== undefined}
+        drawsOn={oneImage ? "a zoomed image" : "a stacked image"}
+      />
       <Stack direction="horizontal" wrap="wrap" align="end" gap="normal">
         {!oneImage && (
           <SegmentedControl aria-label="How to compare the images" onChange={(index) => setMode(index === 0 ? "side" : "flip")}>
@@ -484,7 +502,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
         </div>
       ) : (
         <div className="selfie-viewport" ref={viewport} tabIndex={0} role="group" aria-label={`${shownWords} image, ${zoomWords(zoom).toLowerCase()}. Scroll to pan.`}>
-          <div className="selfie-stack" {...(isHosted || !boxable ? {} : drawing)} style={shownSize === undefined ? undefined : { width: shownSize.width * cssPixels, height: shownSize.height * cssPixels }}>
+          <div className="selfie-stack" {...(boxable ? drawing : {})} style={shownSize === undefined ? undefined : { width: shownSize.width * cssPixels, height: shownSize.height * cssPixels }}>
             {sources.map(({ name, src, sized, pending }) => {
               const size = sizes[sized];
               return (

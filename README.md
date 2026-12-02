@@ -51,7 +51,7 @@ You'll need Node 26 or later, pnpm, and Docker. Selfie isn't on npm yet, which i
 
 **To work together,** a person leaves notes on any story in `selfie ui`, and either copies them into any agent, or presses Send while the agent runs `selfie agent-await-feedback`. The agent acts on them, runs `selfie render`, and answers each with `selfie reply`. The person flips against the image they commented on, and resolves the note or answers back.
 
-**In the cloud,** a GitHub Action renders every pushed branch and uploads its batch. Each commit gets a `selfie` status: red if a story failed or a person rejected a change, yellow if a change is undecided, and green if everything matches what's approved.
+**In the cloud,** a GitHub Action renders every pushed branch and uploads its batch. Each commit gets a `selfie` status: red if a story failed, yellow if a change isn't approved yet, and green if everything matches what's approved.
 
 A project needs a `selfie.config.json` at its Git top level, which says where its built Storybook is and how to build it, and may also set its environment, init script, and how close changed hunks join.
 
@@ -64,8 +64,8 @@ From a checkout, `pnpm selfie <command>` runs these.
 | `render` | Always renders the Storybook, and records a batch |
 | `review` | Shows a batch's diff against what its history has approved, as one JSON document whose exit code says whether anything blocks. With no batch, it uses the one for this exact built Storybook, and records one only if there's none yet. `--baseline` compares with what a commit's history approved, or with another batch |
 | `diff` | Paints what changed in one story of a batch, highlighted on its current image, and prints the PNG's path |
-| `approve`, `reject` | Decides on what a batch changed, added, or removed, on any branch, on a dirty tree if you like |
-| `ui` | Serves a local review page, to look at a batch's images, approve, and reject. It renders only when you ask it to on the page |
+| `approve`, `unapprove` | Approves what a batch changed, added, or removed, or undoes that, on any branch, on a dirty tree if you like |
+| `ui` | Serves a local review page, to look at a batch's images, approve them, or reject them, saying what's wrong for your agent. It renders only when you ask it to on the page |
 | `selfie`, with no command | Opens every story of a built Storybook, running, to write notes on, which renders what they're on |
 | `notes`, `agent-await-feedback`, `reply` | How a person's notes on the images reach a coding agent, and how it answers |
 | `push`, `pull` | Sends a batch and its decisions to the cloud, and takes what a commit's history approved, and the default branch's batch it started from, from it |

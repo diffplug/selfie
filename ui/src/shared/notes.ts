@@ -1,4 +1,5 @@
 // What counts as a note, for the routes, the CLI, and the page alike.
+import { isUndecided, type ComparedRender } from "selfie-store";
 import type { Note } from "./api.ts";
 
 export const MAX_NOTE_CHARACTERS = 10_000;
@@ -24,4 +25,13 @@ export function comparedImage(
 ): { readonly hash: string; readonly layer: "golden" | "noted" } | null {
   if (goldenHash !== null) return { hash: goldenHash, layer: "golden" };
   return imageHash !== null && notedImage !== null && notedImage !== imageHash ? { hash: notedImage, layer: "noted" } : null;
+}
+
+/**
+ * The stories whose image here has an open note on that very image, and isn't approved: a rejection,
+ * which reads as rejected until it's resolved or the image is approved. Nothing stores it as a decision.
+ */
+export function rejectedStories(notes: readonly Note[], rows: readonly ComparedRender[]): ReadonlySet<string> {
+  const noted = new Set(notes.filter(isOpenNote).map(({ story, imageHash }) => `${story}\n${imageHash}`));
+  return new Set(rows.filter((row) => isUndecided(row) && noted.has(`${row.story}\n${row.imageHash}`)).map(({ story }) => story));
 }

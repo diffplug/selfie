@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { applyFilter, decidableIn, filterQuery, neighbors, NO_FILTER, parseFilter, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
-import type { ApprovedRow, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
+import { textForAgentFromBrowser } from "../src/client/browserNotes.ts";
+import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
+import { rejectedStories } from "../src/shared/notes.ts";
 
 const row = (story: string, overrides: Partial<RenderRow> = {}): RenderRow => ({
   story,
@@ -67,7 +69,7 @@ test("a read keeps the objects of rows it didn't change, so only a changed row r
 test("a filter survives the URL, and a bad one falls back", () => {
   expect(showQuery("failed")).toBe("?show=failed");
   expect(filterQuery(NO_FILTER)).toBe("");
-  expect(parseFilter(filterQuery({ text: "a b&c", show: "rejected" }))).toEqual({ text: "a b&c", show: "rejected" });
+  expect(parseFilter(filterQuery({ text: "a b&c", show: "approved" }))).toEqual({ text: "a b&c", show: "approved" });
   expect(parseFilter("?show=nonsense")).toEqual(NO_FILTER);
 });
 
@@ -75,7 +77,7 @@ test("moved and spacing only is a changed row with nothing changed in it", () =>
   const stats = (changedPixels: number) => ({ changedPixels, hunks: [{ changedPixels }] }) as unknown as PixelDiff;
   const diffs: Record<string, PixelDiff> = { "only-moved": stats(0), "really-changed": stats(1), "new-story": stats(0) };
   const candidates = [row("only-moved"), row("really-changed"), row("record-not-had-yet"), row("new-story", { state: "added", goldenHash: null })];
-  expect(stories(applyFilter(candidates, { text: "", show: "layout" }, ({ story }) => diffs[story] ?? null))).toEqual(["only-moved"]);
+  expect(stories(applyFilter(candidates, { text: "", show: "layout" }, { diffOf: ({ story }) => diffs[story] ?? null }))).toEqual(["only-moved"]);
   expect(parseFilter("?show=layout").show).toBe("layout");
 });
 
@@ -115,5 +117,36 @@ describe("what's changed since a base", () => {
   test("calls inherited what differs from what's approved and not from the base", () => {
     expect(inheritedFrom({ base: {}, rows: [sinceOwn] }, [own, inherited])).toEqual([inherited]);
     expect(inheritedFrom({ base: null, rows: [] }, [own, inherited])).toBeNull();
+  });
+});
+
+describe("rejections", () => {
+  const noteOn = (story: string, imageHash: string | null, state: Note["state"] = "draft"): Note => ({ id: 1, story, batchId: "b", imageHash, box: null, state, messages: [] });
+
+  test("a story reads as rejected while an open note is on its very image, and it isn't approved", () => {
+    const notes = [noteOn("button--large", "a".repeat(64)), noteOn("button--small", "a".repeat(64)), noteOn("card--new", "c".repeat(64)), noteOn("gone", null, "resolved")];
+    expect([...rejectedStories(notes, rows)]).toEqual(["button--large"]);
+    expect([...rejectedStories([noteOn("gone", null)], rows)]).toEqual(["gone"]);
+  });
+
+  test("one rejected waits on the agent: out of what needs a decision, and of what's approved in bulk", () => {
+    const rejected = new Set(["button--large"]);
+    expect(stories(applyFilter(rows, { text: "", show: "undecided" }, { rejected }))).toEqual(["card--new", "gone"]);
+    expect(stories(applyFilter(rows, { text: "", show: "rejected" }, { rejected }))).toEqual(["button--large"]);
+    expect(stories(decidableIn(rows, rejected))).toEqual(["button--small", "card--new", "gone"]);
+  });
+
+  test("the cloud's text names each batch to pull, and each image by its hash, never a link to an image", () => {
+    const said = (text: string) => [{ id: 1, sender: "person" as const, author: "", text, batchId: "b", at: 1, sent: true }];
+    const notes: Note[] = [
+      { ...noteOn("button--large", "a".repeat(64), "sent"), box: { x: 1, y: 2, width: 3, height: 4 }, messages: said("Too quiet.") },
+      { ...noteOn("broken", null, "sent"), id: 2, batchId: "c", messages: said("Fix this first.") },
+    ];
+    const text = textForAgentFromBrowser(notes, "diffplug/selfie", "https://app.selfie.dev");
+    expect(text).toContain("of diffplug/selfie, as 2 rejections,");
+    expect(text).toContain("`selfie pull --remote https://app.selfie.dev <batch>`");
+    expect(text).toContain(`Render batch b:\n\nRejection 1, on button--large, image ${"a".repeat(64)}, in the box 3×4 at 1, 2:\nToo quiet.`);
+    expect(text).toContain("Render batch c:\n\nRejection 2, on broken, which has no image:\nFix this first.");
+    expect(text).not.toContain("/api/images/");
   });
 });

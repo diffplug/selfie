@@ -1,4 +1,4 @@
-// What's been said about one story, and saying more.
+// The rejections of one story, what's been said about them since, and rejecting it.
 import { CheckIcon, TrashIcon } from "@primer/octicons-react";
 import { Button, IconButton, Stack, Text, Textarea } from "@primer/react";
 import { useState, type ReactNode, type RefObject } from "react";
@@ -72,10 +72,10 @@ function NoteItem({ note, batchId, currentImage, onRemove, onAnswer, onResolve }
   return (
     <li data-state={note.state}>
       <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
-        <span className="selfie-note-number">Note {note.id}</span>
+        <span className="selfie-note-number">Rejection {note.id}</span>
         <NoteLabel state={note.state} />
         {note.box !== null && <Text className="selfie-muted selfie-small">{describeBox(note.box)}</Text>}
-        {hasDraft && <IconButton icon={TrashIcon} aria-label={`Delete what hasn't been sent of note ${note.id}`} size="small" variant="invisible" onClick={() => onRemove(note.id)} />}
+        {hasDraft && <IconButton icon={TrashIcon} aria-label={`Delete what hasn't been handed over of rejection ${note.id}`} size="small" variant="invisible" onClick={() => onRemove(note.id)} />}
         {note.state !== "draft" && note.state !== "resolved" && (
           <Button size="small" leadingVisual={CheckIcon} onClick={() => onResolve(note.id)}>
             Resolve
@@ -103,21 +103,23 @@ interface NotesPanelProps {
   /** The batch being looked at, and the image this story has in it. */
   readonly batchId: string;
   readonly currentImage: string | null;
-  /** What a note written now would be about, in words. */
+  /** What a rejection written now would be about, in words. */
   readonly target: string;
   /** Which image dragging draws a box on, in words. */
   readonly drawsOn: string;
-  /** True if the note was saved. */
+  /** True if the rejection was saved. */
   readonly onAdd: (text: string) => Promise<boolean>;
   readonly onRemove: (id: number) => void;
   readonly onAnswer: (id: number, text: string) => Promise<boolean>;
   readonly onResolve: (id: number) => void;
   readonly writing: RefObject<HTMLTextAreaElement | null>;
+  /** Reject or `r` started this one, so saving it moves on. */
+  readonly rejecting?: boolean;
 }
 
-export function NotesPanel({ notes, target, drawsOn, onAdd, writing, ...actions }: NotesPanelProps) {
+export function NotesPanel({ notes, target, drawsOn, onAdd, writing, rejecting = false, ...actions }: NotesPanelProps) {
   return (
-    <section className="selfie-notes" aria-label="Notes">
+    <section className="selfie-notes" aria-label="Rejections">
       {notes.length > 0 && (
         <ul className="selfie-notes-list">
           {notes.map((note) => (
@@ -128,12 +130,18 @@ export function NotesPanel({ notes, target, drawsOn, onAdd, writing, ...actions 
       <Writing
         id="selfie-note-text"
         writing={writing}
-        button="Add note"
+        button="Reject"
         onSave={onAdd}
         label={
-          <>
-            Note for your agent, <strong>{target}</strong>. <Keys keys="m" /> starts one, and dragging on {drawsOn} draws a box.
-          </>
+          rejecting ? (
+            <>
+              What's wrong, <strong>{target}</strong>, for your agent. Rejecting goes on to the next story.
+            </>
+          ) : (
+            <>
+              What's wrong, <strong>{target}</strong>, for your agent. <Keys keys="r" /> rejects, and dragging on {drawsOn} draws a box.
+            </>
+          )
         }
       />
     </section>

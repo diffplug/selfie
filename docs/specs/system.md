@@ -26,14 +26,14 @@ Source of truth: `store/src/core/render-batches.ts`. `docs/specs/renders.md` →
 
 Source of truth: `cli/src/`. `docs/specs/cli.md` owns how it works.
 
-- **Must let an agent use the loop without a UI:** `selfie review` records renders locally and outputs JSON with image paths, and `selfie approve` and `reject` act on the batch it names. Its exit codes tell an agent whether anything blocks. The same logic is a library, for the review UI.
+- **Must let an agent use the loop without a UI:** `selfie review` records renders locally and outputs JSON with image paths, and `selfie approve` and `unapprove` act on the batch it names. Its exit codes tell an agent whether anything blocks. The same logic is a library, for the review UI.
 - **Must keep local data under `~/.config/selfie/<git-origin-slugified>/`.**
 
 ## Local review
 
 Source of truth: `ui/src/`, `cli/src/ui.ts`. `docs/specs/ui.md` owns how it works, and `docs/specs/access.md` → Local review server who may reach it.
 
-- **Must let a person review a batch in a browser, on their own machine:** `selfie ui` serves a Hono app using GitHub Primer, with approve and reject.
+- **Must let a person review a batch in a browser, on their own machine:** `selfie ui` serves a Hono app using GitHub Primer, with approving, undoing an approval, and rejecting, which says what's wrong for an agent.
 - **Must keep what's specific to a platform behind one seam**, so [`cloud-deploy`](#build-order) can serve the same routes and screens from a Worker.
 - **Never render from the UI.** A person runs `selfie review` and looks at what it recorded.
 
