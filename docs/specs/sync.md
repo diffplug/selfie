@@ -97,6 +97,7 @@ A push defaults to the newest finished batch from a clean tree at HEAD. A pull d
 - **Must find a repository's project from its GitHub origin**, by the owner and name there, and use the numeric ID the server answers (`docs/specs/access.md` → GitHub App).
 - **Must take the remote's address only from `--remote` or `SELFIE_REMOTE`, and the token only from `SELFIE_TOKEN`, never from `selfie.config.json`**, since a checkout must not be able to send someone's token to another server (`docs/specs/cli.md` → Commands). Signing in replaces the token with **Scope: github-access**.
 - **Must refuse a remote that isn't https, unless it's this machine**, since a token goes to it.
+- **Must reach an https remote only under the post-quantum key exchange `X25519MLKEM768`**, since a token goes to it (rationale). **Must fail with `node-not-post-quantum` on a Node that can't do it, before anything else, and with `remote-not-post-quantum`, never trying again, on a server that won't**, or a proxy that inspects TLS.
 
 ## Future
 

@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
+import tls, { createServer as createTlsServer } from "node:tls";
 import { createLocalApp } from "selfie-ui/local";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
@@ -380,6 +381,30 @@ describe("the remote", () => {
 
   test("must be said", async () => {
     expect(await plain({}, "push")).toBe(2);
+  });
+
+  test("is reached only under post-quantum key exchange, since a token goes to it", async () => {
+    const key = path.join(h.scratch, "key.pem");
+    const cert = path.join(h.scratch, "cert.pem");
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost"], { stdio: "ignore" });
+    const server = createTlsServer({ key: await readFile(key), cert: await readFile(cert), ecdhCurve: "X25519" }, (socket) => socket.end());
+    server.on("tlsClientError", () => undefined);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    const defaultCurve = tls.DEFAULT_ECDH_CURVE;
+    try {
+      let stdout = "";
+      const code = await runCli(["pull"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: `https://localhost:${port}`, SELFIE_TOKEN: "x" }, stdout: (text) => void (stdout += text), stderr: () => undefined });
+      expect({ code, error: JSON.parse(stdout).error.code }).toEqual({ code: 2, error: "remote-not-post-quantum" });
+      // The same server completes a handshake under X25519 alone, so the key exchange was all it refused.
+      await new Promise<void>((resolve, reject) => {
+        const socket = tls.connect({ host: "127.0.0.1", port, ecdhCurve: "X25519", rejectUnauthorized: false }, () => resolve(void socket.destroy()));
+        socket.on("error", reject);
+      });
+    } finally {
+      tls.DEFAULT_ECDH_CURVE = defaultCurve;
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   test("must be https, since a token goes to it, unless it's this machine", async () => {
