@@ -114,7 +114,7 @@ interface Context {
   readonly signal?: AbortSignal;
   /** Defaults to the built client in `selfie-ui`. */
   readonly uiClientDir?: string;
-  /** Defaults to the real one. */
+  /** Defaults to the real one, post-quantum only over https. One given is its own transport. */
   readonly fetch?: Fetch;
 }
 

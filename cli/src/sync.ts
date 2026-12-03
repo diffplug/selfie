@@ -40,24 +40,31 @@ class RemoteError extends Error {
   }
 }
 
-/**
- * The only key exchange a token goes under: X25519 with ML-KEM, so what is recorded in transit today
- * stays unreadable if X25519 falls. See `docs/specs/sync.md` -> Commands.
- */
+/** The only key exchange a token goes under: `docs/specs/sync.md` -> Commands. */
 const KEY_EXCHANGE = "X25519MLKEM768";
 
-/** Makes the platform's `fetch` offer only `KEY_EXCHANGE`, through Node's default, since `fetch` takes no TLS options. */
-function requirePostQuantum(): void {
+/**
+ * The platform's `fetch`, offering only `KEY_EXCHANGE`. It takes no TLS options, so this sets Node's
+ * default for the whole process, which only a push or a pull reaches TLS in.
+ */
+function postQuantumFetch(): Fetch {
   try {
     tls.createSecureContext({ ecdhCurve: KEY_EXCHANGE });
   } catch {
     throw new SelfieError("node-not-post-quantum", `Node ${process.version} can't do the post-quantum key exchange ${KEY_EXCHANGE}, which a token goes under. Use Node 24.7.0 or later.`);
   }
   tls.DEFAULT_ECDH_CURVE = KEY_EXCHANGE;
+  return async (input, init) => {
+    try {
+      return await fetch(input, init);
+    } catch (error) {
+      // With only `KEY_EXCHANGE` offered, a failed handshake means the other end won't do it.
+      if (!String((error as { cause?: { code?: unknown } }).cause?.code).endsWith("HANDSHAKE_FAILURE")) throw error;
+      const { origin } = new URL(input instanceof Request ? input.url : input);
+      throw new RemoteError("remote-not-post-quantum", `${origin} won't do the post-quantum key exchange ${KEY_EXCHANGE}, which a token goes under. A proxy that inspects TLS refuses it too.`);
+    }
+  };
 }
-
-/** The handshake failed, which with only `KEY_EXCHANGE` offered means the other end won't do it. */
-const refusedKeyExchange = (error: unknown) => /HANDSHAKE_FAILURE$/.test(String((error as { cause?: { code?: unknown } }).cause?.code));
 
 /**
  * The remote that's set, or null. Only from a flag or the environment, and never from a checkout's
@@ -76,8 +83,9 @@ export function resolveRemote(flag: string | undefined, env: NodeJS.ProcessEnv, 
   if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
     throw new SelfieError("bad-remote", `A remote must be https, since a token goes to it, and "${given}" isn't.`);
   }
-  if (fetchWith === undefined && url.protocol === "https:") requirePostQuantum();
-  return { url: given.replace(/\/+$/, ""), token: env.SELFIE_TOKEN || null, fetch: fetchWith ?? fetch };
+  // One given is its own transport. Plain http reaches only this machine, so it has no key exchange to choose.
+  const transport = fetchWith ?? (url.protocol === "https:" ? postQuantumFetch() : fetch);
+  return { url: given.replace(/\/+$/, ""), token: env.SELFIE_TOKEN || null, fetch: transport };
 }
 
 export function requireRemote(flag: string | undefined, env: NodeJS.ProcessEnv, fetchWith?: Fetch): Remote {
@@ -98,9 +106,8 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
     try {
       response = await remote.fetch(`${remote.url}/api${route}`, { ...init, headers });
     } catch (error) {
-      if (refusedKeyExchange(error)) {
-        throw new RemoteError("remote-not-post-quantum", `${remote.url} won't do the post-quantum key exchange ${KEY_EXCHANGE}, which a token goes under. A proxy that inspects TLS refuses it too.`);
-      }
+      // Already said why, which another try won't change.
+      if (error instanceof RemoteError) throw error;
       if (delay !== null) {
         await retry();
         continue;

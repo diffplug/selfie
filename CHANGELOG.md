@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
-- **Breaking:** `selfie` needs Node 24.7.0 or later, not 24.0.0. Before 24.5.0, Node has no post-quantum key exchange, and 24.5.0 and 24.6.0 can't open a store.
+- **Breaking:** `selfie` needs Node 24.7.0 or later, not 24.0.0, for the post-quantum key exchange below.
 - `selfie push` and `selfie pull` reach an https remote only under the post-quantum key exchange `X25519MLKEM768`, so a token never goes under X25519 alone. On a Node that can't do it they fail with `node-not-post-quantum`, and against a server or a proxy that won't, with `remote-not-post-quantum`.
 - **Breaking for agents:** `selfie review` no longer paints a diff image for every changed story. Its document is `schemaVersion: 2`, and `differences[].diff` is gone. `current`, `golden`, `pixelDiff`, and `hunkGroups` are as they were. An agent that opened `diff` should run `selfie diff <batch> <story>` and open the `diff` path it prints, and `next` says so whenever anything changed.
 - `selfie review` doesn't run the differ for a pair whose result it already keeps, so reviewing a batch again is faster: about half a second less for 80 changed stories.
