@@ -1,6 +1,7 @@
 // Moving a batch, its images, and decisions between this store and another, through
 // the routes in `selfie-ui/sync`. Every step is safe to send again, so a push or pull that dies is
 // finished by running it again. See `docs/specs/sync.md`.
+import tls from "node:tls";
 import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
 import { resolveRenderSettings } from "./config.ts";
@@ -40,10 +41,29 @@ class RemoteError extends Error {
 }
 
 /**
+ * The only key exchange a token goes under: X25519 with ML-KEM, so what is recorded in transit today
+ * stays unreadable if X25519 falls. See `docs/specs/sync.md` -> Commands.
+ */
+const KEY_EXCHANGE = "X25519MLKEM768";
+
+/** Makes the platform's `fetch` offer only `KEY_EXCHANGE`, through Node's default, since `fetch` takes no TLS options. */
+function requirePostQuantum(): void {
+  try {
+    tls.createSecureContext({ ecdhCurve: KEY_EXCHANGE });
+  } catch {
+    throw new SelfieError("node-not-post-quantum", `Node ${process.version} can't do the post-quantum key exchange ${KEY_EXCHANGE}, which a token goes under. Use Node 24.7.0 or later.`);
+  }
+  tls.DEFAULT_ECDH_CURVE = KEY_EXCHANGE;
+}
+
+/** The handshake failed, which with only `KEY_EXCHANGE` offered means the other end won't do it. */
+const refusedKeyExchange = (error: unknown) => /HANDSHAKE_FAILURE$/.test(String((error as { cause?: { code?: unknown } }).cause?.code));
+
+/**
  * The remote that's set, or null. Only from a flag or the environment, and never from a checkout's
  * config, which could otherwise send someone's token to any server.
  */
-export function resolveRemote(flag: string | undefined, env: NodeJS.ProcessEnv, fetchWith: Fetch = fetch): Remote | null {
+export function resolveRemote(flag: string | undefined, env: NodeJS.ProcessEnv, fetchWith?: Fetch): Remote | null {
   const given = flag ?? env.SELFIE_REMOTE;
   if (given === undefined || given === "") return null;
   let url: URL;
@@ -56,7 +76,8 @@ export function resolveRemote(flag: string | undefined, env: NodeJS.ProcessEnv, 
   if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
     throw new SelfieError("bad-remote", `A remote must be https, since a token goes to it, and "${given}" isn't.`);
   }
-  return { url: given.replace(/\/+$/, ""), token: env.SELFIE_TOKEN || null, fetch: fetchWith };
+  if (fetchWith === undefined && url.protocol === "https:") requirePostQuantum();
+  return { url: given.replace(/\/+$/, ""), token: env.SELFIE_TOKEN || null, fetch: fetchWith ?? fetch };
 }
 
 export function requireRemote(flag: string | undefined, env: NodeJS.ProcessEnv, fetchWith?: Fetch): Remote {
@@ -77,6 +98,9 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
     try {
       response = await remote.fetch(`${remote.url}/api${route}`, { ...init, headers });
     } catch (error) {
+      if (refusedKeyExchange(error)) {
+        throw new RemoteError("remote-not-post-quantum", `${remote.url} won't do the post-quantum key exchange ${KEY_EXCHANGE}, which a token goes under. A proxy that inspects TLS refuses it too.`);
+      }
       if (delay !== null) {
         await retry();
         continue;

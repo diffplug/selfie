@@ -18,6 +18,7 @@ export type SelfieErrorCode =
   | "stale-decision"
   | "no-remote"
   | "bad-remote"
+  | "node-not-post-quantum"
   | "unknown-note"
   | "unknown-story"
   | "not-changed"

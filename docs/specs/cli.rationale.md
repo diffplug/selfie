@@ -209,5 +209,7 @@ So the skill says to look at pictures and group first, since working down the li
 
 **Node 24.** The repository needs Node 26 to run TypeScript as it is. Published as JavaScript, a full `selfie review` of this repository's Storybook ran on Node 24.22.3, which is what Dormouse pins, so a project needn't change its Node to use Selfie.
 
+**24.7.0, not 24.0.0.** A push or a pull goes only under the post-quantum key exchange `X25519MLKEM768` (`docs/specs/sync.rationale.md` → Commands). 24.5.0 is the first Node 24 to bundle OpenSSL 3.5, and so the first that can do it: tested 2026-12-03 against a server offering only `X25519MLKEM768`, 24.4.1 fails the handshake, and 24.5.0, 24.23.0, and 26.13.1 complete it. 24.5.0 and 24.6.0 fail with `ERR_SQLITE_ERROR` when they open a store, though, and 24.7.0 passes `cli/scripts/check-npm-package.sh`, rendering a story.
+
 
 **Staged, then approved.** A tag starts a release, but publishing still needs a maintainer's 2FA, on npmjs.com. So a workflow or a tag gone wrong can't put a version in front of every project that installs Selfie, and the approval is a last look at what's about to go out.

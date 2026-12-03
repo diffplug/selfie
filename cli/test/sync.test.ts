@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
+import tls, { createServer as createTlsServer } from "node:tls";
 import { createLocalApp } from "selfie-ui/local";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
@@ -380,6 +381,45 @@ describe("the remote", () => {
 
   test("must be said", async () => {
     expect(await plain({}, "push")).toBe(2);
+  });
+
+  test("is reached only under post-quantum key exchange, since a token goes to it", async () => {
+    await record();
+    const key = path.join(h.scratch, "key.pem");
+    const cert = path.join(h.scratch, "cert.pem");
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost"], { stdio: "ignore" });
+    const serving = async <T>(ecdhCurve: string, use: (port: number) => Promise<T>): Promise<T> => {
+      const server = createTlsServer({ key: await readFile(key), cert: await readFile(cert), ecdhCurve }, (socket) => socket.end());
+      server.on("tlsClientError", () => undefined);
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      try {
+        return await use((server.address() as { port: number }).port);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+      }
+    };
+    const defaultCurve = tls.DEFAULT_ECDH_CURVE;
+    try {
+      const refused = await serving("X25519", async (port) => {
+        let stdout = "";
+        const code = await runCli(["push"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: `https://localhost:${port}`, SELFIE_TOKEN: "x" }, stdout: (text) => void (stdout += text), stderr: () => undefined });
+        return { code, error: JSON.parse(stdout).error.code };
+      });
+      expect(refused).toEqual({ code: 2, error: "remote-not-post-quantum" });
+      // The same server with it completes a handshake under the default the push left, so the refusal was the key exchange.
+      const agreed = await serving("X25519MLKEM768", (port) =>
+        new Promise<string>((resolve, reject) => {
+          const socket = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false }, () => {
+            resolve((socket.getEphemeralKeyInfo() as { name?: string }).name ?? "");
+            socket.destroy();
+          });
+          socket.on("error", reject);
+        }),
+      );
+      expect(agreed).toBe("X25519MLKEM768");
+    } finally {
+      tls.DEFAULT_ECDH_CURVE = defaultCurve;
+    }
   });
 
   test("must be https, since a token goes to it, unless it's this machine", async () => {
