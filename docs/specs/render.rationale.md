@@ -24,6 +24,14 @@ With the flag, 7 full batches of all 541 stories, across the settle times, quiet
 
 **A declared viewport outside the ID.** It's in a story, as its code is, so it reaches the image the same way: that story reads as changed, a person looks, and every other story keeps its approvals. The order of the waits didn't change either, since a loaded story always comes before the render phase, so `waitSequence` stayed where it was.
 
+**The app decides, and the renderer adapts.** Measured on this repository's 134 stories, 2026-11: `loading="lazy"` and `decoding="async"` made images below the fold differ between renders. Changing the app would have fixed them here, and left every other project with the same flake and the advice to change how its product loads images. So the renderer loads and decodes them itself, and the app kept its attributes.
+
+**What didn't work.** Rendering with `--disable-checker-imaging`, with and without `--num-raster-threads=1`, didn't stop images differing. Forcing a repaint after decoding, by hiding the root for a frame, made it much worse, with 14 of 23 stories differing rather than 3.
+
+**Configurable, starting over.** A project may really want dark mode, its own locale, or its own origin. These are hashed, so changing one starts approvals over for that project alone, rather than reading as every story changing.
+
+**What stays fixed.** A setting that would stop the worker answering every request, or that couldn't work in a container, isn't a choice a project can usefully make.
+
 ## Render
 
 **The whole page.** All 541 of dormouse's stories, in the default container, each story rendered twice, on one Mac, 2026-11. Encoding uses `sharp` lossless WebP at effort 4, outside the container.
@@ -116,14 +124,3 @@ The reverse was left out too, for the same complexity: retrying a story that doe
 **Equal timing can miss a timer.** Two renders with equal timing called all 30 unfrozen sample stories stable in 4 of 4 batches, though two of them hold running timers: load timing is repeatable enough for a blink to land on the same phase each time. At the 100 ms settle, the second render needed about 730 ms more settling to catch both in every batch: 530 ms caught both in 0 of 4 batches, and 730 and 930 ms in 4 of 4, while 1130 ms caught both in only 2 of 4.
 
 **Limits.** One app's stories, on one machine, so a timer whose period happens to fit the delay can still match. A fixture cycling every 700 ms did exactly that at 730 ms, so a match is not proof.
-
-## A project's recipe
-
-**The app decides, and the renderer adapts.** Measured on this repository's 134 stories, 2026-11: `loading="lazy"` and `decoding="async"` made images below the fold differ between renders. Changing the app would have fixed them here, and left every other project with the same flake and the advice to change how its product loads images. So the renderer loads and decodes them itself, and the app kept its attributes.
-
-**Configurable, starting over.** A project may really want dark mode, its own locale, or its own origin. These are hashed, so changing one starts approvals over for that project alone, rather than reading as every story changing.
-
-**What stays fixed.** A setting that would stop the worker answering every request, or that couldn't work in a container, isn't a choice a project can usefully make.
-
-**What didn't work.** Rendering with `--disable-checker-imaging`, with and without `--num-raster-threads=1`, didn't stop images differing. Forcing a repaint after decoding, by hiding the root for a frame, made it much worse, with 14 of 23 stories differing rather than 3.
-
