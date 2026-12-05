@@ -1,12 +1,12 @@
-// What's on its way to an agent, on every screen: the shelf of rejections, and how to hand them over.
-import { ChevronDownIcon, ChevronUpIcon } from "@primer/octicons-react";
-import { Banner, Button, CounterLabel, Dialog, Stack, Text } from "@primer/react";
+// What's on its way to an agent, on every screen: the shelf of notes, and how to hand them over.
+import { ChevronDownIcon, ChevronUpIcon, TrashIcon } from "@primer/octicons-react";
+import { Banner, Button, CounterLabel, Dialog, IconButton, Stack, Text } from "@primer/react";
 import { useEffect, useRef, useState } from "react";
-import { isOpenNote } from "../shared/notes.ts";
+import type { Note } from "../shared/api.ts";
+import { describeBox } from "../shared/hunks.ts";
 import type { FeedbackState } from "./hooks.ts";
 import { AppLink, batchPath, storyPath } from "./router.tsx";
 import { ActionFailedBanner } from "./ActionFailure.tsx";
-import { NoteLabel } from "./words.tsx";
 
 function CopyDialog({ text, onClose }: { readonly text: string; readonly onClose: () => void }) {
   const [copied, setCopied] = useState<boolean | null>(null);
@@ -63,73 +63,106 @@ export function NewerBatchBanner({ latestBatchId, batchId, story }: { readonly l
   );
 }
 
-const FOLDED_KEY = "selfie:shelf-folded";
+const OPEN_KEY = "selfie:notes-open";
 
-/** Whether this browser last left the shelf folded, which is only a convenience, so a refused storage just forgets. */
-function useFolded(): [boolean, (folded: boolean) => void] {
-  const [folded, setFolded] = useState(() => {
+/** Whether this browser last left the list open, which is only a convenience, so a refused storage just forgets. */
+function useOpen(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(() => {
     try {
-      return localStorage.getItem(FOLDED_KEY) === "1";
+      return localStorage.getItem(OPEN_KEY) === "1";
     } catch {
       return false;
     }
   });
-  const fold = (next: boolean) => {
-    setFolded(next);
+  const change = (next: boolean) => {
+    setOpen(next);
     try {
-      localStorage.setItem(FOLDED_KEY, next ? "1" : "0");
+      localStorage.setItem(OPEN_KEY, next ? "1" : "0");
     } catch {
-      // Not kept, which only means it opens next time.
+      // Not kept, which only means it's closed next time.
     }
   };
-  return [folded, fold];
+  return [open, change];
+}
+
+/** Where a note just saved goes, which a page shows it going to. */
+const SHELF_SELECTOR = ".selfie-shelf-title";
+
+/**
+ * Shows a note leaving where it was written for the shelf, so someone sees where it went. Only a picture of it, which
+ * is gone when it lands, and nothing at all for someone who asked for less motion.
+ */
+export function flyToShelf(from: DOMRect, text: string): void {
+  const to = document.querySelector(SHELF_SELECTOR)?.getBoundingClientRect();
+  if (to === undefined || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const note = document.createElement("div");
+  note.className = "selfie-note-flying";
+  note.textContent = text;
+  Object.assign(note.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+  document.body.append(note);
+  const [dx, dy] = [to.left + to.width / 2 - (from.left + from.width / 2), to.top + to.height / 2 - (from.top + from.height / 2)];
+  note
+    .animate(
+      [
+        { transform: "none", opacity: 1 },
+        { transform: `translate(${dx}px, ${dy}px) scale(0.15)`, opacity: 0.2 },
+      ],
+      { duration: 450, easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
+    )
+    .finished.finally(() => note.remove());
 }
 
 /**
- * What's waiting to go to an agent, on every screen: a dock at the foot of the page, as a mail draft is, which folds
- * down to its title. Nothing at all with no rejections and no agent waiting, so a person who isn't using an agent never sees it.
+ * The notes waiting for an agent, on every screen: a toast at the bottom right, which opens to list them, and hands
+ * them over. Nothing at all with no notes and no agent waiting, so a person who isn't using an agent never sees it.
  */
-export function Shelf({ feedback, storyHref }: { readonly feedback: FeedbackState; readonly storyHref: (story: string) => string }) {
-  const { view, error, clearError, send } = feedback;
+export function Shelf({ feedback, pending, storyHref }: { readonly feedback: FeedbackState; readonly pending: readonly Note[]; readonly storyHref: (story: string) => string }) {
+  const { view, error, clearError, send, remove } = feedback;
   const [text, setText] = useState<string | null>(null);
-  const [folded, setFolded] = useFolded();
-  const notes = (view?.notes ?? []).filter(isOpenNote);
+  const [open, setOpen] = useOpen();
   const agentWaiting = view?.agentWaiting ?? false;
-  const drafts = notes.filter(({ messages }) => messages.some(({ sent }) => !sent)).length;
-  if (notes.length === 0 && !agentWaiting && error === null && text === null) return null;
+  if (pending.length === 0 && !agentWaiting && error === null && text === null) return null;
   return (
-    <section className="selfie-shelf" aria-label="Rejections for your agent">
-      <button type="button" className="selfie-shelf-title" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-        {folded ? <ChevronUpIcon /> : <ChevronDownIcon />}
-        <strong>Rejections</strong>
-        <CounterLabel>{notes.length}</CounterLabel>
-        <span className="selfie-muted selfie-small">{agentWaiting ? "Your agent is waiting" : drafts > 0 ? `${drafts} not handed over yet` : "All handed over"}</span>
+    <section className="selfie-shelf" aria-label="Notes to send to agent">
+      <button type="button" className="selfie-shelf-title" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <ChevronDownIcon /> : <ChevronUpIcon />}
+        <strong>Notes to send to agent</strong>
+        <CounterLabel key={pending.length} className="selfie-shelf-count">
+          {pending.length}
+        </CounterLabel>
+        {agentWaiting && <span className="selfie-muted selfie-small">Your agent is waiting</span>}
       </button>
-      {!folded && (
+      {open && (
         <div className="selfie-shelf-body">
-          {notes.length === 0 ? (
+          {pending.length === 0 ? (
             <Text as="p" className="selfie-muted selfie-small">
-              Your agent is waiting for feedback. Reject a story to send it some.
+              Your agent is waiting for notes. Reject a story to write some.
             </Text>
           ) : (
-            <ul className="selfie-feedback-list">
-              {notes.map(({ id, story, state, messages }) => (
+            <ul className="selfie-shelf-notes">
+              {pending.map(({ id, story, box, text: said }) => (
                 <li key={id}>
-                  <NoteLabel state={state} />
-                  <AppLink href={storyHref(story)}>{story}</AppLink>
-                  <span className="selfie-muted selfie-note-preview">{messages.at(-1)?.text}</span>
+                  <Stack direction="horizontal" align="center" gap="condensed">
+                    <AppLink href={storyHref(story)}>{story}</AppLink>
+                    {box !== null && <span className="selfie-muted selfie-small">{describeBox(box)}</span>}
+                    <IconButton className="selfie-shelf-delete" icon={TrashIcon} aria-label={`Delete the note on ${story}`} size="small" variant="invisible" onClick={() => void remove(id)} />
+                  </Stack>
+                  <Text as="p" className="selfie-shelf-note-text">
+                    {said}
+                  </Text>
                 </li>
               ))}
             </ul>
           )}
           {error !== null && <ActionFailedBanner error={error} onDismiss={clearError} />}
-          <Stack direction="horizontal" align="center" justify="end" gap="condensed">
-            <Button variant={agentWaiting ? "default" : "primary"} disabled={notes.length === 0} onClick={() => void send("copy").then(setText)}>
-              Copy all for agent
-            </Button>
-            {agentWaiting && (
-              <Button variant="primary" disabled={drafts === 0} onClick={() => void send("agent")}>
+          <Stack direction="horizontal" justify="end">
+            {agentWaiting ? (
+              <Button variant="primary" disabled={pending.length === 0} onClick={() => void send("agent", pending)}>
                 Send to agent
+              </Button>
+            ) : (
+              <Button variant="primary" disabled={pending.length === 0} onClick={() => void send("copy", pending).then(setText)}>
+                Copy all
               </Button>
             )}
           </Stack>

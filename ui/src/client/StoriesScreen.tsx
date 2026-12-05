@@ -2,7 +2,8 @@
 // A story's page is its batch's, so looking at one here and in that batch's review is the same screen.
 import { Banner, Button, Heading, RelativeTime, Stack, Text, VisuallyHidden } from "@primer/react";
 import { useMemo, useState, type ReactNode } from "react";
-import type { ListedStory, RenderProgress, StoriesView } from "../shared/api.ts";
+import type { ListedStory, Note, RenderProgress, StoriesView } from "../shared/api.ts";
+import { isActedOn } from "../shared/notes.ts";
 import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.ts";
 import { DetailScreen, StoryPager } from "./DetailScreen.tsx";
 import { Shelf } from "./Feedback.tsx";
@@ -243,6 +244,15 @@ function OneStory({
   );
 }
 
+/** The notes no story's newest render shows to be acted on. */
+const pendingAmong = (notes: readonly Note[], stories: readonly ListedStory[]): readonly Note[] => {
+  const newest = new Map(stories.map(({ story, render }) => [story, render]));
+  return notes.filter((note) => {
+    const render = newest.get(note.story);
+    return render === null || render === undefined || !isActedOn(note, { startedAt: render.renderedAt }, () => render.imageHash);
+  });
+};
+
 export function StoriesRoutes({ story, search }: { story: string | null; search: string }) {
   const feedback = useFeedback();
   const stories = useStories(feedback.view?.latestBatchId);
@@ -252,7 +262,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
     <StoriesLayout view={stories.view} story={story} search={search}>
-      <Shelf feedback={feedback} storyHref={(name) => anyStoryPath(name)} />
+      <Shelf feedback={feedback} pending={pendingAmong(feedback.view?.notes ?? [], stories.view.stories)} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
       {story === null ? (
         <StoriesOverview view={stories.view} standing={isHosted ? <LiveReviews /> : <Checklist view={stories.view} renders={renders} recheck={stories.recheck} />} />

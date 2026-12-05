@@ -19,9 +19,8 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | `selfie diff <batch> <story>` | Paints what one story the batch changed differs by, as a PNG, and prints its path ([selfie diff](#selfie-diff)) |
 | `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or undoes what's approved there, with `--all` or `--story <pattern>` |
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
-| `selfie notes` | Prints the open notes a person has sent to an agent from this folder (`docs/specs/feedback.md`) |
-| `selfie reply <note> <text>` | Answers a note (`docs/specs/feedback.md`) |
-| `selfie agent-await-feedback` | Blocks until a person sends notes from this folder (`docs/specs/feedback.md`) |
+| `selfie notes` | Prints the notes from this folder still to act on, each with a picture of what it's about (`docs/specs/feedback.md`) |
+| `selfie agent-await-feedback` | Blocks until a person presses Send to agent in this folder, and prints the notes still to act on (`docs/specs/feedback.md`) |
 | `selfie ui [<batch>]` | Serves the review UI until stopped, and prints its URL ([ui](#ui)) |
 
 - **Must print exactly one document on stdout, whatever happens,** and everything for people on stderr, including a review's one line of timings. A command that couldn't run prints `{ "error": { "code", "message" } }`, and, when a remote refused, the error code it logged that under as `id`, which stderr shows as `Error code: <id>`. `--help` prints usage.
@@ -68,7 +67,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
 
 ```
 <home>/<slug>/
-  store.db                               SQLite, per docs/specs/store.md, with tables of its own (Recording only if necessary, and docs/specs/feedback.md)
+  store.db                               SQLite, per docs/specs/store.md, with tables of its own (Recording only if necessary, and docs/specs/feedback.md: notes, note_sessions, note_waiters)
   blobs/images/<image hash>              Filesystem blobs, per docs/specs/store.md
   blobs/derived/<current>/<golden>/<tag> A pair's record, per docs/specs/store.md -> Derived blobs, from selfie review, selfie push, or a page of selfie ui
   notes/<image hash>[-<box>].png         What a note is about, with its box drawn on it

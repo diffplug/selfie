@@ -51,7 +51,8 @@ afterEach(async () => {
 });
 
 describe("writing a note", () => {
-  test("starts as a draft, by whoever Git says you are", async () => {
+  test("is by whoever Git says you are, and when", async () => {
+    const before = Date.now();
     const response = await writeNote({ box: { x: 1, y: 2, width: 3, height: 4 } });
     expect(response.status).toBe(200);
     const { folder, notes } = (await response.json()) as any;
@@ -62,10 +63,11 @@ describe("writing a note", () => {
         batchId,
         imageHash,
         box: { x: 1, y: 2, width: 3, height: 4 },
-        state: "draft",
-        messages: [{ sender: "person", text: "Too quiet", sent: false, author: git(h.repo, "config", "user.email").trim() }],
+        text: "Too quiet",
+        author: git(h.repo, "config", "user.email").trim(),
       },
     ]);
+    expect(notes[0].at).toBeGreaterThanOrEqual(before);
   });
 
   test("can be on a whole image, or on a story with no image", async () => {
@@ -101,16 +103,13 @@ describe("writing a note", () => {
     expect((await feedback()).notes).toEqual([]);
   });
 
-  test("a draft can be deleted, and a sent note can't", async () => {
-    await writeNote();
-    const [{ id }] = (await feedback()).notes;
-    expect(await (await send(app, "DELETE", `/api/notes/${id}`)).json()).toMatchObject({ notes: [] });
-
-    await writeNote();
-    const [{ id: sent }] = (await feedback()).notes;
+  test("can be deleted, whether or not it's been handed over", async () => {
+    await writeNote({ text: "Kept" });
+    await writeNote({ text: "Copied, then deleted" });
     await send(app, "POST", "/api/notes/send", { via: "copy" });
-    expect((await send(app, "DELETE", `/api/notes/${sent}`)).status).toBe(404);
-    expect((await feedback()).notes).toHaveLength(1);
+    const [, { id }] = (await feedback()).notes;
+    expect(((await (await send(app, "DELETE", `/api/notes/${id}`)).json()) as any).notes.map(({ text }: any) => text)).toEqual(["Kept"]);
+    expect((await send(app, "DELETE", `/api/notes/${id}`)).status).toBe(404);
   });
 
   test("refuses to delete what isn't a note", async () => {
@@ -119,17 +118,18 @@ describe("writing a note", () => {
 });
 
 describe("copying for an agent", () => {
-  test("sends the drafts, and answers with the text to paste", async () => {
+  test("answers with the text to paste, which says what to do", async () => {
     await writeNote({ box: { x: 1, y: 2, width: 3, height: 4 } });
     const response = await send(app, "POST", "/api/notes/send", { via: "copy" });
     const { feedback: view, text } = (await response.json()) as any;
-    expect(view.notes[0].state).toBe("sent");
     expect(text).toContain(`Note ${view.notes[0].id}, on a, in the box 3×4 at 1, 2:\nToo quiet`);
     expect(text).toContain("`selfie notes`");
+    expect(text).toContain("`selfie render`");
+    expect(text).not.toContain("selfie reply");
     expect(text).toContain(path.basename(h.repo));
   });
 
-  test("includes what was sent before, so copying again loses nothing", async () => {
+  test("includes what was copied before, so copying again loses nothing", async () => {
     await writeNote({ text: "First" });
     await send(app, "POST", "/api/notes/send", { via: "copy" });
     await writeNote({ text: "Second" });
@@ -146,26 +146,25 @@ describe("copying for an agent", () => {
   });
 
   test("says one note, not one notes", () => {
-    const one = { id: 1, story: "a", batchId, imageHash: null, box: null, state: "sent", messages: [] } as const;
+    const one = { id: 1, story: "a", batchId, imageHash: null, box: null, text: "Hi", author: "", at: 0 } as const;
     expect(textForAgent([one], "repo")).toContain("as 1 note.");
     expect(textForAgent([one, { ...one, id: 2 }], "repo")).toContain("as 2 notes.");
   });
 });
 
 describe("selfie notes", () => {
-  test("prints what was sent, never a draft", async () => {
-    await writeNote({ text: "Sent one" });
+  test("prints every note still to act on, handed over or not", async () => {
+    await writeNote({ text: "Copied one" });
     await send(app, "POST", "/api/notes/send", { via: "copy" });
-    await writeNote({ text: "Still writing" });
+    await writeNote({ text: "Not copied yet" });
     const { json, code } = await h.cli("notes");
     expect(code).toBe(0);
-    expect(json.notes.map(({ messages }: any) => messages[0].text)).toEqual(["Sent one"]);
+    expect(json.notes.map(({ text }: any) => text)).toEqual(["Copied one", "Not copied yet"]);
     expect(json.folder).toBe(project.repo.root);
   });
 
   test("with a picture of the note's box drawn on its image", async () => {
     await writeNote({ box: { x: 3, y: 3, width: 2, height: 2 } });
-    await send(app, "POST", "/api/notes/send", { via: "copy" });
     const { json } = await h.cli("notes");
     const picture = await decodeImage(await readFile(json.notes[0].image));
     const original = await project.store.getPixels(imageHash);
@@ -178,12 +177,57 @@ describe("selfie notes", () => {
 
   test("has no picture for a note on no image", async () => {
     await writeNote({ imageHash: null });
-    await send(app, "POST", "/api/notes/send", { via: "copy" });
     expect((await h.cli("notes")).json.notes[0].image).toBeNull();
   });
 
   test("takes no arguments", async () => {
     expect((await h.cli("notes", "extra")).code).toBe(2);
+    expect((await h.cli("notes", "--all")).code).toBe(2);
+  });
+});
+
+describe("what's still to act on", () => {
+  const pending = async () => (await h.cli("notes")).json.notes.map(({ text }: any) => text);
+
+  test("a note is done once a batch rendered after it has another image for its story", async () => {
+    await writeNote({ text: "Make it green" });
+    h.stories = [{ id: "a", color: GREEN }];
+    await h.cli("render");
+    expect(await pending()).toEqual([]);
+    // Still there, for comparing with what it was on.
+    expect((await feedback()).notes).toHaveLength(1);
+  });
+
+  test("a batch after it with the same image leaves it to act on", async () => {
+    await writeNote({ text: "Make it green" });
+    await h.cli("render");
+    expect(await pending()).toEqual(["Make it green"]);
+  });
+
+  test("a batch after it that didn't render its story says nothing about it", async () => {
+    h.stories = [{ id: "a" }, { id: "b" }];
+    await h.cli("render");
+    await writeNote({ text: "On a" });
+    h.stories = [{ id: "a", color: GREEN }, { id: "b" }];
+    await h.cli("render", "--story", "b");
+    expect(await pending()).toEqual(["On a"]);
+  });
+
+  test("a batch from before the note says nothing about it, whatever its image", async () => {
+    // Written on no image, where the newest batch has one, but that batch was rendered first.
+    await writeNote({ text: "Before", imageHash: null });
+    expect(await pending()).toEqual(["Before"]);
+  });
+
+  test("is what the text to paste has", async () => {
+    await writeNote({ text: "Old" });
+    h.stories = [{ id: "a", color: GREEN }];
+    const { batchId: newer } = (await h.cli("render")).json;
+    const view = (await (await app.request(`/api/batches/${newer}`, { headers: { host: HOST } })).json()) as any;
+    await writeNote({ text: "New", batchId: newer, imageHash: view.rows[0].imageHash });
+    const { text } = (await (await send(app, "POST", "/api/notes/send", { via: "copy" })).json()) as any;
+    expect(text).toContain("New");
+    expect(text).not.toContain("Old");
   });
 });
 
@@ -197,15 +241,14 @@ describe("a session is a folder", () => {
       const otherApp = appFor(otherProject);
       await writeNote({ text: "From here" });
       await writeNote({ text: "From there" }, otherApp);
-      const said = async (onApp: typeof app) => (await feedback(onApp)).notes.map(({ messages }: any) => messages[0].text);
+      const said = async (onApp: typeof app) => (await feedback(onApp)).notes.map(({ text }: any) => text);
       expect(await said(app)).toEqual(["From here"]);
       expect(await said(otherApp)).toEqual(["From there"]);
 
       // Nor can one touch the other's.
       const [{ id }] = (await feedback()).notes;
       expect((await send(otherApp, "DELETE", `/api/notes/${id}`)).status).toBe(404);
-      await send(otherApp, "POST", "/api/notes/send", { via: "copy" });
-      expect((await feedback()).notes[0].state).toBe("draft");
+      expect(((await (await send(otherApp, "POST", "/api/notes/send", { via: "copy" })).json()) as any).text).not.toContain("From here");
     } finally {
       otherProject.close();
     }
@@ -233,49 +276,50 @@ describe("waiting for feedback", () => {
     expect(await waiting()).toBe(false);
   });
 
-  test("the UI says an agent is waiting, and sending to it ends the wait with those notes", async () => {
+  test("the UI says an agent is waiting, and sending to it ends the wait with every note to act on", async () => {
     await writeNote({ text: "Already here" });
     const wait = h.cli("agent-await-feedback");
     await untilWaiting();
+    await writeNote({ text: "Written while it waited" });
     expect((await sendTo("agent")).status).toBe(200);
     const { code, json } = await wait;
     expect(code).toBe(0);
     expect(json.outcome).toBe("notes");
-    expect(json.notes.map(({ messages }: any) => messages[0].text)).toEqual(["Already here"]);
+    expect(json.notes.map(({ text }: any) => text)).toEqual(["Already here", "Written while it waited"]);
     expect(await waiting()).toBe(false);
   });
 
-  test("only what's new comes back, and not what an agent already received", async () => {
+  test("the next agent to wait gets what's still to act on again, once it's handed over", async () => {
     await writeNote({ text: "First" });
     const first = h.cli("agent-await-feedback");
     await untilWaiting();
     await sendTo("agent");
     await first;
 
-    await writeNote({ text: "Second" });
     const second = h.cli("agent-await-feedback");
     await untilWaiting();
     await sendTo("agent");
-    const { json } = await second;
-    expect(json.notes.map(({ messages }: any) => messages[0].text)).toEqual(["Second"]);
-    // Everything's still there to read.
-    expect((await h.cli("notes")).json.notes).toHaveLength(2);
+    expect((await second).json.notes.map(({ text }: any) => text)).toEqual(["First"]);
   });
 
-  test("what a waiter didn't collect goes to the next one at once", async () => {
-    await writeNote({ text: "Left behind" });
-    await project.notes.send();
-    const { code, json } = await h.cli("agent-await-feedback");
-    expect(code).toBe(0);
-    expect(json.notes.map(({ messages }: any) => messages[0].text)).toEqual(["Left behind"]);
-  });
-
-  test("what was copied has been handed over, so nothing waits for it", async () => {
+  test("copying hands nothing to a waiting agent", async () => {
     await writeNote({ text: "Pasted" });
+    const stop = new AbortController();
+    const wait = awaitFeedback(project, { timeoutMs: Infinity, signal: stop.signal });
+    await untilWaiting();
     await sendTo("copy");
-    const { code, json } = await h.cli("agent-await-feedback", "--timeout", "0");
-    expect(code).toBe(3);
-    expect(json).toMatchObject({ outcome: "timed-out", notes: [] });
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    stop.abort();
+    expect((await wait).outcome).toBe("stopped");
+  });
+
+  test("being handed the notes isn't carried over to the next agent", async () => {
+    expect(await project.notes.beat("first")).toBe(true);
+    expect(await project.notes.handOver()).toBe(true);
+    expect(await project.notes.isHandedTo("first")).toBe(true);
+    await project.notes.stopWaiting("first");
+    expect(await project.notes.beat("second")).toBe(true);
+    expect(await project.notes.isHandedTo("second")).toBe(false);
   });
 
   test("a timeout has its own exit code, and stops saying an agent is waiting", async () => {
@@ -307,12 +351,12 @@ describe("waiting for feedback", () => {
     expect(await project.notes.beat("alive")).toBe(true);
   });
 
-  test("sending to an agent that's gone is refused, and sends nothing", async () => {
+  test("sending to an agent that's gone is refused", async () => {
     await writeNote();
     const response = await sendTo("agent");
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: { code: "no-agent-waiting" } });
-    expect((await feedback()).notes[0].state).toBe("draft");
+    expect(await project.notes.handOver()).toBe(false);
   });
 
   test("refuses a way of sending it doesn't know", async () => {
@@ -326,36 +370,11 @@ describe("waiting for feedback", () => {
     try {
       expect(await otherProject.notes.beat("there")).toBe(true);
       expect(await waiting()).toBe(false);
-      await writeNote();
-      await sendTo("copy");
-      expect((await otherProject.notes.undelivered()).size).toBe(0);
+      expect((await sendTo("agent")).status).toBe(409);
+      expect(await otherProject.notes.isHandedTo("there")).toBe(false);
     } finally {
       otherProject.close();
     }
-  });
-
-  test("marks what's new in what it prints", async () => {
-    await writeNote({ text: "Ready" });
-    const wait = h.cli("agent-await-feedback");
-    await untilWaiting();
-    await sendTo("agent");
-    expect((await wait).json.notes[0].messages).toMatchObject([{ text: "Ready", new: true }]);
-  });
-
-  test("what's been copied isn't received again, even if it was sent to an agent that died", async () => {
-    await writeNote({ text: "Sent, and never collected" });
-    await project.notes.send();
-    await sendTo("copy");
-    expect((await project.notes.undelivered()).size).toBe(0);
-  });
-
-  test("an agent's own reply doesn't end its wait", async () => {
-    await writeNote();
-    await sendTo("copy");
-    const raw = new DatabaseSync(path.join(project.directory, "store.db"));
-    raw.prepare("INSERT INTO note_messages(note_id, sender, author, text, at, sent_at) SELECT id, 'agent', 'agent', 'Done', 1, 1 FROM notes").run();
-    raw.close();
-    expect((await project.notes.undelivered()).size).toBe(0);
   });
 
   test("a signal has its own exit code, so asking again on 3 can be stopped", async () => {
@@ -370,128 +389,6 @@ describe("waiting for feedback", () => {
 
   test("refuses a timeout that isn't a number", async () => {
     expect((await h.cli("agent-await-feedback", "--timeout", "soon")).code).toBe(2);
-  });
-});
-
-describe("answers", () => {
-  const sendAll = () => send(app, "POST", "/api/notes/send", { via: "copy" });
-  const answer = (id: number, text: string) => send(app, "POST", `/api/notes/${id}/answers`, { text, batchId });
-  const onlyNote = async () => (await feedback()).notes[0];
-  const noteId = async () => (await onlyNote()).id as number;
-
-  beforeEach(async () => {
-    await writeNote({ text: "Make it bigger" });
-    await sendAll();
-  });
-
-  test("an agent's reply shows on the note, and leaves it open", async () => {
-    const { code, json } = await h.cli("reply", String(await noteId()), "Made it bigger", "--batch", batchId);
-    expect(code).toBe(0);
-    expect(json).toMatchObject({ note: await noteId(), batchId });
-    expect(await onlyNote()).toMatchObject({ state: "replied", messages: [{ sender: "person" }, { sender: "agent", text: "Made it bigger", batchId, sent: true }] });
-  });
-
-  test("says whether the image changed in that batch, so a fix that moved nothing shows at once", async () => {
-    expect((await h.cli("reply", String(await noteId()), "Nothing yet", "--batch", batchId)).json.imageChanged).toBe(false);
-    h.stories = [{ id: "a", color: GREEN }];
-    const newer = (await h.cli("render")).json.batchId;
-    expect((await h.cli("reply", String(await noteId()), "Fixed", "--batch", newer)).json.imageChanged).toBe(true);
-  });
-
-  test("uses the newest batch from this folder if it isn't told one", async () => {
-    h.stories = [{ id: "a", color: GREEN }];
-    const newer = (await h.cli("render")).json.batchId;
-    const { json } = await h.cli("reply", String(await noteId()), "Fixed");
-    expect(json).toMatchObject({ batchId: newer, imageChanged: true });
-    expect((await feedback()).latestBatchId).toBe(newer);
-  });
-
-  test("refuses a note this folder doesn't have, and a bad way of asking", async () => {
-    expect((await h.cli("reply", "99999", "Hello")).code).toBe(2);
-    expect((await h.cli("reply", "99999", "Hello")).json.error.code).toBe("unknown-note");
-    expect((await h.cli("reply", "nope", "Hello")).code).toBe(2);
-    expect((await h.cli("reply", String(await noteId()))).code).toBe(2);
-    expect((await h.cli("reply", String(await noteId()), "   ")).code).toBe(2);
-  });
-
-  test("refuses an answer too long for the routes to take", async () => {
-    expect((await h.cli("reply", String(await noteId()), "x".repeat(10_001))).code).toBe(2);
-    expect((await onlyNote()).messages).toHaveLength(1);
-  });
-
-  test("refuses a batch that isn't in the store", async () => {
-    expect((await h.cli("reply", String(await noteId()), "Hello", "--batch", "00000000-0000-4000-8000-000000000000")).code).toBe(2);
-    expect((await onlyNote()).messages).toHaveLength(1);
-  });
-
-  test("a person's answer is a draft, which an agent can't see until it's sent", async () => {
-    const id = await noteId();
-    await h.cli("reply", String(id), "How much bigger?", "--batch", batchId);
-    expect((await answer(id, "About double")).status).toBe(200);
-    expect(await onlyNote()).toMatchObject({ state: "replied", messages: [{}, {}, { sender: "person", sent: false }] });
-    expect((await h.cli("notes")).json.notes[0].messages).toHaveLength(2);
-    await sendAll();
-    expect((await onlyNote()).state).toBe("sent");
-    expect((await h.cli("notes")).json.notes[0].messages).toHaveLength(3);
-  });
-
-  test("a waiting agent gets a person's answer with the whole conversation, and what's new marked", async () => {
-    const id = await noteId();
-    await h.cli("reply", String(id), "How much bigger?", "--batch", batchId);
-    await answer(id, "About double");
-    await project.notes.send();
-    const { json } = await h.cli("agent-await-feedback");
-    expect(json.notes[0].messages.map(({ text, new: isNew }: any) => [text, isNew])).toEqual([
-      ["Make it bigger", false],
-      ["How much bigger?", false],
-      ["About double", true],
-    ]);
-  });
-
-  test("a draft answer can be taken back, without losing the note", async () => {
-    const id = await noteId();
-    await answer(id, "Never mind");
-    expect((await send(app, "DELETE", `/api/notes/${id}`)).status).toBe(200);
-    expect(await onlyNote()).toMatchObject({ state: "sent", messages: [{ text: "Make it bigger" }] });
-  });
-
-  test("the text to paste says what to do, and has the whole conversation", async () => {
-    const id = await noteId();
-    await h.cli("reply", String(id), "How much bigger?", "--batch", batchId);
-    const { text } = (await (await sendAll()).json()) as any;
-    expect(text).toContain("Person: Make it bigger");
-    expect(text).toContain("Agent: How much bigger?");
-    expect(text).toContain("selfie reply <note>");
-  });
-
-  describe("resolving", () => {
-    test("is the person's, and closes it for the agent", async () => {
-      const id = await noteId();
-      expect((await send(app, "POST", `/api/notes/${id}/resolve`, {})).status).toBe(200);
-      expect((await onlyNote()).state).toBe("resolved");
-      expect((await h.cli("notes")).json.notes).toEqual([]);
-      expect((await h.cli("notes", "--all")).json.notes).toHaveLength(1);
-      expect(((await (await sendAll()).json()) as any).text).not.toContain("Make it bigger");
-    });
-
-    test("an answer reopens it", async () => {
-      const id = await noteId();
-      await send(app, "POST", `/api/notes/${id}/resolve`, {});
-      await answer(id, "Actually, one more thing");
-      expect((await onlyNote()).state).toBe("sent");
-    });
-
-    test("an agent can't resolve one, only say what it did", async () => {
-      const id = await noteId();
-      await send(app, "POST", `/api/notes/${id}/resolve`, {});
-      await h.cli("reply", String(id), "Sorry, also this", "--batch", batchId);
-      expect((await onlyNote()).state).toBe("resolved");
-    });
-
-    test("refuses a note this folder doesn't have", async () => {
-      expect((await send(app, "POST", "/api/notes/99999/resolve", {})).status).toBe(404);
-      expect((await answer(99999, "Hello")).status).toBe(404);
-    });
   });
 });
 
@@ -526,7 +423,6 @@ describe("the newest batch from a folder", () => {
 
 test("a picture is made once, however many times it's asked for", async () => {
   await writeNote({ box: { x: 3, y: 3, width: 2, height: 2 } });
-  await send(app, "POST", "/api/notes/send", { via: "copy" });
   const first = (await h.cli("notes")).json.notes[0].image;
   const { mtimeMs } = await stat(first);
   const second = (await h.cli("notes")).json.notes[0].image;

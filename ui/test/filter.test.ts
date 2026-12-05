@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { applyFilter, decidableIn, filterQuery, neighbors, NO_FILTER, parseFilter, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
 import { textForAgentFromBrowser } from "../src/client/browserNotes.ts";
 import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
-import { rejectedStories } from "../src/shared/notes.ts";
+import { isActedOn, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
 
 const row = (story: string, overrides: Partial<RenderRow> = {}): RenderRow => ({
   story,
@@ -121,12 +121,30 @@ describe("what's changed since a base", () => {
 });
 
 describe("rejections", () => {
-  const noteOn = (story: string, imageHash: string | null, state: Note["state"] = "draft"): Note => ({ id: 1, story, batchId: "b", imageHash, box: null, state, messages: [] });
+  const noteOn = (story: string, imageHash: string | null, at = 10): Note => ({ id: 1, story, batchId: "b", imageHash, box: null, text: "Too quiet.", author: "", at });
 
-  test("a story reads as rejected while an open note is on its very image, and it isn't approved", () => {
-    const notes = [noteOn("button--large", "a".repeat(64)), noteOn("button--small", "a".repeat(64)), noteOn("card--new", "c".repeat(64)), noteOn("gone", null, "resolved")];
+  test("a story reads as rejected while a note is on its very image, and it isn't approved", () => {
+    const notes = [noteOn("button--large", "a".repeat(64)), noteOn("button--small", "a".repeat(64)), noteOn("card--new", "c".repeat(64))];
     expect([...rejectedStories(notes, rows)]).toEqual(["button--large"]);
     expect([...rejectedStories([noteOn("gone", null)], rows)]).toEqual(["gone"]);
+  });
+
+  test("a note is acted on once a batch rendered after it has another image for its story", () => {
+    const images = new Map<string, string | null>([
+      ["changed", "b".repeat(64)],
+      ["same", "a".repeat(64)],
+      ["failed", null],
+    ]);
+    const imageOf = (story: string) => images.get(story);
+    const after = { startedAt: 20 };
+    expect(isActedOn(noteOn("changed", "a".repeat(64)), after, imageOf)).toBe(true);
+    expect(isActedOn(noteOn("failed", "a".repeat(64)), after, imageOf)).toBe(true);
+    expect(isActedOn(noteOn("same", "a".repeat(64)), after, imageOf)).toBe(false);
+    // A batch that says nothing of the story says nothing of the note, and one rendered first can't have acted on it.
+    expect(isActedOn(noteOn("elsewhere", "a".repeat(64)), after, imageOf)).toBe(false);
+    expect(isActedOn(noteOn("changed", "a".repeat(64), 30), after, imageOf)).toBe(false);
+    expect(pendingNotes([noteOn("changed", "a".repeat(64)), noteOn("same", "a".repeat(64))], after, imageOf).map(({ story }) => story)).toEqual(["same"]);
+    expect(pendingNotes([noteOn("changed", "a".repeat(64))], null, imageOf)).toHaveLength(1);
   });
 
   test("one rejected waits on the agent: out of what needs a decision, and of what's approved in bulk", () => {
@@ -137,16 +155,15 @@ describe("rejections", () => {
   });
 
   test("the cloud's text names each batch to pull, and each image by its hash, never a link to an image", () => {
-    const said = (text: string) => [{ id: 1, sender: "person" as const, author: "", text, batchId: "b", at: 1, sent: true }];
     const notes: Note[] = [
-      { ...noteOn("button--large", "a".repeat(64), "sent"), box: { x: 1, y: 2, width: 3, height: 4 }, messages: said("Too quiet.") },
-      { ...noteOn("broken", null, "sent"), id: 2, batchId: "c", messages: said("Fix this first.") },
+      { ...noteOn("button--large", "a".repeat(64)), box: { x: 1, y: 2, width: 3, height: 4 } },
+      { ...noteOn("broken", null), id: 2, batchId: "c", text: "Fix this first." },
     ];
     const text = textForAgentFromBrowser(notes, "diffplug/selfie", "https://app.selfie.dev");
-    expect(text).toContain("of diffplug/selfie, as 2 rejections,");
+    expect(text).toContain("of diffplug/selfie, as 2 notes,");
     expect(text).toContain("`selfie pull --remote https://app.selfie.dev <batch>`");
-    expect(text).toContain(`Render batch b:\n\nRejection 1, on button--large, image ${"a".repeat(64)}, in the box 3×4 at 1, 2:\nToo quiet.`);
-    expect(text).toContain("Render batch c:\n\nRejection 2, on broken, which has no image:\nFix this first.");
+    expect(text).toContain(`Render batch b:\n\nNote 1, on button--large, image ${"a".repeat(64)}, in the box 3×4 at 1, 2:\nToo quiet.`);
+    expect(text).toContain("Render batch c:\n\nNote 2, on broken, which has no image:\nFix this first.");
     expect(text).not.toContain("/api/images/");
   });
 });

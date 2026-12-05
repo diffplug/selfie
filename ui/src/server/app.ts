@@ -217,12 +217,6 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     if (via !== "agent" && via !== "copy") throw new BadRequest('via must be "agent" or "copy".');
     return context.json(await (await sourceOf(context)).sendNotes(via));
   });
-  api.post("/notes/:id/answers", async (context) => {
-    const { text, batchId } = await jsonBody(context);
-    if (typeof batchId !== "string") throw new BadRequest("batchId must name a batch.");
-    return context.json(await (await sourceOf(context)).answerNote(noteId(context.req.param("id")), noteText(text), batchId));
-  });
-  api.post("/notes/:id/resolve", async (context) => context.json(await (await sourceOf(context)).resolveNote(noteId(context.req.param("id")))));
   api.delete("/notes/:id", async (context) => context.json(await (await sourceOf(context)).removeNote(noteId(context.req.param("id")))));
 
   api.get("/images/:hash", async (context) => {

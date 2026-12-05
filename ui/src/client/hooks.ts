@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { isHosted } from "./base.ts";
-import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, FeedbackView, StoriesView, NewNote, BatchView, SendVia, RenderProgress, RenderRow } from "../shared/api.ts";
-import { deleteNote, fetchApprovedSince, fetchSinceBase, fetchFeedback, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postAnswer, postRender, postDecision, postNote, postResolve, postSendNotes, RequestError } from "./api.ts";
+import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, FeedbackView, StoriesView, NewNote, Note, BatchView, SendVia, RenderProgress, RenderRow } from "../shared/api.ts";
+import { deleteNote, fetchApprovedSince, fetchSinceBase, fetchFeedback, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postRender, postDecision, postNote, postSendNotes, RequestError } from "./api.ts";
 import { useBrowserFeedback } from "./browserNotes.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { toggled } from "./selection.ts";
@@ -150,11 +150,12 @@ export interface FeedbackState {
   /** True if the note was saved. */
   readonly add: (note: NewNote) => Promise<boolean>;
   readonly remove: (id: number) => Promise<void>;
-  /** True if the answer was saved. */
-  readonly answer: (id: number, text: string, batchId: string) => Promise<boolean>;
-  readonly resolve: (id: number) => Promise<void>;
-  /** The text to paste into an agent, or null if the request failed. */
-  readonly send: (via: SendVia) => Promise<string | null>;
+  /**
+   * Hands the pending notes to a waiting agent, or only gives them as text to paste into one, or null if the request
+   * failed. `pending` is what this page counts as pending, which is what the cloud gives. A local server works it out
+   * itself, against the folder's newest batch, which is what an agent reads.
+   */
+  readonly send: (via: SendVia, pending: readonly Note[]) => Promise<string | null>;
 }
 
 /** How often to look for what an agent or another tab did, since nothing tells this page. */
@@ -208,8 +209,6 @@ function useServerFeedback(): FeedbackState {
     clearError: useCallback(() => setError(null), []),
     add: async (note) => (await act(() => postNote(note), (next) => next)) !== null,
     remove: async (id) => void (await act(() => deleteNote(id), (next) => next)),
-    answer: async (id, text, batchId) => (await act(() => postAnswer(id, text, batchId), (next) => next)) !== null,
-    resolve: async (id) => void (await act(() => postResolve(id), (next) => next)),
     send: async (via) => (await act(() => postSendNotes(via), ({ feedback }) => feedback))?.text ?? null,
   };
 }

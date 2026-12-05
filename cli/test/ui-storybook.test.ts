@@ -183,7 +183,7 @@ describe("the hosted Storybook", () => {
       const partial = await recorded("--story", "b");
       const renders = await rendersOf();
       expect(renders.a).toMatchObject({ batchId: whole, state: "added" });
-      expect(renders.b).toMatchObject({ batchId: partial, state: "added", fromHostedStorybook: true, dirty: false });
+      expect(renders.b).toMatchObject({ batchId: partial, state: "added", imageHash: expect.stringMatching(/^[0-9a-f]{64}$/), fromHostedStorybook: true, dirty: false });
       expect(renders.c).toMatchObject({ batchId: whole });
       expect((await live()).newestBatchId).toBe(partial);
     });

@@ -151,7 +151,7 @@ export function hostedReviewSource(
           story,
           title,
           name,
-          render: render === undefined ? null : { batchId: batch.id, state: render.row.state as RenderState, decision: render.row.decision, renderedAt: batch.startedAt, dirty: batch.dirty, fromHostedStorybook: kept === null ? null : true },
+          render: render === undefined ? null : { batchId: batch.id, state: render.row.state as RenderState, decision: render.row.decision, imageHash: render.row.imageHash, renderedAt: batch.startedAt, dirty: batch.dirty, fromHostedStorybook: kept === null ? null : true },
         };
       });
       return {
@@ -188,8 +188,6 @@ export function hostedReviewSource(
     feedback,
     addNote: async () => notHere(),
     removeNote: async () => notHere(),
-    answerNote: async () => notHere(),
-    resolveNote: async () => notHere(),
     sendNotes: async () => notHere(),
     image: (hash) => store.getImage(hash),
     derived: (tag, pairs) => derived.getEach(pairs, tag),

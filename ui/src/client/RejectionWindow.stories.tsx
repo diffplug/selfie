@@ -93,7 +93,7 @@ const inWindow = (canvasElement: HTMLElement) => within(within(canvasElement).ge
 /** user-event's typing shows in the box here but never reaches React's state, in every story, so this sets it as React reads it. */
 const write = (canvasElement: HTMLElement, text: string) => fireEvent.change(inWindow(canvasElement).getByRole("textbox"), { target: { value: text } });
 
-const ONE = [note(11, { state: "sent", box: { x: 32, y: 450, width: 160, height: 36 }, text: "Too quiet. Should this be the page's main action?" })];
+const ONE = [note(11, { box: { x: 32, y: 450, width: 160, height: 36 }, text: "Too quiet. Should this be the page's main action?" })];
 
 export const JustOpened: Story = {
   play: async ({ canvasElement }) => {

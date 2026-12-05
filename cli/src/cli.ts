@@ -8,10 +8,9 @@ import { SelfieError } from "./errors.ts";
 import { gitUserEmail, resolveCommit } from "./git.ts";
 import { selfieHome } from "./paths.ts";
 import { compareAsReviewed, openProject, type Project } from "./project.ts";
-import { diffStory, renderBatch, review, replyToNote, runBuild } from "./review.ts";
+import { diffStory, renderBatch, review, runBuild } from "./review.ts";
 import { isBatchId, StoreSchemaError, summarizeBatch } from "selfie-store";
 import { pull, pullBatch, push, requireRemote, type Fetch } from "./sync.ts";
-import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "selfie-ui/notes";
 import { awaitFeedback, notesForAgent } from "./notes.ts";
 
 const EXIT_OK = 0;
@@ -68,18 +67,14 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       the page. Opens no browser by itself. Hosts the built Storybook on a port of its own, so a
       story's page links to the real thing.
 
-  notes [--all]
-      Prints the open notes a person has sent to an agent from this folder's review UI, each with
-      a picture of what it's about, and with --all the resolved ones too. Never their drafts. Each
-      worktree's folder has its own notes.
-
-  reply <note> <text> [--batch <batch>]
-      Answers a note, on the newest batch recorded from this folder if --batch doesn't say. Prints
-      whether the note's image changed in that batch. Only a person closes a note.
+  notes
+      Prints the notes a person wrote in this folder's review UI that are still to act on, each
+      with a picture of what it's about. A note is done once a batch rendered after it has a
+      different image for its story. Each worktree's folder has its own notes.
 
   agent-await-feedback [--timeout <seconds>]
-      Blocks until a person sends notes from this folder's review UI, and prints them as notes
-      does, with what's new marked. While it runs, the UI says an agent is waiting. Exits 0 with
+      Blocks until a person presses Send to agent in this folder's review UI, and prints every
+      note still to act on, as notes does. While it runs, the UI says an agent is waiting. Exits 0 with
       notes, 3 if --timeout passed first so it's worth asking again, 130 if stopped by a signal, or
       2 if another agent is already waiting here.
 
@@ -397,22 +392,10 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       });
     }
     case "notes": {
-      const { values, positionals } = parse(args, { all: { type: "boolean" } });
+      const { positionals } = parse(args, {});
       noPositionals(command, positionals);
       return withProject(context, async (project) => {
-        printJson(context, await notesForAgent(project, { all: values.all ?? false }));
-        return EXIT_OK;
-      });
-    }
-    case "reply": {
-      const { values, positionals } = parse(args, { batch: { type: "string" } });
-      const [note, text, ...extra] = positionals;
-      const id = Number(note);
-      if (!isNoteId(id) || !isNoteText(text) || extra.length > 0) {
-        throw new SelfieError("usage", `Expected a note number and what to say, in at most ${MAX_NOTE_CHARACTERS} characters: selfie reply 12 "Made it bigger".`);
-      }
-      return withProject(context, async (project) => {
-        printJson(context, await replyToNote(project, id, text, values.batch));
+        printJson(context, await notesForAgent(project));
         return EXIT_OK;
       });
     }

@@ -4,13 +4,10 @@ import {
   ArrowSwitchIcon,
   CheckIcon,
   ClockIcon,
-  CommentIcon,
   DiffAddedIcon,
   DiffModifiedIcon,
   DiffRemovedIcon,
   DotIcon,
-  PaperAirplaneIcon,
-  PencilIcon,
   StopIcon,
   UnfoldIcon,
   XIcon,
@@ -18,7 +15,7 @@ import {
 import { Label, Link, Stack, VisuallyHidden, type LabelProps } from "@primer/react";
 import type { ReactNode } from "react";
 import { isApproved, isDecidable } from "selfie-store";
-import type { BlockerReason, NoteState, OpenPullRequest, PixelDiff, HunkKind, RenderRow, RenderState } from "../shared/api.ts";
+import type { BlockerReason, OpenPullRequest, PixelDiff, HunkKind, RenderRow, RenderState } from "../shared/api.ts";
 import { isLayoutOnly } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 import { useRejected } from "./rejected.ts";
@@ -92,22 +89,6 @@ const KIND_LABELS: Readonly<Record<HunkKind, { variant: LabelProps["variant"]; i
   moved: { variant: "accent", icon: <ArrowSwitchIcon size={12} />, words: "Moved" },
   spacing: { variant: "attention", icon: <UnfoldIcon size={12} />, words: "Spacing" },
 };
-
-const NOTE_LABELS: Readonly<Record<NoteState, { variant: LabelProps["variant"]; icon: ReactNode; words: string }>> = {
-  draft: { variant: "secondary", icon: <PencilIcon size={12} />, words: "Draft" },
-  sent: { variant: "accent", icon: <PaperAirplaneIcon size={12} />, words: "Sent" },
-  replied: { variant: "attention", icon: <CommentIcon size={12} />, words: "Agent replied" },
-  resolved: { variant: "success", icon: <CheckIcon size={12} />, words: "Resolved" },
-};
-
-export function NoteLabel({ state }: { readonly state: NoteState }) {
-  const { variant, icon, words } = NOTE_LABELS[state];
-  return (
-    <IconLabel variant={variant} icon={icon}>
-      {words}
-    </IconLabel>
-  );
-}
 
 export function KindLabel({ kind }: { readonly kind: HunkKind }) {
   const { variant, icon, words } = KIND_LABELS[kind];

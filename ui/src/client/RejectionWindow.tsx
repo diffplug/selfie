@@ -5,8 +5,8 @@ import { Button, Stack, Text, Textarea } from "@primer/react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { Note } from "../shared/api.ts";
 import { describeBox } from "../shared/hunks.ts";
+import { flyToShelf } from "./Feedback.tsx";
 import { Keys } from "./Keys.tsx";
-import { NoteLabel } from "./words.tsx";
 
 interface Place {
   readonly left: number;
@@ -44,7 +44,7 @@ function useDragged() {
 
 export interface RejectionWindowProps {
   readonly story: string;
-  /** This story's open notes, which are what makes it rejected, and once there's one, the window is done with on an empty box. */
+  /** This story's pending notes on the image showing, which make it rejected, so with one, an empty box is done with. */
   readonly notes?: readonly Note[];
   /** There's a next change to go to. */
   readonly movesOn?: boolean;
@@ -62,13 +62,19 @@ const isMod = (event: KeyboardEvent) => event.metaKey || event.ctrlKey;
 export function RejectionWindow({ story, notes = [], movesOn = false, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
+  const own = useRef<HTMLTextAreaElement>(null);
+  const box = writing ?? own;
   const { place, handlers } = useDragged();
   const empty = text.trim() === "";
   const noted = notes.length > 0;
   const save = async () => {
     if (saving || empty) return;
     setSaving(true);
-    if (await onSave(text)) setText("");
+    const from = box.current?.getBoundingClientRect();
+    if (await onSave(text)) {
+      if (from !== undefined) flyToShelf(from, text);
+      setText("");
+    }
     setSaving(false);
   };
   // What leaves the window: never with a note unsaved, so nothing written is lost.
@@ -113,11 +119,10 @@ export function RejectionWindow({ story, notes = [], movesOn = false, onSave, on
       >
         {noted && (
           <ul className="selfie-feedback-list" aria-label="Notes on this story">
-            {notes.map(({ id, state, box, messages }) => (
+            {notes.map(({ id, box, text: said }) => (
               <li key={id}>
-                <NoteLabel state={state} />
                 {box !== null && <span className="selfie-muted selfie-small">{describeBox(box)}</span>}
-                <span className="selfie-note-preview">{messages.at(-1)?.text}</span>
+                <span className="selfie-note-preview">{said}</span>
               </li>
             ))}
           </ul>
@@ -125,7 +130,7 @@ export function RejectionWindow({ story, notes = [], movesOn = false, onSave, on
         <Textarea
           id="selfie-rejection-text"
           aria-label="What's wrong, for your agent"
-          {...(writing === undefined ? {} : { ref: writing })}
+          ref={box}
           autoFocus
           block
           rows={2}

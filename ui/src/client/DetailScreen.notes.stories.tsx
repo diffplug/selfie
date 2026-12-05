@@ -1,12 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
-import { note, OTHER_BATCH_ID, replied, rows } from "./stories/fixtures.ts";
+import { expect, fireEvent, userEvent, within } from "storybook/test";
+import { note, rows } from "./stories/fixtures.ts";
 import { HASHES } from "./stories/images.generated.ts";
-import { BUTTON, SEVERAL, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
+import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
-const meta = { title: "Pages/Story/Rejections", component: StoryPage } satisfies Meta<typeof StoryPage>;
+const meta = { title: "Pages/Story/Notes", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+const rejectionWindow = (canvasElement: HTMLElement) => within(canvasElement).findByRole("dialog", { name: /^Rejecting/ });
 
 /** The agent's change to an added story, which has no golden: what's compared is the image the note is on. */
 const SINCE_NOTED = { ...BUTTON, state: "added" as const, goldenHash: null };
@@ -25,7 +27,7 @@ export const NotesOnThisStory: Story = {
   args: {
     row: BUTTON,
     notes: [
-      note(11, { ...onTheButton, state: "sent", text: "Too quiet. Should this be the page's main action?" }),
+      note(11, { ...onTheButton, text: "Too quiet. Should this be the page's main action?" }),
       note(12, { story: BUTTON.story, imageHash: BUTTON.imageHash, text: "Also the whole page feels cramped, so\nlet's give it more room." }),
     ],
   },
@@ -33,16 +35,24 @@ export const NotesOnThisStory: Story = {
 export const NotesOnThisStoryStacked: Story = { args: { row: BUTTON, notes: [note(11, onTheButton)] }, play: press("f") };
 export const Rejecting: Story = {
   args: { row: BUTTON },
-  play: async () => {
+  play: async ({ canvasElement }) => {
     await press("r")();
-    await userEvent.keyboard("This label is too quiet");
+    // user-event's typing never reaches React's state here: see Parts/Rejection window.
+    fireEvent.change(within(await rejectionWindow(canvasElement)).getByRole("textbox"), { target: { value: "This label is too quiet" } });
+  },
+};
+export const RejectingAStoryAlreadyRejected: Story = {
+  args: { row: BUTTON, others: NEIGHBORS, notes: [note(11, onTheButton)] },
+  play: async ({ canvasElement }) => {
+    await press("r")();
+    await expect(within(await rejectionWindow(canvasElement)).getByRole("button", { name: /^Go to next change/ })).toBeEnabled();
   },
 };
 export const RejectingSelectedHunks: Story = {
   args: { row: SEVERAL },
   play: async ({ canvasElement }) => {
     await press("x", "r")();
-    await expect(within(canvasElement).getByText(/on 1 selected hunk of the current image/)).toBeVisible();
+    await rejectionWindow(canvasElement);
   },
 };
 export const DrawingABox: Story = {
@@ -57,16 +67,16 @@ export const DrawingABox: Story = {
       { target: stack, coords: { clientX: left + 400, clientY: top + 160 } },
       { keys: "[/MouseLeft]", target: stack, coords: { clientX: left + 400, clientY: top + 160 } },
     ]);
-    await expect(within(canvasElement).getByText(/on the box you drew/)).toBeVisible();
+    await rejectionWindow(canvasElement);
     await expect(canvasElement.querySelector(".selfie-note-box[data-drawing]")).not.toBeNull();
   },
 };
 /** A button an agent has since changed, and a note on the image from before that. */
 const FIXED = rows.changed("components-button--primary");
-const ON_THE_OLD_IMAGE = note(21, { story: FIXED.story, imageHash: HASHES.fresh, box: { x: 32, y: 360, width: 160, height: 36 }, state: "sent", text: "Make this green." });
-export const AgentReplied: Story = { args: { row: FIXED, notes: [replied(ON_THE_OLD_IMAGE, "Made it green, in `Button.tsx`.")] } };
+const ON_THE_OLD_IMAGE = note(21, { story: FIXED.story, imageHash: HASHES.fresh, box: { x: 32, y: 360, width: 160, height: 36 }, text: "Make this green." });
+export const AgentChangedIt: Story = { args: { row: FIXED, notes: [ON_THE_OLD_IMAGE] } };
 export const WhenNotedLayer: Story = {
-  args: { row: FIXED, notes: [replied(ON_THE_OLD_IMAGE, "Made it green, in `Button.tsx`.")] },
+  args: { row: FIXED, notes: [ON_THE_OLD_IMAGE] },
   play: async ({ canvasElement }) => {
     await press("w")();
     await stackedImagesLoaded(canvasElement);
@@ -75,43 +85,10 @@ export const WhenNotedLayer: Story = {
   },
 };
 export const SelectedHunksMeanNothingOnTheImageWhenNoted: Story = {
-  args: { row: FIXED, notes: [replied(ON_THE_OLD_IMAGE, "Made it green, in `Button.tsx`.")] },
+  args: { row: FIXED, notes: [ON_THE_OLD_IMAGE] },
   play: async ({ canvasElement }) => {
     await press("x", "w")();
     await stackedImagesLoaded(canvasElement);
-    await expect(within(canvasElement).getByText(/on all of the image when noted/)).toBeVisible();
     await expect(canvasElement.querySelector(".selfie-stack .selfie-hunk")).toBeNull();
-  },
-};
-export const AgentClaimedAFixAndNothingMoved: Story = {
-  args: { row: FIXED, notes: [replied(note(22, { story: FIXED.story, imageHash: FIXED.imageHash, state: "sent", text: "Make this bigger." }), "Made it bigger.")] },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/identical to the one the note was written on/)).toBeVisible();
-  },
-};
-export const AgentRepliedFromANewerBatch: Story = {
-  args: {
-    row: FIXED,
-    notes: [
-      (() => {
-        const answered = replied(note(25, { story: FIXED.story, imageHash: FIXED.imageHash, state: "sent", text: "Make this bigger." }), "Made it bigger.");
-        return { ...answered, messages: answered.messages.map((message) => (message.sender === "agent" ? { ...message, batchId: OTHER_BATCH_ID } : message)) };
-      })(),
-    ],
-  },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).queryByText(/identical to the one the note was written on/)).toBeNull();
-  },
-};
-export const ResolvedNote: Story = { args: { row: FIXED, notes: [note(23, { story: FIXED.story, imageHash: FIXED.imageHash, state: "resolved" })] } };
-export const AnswerNotSentYet: Story = {
-  args: {
-    row: FIXED,
-    notes: [
-      (() => {
-        const answered = replied(note(24, { story: FIXED.story, imageHash: FIXED.imageHash, state: "sent", text: "Make this bigger." }), "How much bigger?");
-        return { ...answered, messages: [...answered.messages, { id: 9024, sender: "person" as const, author: "ned@example.com", text: "About double.", batchId: null, at: 2, sent: false }] };
-      })(),
-    ],
   },
 };

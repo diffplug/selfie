@@ -30,7 +30,7 @@ const SHORTCUTS: readonly (readonly [string, string, number])[] = [
   ["j", "Next story", 0],
   ["k", "Previous story", 0],
   ["a", "Approve, then go to the next", 0],
-  ["r", "Reject: say what's wrong, for your agent, then go to the next", 1],
+  ["r", "Reject: write notes on what's wrong, for your agent", 1],
   ["s", "Side by side", 2],
   ["f", "Stacked at the current zoom, then flip between current and what it's compared with", 2],
   ["d", "Show the diff", 2],
@@ -418,6 +418,7 @@ export function DetailScreen({
         feedback={feedback}
         startNote={startNote}
         rejectAsked={rejectAsked}
+        movesOn={decidable && next !== null}
         onRejected={() => {
           setMessage(next === null || !decidable ? `Rejected ${row.story}.` : `Rejected ${row.story}. On to the next.`);
           if (decidable) go(next);

@@ -1,20 +1,35 @@
 import { Heading } from "@primer/react";
 import logo from "../../../branding/logo-icon.svg";
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { rejectedStories } from "../shared/notes.ts";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { isActedOn, pendingNotes, rejectedStories } from "../shared/notes.ts";
 import { fetchBatchContext } from "./api.ts";
 import { canDecide } from "./base.ts";
 import { DetailScreen } from "./DetailScreen.tsx";
 import { NewerBatchBanner, Shelf } from "./Feedback.tsx";
 import { NOTHING_REJECTED, RejectedContext } from "./rejected.ts";
 import { useCrosscuts } from "./crosscuts.ts";
-import { useFeedback, useFetched, useBatch } from "./hooks.ts";
+import { useFeedback, useFetched, useBatch, type BatchState } from "./hooks.ts";
+import type { Note } from "../shared/api.ts";
 import { StoriesRoutes } from "./StoriesScreen.tsx";
 import { AppLink, parseRoute, storyPath, useLocation, type Route, storiesPath } from "./router.tsx";
 import { PageFactsLine, PageFactsProvider } from "./PageFacts.tsx";
 import { BatchLayout, useBatchTree } from "./BatchLayout.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
 import { LoadFailure, Loading, NotFound } from "./Status.tsx";
+
+/**
+ * The notes this batch hasn't shown to be acted on. An unchanged story isn't among the rows, so a note on one this batch
+ * rendered after it was written waits on reading those.
+ */
+function usePending(notes: readonly Note[] | undefined, { view, unchanged, loadUnchanged }: BatchState): readonly Note[] {
+  const images = useMemo(() => new Map([...(view?.rows ?? []), ...(unchanged ?? [])].map(({ story, imageHash }) => [story, imageHash])), [view, unchanged]);
+  const batch = view?.batch ?? null;
+  const needsUnchanged = unchanged === null && batch !== null && (notes ?? []).some((note) => !images.has(note.story) && isActedOn(note, batch, () => null));
+  useEffect(() => {
+    if (needsUnchanged) loadUnchanged();
+  }, [needsUnchanged, loadUnchanged]);
+  return useMemo(() => pendingNotes(notes ?? [], batch, (story) => images.get(story)), [notes, batch, images]);
+}
 
 /** Holds the batch across its screens, so moving between them doesn't read it again. */
 function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route; search: string }) {
@@ -24,6 +39,7 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
   const notes = feedback.view?.notes;
   const rows = state.view?.rows;
   const rejected = useMemo(() => (notes === undefined || rows === undefined ? NOTHING_REJECTED : rejectedStories(notes, rows)), [notes, rows]);
+  const pending = usePending(notes, state);
   const tree = useBatchTree(state.view, state, search, route.kind === "story" ? route.story : null, rejected);
   const crosscuts = useCrosscuts(batchId, state.view?.rows, state.view !== null && canDecide(state.view), route.kind === "batch");
   // Where to put focus on coming back to the list.
@@ -39,7 +55,7 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
       {(route.kind !== "batch" || feedback.view?.latestBatchId !== state.view.siblings.find(({ status }) => status !== "recording")?.id) && (
         <NewerBatchBanner latestBatchId={feedback.view?.latestBatchId} batchId={batchId} story={route.kind === "story" ? route.story : null} />
       )}
-      <Shelf feedback={feedback} storyHref={(story) => storyPath(batchId, story, "")} />
+      <Shelf feedback={feedback} pending={pending} storyHref={(story) => storyPath(batchId, story, "")} />
       {route.kind === "story" && tree.navigation !== null ? (
         <DetailScreen state={state} view={state.view} story={route.story} search={search} feedback={feedback} navigation={tree.navigation} crosscuts={crosscuts} pullRequest={context?.pullRequest ?? null} />
       ) : (

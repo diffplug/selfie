@@ -16,7 +16,7 @@ const named = (story: string) => {
 export const rendered = (story: string, overrides: Partial<NonNullable<ListedStory["render"]>> = {}): ListedStory => ({
   story,
   ...named(story),
-  render: { batchId: BATCH_ID, state: "unchanged", decision: null, renderedAt: RENDERED_AT, dirty: false, fromHostedStorybook: true, ...overrides },
+  render: { batchId: BATCH_ID, state: "unchanged", decision: null, imageHash: null, renderedAt: RENDERED_AT, dirty: false, fromHostedStorybook: true, ...overrides },
 });
 export const unrendered = (story: string): ListedStory => ({ story, ...named(story), render: null });
 

@@ -536,8 +536,63 @@ code {
   padding: var(--base-size-8) var(--base-size-12) var(--base-size-12);
 }
 
-.selfie-feedback-list,
-.selfie-notes-list {
+.selfie-shelf-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.selfie-shelf-delete {
+  margin-left: auto;
+}
+
+.selfie-shelf-note-text {
+  display: -webkit-box;
+  margin: var(--base-size-4) 0 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* A note just saved, on its way to the shelf. */
+.selfie-note-flying {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  padding: var(--base-size-8);
+  overflow: hidden;
+  border: var(--borderWidth-thin) solid var(--borderColor-accent-emphasis);
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-default);
+  box-shadow: var(--shadow-floating-medium);
+  font-size: var(--text-body-size-medium);
+  pointer-events: none;
+  transform-origin: center;
+  white-space: pre-wrap;
+}
+
+/* Keyed on the count, so it plays each time a note lands. */
+.selfie-shelf-count {
+  animation: selfie-shelf-landed 300ms ease-out 450ms;
+}
+
+@keyframes selfie-shelf-landed {
+  50% {
+    transform: scale(1.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selfie-shelf-count {
+    animation: none;
+  }
+}
+
+.selfie-feedback-list {
   display: flex;
   flex-direction: column;
   gap: var(--base-size-4);
@@ -570,32 +625,6 @@ code {
   font-size: var(--text-caption-size, 12px);
 }
 
-.selfie-notes {
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-8);
-}
-
-.selfie-notes-list li {
-  padding: var(--base-size-4) var(--base-size-8);
-  border-left: var(--borderWidth-thick) solid var(--selfie-note);
-}
-
-.selfie-note-number {
-  font-weight: var(--base-text-weight-semibold);
-}
-
-.selfie-note-text {
-  margin: var(--base-size-4) 0 0;
-  white-space: pre-wrap;
-}
-
-.selfie-note-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-4);
-}
-
 .selfie-stack {
   cursor: crosshair;
   touch-action: none;
@@ -625,21 +654,6 @@ code {
   font-size: var(--text-caption-size, 12px);
   line-height: 1.5;
   white-space: nowrap;
-}
-
-.selfie-notes-list li[data-state="resolved"] {
-  border-left-color: var(--borderColor-default);
-  color: var(--fgColor-muted);
-}
-
-.selfie-note-unmoved {
-  margin: var(--base-size-4) 0 0;
-  color: var(--fgColor-attention);
-  font-weight: var(--base-text-weight-semibold);
-}
-
-.selfie-notes-list .selfie-note-form {
-  margin-top: var(--base-size-4);
 }
 
 .selfie-newer-batch {

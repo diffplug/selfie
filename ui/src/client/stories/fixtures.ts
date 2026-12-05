@@ -143,23 +143,19 @@ export function viewOf(
   };
 }
 
-export function note(id: number, { text = "This looks a bit quiet next to the heading.", ...overrides }: Partial<Note> & { readonly text?: string } = {}): Note {
-  const state = overrides.state ?? "draft";
+export function note(id: number, overrides: Partial<Note> = {}): Note {
   return {
     id,
     story: "components-button--primary",
     batchId: BATCH_ID,
     imageHash: null,
     box: null,
-    state,
-    messages: [{ id, sender: "person", author: "ned@example.com", text, batchId: BATCH_ID, at: id, sent: state !== "draft" }],
+    text: "This looks a bit quiet next to the heading.",
+    author: "ned@example.com",
+    // Written on the batch shown, after it was rendered, so nothing here has acted on it.
+    at: STARTED + 60_000 + id,
     ...overrides,
   };
-}
-
-/** The same note, once an agent has answered it. */
-export function replied(original: Note, text: string): Note {
-  return { ...original, state: "replied", messages: [...original.messages, { id: original.id + 1000, sender: "agent", author: "agent", text, batchId: BATCH_ID, at: 1, sent: true }] };
 }
 
 /** A folder's notes, with actions that are recorded but change nothing. */
@@ -170,8 +166,6 @@ export function feedbackOf(notes: readonly Note[] = [], overrides: Partial<Feedb
     clearError: fn(),
     add: fn(async () => true),
     remove: fn(async () => undefined),
-    answer: fn(async () => true),
-    resolve: fn(async () => undefined),
     send: fn(async () => "Feedback on the Storybook stories in the folder `selfie-hackathon`, as 1 note.\n\nNote 1, on components-button--primary:\nThis looks a bit quiet next to the heading."),
     ...overrides,
   };
