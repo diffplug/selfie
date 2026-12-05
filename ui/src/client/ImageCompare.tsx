@@ -16,6 +16,7 @@ import { RejectionWindow } from "./RejectionWindow.tsx";
 import { HunkList } from "./HunkList.tsx";
 import { stepped } from "./selection.ts";
 import { useDrawnBox } from "./useDrawnBox.ts";
+import { pointsAt, useHoveredNote } from "./hoveredNote.ts";
 
 /** `"size"` is the size the page really was. A number is how many device pixels show one image pixel. */
 const ZOOMS = ["size", 1, 2, 4, 8] as const;
@@ -112,15 +113,38 @@ export const placed = ({ x, y, width, height }: BoundingBox, size: Size) => ({
   height: share(height, size.height),
 });
 
-/** What's being said about this image. They're never in the way of clicking or drawing on it. */
+/** A note's name on the image, which is what its tag in a list says, and pointing at either shows both. */
+const NoteChip = ({ id }: { readonly id: number }) => (
+  <span className="selfie-note-chip" {...pointsAt(id)}>
+    Note {id}
+  </span>
+);
+
+/**
+ * What's being said about this image: each note's box, and one frame around all of it for the notes on the whole
+ * image. They're never in the way of clicking or drawing on it, but for their chips, which point at the note.
+ */
 function NoteBoxes({ notes, drawn, size }: { notes: readonly Note[]; drawn: BoundingBox | null; size: Size }) {
+  const hovered = useHoveredNote();
+  const whole = notes.filter(({ box }) => box === null);
   return (
     <div className="selfie-outlines" aria-hidden="true">
+      {whole.length > 0 && (
+        <div className="selfie-note-box" data-whole data-hovered={whole.some(({ id }) => id === hovered) || undefined}>
+          <span className="selfie-note-chips">
+            {whole.map(({ id }) => (
+              <NoteChip key={id} id={id} />
+            ))}
+          </span>
+        </div>
+      )}
       {notes.map(
         ({ id, box }) =>
           box !== null && (
-            <div key={id} className="selfie-note-box" style={placed(box, size)}>
-              <span className="selfie-note-chip">Note {id}</span>
+            <div key={id} className="selfie-note-box" data-hovered={id === hovered || undefined} style={placed(box, size)}>
+              <span className="selfie-note-chips">
+                <NoteChip id={id} />
+              </span>
             </div>
           ),
       )}

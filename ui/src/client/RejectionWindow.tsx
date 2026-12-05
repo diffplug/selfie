@@ -4,8 +4,8 @@ import { GrabberIcon } from "@primer/octicons-react";
 import { Button, Stack, Text, Textarea } from "@primer/react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { Note } from "../shared/api.ts";
-import { describeBox } from "../shared/hunks.ts";
 import { flyToShelf } from "./Feedback.tsx";
+import { pointsAt, useHoveredNote } from "./hoveredNote.ts";
 import { Keys } from "./Keys.tsx";
 
 interface Place {
@@ -65,6 +65,7 @@ export function RejectionWindow({ story, notes = [], movesOn = false, onSave, on
   const own = useRef<HTMLTextAreaElement>(null);
   const box = writing ?? own;
   const { place, handlers } = useDragged();
+  const hovered = useHoveredNote();
   const empty = text.trim() === "";
   const noted = notes.length > 0;
   const save = async () => {
@@ -119,10 +120,9 @@ export function RejectionWindow({ story, notes = [], movesOn = false, onSave, on
       >
         {noted && (
           <ul className="selfie-feedback-list" aria-label="Notes on this story">
-            {notes.map(({ id, box, text: said }) => (
-              <li key={id}>
+            {notes.map(({ id, text: said }) => (
+              <li key={id} data-hovered={id === hovered || undefined} {...pointsAt(id)}>
                 <span className="selfie-note-tag">Note {id}</span>
-                {box !== null && <span className="selfie-muted selfie-small">{describeBox(box)}</span>}
                 <span className="selfie-note-preview">{said}</span>
               </li>
             ))}

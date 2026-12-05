@@ -29,7 +29,8 @@ A note is what's wrong with an image, for an agent to act on.
 
 - **Must let a note be on any story with any state**, not only on one that changed, since most feedback is that something looks wrong (rationale).
 - **Must take a note's box from what someone drew on a stacked image, or a zoomed one where it's the story's only image, or else the box around the hunks they selected, or else all of the image**, on whichever image is showing, where the diff image counts as the current one.
-- **Must draw a note's box on the image it's about, and on no other**, since a box is only meaningful on the pixels it was drawn on.
+- **Must draw a note's box on the image it's about, and on no other**, since a box is only meaningful on the pixels it was drawn on. A note on all of the image is a frame around it.
+- **Must name a note the same wherever it's shown, as Note and its `id`, on its chip on the image and in every list, and show both while either is pointed at**, so each note in a list can be found on its image.
 - **Must never let a note approve, undo an approval, or block anything.** What blocks doesn't know notes exist (rationale).
 - **Must keep no record of whether a note's been handed over**, so copying it again, or sending it again, loses nothing (rationale).
 - **Must count a note as pending until a batch rendered after it was written shows its story with another image** (`isActedOn`), and not one that rendered the same image, or didn't render the story. Nothing else closes a note, so an agent's change that moved nothing leaves it pending (rationale). A page goes by the batch it shows, or on every story, each story's newest render. The CLI goes by the session's newest batch.

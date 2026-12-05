@@ -561,6 +561,15 @@ code {
   list-style: none;
 }
 
+/* Pointed at here, or by its chip on the image. */
+.selfie-shelf-notes li[data-hovered],
+.selfie-feedback-list li[data-hovered] {
+  margin: calc(-1 * var(--base-size-4));
+  padding: var(--base-size-4);
+  border-radius: var(--borderRadius-medium);
+  background: color-mix(in srgb, var(--selfie-note) 10%, transparent);
+}
+
 .selfie-shelf-delete {
   margin-left: auto;
 }
@@ -647,16 +656,76 @@ code {
   user-select: none;
 }
 
+/*
+ * Purple and white dashes, so a note's box shows on any image, purple or white. Drawn on its border, just outside what
+ * it's about, so it covers none of it, and they march around it while it's pointed at.
+ */
 .selfie-note-box {
+  --dash: 12px;
+  --edge: 3px;
+  --dashes: var(--selfie-note) 50%, #fff 50%;
   position: absolute;
   box-sizing: content-box;
-  margin: -3px 0 0 -3px;
-  border: 3px solid var(--selfie-note);
+  margin: calc(-1 * var(--edge)) 0 0 calc(-1 * var(--edge));
+  border: var(--edge) solid transparent;
+  background:
+    linear-gradient(90deg, var(--dashes)) 0 0 / var(--dash) var(--edge) repeat-x,
+    linear-gradient(90deg, var(--dashes)) 0 100% / var(--dash) var(--edge) repeat-x,
+    linear-gradient(0deg, var(--dashes)) 0 0 / var(--edge) var(--dash) repeat-y,
+    linear-gradient(0deg, var(--dashes)) 100% 0 / var(--edge) var(--dash) repeat-y;
+  background-origin: border-box;
+}
+
+/* Around all of the image, inside its edge, so nothing clips it. */
+.selfie-note-box[data-whole] {
+  inset: 0;
+  box-sizing: border-box;
+  margin: 0;
 }
 
 .selfie-note-box[data-drawing] {
-  border-style: dashed;
-  background: color-mix(in srgb, var(--selfie-note) 10%, transparent);
+  background:
+    linear-gradient(90deg, var(--dashes)) 0 0 / var(--dash) var(--edge) repeat-x,
+    linear-gradient(90deg, var(--dashes)) 0 100% / var(--dash) var(--edge) repeat-x,
+    linear-gradient(0deg, var(--dashes)) 0 0 / var(--edge) var(--dash) repeat-y,
+    linear-gradient(0deg, var(--dashes)) 100% 0 / var(--edge) var(--dash) repeat-y,
+    color-mix(in srgb, var(--selfie-note) 10%, transparent);
+  background-origin: border-box;
+}
+
+.selfie-note-box[data-hovered] {
+  animation: selfie-marching 400ms linear infinite;
+}
+
+@keyframes selfie-marching {
+  to {
+    background-position:
+      var(--dash) 0,
+      calc(-1 * var(--dash)) 100%,
+      0 calc(-1 * var(--dash)),
+      100% var(--dash);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selfie-note-box[data-hovered] {
+    animation: none;
+    --edge: 5px;
+  }
+}
+
+/* Just below a box, or inside the top corner of the frame around the whole image. */
+.selfie-note-chips {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: calc(-1 * var(--edge));
+  display: flex;
+  gap: var(--base-size-4);
+}
+
+.selfie-note-box[data-whole] .selfie-note-chips {
+  top: var(--base-size-4);
+  left: var(--base-size-4);
 }
 
 /* A note's name wherever it's listed, as its chip on the image says it. */
@@ -673,16 +742,16 @@ code {
 }
 
 .selfie-note-chip {
-  position: absolute;
-  top: calc(100% + 2px);
-  left: -3px;
   padding: 0 var(--base-size-4);
   border-radius: var(--borderRadius-small);
   background: var(--selfie-note);
+  /* So it shows on a purple image too. */
+  box-shadow: 0 0 0 1px #fff;
   color: #fff;
   font-size: var(--text-caption-size, 12px);
   line-height: 1.5;
   white-space: nowrap;
+  pointer-events: auto;
 }
 
 .selfie-newer-batch {

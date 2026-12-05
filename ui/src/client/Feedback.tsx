@@ -3,10 +3,10 @@ import { ChevronDownIcon, ChevronUpIcon, TrashIcon } from "@primer/octicons-reac
 import { Banner, Button, CounterLabel, Dialog, IconButton, Stack, Text } from "@primer/react";
 import { useEffect, useRef, useState } from "react";
 import type { Note } from "../shared/api.ts";
-import { describeBox } from "../shared/hunks.ts";
 import type { FeedbackState } from "./hooks.ts";
 import { AppLink, batchPath, storyPath } from "./router.tsx";
 import { ActionFailedBanner } from "./ActionFailure.tsx";
+import { flashNote, pointsAt, useHoveredNote } from "./hoveredNote.ts";
 
 function CopyDialog({ text, onClose }: { readonly text: string; readonly onClose: () => void }) {
   const [copied, setCopied] = useState<boolean | null>(null);
@@ -121,6 +121,7 @@ export function Shelf({ feedback, pending, storyHref }: { readonly feedback: Fee
   const [text, setText] = useState<string | null>(null);
   const [open, setOpen] = useOpen();
   const agentWaiting = view?.agentWaiting ?? false;
+  const hovered = useHoveredNote();
   if (pending.length === 0 && !agentWaiting && error === null && text === null) return null;
   return (
     <section className="selfie-shelf" aria-label="Notes to send to agent">
@@ -140,12 +141,12 @@ export function Shelf({ feedback, pending, storyHref }: { readonly feedback: Fee
             </Text>
           ) : (
             <ul className="selfie-shelf-notes">
-              {pending.map(({ id, story, box, text: said }) => (
-                <li key={id}>
+              {pending.map(({ id, story, text: said }) => (
+                // Going to its story flashes its box there, which a click that bubbles up from the link says.
+                <li key={id} data-hovered={id === hovered || undefined} {...pointsAt(id)} onClick={() => flashNote(id)}>
                   <Stack direction="horizontal" align="center" gap="condensed">
                     <span className="selfie-note-tag">Note {id}</span>
                     <AppLink href={storyHref(story)}>{story}</AppLink>
-                    {box !== null && <span className="selfie-muted selfie-small">{describeBox(box)}</span>}
                     <IconButton className="selfie-shelf-delete" icon={TrashIcon} aria-label={`Delete note ${id}`} size="small" variant="invisible" onClick={() => void remove(id)} />
                   </Stack>
                   <Text as="p" className="selfie-shelf-note-text">
