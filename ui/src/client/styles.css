@@ -487,6 +487,55 @@ code {
   overflow-y: auto;
 }
 
+.selfie-rejection-window {
+  position: fixed;
+  top: var(--base-size-16);
+  left: 50%;
+  z-index: 20;
+  width: min(40rem, calc(100vw - 2 * var(--base-size-16)));
+  transform: translateX(-50%);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-default);
+  box-shadow: var(--shadow-floating-large);
+}
+
+/* Dropped somewhere, so its left and top are its own. */
+.selfie-rejection-window[data-moved] {
+  transform: none;
+}
+
+.selfie-rejection-window-title {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+  padding: var(--base-size-8) var(--base-size-12);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+  background: var(--bgColor-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.selfie-rejection-window-title:active {
+  cursor: grabbing;
+}
+
+.selfie-rejection-window-story {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selfie-rejection-window-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-8);
+  padding: var(--base-size-8) var(--base-size-12) var(--base-size-12);
+}
+
 .selfie-feedback-list,
 .selfie-notes-list {
   display: flex;
