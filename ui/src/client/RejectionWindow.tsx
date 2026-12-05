@@ -121,6 +121,7 @@ export function RejectionWindow({ story, notes = [], movesOn = false, onSave, on
           <ul className="selfie-feedback-list" aria-label="Notes on this story">
             {notes.map(({ id, box, text: said }) => (
               <li key={id}>
+                <span className="selfie-note-tag">Note {id}</span>
                 {box !== null && <span className="selfie-muted selfie-small">{describeBox(box)}</span>}
                 <span className="selfie-note-preview">{said}</span>
               </li>

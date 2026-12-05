@@ -130,7 +130,7 @@ export function Shelf({ feedback, pending, storyHref }: { readonly feedback: Fee
         <CounterLabel key={pending.length} className="selfie-shelf-count">
           {pending.length}
         </CounterLabel>
-        {agentWaiting && <span className="selfie-muted selfie-small">Your agent is waiting</span>}
+        {agentWaiting && <span className="selfie-shelf-waiting">Your agent is waiting</span>}
       </button>
       {open && (
         <div className="selfie-shelf-body">
@@ -143,9 +143,10 @@ export function Shelf({ feedback, pending, storyHref }: { readonly feedback: Fee
               {pending.map(({ id, story, box, text: said }) => (
                 <li key={id}>
                   <Stack direction="horizontal" align="center" gap="condensed">
+                    <span className="selfie-note-tag">Note {id}</span>
                     <AppLink href={storyHref(story)}>{story}</AppLink>
                     {box !== null && <span className="selfie-muted selfie-small">{describeBox(box)}</span>}
-                    <IconButton className="selfie-shelf-delete" icon={TrashIcon} aria-label={`Delete the note on ${story}`} size="small" variant="invisible" onClick={() => void remove(id)} />
+                    <IconButton className="selfie-shelf-delete" icon={TrashIcon} aria-label={`Delete note ${id}`} size="small" variant="invisible" onClick={() => void remove(id)} />
                   </Stack>
                   <Text as="p" className="selfie-shelf-note-text">
                     {said}

@@ -472,11 +472,27 @@ code {
   padding: var(--base-size-8) var(--base-size-12);
   border: none;
   border-radius: inherit;
-  background: var(--bgColor-muted);
-  color: var(--fgColor-default);
+  /* The color of a note's box and chip on an image, so it reads as where they've gone. */
+  background: var(--selfie-note);
+  color: #fff;
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.selfie-shelf-title:hover {
+  background: color-mix(in srgb, var(--selfie-note) 85%, #000);
+}
+
+.selfie-shelf-title .selfie-shelf-count {
+  background: #fff;
+  color: var(--selfie-note);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.selfie-shelf-title .selfie-shelf-waiting {
+  font-size: var(--text-body-size-small);
+  opacity: 0.85;
 }
 
 .selfie-shelf-body {
@@ -641,6 +657,19 @@ code {
 .selfie-note-box[data-drawing] {
   border-style: dashed;
   background: color-mix(in srgb, var(--selfie-note) 10%, transparent);
+}
+
+/* A note's name wherever it's listed, as its chip on the image says it. */
+.selfie-note-tag {
+  flex-shrink: 0;
+  padding: 0 var(--base-size-4);
+  border-radius: var(--borderRadius-small);
+  background: var(--selfie-note);
+  color: #fff;
+  font-size: var(--text-caption-size, 12px);
+  font-weight: var(--base-text-weight-semibold);
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 .selfie-note-chip {
