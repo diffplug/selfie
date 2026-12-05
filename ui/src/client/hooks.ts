@@ -120,7 +120,19 @@ export function useBatch(batchId: string): BatchState {
   };
 }
 
-/** Calls these for single-key presses, unless someone is typing or a dialog has the keyboard. */
+// How many things on the page hold its keys now, as a note being written does, so no key leaves it unsaved.
+let holding = 0;
+
+/** Turns off every page's single-key presses while `hold` is true. */
+export function useHoldHotkeys(hold: boolean): void {
+  useEffect(() => {
+    if (!hold) return;
+    holding++;
+    return () => void holding--;
+  }, [hold]);
+}
+
+/** Calls these for single-key presses, unless someone is typing, a dialog has the keyboard, or something holds them. */
 export function useHotkeys(keys: Readonly<Record<string, () => void>>): void {
   const current = useRef(keys);
   current.current = keys;
@@ -128,7 +140,7 @@ export function useHotkeys(keys: Readonly<Record<string, () => void>>): void {
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Never a held key, which would approve one image after another with nobody looking.
-      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.repeat) return;
+      if (holding > 0 || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.repeat) return;
       const target = event.target as Element | null;
       // A checkbox takes no typing, and keeping the keys after clicking one is the point of having them.
       if (target?.closest("input:not([type=checkbox]), textarea, select, [contenteditable], [role=dialog], [role=alertdialog]")) return;
@@ -151,9 +163,8 @@ export interface FeedbackState {
   readonly add: (note: NewNote) => Promise<boolean>;
   readonly remove: (id: number) => Promise<void>;
   /**
-   * Hands the pending notes to a waiting agent, or only gives them as text to paste into one, or null if the request
-   * failed. `pending` is what this page counts as pending, which is what the cloud gives. A local server works it out
-   * itself, against the folder's newest batch, which is what an agent reads.
+   * Hands these notes, the ones this page lists as pending, to a waiting agent, or only gives them as text to paste into
+   * one, or null if the request failed.
    */
   readonly send: (via: SendVia, pending: readonly Note[]) => Promise<string | null>;
 }
@@ -209,7 +220,7 @@ function useServerFeedback(): FeedbackState {
     clearError: useCallback(() => setError(null), []),
     add: async (note) => (await act(() => postNote(note), (next) => next)) !== null,
     remove: async (id) => void (await act(() => deleteNote(id), (next) => next)),
-    send: async (via) => (await act(() => postSendNotes(via), ({ feedback }) => feedback))?.text ?? null,
+    send: async (via, pending) => (await act(() => postSendNotes(via, pending.map(({ id }) => id)), ({ feedback }) => feedback))?.text ?? null,
   };
 }
 

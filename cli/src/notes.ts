@@ -10,11 +10,12 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { RawImage, Sql, SqlRow } from "selfie-store";
 import type { BoundingBox, NewNote, Note } from "selfie-ui/app";
-import { pendingNotes } from "selfie-ui/notes";
-import { describeBox } from "selfie-ui/hunks";
+import { describeNote, pendingNotes } from "selfie-ui/notes";
+import { plural } from "selfie-ui/plural";
 import { SelfieError } from "./errors.ts";
 import { encodePng } from "./png.ts";
-import { compareAsReviewed, type Project } from "./project.ts";
+import type { Project } from "./project.ts";
+import { allOfBatch } from "./sync.ts";
 
 export const CREATE_NOTES_TABLES: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS notes (
@@ -37,7 +38,7 @@ export const CREATE_NOTES_TABLES: readonly string[] = [
   session TEXT PRIMARY KEY,
   token TEXT NOT NULL,
   heartbeat_at INTEGER NOT NULL,
-  handed_at INTEGER
+  handed TEXT
 ) WITHOUT ROWID`,
 ];
 
@@ -61,10 +62,10 @@ export interface Notes {
   /** True if this token is the one waiting now, whether it just took over or already was. False if another is alive. */
   beat(token: string): Promise<boolean>;
   stopWaiting(token: string): Promise<void>;
-  /** Hands the notes to the agent waiting now, which then prints them. False if none is. */
-  handOver(): Promise<boolean>;
-  /** Whether the notes have been handed to this waiter. */
-  isHandedTo(token: string): Promise<boolean>;
+  /** Hands these notes to the agent waiting now, which then prints them. False if none is. */
+  handOver(ids: readonly number[]): Promise<boolean>;
+  /** The ids of the notes handed to this waiter, or null if none have been. */
+  handedTo(token: string): Promise<readonly number[] | null>;
 }
 
 export function notesIn(sql: Sql, session: string): Notes {
@@ -106,7 +107,7 @@ ON CONFLICT(session) DO UPDATE SET latest_batch = excluded.latest_batch`,
       const rows = await sql.run({
         sql: `INSERT INTO note_waiters(session, token, heartbeat_at) VALUES (?1, ?2, ?3)
 ON CONFLICT(session) DO UPDATE SET token = excluded.token, heartbeat_at = excluded.heartbeat_at,
-  handed_at = CASE WHEN note_waiters.token = excluded.token THEN note_waiters.handed_at END
+  handed = CASE WHEN note_waiters.token = excluded.token THEN note_waiters.handed END
 WHERE note_waiters.token = excluded.token OR note_waiters.heartbeat_at <= ?4
 RETURNING token`,
         params: [session, token, at, at - WAITER_STALE_MS],
@@ -116,16 +117,16 @@ RETURNING token`,
     async stopWaiting(token) {
       await sql.run({ sql: "DELETE FROM note_waiters WHERE session = ?1 AND token = ?2", params: [session, token], idempotent: true });
     },
-    async handOver() {
+    async handOver(ids) {
       const handed = await sql.run({
-        sql: "UPDATE note_waiters SET handed_at = ?2 WHERE session = ?1 AND heartbeat_at > ?3 RETURNING token",
-        params: [session, Date.now(), Date.now() - WAITER_STALE_MS],
+        sql: "UPDATE note_waiters SET handed = ?2 WHERE session = ?1 AND heartbeat_at > ?3 RETURNING token",
+        params: [session, JSON.stringify(ids), Date.now() - WAITER_STALE_MS],
       });
       return handed.length > 0;
     },
-    async isHandedTo(token) {
-      const [row] = await sql.run({ sql: "SELECT handed_at FROM note_waiters WHERE session = ?1 AND token = ?2", params: [session, token], idempotent: true });
-      return row !== undefined && row.handed_at !== null;
+    async handedTo(token) {
+      const [row] = await sql.run({ sql: "SELECT handed FROM note_waiters WHERE session = ?1 AND token = ?2", params: [session, token], idempotent: true });
+      return row === undefined || row.handed === null ? null : (JSON.parse(row.handed as string) as number[]);
     },
   };
 }
@@ -143,18 +144,18 @@ const toNote = (row: SqlRow): Note => ({
 
 /** The notes still for an agent to act on, as of the newest batch recorded from this folder, or all of them before one. */
 export async function pendingInSession(project: Project): Promise<readonly Note[]> {
-  const notes = await project.notes.list();
-  const latest = await project.notes.latestBatch();
+  const [notes, latest] = await Promise.all([project.notes.list(), project.notes.latestBatch()]);
   if (latest === null || notes.length === 0) return notes;
-  const { batch, renders } = await compareAsReviewed(project, latest, { includeUnchanged: true });
-  const images = new Map(renders.map(({ story, imageHash }) => [story, imageHash]));
+  // Only what the batch holds, since what it's compared with has no say in whether a note's been acted on.
+  const { batch, renders } = await allOfBatch(project.batches, latest);
+  const images = new Map(renders.map(({ story, imageHash }) => [story, imageHash ?? null]));
   return pendingNotes(notes, batch, (story) => images.get(story));
 }
 
 /** The hunk to paste into any coding agent. Never names a file, since it crosses the review server. */
 export function textForAgent(notes: readonly Note[], folder: string): string {
-  const header = `Feedback on the Storybook stories in the folder \`${folder}\`, as ${notes.length === 1 ? "1 note" : `${notes.length} notes`}. Run \`selfie notes\` there for each, with a picture of what it's about. When you've acted on them, run \`selfie render\`, so the person sees the change.`;
-  const bodies = notes.map(({ id, story, box, text }) => `Note ${id}, on ${story}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${text}`);
+  const header = `Feedback on the Storybook stories in the folder \`${folder}\`, as ${plural(notes.length, "note")}. Run \`selfie notes\` there for each, with a picture of what it's about. When you've acted on them, run \`selfie render\`, so the person sees the change.`;
+  const bodies = notes.map((note) => describeNote(note, { withImage: false }));
   return [header, ...bodies].join("\n\n");
 }
 
@@ -196,9 +197,10 @@ async function exportNoteImage(project: Project, { imageHash, box }: Note): Prom
 }
 
 /** Each note still pending, with a picture of it. One at a time, since each may decode a whole image. */
-export async function notesForAgent(project: Project): Promise<AgentNotes> {
+export async function notesForAgent(project: Project, ids?: readonly number[]): Promise<AgentNotes> {
+  const chosen = ids === undefined ? await pendingInSession(project) : (await project.notes.list()).filter(({ id }) => ids.includes(id));
   const notes = [];
-  for (const note of await pendingInSession(project)) notes.push({ ...note, image: await exportNoteImage(project, note) });
+  for (const note of chosen) notes.push({ ...note, image: await exportNoteImage(project, note) });
   return { folder: project.repo.root, notes };
 }
 
@@ -221,7 +223,8 @@ export async function awaitFeedback(
   try {
     for (;;) {
       if (signal?.aborted) return nothing("stopped");
-      if (await notes.isHandedTo(token)) return { outcome: "notes", ...(await notesForAgent(project)) };
+      const handed = await notes.handedTo(token);
+      if (handed !== null) return { outcome: "notes", ...(await notesForAgent(project, handed)) };
       if (Date.now() >= deadline) return nothing("timed-out");
       await delay(WAITER_POLL_MS, undefined, { signal }).catch(() => undefined);
       if (Date.now() - beaten < WAITER_BEAT_MS) continue;

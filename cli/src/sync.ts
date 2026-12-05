@@ -111,7 +111,7 @@ async function projectRoute(project: Project, remote: Remote): Promise<string> {
   return `/projects/${id}`;
 }
 
-async function allOfBatch(batches: RenderBatches, batchId: string): Promise<{ readonly batch: RenderBatch; readonly renders: readonly RecordedRender[] }> {
+export async function allOfBatch(batches: RenderBatches, batchId: string): Promise<{ readonly batch: RenderBatch; readonly renders: readonly RecordedRender[] }> {
   const first = await batches.readBatch(batchId);
   const renders = [...first.renders];
   for (let next = first.next; next !== null; ) {

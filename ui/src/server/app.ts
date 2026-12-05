@@ -213,9 +213,10 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.get("/feedback", async (context) => context.json(await (await sourceOf(context)).feedback()));
   api.post("/notes", async (context) => context.json(await (await sourceOf(context)).addNote(newNote(await jsonBody(context)))));
   api.post("/notes/send", async (context) => {
-    const { via } = await jsonBody(context);
+    const { via, ids } = await jsonBody(context);
     if (via !== "agent" && via !== "copy") throw new BadRequest('via must be "agent" or "copy".');
-    return context.json(await (await sourceOf(context)).sendNotes(via));
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "number" && isNoteId(id))) throw new BadRequest("ids must be the ids of the notes to send.");
+    return context.json(await (await sourceOf(context)).sendNotes(via, ids));
   });
   api.delete("/notes/:id", async (context) => context.json(await (await sourceOf(context)).removeNote(noteId(context.req.param("id")))));
 

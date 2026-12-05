@@ -299,8 +299,8 @@ export interface ReviewSource {
   feedback(): Promise<FeedbackView>;
   addNote(note: NewNote): Promise<FeedbackView>;
   removeNote(id: number): Promise<FeedbackView>;
-  /** Hands every pending note to a waiting agent, or only gives them as text to paste into one. */
-  sendNotes(via: SendVia): Promise<{ readonly feedback: FeedbackView; readonly text: string }>;
+  /** Hands these notes, the ones the page lists as pending, to a waiting agent, or only gives them as text to paste into one. */
+  sendNotes(via: SendVia, ids: readonly number[]): Promise<{ readonly feedback: FeedbackView; readonly text: string }>;
   /** The stored bytes, or null if this store doesn't hold it. */
   image(hash: string): Promise<Uint8Array | null>;
   /** What's kept under this tag of each pair, as it was sent, in order, or null for one not held. It never works one out. */

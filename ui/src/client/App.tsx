@@ -1,7 +1,7 @@
 import { Heading } from "@primer/react";
 import logo from "../../../branding/logo-icon.svg";
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { isActedOn, pendingNotes, rejectedStories } from "../shared/notes.ts";
+import { pendingNotes, rejectedStories } from "../shared/notes.ts";
 import { fetchBatchContext } from "./api.ts";
 import { canDecide } from "./base.ts";
 import { DetailScreen } from "./DetailScreen.tsx";
@@ -24,7 +24,7 @@ import { LoadFailure, Loading, NotFound } from "./Status.tsx";
 function usePending(notes: readonly Note[] | undefined, { view, unchanged, loadUnchanged }: BatchState): readonly Note[] {
   const images = useMemo(() => new Map([...(view?.rows ?? []), ...(unchanged ?? [])].map(({ story, imageHash }) => [story, imageHash])), [view, unchanged]);
   const batch = view?.batch ?? null;
-  const needsUnchanged = unchanged === null && batch !== null && (notes ?? []).some((note) => !images.has(note.story) && isActedOn(note, batch, () => null));
+  const needsUnchanged = unchanged === null && batch !== null && (notes ?? []).some((note) => !images.has(note.story) && batch.startedAt > note.at);
   useEffect(() => {
     if (needsUnchanged) loadUnchanged();
   }, [needsUnchanged, loadUnchanged]);

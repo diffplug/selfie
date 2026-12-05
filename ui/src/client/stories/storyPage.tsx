@@ -1,5 +1,5 @@
 // What the stories of a story's page share.
-import { expect, userEvent, waitFor } from "storybook/test";
+import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import type { ApprovedRow, Note, BatchView, OpenPullRequest, RenderRow, SinceBaseView } from "../../shared/api.ts";
 import type { Crosscut } from "../../shared/crosscuts.ts";
 import { DetailScreen } from "../DetailScreen.tsx";
@@ -7,6 +7,9 @@ import { crosscutsOf, feedbackOf, rows, stateOf, viewOf } from "./fixtures.ts";
 import { BatchFrame } from "./BatchFrame.tsx";
 import { rejectedStories } from "../../shared/notes.ts";
 import { RejectedContext } from "../rejected.ts";
+
+/** Writes in the rejection window as React reads it: user-event's typing shows in the box in these stories, but never reaches React's state. */
+export const writeIn = (rejectionWindow: HTMLElement, text: string) => fireEvent.change(within(rejectionWindow).getByRole("textbox"), { target: { value: text } });
 
 export interface StoryPageArgs {
   readonly row: RenderRow;

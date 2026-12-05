@@ -1,12 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Button, Stack, Text } from "@primer/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
+import { plural } from "../shared/plural.ts";
 import type { Note } from "../shared/api.ts";
 import { Keys } from "./Keys.tsx";
+import { useHotkeys } from "./hooks.ts";
 import { RejectionWindow } from "./RejectionWindow.tsx";
 import { note } from "./stories/fixtures.ts";
-import { BUTTON, StoryPage } from "./stories/storyPage.tsx";
+import { BUTTON, StoryPage, writeIn } from "./stories/storyPage.tsx";
 
 interface Args {
   /** The first story's notes when Reject was pressed. */
@@ -32,17 +34,7 @@ function Window({ notes: before = [], last = false, onAPage = false, onNext, onC
   const story = CHANGES[at]!;
   const storyNotes = notes[story] ?? [];
   const movesOn = at < CHANGES.length - 1;
-  useEffect(() => {
-    if (onAPage) return;
-    const reject = (event: KeyboardEvent) => {
-      if (event.key !== "r" || open || event.target instanceof HTMLTextAreaElement) return;
-      // Or the r is typed into the box it opens.
-      event.preventDefault();
-      setOpen(true);
-    };
-    document.addEventListener("keydown", reject);
-    return () => document.removeEventListener("keydown", reject);
-  }, [open, onAPage]);
+  useHotkeys(open || onAPage ? {} : { r: () => setOpen(true) });
   const onSave = async (text: string) => {
     setNotes((all) => ({ ...all, [story]: [...(all[story] ?? []), note(100 + Object.values(all).flat().length, { story, text })] }));
     return true;
@@ -52,7 +44,7 @@ function Window({ notes: before = [], last = false, onAPage = false, onNext, onC
       {!onAPage && (
         <Stack gap="condensed" style={{ padding: "14rem 24px 24px" }}>
           <Text as="p">
-            Change {at + 1} of {CHANGES.length}: <strong>{story}</strong>, {storyNotes.length === 0 ? "not rejected" : `rejected, with ${storyNotes.length === 1 ? "1 note" : `${storyNotes.length} notes`}`}.
+            Change {at + 1} of {CHANGES.length}: <strong>{story}</strong>, {storyNotes.length === 0 ? "not rejected" : `rejected, with ${plural(storyNotes.length, "note")}`}.
           </Text>
           <Stack direction="horizontal" gap="condensed">
             <Button variant="danger" disabled={open} onClick={() => setOpen(true)} trailingVisual={() => <Keys keys="r" />}>
@@ -64,7 +56,6 @@ function Window({ notes: before = [], last = false, onAPage = false, onNext, onC
       )}
       {open && (
         <RejectionWindow
-          key={story}
           story={story}
           notes={storyNotes}
           movesOn={movesOn}
@@ -90,8 +81,7 @@ type Story = StoryObj<typeof meta>;
 
 const inWindow = (canvasElement: HTMLElement) => within(within(canvasElement).getByRole("dialog", { name: /^Rejecting/ }));
 
-/** user-event's typing shows in the box here but never reaches React's state, in every story, so this sets it as React reads it. */
-const write = (canvasElement: HTMLElement, text: string) => fireEvent.change(inWindow(canvasElement).getByRole("textbox"), { target: { value: text } });
+const write = (canvasElement: HTMLElement, text: string) => writeIn(within(canvasElement).getByRole("dialog", { name: /^Rejecting/ }), text);
 
 const ONE = [note(11, { box: { x: 32, y: 450, width: 160, height: 36 }, text: "Too quiet. Should this be the page's main action?" })];
 

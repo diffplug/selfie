@@ -249,7 +249,7 @@ const pendingAmong = (notes: readonly Note[], stories: readonly ListedStory[]): 
   const newest = new Map(stories.map(({ story, render }) => [story, render]));
   return notes.filter((note) => {
     const render = newest.get(note.story);
-    return render === null || render === undefined || !isActedOn(note, { startedAt: render.renderedAt }, () => render.imageHash);
+    return render == null || !isActedOn(note, { startedAt: render.renderedAt }, () => render.imageHash);
   });
 };
 
@@ -259,10 +259,13 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
   // Here, since each batch a story is from has a page of its own.
   const liveStories = useState(false);
   const renders = useRender(stories.view?.canRender ?? false, stories.reload);
+  const notes = feedback.view?.notes;
+  const listed = stories.view?.stories;
+  const pending = useMemo(() => pendingAmong(notes ?? [], listed ?? []), [notes, listed]);
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
     <StoriesLayout view={stories.view} story={story} search={search}>
-      <Shelf feedback={feedback} pending={pendingAmong(feedback.view?.notes ?? [], stories.view.stories)} current={story} storyHref={(name) => anyStoryPath(name)} />
+      <Shelf feedback={feedback} pending={pending} current={story} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
       {story === null ? (
         <StoriesOverview view={stories.view} standing={isHosted ? <LiveReviews /> : <Checklist view={stories.view} renders={renders} recheck={stories.recheck} />} />

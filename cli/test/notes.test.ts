@@ -33,6 +33,8 @@ function send(onApp: typeof app, method: string, url: string, body?: unknown) {
 }
 
 const feedback = async (onApp = app) => (await (await onApp.request("/api/feedback", { headers: { host: HOST } })).json()) as any;
+/** Sends every note, as a page does before any batch renders after them. */
+const sendAll = async (via: string, onApp = app) => send(onApp, "POST", "/api/notes/send", { via, ids: (await feedback(onApp)).notes.map(({ id }: any) => id) });
 const writeNote = (overrides: Record<string, unknown> = {}, onApp = app) =>
   send(onApp, "POST", "/api/notes", { story: "a", batchId, imageHash, box: null, text: "Too quiet", ...overrides });
 
@@ -106,7 +108,7 @@ describe("writing a note", () => {
   test("can be deleted, whether or not it's been handed over", async () => {
     await writeNote({ text: "Kept" });
     await writeNote({ text: "Copied, then deleted" });
-    await send(app, "POST", "/api/notes/send", { via: "copy" });
+    await sendAll("copy");
     const [, { id }] = (await feedback()).notes;
     expect(((await (await send(app, "DELETE", `/api/notes/${id}`)).json()) as any).notes.map(({ text }: any) => text)).toEqual(["Kept"]);
     expect((await send(app, "DELETE", `/api/notes/${id}`)).status).toBe(404);
@@ -120,7 +122,7 @@ describe("writing a note", () => {
 describe("copying for an agent", () => {
   test("answers with the text to paste, which says what to do", async () => {
     await writeNote({ box: { x: 1, y: 2, width: 3, height: 4 } });
-    const response = await send(app, "POST", "/api/notes/send", { via: "copy" });
+    const response = await sendAll("copy");
     const { feedback: view, text } = (await response.json()) as any;
     expect(text).toContain(`Note ${view.notes[0].id}, on a, in the box 3×4 at 1, 2:\nToo quiet`);
     expect(text).toContain("`selfie notes`");
@@ -131,16 +133,16 @@ describe("copying for an agent", () => {
 
   test("includes what was copied before, so copying again loses nothing", async () => {
     await writeNote({ text: "First" });
-    await send(app, "POST", "/api/notes/send", { via: "copy" });
+    await sendAll("copy");
     await writeNote({ text: "Second" });
-    const { text } = (await (await send(app, "POST", "/api/notes/send", { via: "copy" })).json()) as any;
+    const { text } = (await (await sendAll("copy")).json()) as any;
     expect(text).toContain("First");
     expect(text).toContain("Second");
   });
 
   test("names no path, since a response never does", async () => {
     await writeNote();
-    const { text } = (await (await send(app, "POST", "/api/notes/send", { via: "copy" })).json()) as any;
+    const { text } = (await (await sendAll("copy")).json()) as any;
     expect(text).not.toContain(h.repo);
     expect(text).not.toContain(h.home);
   });
@@ -155,7 +157,7 @@ describe("copying for an agent", () => {
 describe("selfie notes", () => {
   test("prints every note still to act on, handed over or not", async () => {
     await writeNote({ text: "Copied one" });
-    await send(app, "POST", "/api/notes/send", { via: "copy" });
+    await sendAll("copy");
     await writeNote({ text: "Not copied yet" });
     const { json, code } = await h.cli("notes");
     expect(code).toBe(0);
@@ -219,15 +221,12 @@ describe("what's still to act on", () => {
     expect(await pending()).toEqual(["Before"]);
   });
 
-  test("is what the text to paste has", async () => {
-    await writeNote({ text: "Old" });
-    h.stories = [{ id: "a", color: GREEN }];
-    const { batchId: newer } = (await h.cli("render")).json;
-    const view = (await (await app.request(`/api/batches/${newer}`, { headers: { host: HOST } })).json()) as any;
-    await writeNote({ text: "New", batchId: newer, imageHash: view.rows[0].imageHash });
-    const { text } = (await (await send(app, "POST", "/api/notes/send", { via: "copy" })).json()) as any;
-    expect(text).toContain("New");
-    expect(text).not.toContain("Old");
+  test("the text to paste has only the notes the page sends, which are those it lists", async () => {
+    await writeNote({ text: "Acted on" });
+    await writeNote({ text: "Still to do" });
+    const { text } = (await (await send(app, "POST", "/api/notes/send", { via: "copy", ids: [2] })).json()) as any;
+    expect(text).toContain("Still to do");
+    expect(text).not.toContain("Acted on");
   });
 });
 
@@ -248,7 +247,7 @@ describe("a session is a folder", () => {
       // Nor can one touch the other's.
       const [{ id }] = (await feedback()).notes;
       expect((await send(otherApp, "DELETE", `/api/notes/${id}`)).status).toBe(404);
-      expect(((await (await send(otherApp, "POST", "/api/notes/send", { via: "copy" })).json()) as any).text).not.toContain("From here");
+      expect(((await (await sendAll("copy", otherApp)).json()) as any).text).not.toContain("From here");
     } finally {
       otherProject.close();
     }
@@ -270,7 +269,7 @@ describe("a session is a folder", () => {
 describe("waiting for feedback", () => {
   const waiting = () => feedback().then(({ agentWaiting }) => agentWaiting);
   const untilWaiting = () => vi.waitFor(async () => expect(await waiting()).toBe(true), { timeout: 5_000 });
-  const sendTo = (via: string) => send(app, "POST", "/api/notes/send", { via });
+  const sendTo = (via: string) => sendAll(via);
 
   test("nobody is waiting until an agent says so", async () => {
     expect(await waiting()).toBe(false);
@@ -315,11 +314,11 @@ describe("waiting for feedback", () => {
 
   test("being handed the notes isn't carried over to the next agent", async () => {
     expect(await project.notes.beat("first")).toBe(true);
-    expect(await project.notes.handOver()).toBe(true);
-    expect(await project.notes.isHandedTo("first")).toBe(true);
+    expect(await project.notes.handOver([1])).toBe(true);
+    expect(await project.notes.handedTo("first")).toEqual([1]);
     await project.notes.stopWaiting("first");
     expect(await project.notes.beat("second")).toBe(true);
-    expect(await project.notes.isHandedTo("second")).toBe(false);
+    expect(await project.notes.handedTo("second")).toBeNull();
   });
 
   test("a timeout has its own exit code, and stops saying an agent is waiting", async () => {
@@ -356,7 +355,7 @@ describe("waiting for feedback", () => {
     const response = await sendTo("agent");
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: { code: "no-agent-waiting" } });
-    expect(await project.notes.handOver()).toBe(false);
+    expect(await project.notes.handOver([])).toBe(false);
   });
 
   test("refuses a way of sending it doesn't know", async () => {
@@ -371,7 +370,7 @@ describe("waiting for feedback", () => {
       expect(await otherProject.notes.beat("there")).toBe(true);
       expect(await waiting()).toBe(false);
       expect((await sendTo("agent")).status).toBe(409);
-      expect(await otherProject.notes.isHandedTo("there")).toBe(false);
+      expect(await otherProject.notes.handedTo("there")).toBeNull();
     } finally {
       otherProject.close();
     }

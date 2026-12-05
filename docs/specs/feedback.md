@@ -59,6 +59,7 @@ Every pending note, as a toast at the bottom right of every screen, titled "Note
 - **Must show nothing of the shelf until there's at least one pending note, or an agent is waiting**, so someone not using an agent never sees any of this.
 - **Must open to list the pending notes under their stories, each linked, with the story on screen marked, and each note with what it says and a way to delete it**, which this browser remembers open or not. Choosing a note goes to its story and shows its box.
 - **Must offer one button to hand them over: Send to agent while one is waiting, and otherwise Copy all**, which gives text with every pending note.
+- **Must hand over exactly the notes the shelf lists**, by their ids, so what someone sees is what their agent gets, whichever batch the page goes by.
 - **Must show that text as well as copying it**, since a browser can refuse the clipboard.
 - **Must never name a path in that text**, since a response never does (`docs/specs/access.md`). It names the folder, and tells the agent to run `selfie notes` there.
 
@@ -68,7 +69,7 @@ Every pending note, as a toast at the bottom right of every screen, titled "Note
 
 ## Waiting for feedback
 
-`selfie agent-await-feedback [--timeout <seconds>]` blocks until the person presses Send to agent, and prints `{ outcome, folder, notes[] }`, with each pending note as `selfie notes` prints it. Its exit codes are in `docs/specs/cli.md` → Commands.
+`selfie agent-await-feedback [--timeout <seconds>]` blocks until the person presses Send to agent, and prints `{ outcome, folder, notes[] }`, with each note the shelf listed as `selfie notes` prints it. Its exit codes are in `docs/specs/cli.md` → Commands.
 
 - **Must say on the shelf while an agent is waiting.**
 - **Must write a heartbeat to the store while waiting, and treat one older than 6 seconds as nobody waiting**, so the UI goes back to Copy all within seconds of an agent dying, and never says someone is listening when nobody is (rationale).

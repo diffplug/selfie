@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fireEvent, userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { note, rows } from "./stories/fixtures.ts";
 import { HASHES } from "./stories/images.generated.ts";
-import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
+import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, press, stackedImagesLoaded, writeIn } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/Notes", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
@@ -37,8 +37,7 @@ export const Rejecting: Story = {
   args: { row: BUTTON },
   play: async ({ canvasElement }) => {
     await press("r")();
-    // user-event's typing never reaches React's state here: see Parts/Rejection window.
-    fireEvent.change(within(await rejectionWindow(canvasElement)).getByRole("textbox"), { target: { value: "This label is too quiet" } });
+    writeIn(await rejectionWindow(canvasElement), "This label is too quiet");
   },
 };
 export const RejectingAStoryAlreadyRejected: Story = {

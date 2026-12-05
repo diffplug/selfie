@@ -2,7 +2,7 @@
 // all three layers stay stacked and loaded, so switching costs no scroll and no flash. How someone
 // is looking stays the same from story to story, since this stays mounted across them.
 import { Button, SegmentedControl, Stack, Text } from "@primer/react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactEventHandler, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactEventHandler, type ReactNode } from "react";
 import type { BoundingBox, Note, PixelDiff, RenderRow } from "../shared/api.ts";
 import { comparedImage, newestNotedImage } from "../shared/notes.ts";
 import { hull, type HunkGroup } from "../shared/hunks.ts";
@@ -16,7 +16,7 @@ import { RejectionWindow } from "./RejectionWindow.tsx";
 import { HunkList } from "./HunkList.tsx";
 import { stepped } from "./selection.ts";
 import { useDrawnBox } from "./useDrawnBox.ts";
-import { pointsAt, useHoveredNote } from "./hoveredNote.ts";
+import { NoteChip, useIsPointedAt } from "./hoveredNote.tsx";
 
 /** `"size"` is the size the page really was. A number is how many device pixels show one image pixel. */
 const ZOOMS = ["size", 1, 2, 4, 8] as const;
@@ -27,8 +27,6 @@ const zoomWords = (zoom: ZoomOption) => (zoom === "fit" ? "Fit" : zoom === "size
 type Layer = "current" | "golden" | "diff" | "noted";
 
 export const LAYER_WORDS: Readonly<Record<Layer, string>> = { current: "Current", golden: "Golden", diff: "Diff", noted: "When noted" };
-
-/** How each image is spoken of when a note is on it. */
 
 interface Source {
   readonly name: Layer;
@@ -113,41 +111,29 @@ export const placed = ({ x, y, width, height }: BoundingBox, size: Size) => ({
   height: share(height, size.height),
 });
 
-/** A note's name on the image, which is what its tag in a list says, and pointing at either shows both. */
-const NoteChip = ({ id }: { readonly id: number }) => (
-  <span className="selfie-note-chip" {...pointsAt(id)}>
-    Note {id}
-  </span>
-);
+/** A box drawn around what these notes are about, or with none, a frame around the whole image, with their chips. */
+function NoteBox({ ids, style }: { readonly ids: readonly number[]; readonly style?: CSSProperties }) {
+  return (
+    <div className="selfie-note-box" data-whole={style === undefined || undefined} data-hovered={useIsPointedAt(ids) || undefined} style={style}>
+      <span className="selfie-note-chips">
+        {ids.map((id) => (
+          <NoteChip key={id} id={id} />
+        ))}
+      </span>
+    </div>
+  );
+}
 
 /**
  * What's being said about this image: each note's box, and one frame around all of it for the notes on the whole
  * image. They're never in the way of clicking or drawing on it, but for their chips, which point at the note.
  */
 function NoteBoxes({ notes, drawn, size }: { notes: readonly Note[]; drawn: BoundingBox | null; size: Size }) {
-  const hovered = useHoveredNote();
-  const whole = notes.filter(({ box }) => box === null);
+  const whole = notes.filter(({ box }) => box === null).map(({ id }) => id);
   return (
     <div className="selfie-outlines" aria-hidden="true">
-      {whole.length > 0 && (
-        <div className="selfie-note-box" data-whole data-hovered={whole.some(({ id }) => id === hovered) || undefined}>
-          <span className="selfie-note-chips">
-            {whole.map(({ id }) => (
-              <NoteChip key={id} id={id} />
-            ))}
-          </span>
-        </div>
-      )}
-      {notes.map(
-        ({ id, box }) =>
-          box !== null && (
-            <div key={id} className="selfie-note-box" data-hovered={id === hovered || undefined} style={placed(box, size)}>
-              <span className="selfie-note-chips">
-                <NoteChip id={id} />
-              </span>
-            </div>
-          ),
-      )}
+      {whole.length > 0 && <NoteBox ids={whole} />}
+      {notes.map(({ id, box }) => box !== null && <NoteBox key={id} ids={[id]} style={placed(box, size)} />)}
       {drawn !== null && <div className="selfie-note-box" data-drawing style={placed(drawn, size)} />}
     </div>
   );
@@ -202,12 +188,12 @@ interface ImageCompareProps {
   /** Changes each time the page's Reject is pressed, which opens the rejection window as `r` does. */
   readonly rejectAsked?: number;
   /** There's a next change to go to once this story's rejected. */
-  readonly movesOn?: boolean;
+  readonly movesOn: boolean;
   /** Done rejecting this story, with at least one note, which a page may move on from. */
   readonly onRejected?: () => void;
 }
 
-export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, startNote = false, rejectAsked = 0, movesOn = false, onRejected }: ImageCompareProps) {
+export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, startNote = false, rejectAsked = 0, movesOn, onRejected }: ImageCompareProps) {
   const { story, imageHash, goldenHash } = row;
   const allNotes = feedback.view?.notes ?? [];
   const storyNotes = allNotes.filter((note) => note.story === story);
@@ -245,7 +231,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   const { selected, focused, toggle, setSelected, setFocused } = selection;
   const writing = useRef<HTMLTextAreaElement>(null);
   // The story the rejection window is open on, which closes on leaving it.
-  const [rejectingStory, setRejectingStory] = useState<string | null>(startNote ? story : null);
+  const [rejectingStory, setRejectingStory] = useState<string | null>(null);
   const rejecting = rejectingStory === story;
   const reject = () => {
     setRejectingStory(story);
@@ -408,7 +394,6 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
       {groups.length > 0 && <HunkList groups={groups} selection={selection} onGo={goToHunk} outlined={outlined} onOutlined={setOutlined} />}
       {rejecting && (
         <RejectionWindow
-          key={story}
           story={story}
           notes={rejectedWith}
           movesOn={movesOn}

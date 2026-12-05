@@ -553,15 +553,7 @@ code {
 }
 
 .selfie-shelf-stories,
-.selfie-shelf-notes {
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
+.selfie-shelf-notes,
 .selfie-shelf-stories {
   gap: var(--base-size-12);
 }
@@ -663,10 +655,6 @@ code {
   min-width: 0;
 }
 
-.selfie-feedback-list a {
-  flex-shrink: 0;
-}
-
 .selfie-note-preview {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -714,13 +702,7 @@ code {
 }
 
 .selfie-note-box[data-drawing] {
-  background:
-    linear-gradient(90deg, var(--dashes)) 0 0 / var(--dash) var(--edge) repeat-x,
-    linear-gradient(90deg, var(--dashes)) 0 100% / var(--dash) var(--edge) repeat-x,
-    linear-gradient(0deg, var(--dashes)) 0 0 / var(--edge) var(--dash) repeat-y,
-    linear-gradient(0deg, var(--dashes)) 100% 0 / var(--edge) var(--dash) repeat-y,
-    color-mix(in srgb, var(--selfie-note) 10%, transparent);
-  background-origin: border-box;
+  background-color: color-mix(in srgb, var(--selfie-note) 10%, transparent);
 }
 
 .selfie-note-box[data-hovered] {
@@ -758,29 +740,26 @@ code {
   left: var(--base-size-4);
 }
 
-/* A note's name wherever it's listed, as its chip on the image says it. */
-.selfie-note-tag {
-  flex-shrink: 0;
-  padding: 0 var(--base-size-4);
-  border-radius: var(--borderRadius-small);
-  background: var(--selfie-note);
-  color: #fff;
-  font-size: var(--text-caption-size, 12px);
-  font-weight: var(--base-text-weight-semibold);
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
+/* A note's name wherever it's listed, which looks as its chip on the image does. */
+.selfie-note-tag,
 .selfie-note-chip {
   padding: 0 var(--base-size-4);
   border-radius: var(--borderRadius-small);
   background: var(--selfie-note);
-  /* So it shows on a purple image too. */
-  box-shadow: 0 0 0 1px #fff;
   color: #fff;
   font-size: var(--text-caption-size, 12px);
   line-height: 1.5;
   white-space: nowrap;
+}
+
+.selfie-note-tag {
+  flex-shrink: 0;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.selfie-note-chip {
+  /* So it shows on a purple image too. */
+  box-shadow: 0 0 0 1px #fff;
   pointer-events: auto;
 }
 

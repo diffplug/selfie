@@ -2,7 +2,8 @@
 // and paste: see docs/specs/feedback.md -> In the cloud.
 import { useCallback, useEffect, useState } from "react";
 import type { FeedbackView, NewNote, Note } from "../shared/api.ts";
-import { describeBox } from "../shared/hunks.ts";
+import { describeNote } from "../shared/notes.ts";
+import { plural } from "../shared/plural.ts";
 import { RequestError } from "./api.ts";
 import { BASE } from "./base.ts";
 import type { FeedbackState } from "./hooks.ts";
@@ -37,13 +38,13 @@ const STORAGE_REFUSED = new RequestError("storage-refused", "This browser wouldn
  * browser signed in to a private repository. See docs/specs/feedback.md -> In the cloud.
  */
 export function textForAgentFromBrowser(notes: readonly Note[], project: string, remote: string): string {
-  const header = `Feedback on Storybook stories of ${project}, as ${notes.length === 1 ? "1 note" : `${notes.length} notes`}, written in Selfie's review in the cloud. For each render batch below, run \`selfie pull --remote ${remote} <batch>\` to bring it here, then \`selfie review <batch>\`, which gives each story's images as files with their hashes. Each note names the image it's about by its hash. When you've acted on them, push, so Selfie renders the change.`;
+  const header = `Feedback on Storybook stories of ${project}, as ${plural(notes.length, "note")}, written in Selfie's review in the cloud. For each render batch below, run \`selfie pull --remote ${remote} <batch>\` to bring it here, then \`selfie review <batch>\`, which gives each story's images as files with their hashes. Each note names the image it's about by its hash. When you've acted on them, push, so Selfie renders the change.`;
   const batches = [...new Set(notes.map(({ batchId }) => batchId))];
   const bodies = batches.flatMap((batchId) => [
     `Render batch ${batchId}:`,
     ...notes
       .filter((note) => note.batchId === batchId)
-      .map(({ id, story, imageHash, box, text }) => `Note ${id}, on ${story}${imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${text}`),
+      .map((note) => describeNote(note, { withImage: true })),
   ]);
   return [header, ...bodies].join("\n\n");
 }

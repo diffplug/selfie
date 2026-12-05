@@ -20,7 +20,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or undoes what's approved there, with `--all` or `--story <pattern>` |
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
 | `selfie notes` | Prints the notes from this folder still to act on, each with a picture of what it's about (`docs/specs/feedback.md`) |
-| `selfie agent-await-feedback` | Blocks until a person presses Send to agent in this folder, and prints the notes still to act on (`docs/specs/feedback.md`) |
+| `selfie agent-await-feedback` | Blocks until a person presses Send to agent in this folder, and prints the notes it handed over (`docs/specs/feedback.md`) |
 | `selfie ui [<batch>]` | Serves the review UI until stopped, and prints its URL ([ui](#ui)) |
 
 - **Must print exactly one document on stdout, whatever happens,** and everything for people on stderr, including a review's one line of timings. A command that couldn't run prints `{ "error": { "code", "message" } }`, and, when a remote refused, the error code it logged that under as `id`, which stderr shows as `Error code: <id>`. `--help` prints usage.

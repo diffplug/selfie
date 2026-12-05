@@ -311,6 +311,8 @@ export function DetailScreen({
   const finished = view.counts.undecided === 0 && next === null && filter.show === "undecided";
   const renamedFrom = renames.get(row.story);
 
+  // There's a next change to go to from rejecting this one.
+  const movesOn = decidable && next !== null;
   return (
     <Stack gap="condensed">
       <Stack direction="horizontal" align="center" justify="space-between" wrap="wrap" gap="condensed">
@@ -418,9 +420,9 @@ export function DetailScreen({
         feedback={feedback}
         startNote={startNote}
         rejectAsked={rejectAsked}
-        movesOn={decidable && next !== null}
+        movesOn={movesOn}
         onRejected={() => {
-          setMessage(next === null || !decidable ? `Rejected ${row.story}.` : `Rejected ${row.story}. On to the next.`);
+          setMessage(movesOn ? `Rejected ${row.story}. On to the next.` : `Rejected ${row.story}.`);
           if (decidable) go(next);
         }}
       />

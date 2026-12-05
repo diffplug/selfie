@@ -56,7 +56,7 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | `sinceBase(batchId)` | Its base, and its rows of what's changed since that, approved or not (`docs/specs/renders.md` → Changed since a base) |
 | `decide(batchId, decision, targets)` | The new `BatchView` |
 | `feedback()`, `addNote(note)`, `removeNote(id)` | This session's notes (`docs/specs/feedback.md`) |
-| `sendNotes(via)` | The notes, after handing the pending ones to a waiting agent, or none, and the text to paste into an agent |
+| `sendNotes(via, ids)` | The notes, after handing those the page lists as pending to a waiting agent, and the text to paste into an agent for a copy |
 | `image(hash)` | Stored bytes, or null |
 | `derived(tag, pairs)` | Each pair's derived blob under that tag, as kept, in order, or null for one not held (`docs/specs/store.md` → Derived blobs) |
 | `keepDerived(pair, tag, bytes)` | Keeps what a page worked out of a pair under that tag, as sent, on someone's own machine, and refuses with `read-only` in the cloud |

@@ -5,7 +5,8 @@ import { Button, Stack, Text, Textarea } from "@primer/react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { Note } from "../shared/api.ts";
 import { flyToShelf } from "./Feedback.tsx";
-import { pointsAt, useHoveredNote } from "./hoveredNote.ts";
+import { useHoldHotkeys } from "./hooks.ts";
+import { NoteRow } from "./hoveredNote.tsx";
 import { Keys } from "./Keys.tsx";
 
 interface Place {
@@ -45,9 +46,9 @@ function useDragged() {
 export interface RejectionWindowProps {
   readonly story: string;
   /** This story's pending notes on the image showing, which make it rejected, so with one, an empty box is done with. */
-  readonly notes?: readonly Note[];
+  readonly notes: readonly Note[];
   /** There's a next change to go to. */
-  readonly movesOn?: boolean;
+  readonly movesOn: boolean;
   /** True once the note is kept, which empties the box for another. */
   readonly onSave: (text: string) => Promise<boolean>;
   /** Done with this story, which has at least one note. */
@@ -59,14 +60,15 @@ export interface RejectionWindowProps {
 
 const isMod = (event: KeyboardEvent) => event.metaKey || event.ctrlKey;
 
-export function RejectionWindow({ story, notes = [], movesOn = false, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
+export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const own = useRef<HTMLTextAreaElement>(null);
   const box = writing ?? own;
   const { place, handlers } = useDragged();
-  const hovered = useHoveredNote();
   const empty = text.trim() === "";
+  // Or a key could leave the story, and the note with it.
+  useHoldHotkeys(!empty);
   const noted = notes.length > 0;
   const save = async () => {
     if (saving || empty) return;
@@ -121,15 +123,13 @@ export function RejectionWindow({ story, notes = [], movesOn = false, onSave, on
         {noted && (
           <ul className="selfie-feedback-list" aria-label="Notes on this story">
             {notes.map(({ id, text: said }) => (
-              <li key={id} data-hovered={id === hovered || undefined} {...pointsAt(id)}>
-                <span className="selfie-note-tag">Note {id}</span>
+              <NoteRow key={id} id={id}>
                 <span className="selfie-note-preview">{said}</span>
-              </li>
+              </NoteRow>
             ))}
           </ul>
         )}
         <Textarea
-          id="selfie-rejection-text"
           aria-label="What's wrong, for your agent"
           ref={box}
           autoFocus

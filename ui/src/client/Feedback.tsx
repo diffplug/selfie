@@ -6,7 +6,7 @@ import type { Note } from "../shared/api.ts";
 import type { FeedbackState } from "./hooks.ts";
 import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
 import { ActionFailedBanner } from "./ActionFailure.tsx";
-import { flashNote, pointsAt, useHoveredNote } from "./hoveredNote.ts";
+import { flashNote, NoteRow } from "./hoveredNote.tsx";
 
 function CopyDialog({ text, onClose }: { readonly text: string; readonly onClose: () => void }) {
   const [copied, setCopied] = useState<boolean | null>(null);
@@ -93,8 +93,14 @@ const SHELF_SELECTOR = ".selfie-shelf-title";
  * is gone when it lands, and nothing at all for someone who asked for less motion.
  */
 export function flyToShelf(from: DOMRect, text: string): void {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  // A frame on, since the first note saved is what puts the shelf up.
+  requestAnimationFrame(() => fly(from, text));
+}
+
+function fly(from: DOMRect, text: string): void {
   const to = document.querySelector(SHELF_SELECTOR)?.getBoundingClientRect();
-  if (to === undefined || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (to === undefined) return;
   const note = document.createElement("div");
   note.className = "selfie-note-flying";
   note.textContent = text;
@@ -116,13 +122,6 @@ export function flyToShelf(from: DOMRect, text: string): void {
  * The notes waiting for an agent, on every screen: a toast at the bottom right, which opens to list them, and hands
  * them over. Nothing at all with no notes and no agent waiting, so a person who isn't using an agent never sees it.
  */
-/** Notes by story, in the order each story was first written on, so a list doesn't jump about as notes come and go. */
-function byStory(notes: readonly Note[]): readonly (readonly [string, readonly Note[]])[] {
-  const stories = new Map<string, Note[]>();
-  for (const note of notes) stories.set(note.story, [...(stories.get(note.story) ?? []), note]);
-  return [...stories];
-}
-
 export function Shelf({
   feedback,
   pending,
@@ -139,7 +138,6 @@ export function Shelf({
   const [text, setText] = useState<string | null>(null);
   const [open, setOpen] = useOpen();
   const agentWaiting = view?.agentWaiting ?? false;
-  const hovered = useHoveredNote();
   if (pending.length === 0 && !agentWaiting && error === null && text === null) return null;
   return (
     <section className="selfie-shelf" aria-label="Notes to send to agent">
@@ -159,32 +157,29 @@ export function Shelf({
             </Text>
           ) : (
             <ul className="selfie-shelf-stories">
-              {byStory(pending).map(([story, notes]) => {
+              {/* In the order each story was first written on, so the list doesn't jump about as notes come and go. */}
+              {[...Map.groupBy(pending, ({ story }) => story)].map(([story, notes]) => {
                 const here = story === current;
                 return (
                   <li key={story} data-here={here || undefined}>
                     {here ? (
-                      <span className="selfie-shelf-story">
+                      <span>
                         <strong>{story}</strong> <span className="selfie-muted selfie-small">on screen</span>
                       </span>
                     ) : (
-                      <AppLink className="selfie-shelf-story" href={storyHref(story)}>
-                        {story}
-                      </AppLink>
+                      <AppLink href={storyHref(story)}>{story}</AppLink>
                     )}
                     <ul className="selfie-shelf-notes">
                       {notes.map(({ id, text: said }) => (
                         // Clicking one shows where it is: going to its story if that's not on screen, and flashing its box.
-                        <li
+                        <NoteRow
                           key={id}
-                          data-hovered={id === hovered || undefined}
-                          {...pointsAt(id)}
+                          id={id}
                           onClick={() => {
                             if (!here) navigate(storyHref(story));
                             flashNote(id);
                           }}
                         >
-                          <span className="selfie-note-tag">Note {id}</span>
                           <Text className="selfie-shelf-note-text">{said}</Text>
                           <IconButton
                             className="selfie-shelf-delete"
@@ -197,7 +192,7 @@ export function Shelf({
                               void remove(id);
                             }}
                           />
-                        </li>
+                        </NoteRow>
                       ))}
                     </ul>
                   </li>

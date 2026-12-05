@@ -1,6 +1,6 @@
 // Which note someone's pointing at, wherever it's listed or drawn, so its box on the image and its row in a list show
 // together. One for the page, since a list and an image are far apart in it, and a click flashes it across a move.
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 let hovered: number | null = null;
 let flashing: ReturnType<typeof setTimeout> | undefined;
@@ -17,10 +17,11 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-export const useHoveredNote = (): number | null => useSyncExternalStore(subscribe, () => hovered);
+/** Whether one of these notes is pointed at, which only changes, and redraws, as it starts or stops being. */
+export const useIsPointedAt = (ids: readonly number[]): boolean => useSyncExternalStore(subscribe, () => hovered !== null && ids.includes(hovered));
 
 /** What a note's row or chip takes, to point at it while hovered. Leaving one that's flashing lets the flash finish. */
-export const pointsAt = (id: number) => ({
+const pointsAt = (id: number) => ({
   onMouseEnter: () => {
     clearTimeout(flashing);
     flashing = undefined;
@@ -39,4 +40,21 @@ export function flashNote(id: number): void {
     flashing = undefined;
     point(null);
   }, 1600);
+}
+
+/** A note's name on the image, which is what its tag in a list says, so one can be found from the other. */
+export const NoteChip = ({ id }: { readonly id: number }) => (
+  <span className="selfie-note-chip" {...pointsAt(id)}>
+    Note {id}
+  </span>
+);
+
+/** A note's row in a list, which points at its box while hovered, and shows when its box or chip is. */
+export function NoteRow({ id, onClick, children }: { readonly id: number; readonly onClick?: () => void; readonly children: ReactNode }) {
+  return (
+    <li data-hovered={useIsPointedAt([id]) || undefined} {...pointsAt(id)} onClick={onClick}>
+      <span className="selfie-note-tag">Note {id}</span>
+      {children}
+    </li>
+  );
 }
