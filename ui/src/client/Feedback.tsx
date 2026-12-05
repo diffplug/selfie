@@ -1,10 +1,10 @@
 // What's on its way to an agent, on every screen: the shelf of notes, and how to hand them over.
 import { ChevronDownIcon, ChevronUpIcon, TrashIcon } from "@primer/octicons-react";
 import { Banner, Button, CounterLabel, Dialog, IconButton, Stack, Text } from "@primer/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { Note } from "../shared/api.ts";
 import type { FeedbackState } from "./hooks.ts";
-import { AppLink, batchPath, storyPath } from "./router.tsx";
+import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
 import { ActionFailedBanner } from "./ActionFailure.tsx";
 import { flashNote, pointsAt, useHoveredNote } from "./hoveredNote.ts";
 
@@ -116,7 +116,25 @@ export function flyToShelf(from: DOMRect, text: string): void {
  * The notes waiting for an agent, on every screen: a toast at the bottom right, which opens to list them, and hands
  * them over. Nothing at all with no notes and no agent waiting, so a person who isn't using an agent never sees it.
  */
-export function Shelf({ feedback, pending, storyHref }: { readonly feedback: FeedbackState; readonly pending: readonly Note[]; readonly storyHref: (story: string) => string }) {
+/** Notes by story, in the order each story was first written on, so a list doesn't jump about as notes come and go. */
+function byStory(notes: readonly Note[]): readonly (readonly [string, readonly Note[]])[] {
+  const stories = new Map<string, Note[]>();
+  for (const note of notes) stories.set(note.story, [...(stories.get(note.story) ?? []), note]);
+  return [...stories];
+}
+
+export function Shelf({
+  feedback,
+  pending,
+  current,
+  storyHref,
+}: {
+  readonly feedback: FeedbackState;
+  readonly pending: readonly Note[];
+  /** The story on screen, whose notes are on the image there, or null on a list. */
+  readonly current: string | null;
+  readonly storyHref: (story: string) => string;
+}) {
   const { view, error, clearError, send, remove } = feedback;
   const [text, setText] = useState<string | null>(null);
   const [open, setOpen] = useOpen();
@@ -140,20 +158,51 @@ export function Shelf({ feedback, pending, storyHref }: { readonly feedback: Fee
               Your agent is waiting for notes. Reject a story to write some.
             </Text>
           ) : (
-            <ul className="selfie-shelf-notes">
-              {pending.map(({ id, story, text: said }) => (
-                // Going to its story flashes its box there, which a click that bubbles up from the link says.
-                <li key={id} data-hovered={id === hovered || undefined} {...pointsAt(id)} onClick={() => flashNote(id)}>
-                  <Stack direction="horizontal" align="center" gap="condensed">
-                    <span className="selfie-note-tag">Note {id}</span>
-                    <AppLink href={storyHref(story)}>{story}</AppLink>
-                    <IconButton className="selfie-shelf-delete" icon={TrashIcon} aria-label={`Delete note ${id}`} size="small" variant="invisible" onClick={() => void remove(id)} />
-                  </Stack>
-                  <Text as="p" className="selfie-shelf-note-text">
-                    {said}
-                  </Text>
-                </li>
-              ))}
+            <ul className="selfie-shelf-stories">
+              {byStory(pending).map(([story, notes]) => {
+                const here = story === current;
+                return (
+                  <li key={story} data-here={here || undefined}>
+                    {here ? (
+                      <span className="selfie-shelf-story">
+                        <strong>{story}</strong> <span className="selfie-muted selfie-small">on screen</span>
+                      </span>
+                    ) : (
+                      <AppLink className="selfie-shelf-story" href={storyHref(story)}>
+                        {story}
+                      </AppLink>
+                    )}
+                    <ul className="selfie-shelf-notes">
+                      {notes.map(({ id, text: said }) => (
+                        // Clicking one shows where it is: going to its story if that's not on screen, and flashing its box.
+                        <li
+                          key={id}
+                          data-hovered={id === hovered || undefined}
+                          {...pointsAt(id)}
+                          onClick={() => {
+                            if (!here) navigate(storyHref(story));
+                            flashNote(id);
+                          }}
+                        >
+                          <span className="selfie-note-tag">Note {id}</span>
+                          <Text className="selfie-shelf-note-text">{said}</Text>
+                          <IconButton
+                            className="selfie-shelf-delete"
+                            icon={TrashIcon}
+                            aria-label={`Delete note ${id}`}
+                            size="small"
+                            variant="invisible"
+                            onClick={(event: MouseEvent) => {
+                              event.stopPropagation();
+                              void remove(id);
+                            }}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {error !== null && <ActionFailedBanner error={error} onDismiss={clearError} />}

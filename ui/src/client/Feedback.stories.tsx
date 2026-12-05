@@ -7,13 +7,15 @@ import { failure, feedbackOf, note, OTHER_BATCH_ID, BATCH_ID } from "./stories/f
 
 interface Args {
   readonly notes?: readonly Note[];
+  /** The story on screen. */
+  readonly current?: string;
   readonly failed?: boolean;
   readonly agentWaiting?: boolean;
 }
 
-function Bar({ notes = [], failed = false, agentWaiting = false }: Args) {
+function Bar({ notes = [], current, failed = false, agentWaiting = false }: Args) {
   const feedback = feedbackOf(notes, failed ? { error: failure("unreachable", "Can't reach the Selfie server. Is selfie ui still running?") } : {}, agentWaiting);
-  return <Shelf feedback={feedback} pending={notes} storyHref={(story) => storyPath(BATCH_ID, story, "")} />;
+  return <Shelf feedback={feedback} pending={notes} current={current ?? null} storyHref={(story) => storyPath(BATCH_ID, story, "")} />;
 }
 
 const meta = { title: "Parts/Shelf", component: Bar } satisfies Meta<typeof Bar>;
@@ -28,12 +30,14 @@ const listOpen = (open: boolean) => async ({ canvasElement }: { canvasElement: H
 
 const SOME = [
   note(11, { box: { x: 32, y: 450, width: 160, height: 36 }, text: "Too quiet. Should this be the page's main action?" }),
+  note(13, { text: "The whole page feels cramped." }),
   note(12, { story: "pages-home--default", text: "A note long enough that it has to stop somewhere in the list, since a long one shouldn't push everything else off the page, however much someone had to say about this, and they had a lot to say about it, line after line." }),
 ];
 
 export const NoNotesShowsNothing: Story = { args: {} };
 export const Closed: Story = { args: { notes: SOME }, play: listOpen(false) };
 export const Open: Story = { args: { notes: SOME }, play: listOpen(true) };
+export const OnAStoryWithNotes: Story = { args: { notes: SOME, current: "components-button--primary" }, play: listOpen(true) };
 export const CouldNotReachTheServer: Story = { args: { notes: SOME, failed: true }, play: listOpen(true) };
 export const AgentWaiting: Story = { args: { notes: SOME, agentWaiting: true }, play: listOpen(true) };
 export const AgentWaitingWithNothingToSend: Story = { args: { notes: [], agentWaiting: true }, play: listOpen(true) };

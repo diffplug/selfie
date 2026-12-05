@@ -55,7 +55,7 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
       {(route.kind !== "batch" || feedback.view?.latestBatchId !== state.view.siblings.find(({ status }) => status !== "recording")?.id) && (
         <NewerBatchBanner latestBatchId={feedback.view?.latestBatchId} batchId={batchId} story={route.kind === "story" ? route.story : null} />
       )}
-      <Shelf feedback={feedback} pending={pending} storyHref={(story) => storyPath(batchId, story, "")} />
+      <Shelf feedback={feedback} pending={pending} current={route.kind === "story" ? route.story : null} storyHref={(story) => storyPath(batchId, story, "")} />
       {route.kind === "story" && tree.navigation !== null ? (
         <DetailScreen state={state} view={state.view} story={route.story} search={search} feedback={feedback} navigation={tree.navigation} crosscuts={crosscuts} pullRequest={context?.pullRequest ?? null} />
       ) : (

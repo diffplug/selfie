@@ -552,13 +552,42 @@ code {
   padding: var(--base-size-8) var(--base-size-12) var(--base-size-12);
 }
 
+.selfie-shelf-stories,
 .selfie-shelf-notes {
   display: flex;
   flex-direction: column;
-  gap: var(--base-size-12);
+  gap: var(--base-size-4);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.selfie-shelf-stories {
+  gap: var(--base-size-12);
+}
+
+.selfie-shelf-notes {
+  margin-top: var(--base-size-4);
+}
+
+.selfie-shelf-notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--base-size-8);
+  cursor: pointer;
+}
+
+.selfie-shelf-notes .selfie-note-tag {
+  margin-top: 2px;
+}
+
+/* The story on screen, whose notes are drawn there. */
+.selfie-shelf-stories > li[data-here] {
+  margin: calc(-1 * var(--base-size-8));
+  padding: var(--base-size-8);
+  border-left: var(--base-size-4) solid var(--fgColor-default);
+  border-radius: var(--borderRadius-small);
+  background: var(--bgColor-muted);
 }
 
 /* Pointed at here, or by its chip on the image. */
@@ -576,7 +605,8 @@ code {
 
 .selfie-shelf-note-text {
   display: -webkit-box;
-  margin: var(--base-size-4) 0 0;
+  flex: 1;
+  margin: 0;
   overflow: hidden;
   white-space: pre-wrap;
   -webkit-box-orient: vertical;

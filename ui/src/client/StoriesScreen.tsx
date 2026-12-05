@@ -262,7 +262,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
     <StoriesLayout view={stories.view} story={story} search={search}>
-      <Shelf feedback={feedback} pending={pendingAmong(feedback.view?.notes ?? [], stories.view.stories)} storyHref={(name) => anyStoryPath(name)} />
+      <Shelf feedback={feedback} pending={pendingAmong(feedback.view?.notes ?? [], stories.view.stories)} current={story} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
       {story === null ? (
         <StoriesOverview view={stories.view} standing={isHosted ? <LiveReviews /> : <Checklist view={stories.view} renders={renders} recheck={stories.recheck} />} />
