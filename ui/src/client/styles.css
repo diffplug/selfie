@@ -472,21 +472,21 @@ code {
   padding: var(--base-size-8) var(--base-size-12);
   border: none;
   border-radius: inherit;
-  /* The color of a note's box and chip on an image, so it reads as where they've gone. */
-  background: var(--selfie-note);
-  color: #fff;
+  /* Dark, as a toast is, so it stands out on any page without a color of its own. */
+  background: var(--bgColor-emphasis);
+  color: var(--fgColor-onEmphasis);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .selfie-shelf-title:hover {
-  background: color-mix(in srgb, var(--selfie-note) 85%, #000);
+  background: color-mix(in srgb, var(--bgColor-emphasis) 85%, #fff);
 }
 
 .selfie-shelf-title .selfie-shelf-count {
-  background: #fff;
-  color: var(--selfie-note);
+  background: var(--fgColor-onEmphasis);
+  color: var(--fgColor-default);
   font-weight: var(--base-text-weight-semibold);
 }
 
