@@ -32,13 +32,13 @@ Renders happen where the agent runs, with no cloud required and no bill per imag
 - An agent runs `selfie review`, looks at the images it names, with `selfie diff <batch> <story>` for a picture of what changed, runs `selfie approve <batch> --all`, commits, and reviews again.
 - A person uses `selfie ui` for the same loop, and can leave notes on an image for the agent to act on and answer.
 - In CI, a GitHub Action renders each push, and the commit gets a `selfie` status linking to its review.
-- Setup starts from a checkout, by pasting the quickstart prompt into a coding agent. It needs Node 26 or later, pnpm, and Docker.
+- Setup starts from a checkout, by pasting the quickstart prompt into a coding agent, though Selfie is also on npm as `@diffplug/selfie`. It needs Node 26 or later, pnpm, and Docker.
 
 ## Capabilities and Constraints
 
 **Built:** the local loop, CI, and commit statuses, in use on Selfie's own repository. Change classification (moved or gained spacing versus really changed), notes on images, Git-following approvals, reproducible renders in a digest-pinned container, and `selfie flakes`.
 
-**Not built:** an npm package, signing in for anyone but the owner, private repositories, notes in the cloud, and trusting local results without re-rendering. Don't imply any of these exist.
+**Not built:** signing in for anyone but the owner, private repositories, notes in the cloud, and trusting local results without re-rendering. Don't imply any of these exist.
 
 **The app:** the review UI uses GitHub Primer and looks exactly like GitHub, with no distinctive style of its own.
 
