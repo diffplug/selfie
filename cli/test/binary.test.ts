@@ -1,12 +1,15 @@
 // The real binary as a separate process: what an agent sees on stdout, and its exit code.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createRepo } from "./support.ts";
+import { createRepo, git } from "./support.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
@@ -91,3 +94,30 @@ test("data lands under SELFIE_HOME only", async () => {
   expect(entries).toHaveLength(1);
   expect(await readdir(path.join(home, entries[0]!))).toContain("store.db");
 });
+
+test("one SIGTERM stops a command that never looks at it, such as a pull from a server that never answers", async () => {
+  const silent = await createRepo(scratch, "silent");
+  git(silent, "remote", "add", "origin", "https://github.com/diffplug/selfie.git");
+  let asked!: () => void;
+  const reached = new Promise<void>((resolve) => {
+    asked = resolve;
+  });
+  const server = createServer(() => asked());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const child = spawn(process.execPath, [MAIN, "pull", "--remote", `http://127.0.0.1:${(server.address() as AddressInfo).port}`], {
+    cwd: silent,
+    env: { ...process.env, SELFIE_HOME: home },
+  });
+  try {
+    await reached;
+    const exited = once(child, "exit");
+    child.kill("SIGTERM");
+    const ended = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve("still running"), 15_000))]);
+    expect(ended).toEqual([null, "SIGTERM"]);
+  } finally {
+    child.kill("SIGKILL");
+    server.closeAllConnections();
+    server.close();
+  }
+}, 20_000);
