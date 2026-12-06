@@ -4,6 +4,7 @@ import { fetchApprovedSince, fetchSinceBase, fetchRenderProgress, fetchStories, 
 import type { HunkGroup } from "../shared/hunks.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { replacingReads } from "./replacingReads.ts";
+import { asRequestError } from "./request-error.ts";
 import { toggled } from "./selection.ts";
 
 export interface BatchState {
@@ -25,9 +26,6 @@ export interface BatchState {
   /** True if the decision was recorded. */
   readonly decide: (decision: DecisionKind, targets: readonly DecisionTarget[]) => Promise<boolean>;
 }
-
-const asRequestError = (error: unknown) =>
-  error instanceof RequestError ? error : new RequestError("unexpected", (error as Error).message);
 
 /** What a read has to say once it settles: its answer, or why there's none. */
 export interface Read<T> {
@@ -361,7 +359,7 @@ export function useRenderProgress(running: boolean): { readonly progress: Render
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!running) return undefined;
+    if (!running) return;
     let reading = new AbortController();
     const tick = () => {
       setNow(Date.now());
@@ -393,7 +391,7 @@ export function useStoryFocusKeys(): void {
     const links = [...document.querySelectorAll<HTMLElement>("[data-story]")];
     if (links.length === 0) return;
     const at = links.indexOf(document.activeElement as HTMLElement);
-    links[at === -1 ? 0 : Math.max(0, Math.min(links.length - 1, at + delta))]?.focus();
+    links[at === -1 ? 0 : Math.max(0, Math.min(links.length - 1, at + delta))]!.focus();
   };
   useHotkeys({ j: () => moveFocus(1), k: () => moveFocus(-1) });
 }

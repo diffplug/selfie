@@ -43,9 +43,6 @@ export interface Records {
 export const pairId = ({ current, golden }: ImagePair) => `${current}/${golden}`;
 const encoder = new TextEncoder();
 
-/** Once a frame, where there are frames, so a list isn't drawn again for every record of a batch the differ answers. */
-const later = (tell: () => void) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(tell) : queueMicrotask(tell));
-
 interface Asked {
   readonly pair: ImagePair;
   readonly resolve: (text: string | null) => void;
@@ -65,10 +62,13 @@ export function recordsFrom({ read, compute, hurry: hurryPair, keep }: RecordSou
     version++;
     if (telling) return;
     telling = true;
-    later(() => {
+    const tell = () => {
       telling = false;
       for (const listener of listeners) listener();
-    });
+    };
+    // Once a frame, where there are frames, so a list isn't drawn again for every record of a batch the differ answers.
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(tell);
+    else queueMicrotask(tell);
   };
 
   let asking: Asked[] = [];
