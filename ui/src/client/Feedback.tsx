@@ -3,7 +3,7 @@ import { ChevronDownIcon, ChevronUpIcon, TrashIcon } from "@primer/octicons-reac
 import { Banner, Button, CounterLabel, Dialog, IconButton, Stack, Text } from "@primer/react";
 import { useEffect, useState, type MouseEvent } from "react";
 import type { Note } from "../shared/api.ts";
-import type { FeedbackState } from "./hooks.ts";
+import type { FeedbackState } from "./keptNotes.ts";
 import { kept, useKept } from "./kept.ts";
 import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
 import { ActionFailedBanner } from "./ActionFailure.tsx";
@@ -65,8 +65,8 @@ function CopyAll({ pending, textFor }: { readonly pending: readonly Note[]; read
  * When something's been recorded from this folder since. It offers to go there, and never goes by
  * itself, so an image can't change while someone is looking at it.
  */
-export function NewerBatchBanner({ latestBatchId, batchId, story }: { readonly latestBatchId: string | null | undefined; readonly batchId: string; readonly story: string | null }) {
-  if (latestBatchId === null || latestBatchId === undefined || latestBatchId === batchId) return null;
+export function NewerBatchBanner({ latestBatchId, batchId, story }: { readonly latestBatchId: string | null; readonly batchId: string; readonly story: string | null }) {
+  if (latestBatchId === null || latestBatchId === batchId) return null;
   return (
     <div className="selfie-newer-batch">
       <Banner
@@ -87,7 +87,7 @@ const OPEN_KEY = "selfie:notes-open";
 /** Whether the list was last left open, which is only a convenience, so one not kept is just closed next time. */
 function useOpen(): [boolean, (open: boolean) => void] {
   const open = useKept(OPEN_KEY) === "1";
-  return [open, (next) => void kept.set(OPEN_KEY, next ? "1" : "0")];
+  return [open, (next) => void kept.set(OPEN_KEY, next ? "1" : null)];
 }
 
 /** Where a note just saved goes, which a page shows it going to. */
@@ -198,7 +198,7 @@ export function Shelf({
           )}
           {error !== null && <ActionFailedBanner error={error} onDismiss={clearError} />}
           <Stack direction="horizontal" align="center" justify="end" gap="condensed">
-              <CopyAll pending={pending} textFor={textFor} />
+            <CopyAll pending={pending} textFor={textFor} />
           </Stack>
         </div>
       )}

@@ -54,7 +54,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const WRITE_HEADERS = { "Content-Type": "application/json", [REQUEST_HEADER]: REQUEST_HEADER_VALUE };
 
-const post = <T>(path: string, body: unknown) => request<T>(path, { method: "POST", headers: WRITE_HEADERS, body: JSON.stringify(body) });
+const send = <T>(method: "POST" | "PUT", path: string, body: unknown) => request<T>(path, { method, headers: WRITE_HEADERS, body: JSON.stringify(body) });
+const post = <T>(path: string, body: unknown) => send<T>("POST", path, body);
 
 const batchRoute = (batchId: string) => `/batches/${encodeURIComponent(batchId)}`;
 
@@ -95,7 +96,6 @@ export const fetchReviews = async (signal: AbortSignal) => (await request<{ read
 export const postRender = (stories: readonly string[]) => post<{ readonly batchId: string }>("/renders", { stories });
 export const fetchRenderProgress = (signal: AbortSignal) => request<{ readonly progress: RenderProgress | null }>("/renders/progress", { signal });
 export const fetchSession = () => request<SessionView>("/session");
-export const putKept = (key: string, value: string | null) =>
-  request<{ readonly kept: true }>(`/kept/${encodeURIComponent(key)}`, { method: "PUT", headers: WRITE_HEADERS, body: JSON.stringify({ value }) });
+export const putKept = (key: string, value: string | null) => send<{ readonly kept: true }>("PUT", `/kept/${encodeURIComponent(key)}`, { value });
 
 export const imageUrl = (hash: string) => `${BASE}/api/images/${hash}`;

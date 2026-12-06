@@ -8,7 +8,7 @@ Source of truth: `ui/src/client/RejectionWindow.tsx`, `ui/src/client/Feedback.ts
 
 ## Where notes are kept
 
-- **Must keep notes as a page keeps anything** (`docs/specs/ui.md` → Kept): on someone's own machine, for the Git worktree's top folder, so parallel worktrees sharing a store never see or change each other's notes, and a subfolder is the same as its worktree (rationale), and in the cloud, in this browser.
+- **Must keep notes as a page keeps anything** (`docs/specs/ui.md` → Kept).
 - **Never keep a note in the store**, since nothing but the page reads one. Reserved: **Scope: remote-notes**.
 
 ## Notes

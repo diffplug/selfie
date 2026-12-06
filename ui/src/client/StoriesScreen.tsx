@@ -8,7 +8,8 @@ import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.
 import { DetailScreen, StoryPager } from "./DetailScreen.tsx";
 import { Shelf } from "./Feedback.tsx";
 import { navigationThrough, parseFilter, type StoryNavigation } from "./filter.ts";
-import { useRender, useRenderProgress, useFeedback, useHotkeys, useBatch, useStories, useStoryFocusKeys, useTitle, type RenderingState, type FeedbackState, type BatchState } from "./hooks.ts";
+import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
+import { useFeedback, type FeedbackState } from "./keptNotes.ts";
 import { useSession } from "./kept.ts";
 import { Keys } from "./Keys.tsx";
 import { usePageFacts } from "./PageFacts.tsx";

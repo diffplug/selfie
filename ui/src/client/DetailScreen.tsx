@@ -12,7 +12,8 @@ import { prepareNext, usePatchedGolden, type CrosscutState, type PatchedGolden }
 import { prepareHighlight } from "./differ.ts";
 import { canDecide, signInHref } from "./base.ts";
 import { decisionRowOf, parseFilter, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
-import { useHotkeys, useHunkSelection, useTitle, type FeedbackState, type BatchState } from "./hooks.ts";
+import { useHotkeys, useHunkSelection, useTitle, type BatchState } from "./hooks.ts";
+import type { FeedbackState } from "./keptNotes.ts";
 import { imageCount, ImageCompare } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
 import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";

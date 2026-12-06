@@ -20,7 +20,6 @@ import {
   keptStorybookPath,
   type BatchView,
   type DecisionTarget,
-  type SessionView,
   type ListedStory,
   type OpenPullRequest,
   type ReviewedBatch,
@@ -98,7 +97,7 @@ export function hostedReviewSource(
   const { batches, storybooks, store, derived } = project;
 
   const notHere = (): never => {
-    throw refusal("read-only", "Rendering is only in selfie ui, on your own machine, and a page in the cloud keeps its notes in the browser.");
+    throw refusal("read-only", "Rendering is only in selfie ui, on your own machine, and a page in the cloud keeps its things in the browser.");
   };
 
   /** A batch, and what its commit's status says, given every batch at its commit, which are found if not given. */
@@ -184,7 +183,8 @@ export function hostedReviewSource(
     },
     render: async () => notHere(),
     renderProgress: async () => null,
-    session: async (): Promise<SessionView> => ({ folder: project.name, latestBatchId: null, kept: {} }),
+    // A page in the cloud keeps things in the browser, and knows its project by its address.
+    session: async () => notHere(),
     keep: async () => notHere(),
     image: (hash) => store.getImage(hash),
     derived: (tag, pairs) => derived.getEach(pairs, tag),

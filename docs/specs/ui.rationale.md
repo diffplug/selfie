@@ -37,7 +37,9 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 **Why the server keeps it, on someone's own machine.** A browser keeps `localStorage` by origin, and `selfie ui` takes a port the system gives it each run, so a restart left every note in an origin nothing would open again. A server is always there for a local page, so it keeps them for the folder instead, in a file named for the folder, which a restart of the server finds. It's in the temporary folder, not the store, since nothing in it is worth more than a restart of the machine, and the store is what every process and every push reads, where none of this belongs.
 
-**Why it used to be tables.** Notes were in `store.db`, with tables to hand them to an agent waiting in `selfie agent-await-feedback`, and to remember a session's newest batch. Copying the notes into any agent did the same job with nothing to wait on, so all that went, and what's left is what a page wants back after a reload.
+**Why it used to be tables.** Notes were in `store.db`, with tables for handing them to a waiting agent, and for a folder's newest batch. Copying replaced the handing over (`docs/specs/feedback.rationale.md` → The shelf), and the newest batch is the newest on the folder's branch, so what's left is what a page wants back after a reload.
+
+**Why the worktree's top folder.** Each worktree is one agent working on one thing, and two of them sharing a store is the normal case here, so what a page keeps can't be the store's. It isn't the exact working directory, so that running from `cli/` finds the same file, and that's also where `selfie.config.json` lives. Separate Selfie projects in subfolders of one repository would need more, and nobody has that yet.
 
 ## Screens
 

@@ -2,7 +2,8 @@
 import path from "node:path";
 import { createLocalApp } from "selfie-ui/local";
 import { describe, expect, test } from "vitest";
-import { keptFile, keptIn } from "../src/kept.ts";
+import { keptIn } from "../src/kept.ts";
+import { keptFile } from "../src/paths.ts";
 import { localReviewSource } from "../src/ui.ts";
 import { clientDir, get, h, keptPath, project, put, review, PORT } from "./ui-support.ts";
 

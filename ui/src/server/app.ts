@@ -189,7 +189,18 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.put("/kept/:key", async (context) => {
     const key = context.req.param("key");
     if (!isKeptKey(key)) throw new BadRequest("That isn't a key this page keeps.");
-    await (await sourceOf(context)).keep(key, keptValue((await jsonBody(context)).value));
+    // Room for the longest value even with every character escaped, read no further than that.
+    const tooLarge = () => new BadRequest(`value must be text of at most ${MAX_KEPT_CHARACTERS} characters, or null.`);
+    const text = new TextDecoder().decode(await boundedBody(context, MAX_KEPT_CHARACTERS * 6 + 64, tooLarge));
+    const body = (() => {
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        return null;
+      }
+    })();
+    if (typeof body !== "object" || body === null || !("value" in body)) throw new BadRequest("The request body must be { value }.");
+    await (await sourceOf(context)).keep(key, keptValue(body.value));
     return context.json({ kept: true });
   });
 

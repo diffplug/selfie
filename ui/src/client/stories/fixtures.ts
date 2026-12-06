@@ -14,7 +14,8 @@ import type {
 } from "../../shared/api.ts";
 import type { Comparable, Crosscut } from "../../shared/crosscuts.ts";
 import type { CrosscutState } from "../crosscuts.ts";
-import type { FeedbackState, BatchState } from "../hooks.ts";
+import type { BatchState } from "../hooks.ts";
+import type { FeedbackState } from "../keptNotes.ts";
 import type { DiffRecord } from "../../shared/derived.ts";
 import { RequestError } from "../api.ts";
 import { pairOfRow, records } from "../records.ts";

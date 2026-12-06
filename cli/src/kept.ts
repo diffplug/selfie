@@ -1,21 +1,14 @@
 // What a review page keeps between visits, for one folder: notes, accepted crosscuts, and the like. A browser keeps
 // storage per origin, and each run of `selfie ui` is on a port of its own, so the local server keeps it for the page.
 // A temporary file, since none of it is worth more than a restart of the machine. See docs/specs/ui.md -> Kept.
-import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export interface Kept {
   read(): Promise<Readonly<Record<string, string>>>;
   /** Null forgets the key. */
   write(key: string, value: string | null): Promise<void>;
-}
-
-/** The file for this folder, which is a worktree's top folder, so parallel worktrees never share one. */
-export function keptFile(root: string): string {
-  const name = createHash("sha256").update(root).digest("hex").slice(0, 32);
-  return path.join(tmpdir(), "selfie-kept", `${name}.json`);
 }
 
 export function keptIn(file: string): Kept {
@@ -42,9 +35,16 @@ export function keptIn(file: string): Kept {
         else all[key] = value;
         // Only this person's, since it holds what they wrote about a private repository.
         await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-        // Atomic, so a crash can't leave half of it for the next read.
-        await writeFile(`${file}.tmp`, JSON.stringify(all), { mode: 0o600 });
-        await rename(`${file}.tmp`, file);
+        // Atomic, so a crash can't leave half of it for the next read, and named for this write alone, since another
+        // `selfie ui` on the same folder may be writing too.
+        const temporary = `${file}.${randomUUID()}.tmp`;
+        try {
+          await writeFile(temporary, JSON.stringify(all), { mode: 0o600 });
+          await rename(temporary, file);
+        } catch (failure) {
+          await rm(temporary, { force: true });
+          throw failure;
+        }
       });
       writing = done.catch(() => undefined);
       return done;

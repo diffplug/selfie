@@ -1,9 +1,5 @@
 # Feedback: why
 
-## Where notes are kept
-
-**Why the worktree's top folder.** Each worktree is one agent working on one thing, and two of them sharing a store is the normal case here, so notes can't be the store's. It isn't the exact working directory, so that running from `cli/` joins the same session, and that's also where `selfie.config.json` lives. Separate Selfie projects in subfolders of one repository would need more, and nobody has that yet.
-
 ## Notes
 
 **Why any story.** The first thing a person wants to say to an agent while dogfooding Selfie's own UI is "this looks wrong", usually on a story that didn't change, or that's added because nothing has a golden yet. Notes only on changes would miss most of it.

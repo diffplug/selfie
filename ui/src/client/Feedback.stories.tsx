@@ -13,7 +13,7 @@ interface Args {
 }
 
 function Bar({ notes = [], current, failed = false }: Args) {
-  const feedback = feedbackOf(notes, failed ? { error: failure("unreachable", "Selfie's server didn't keep that, so it's gone when this page is. Is selfie ui still running?") } : {});
+  const feedback = feedbackOf(notes, failed ? { error: failure("unreachable", "Can't reach the Selfie server. Is selfie ui still running?") } : {});
   return <Shelf feedback={feedback} pending={notes} current={current ?? null} storyHref={(story) => storyPath(BATCH_ID, story, "")} />;
 }
 

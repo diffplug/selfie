@@ -13,7 +13,8 @@ import { decide } from "./decisions.ts";
 import { SelfieError } from "./errors.ts";
 import { currentBranch, dirtyPaths, gitUserEmail, headMovedAt, headSha } from "./git.ts";
 import { advanceRenderProgress } from "selfie-ui/render-progress";
-import { keptFile, keptIn, type Kept } from "./kept.ts";
+import { keptIn, type Kept } from "./kept.ts";
+import { keptFile } from "./paths.ts";
 import { approvedSinceOf, sinceBaseOf, batchesAtHead, compareAsReviewed, reachableCommits, requireBatch, type Project } from "./project.ts";
 
 /** Records a batch from a hosted Storybook, of just these stories, or of every one, and says which batch. */

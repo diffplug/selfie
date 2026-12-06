@@ -3,20 +3,13 @@
 // `selfie ui` is on a port of its own, and a browser keeps storage per origin. See docs/specs/ui.md -> Kept.
 import { useSyncExternalStore } from "react";
 import type { SessionView } from "../shared/api.ts";
-import { fetchSession, putKept } from "./api.ts";
+import { fetchSession, putKept, RequestError } from "./api.ts";
 import { BASE, isHosted } from "./base.ts";
 
 export type Session = Omit<SessionView, "kept">;
 
 /** How often to look for what another tab, or an agent's render, did, since nothing tells this page. */
 const SESSION_READ_MS = 2_000;
-
-const values = new Map<string, string>();
-let session: Session = { folder: isHosted ? BASE.slice(1) : "", latestBatchId: null };
-// Only once the page has the server's, so a page with none, such as a story in Storybook, keeps things in memory.
-let connected = false;
-// Each write counts, so a read that started before one can't put back what it changed.
-let writes = 0;
 
 const listeners = new Set<() => void>();
 const changed = () => {
@@ -27,73 +20,101 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-function get(key: string): string | null {
-  if (!isHosted) return values.get(key) ?? null;
-  try {
-    return localStorage.getItem(key);
-  } catch {
+interface Backend {
+  get(key: string): string | null;
+  /** Null if it was kept, or why not. Null as the value forgets the key. */
+  set(key: string, value: string | null): Promise<RequestError | null>;
+  /** Reads what's kept before the page first draws, so nothing kept flickers in, and goes on reading it. */
+  start(): Promise<void>;
+}
+
+const STORAGE_REFUSED = new RequestError("storage-refused", "This browser wouldn't keep that, so it's gone. Is storage blocked, or is this a private window?");
+
+/** In the cloud: this browser's, which says when another tab changes something. */
+const browser: Backend = {
+  get(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  async set(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch {
+      return STORAGE_REFUSED;
+    }
+    changed();
     return null;
+  },
+  async start() {
+    window.addEventListener("storage", changed);
+  },
+};
+
+let session: Session = { folder: isHosted ? BASE.slice(1) : "", latestBatchId: null };
+const values = new Map<string, string>();
+// Only once the page has the server's, so a page with none, such as a story in Storybook, keeps things in memory.
+let connected = false;
+// Each write counts, so a read that started before one can't put back what it changed.
+let writes = 0;
+let reading = false;
+
+async function read(): Promise<void> {
+  const before = writes;
+  reading = true;
+  try {
+    const next = await fetchSession();
+    if (writes !== before) return;
+    connected = true;
+    const same = next.folder === session.folder && next.latestBatchId === session.latestBatchId && values.size === Object.keys(next.kept).length && Object.entries(next.kept).every(([key, value]) => values.get(key) === value);
+    if (same) return;
+    values.clear();
+    for (const [key, value] of Object.entries(next.kept)) values.set(key, value);
+    session = { folder: next.folder, latestBatchId: next.latestBatchId };
+    changed();
+  } finally {
+    reading = false;
   }
 }
 
-export const kept = {
-  get,
-  /** False if it wasn't kept, which leaves it only as long as this page. Null forgets it. */
-  async set(key: string, value: string | null): Promise<boolean> {
-    if (isHosted) {
-      try {
-        if (value === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
-      } catch {
-        return false;
-      }
-      changed();
-      return true;
-    }
+/** On someone's own machine: the local server's, read again every so often, since another tab may have changed it. */
+const server: Backend = {
+  get: (key) => values.get(key) ?? null,
+  async set(key, value) {
     writes++;
     if (value === null) values.delete(key);
     else values.set(key, value);
     changed();
-    if (!connected) return true;
+    if (!connected) return null;
     try {
       await putKept(key, value);
-      return true;
-    } catch {
-      return false;
+      return null;
+    } catch (failure) {
+      return failure instanceof RequestError ? failure : new RequestError("unexpected", (failure as Error).message);
     }
+  },
+  async start() {
+    // A missed read is made up by the next, and a change says for itself if the server is gone. Nobody's looking at a
+    // hidden page, and coming back to it reads at once.
+    const again = () => {
+      if (!document.hidden && !reading) void read().catch(() => undefined);
+    };
+    setInterval(again, SESSION_READ_MS);
+    window.addEventListener("focus", again);
+    await read().catch(() => undefined);
   },
 };
 
+const backend = isHosted ? browser : server;
+
+export const kept = { get: backend.get, set: backend.set };
+export const startKeeping = backend.start;
+
 /** A kept value, kept in step with whatever changes it here or in another tab. */
-export const useKept = (key: string): string | null => useSyncExternalStore(subscribe, () => get(key));
+export const useKept = (key: string): string | null => useSyncExternalStore(subscribe, () => backend.get(key));
 
 /** The folder this page is on, and the newest batch recorded there. */
 export const useSession = (): Session => useSyncExternalStore(subscribe, () => session);
-
-async function read(): Promise<void> {
-  const before = writes;
-  const next = await fetchSession();
-  if (writes !== before) return;
-  connected = true;
-  values.clear();
-  for (const [key, value] of Object.entries(next.kept)) values.set(key, value);
-  // A new object only when something's new, which is what redraws a page.
-  if (next.folder !== session.folder || next.latestBatchId !== session.latestBatchId) session = { folder: next.folder, latestBatchId: next.latestBatchId };
-  changed();
-}
-
-/**
- * Reads what's kept before the page first draws, so nothing kept flickers in, and goes on reading it. In the cloud, the
- * browser says when another tab changes something.
- */
-export async function startKeeping(): Promise<void> {
-  if (isHosted) {
-    window.addEventListener("storage", changed);
-    return;
-  }
-  // A missed read is made up by the next, and a change says for itself if the server is gone.
-  const again = () => void read().catch(() => undefined);
-  setInterval(again, SESSION_READ_MS);
-  window.addEventListener("focus", again);
-  await read().catch(() => undefined);
-}

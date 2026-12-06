@@ -55,7 +55,7 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | `approvedSince(batchId)` | Its base, and its rows of what's been approved since that (`docs/specs/renders.md` → Approved since a base) |
 | `sinceBase(batchId)` | Its base, and its rows of what's changed since that, approved or not (`docs/specs/renders.md` → Changed since a base) |
 | `decide(batchId, decision, targets)` | The new `BatchView` |
-| `session()` | The folder's name, the newest batch recorded on its branch, and what the page keeps there ([Kept](#kept)). In the cloud, the project's name, no batch, and nothing kept |
+| `session()` | The folder's name, the newest batch recorded on its branch, and what the page keeps there ([Kept](#kept)), on someone's own machine, and refuses with `read-only` in the cloud |
 | `keep(key, value)` | Keeps a value for the page, or forgets it with null, on someone's own machine, and refuses with `read-only` in the cloud |
 | `image(hash)` | Stored bytes, or null |
 | `derived(tag, pairs)` | Each pair's derived blob under that tag, as kept, in order, or null for one not held (`docs/specs/store.md` → Derived blobs) |
@@ -91,7 +91,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 |---|---|---|
 | 400 | `bad-batch-id`, `bad-image-hash`, `bad-request` | The request can't mean anything |
 | 403 | `bad-host`, `bad-origin`, `bad-request-kind` | `docs/specs/access.md` → Local review server |
-| 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, and keeping what a page worked out, or what it keeps |
+| 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, keeping what a page worked out, and the session and what it keeps |
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |
 | 409 | `render-busy`, `render-failed`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
 | 413 | `derived-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes` |
@@ -123,8 +123,8 @@ Source of truth: `localReviewSource` in `cli/src/ui.ts`, `useBatch` in `ui/src/c
 What a page keeps between visits: its notes (`docs/specs/feedback.md`), which crosscuts are accepted, and whether the shelf is open. Source of truth: `ui/src/client/kept.ts` and `cli/src/kept.ts`; tests in `cli/test/ui-kept.test.ts`.
 
 - **Must keep it in this browser's `localStorage` in the cloud, shared by its tabs**, since nothing there keeps a page's things yet.
-- **Must keep it on someone's own machine in a temporary file of the local server's, one for each worktree's top folder**, at `<temporary folder>/selfie-kept/<hash of the folder>.json`, readable only by its owner, since each run of `selfie ui` is on a port of its own and a browser keeps storage by origin, and parallel worktrees mustn't share it (rationale). It's never in the store.
-- **Must read it all before a local page first draws, and again every 2 seconds and when the window regains focus**, so another tab's change reaches this one, and never let a read that started before a change undo it.
+- **Must keep it on someone's own machine in a temporary file of the local server's, one for each worktree's top folder**, at `<temporary folder>/selfie-kept/<hash of the folder>.json`, readable only by its owner, since each run of `selfie ui` is on a port of its own and a browser keeps storage by origin, and parallel worktrees mustn't share it, while a subfolder is the same as its worktree (rationale). It's never in the store.
+- **Must read it all before a local page first draws, and again every 2 seconds while the page is showing and no read is on its way, and when the window regains focus**, so another tab's change reaches this one, and never let a read that started before a change undo it.
 - **Must write one key at a time on the server, so two writes at once both stay**, and replace the file whole, so a crash never leaves half of one.
 - **Must say so when it couldn't keep a note**, since then the note lasts only as long as the page.
 
