@@ -69,6 +69,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
   batches/<batch id>/stories/<name>/*.png     current and golden, from selfie review, and diff, from selfie diff
   batches/<batch id>/against/<baseline>/stories/<name>/*.png     the same, for a --baseline
   render/<uuid>/                        One render's output, deleted when recording ends
+  flakes/<uuid>/<n>/, flakes/<uuid>/diffs/    One run of selfie flakes: each render's output, and its diff images
   kept/<hash of a worktree's folder>.json     What a page of selfie ui keeps there, per docs/specs/ui.md -> Kept
 ```
 
@@ -255,13 +256,15 @@ Source of truth: `cli/src/flakes.ts`, `cli/src/skills.ts`, `cli/skills/`; tests 
 
 `selfie flakes [--times <n>] [--concurrency <n>]`, with `render`'s options for what to render.
 
-- **Must record no batch and store nothing**, so it can't change a review. It keeps each render's images in `<project>/flakes/`, for looking at, until the next time it runs.
+- **Must record no batch and store nothing**, so it can't change a review.
+- **Must give each run its own directory, `<project>/flakes/<uuid>/`, named by UUID**, so concurrent runs, from any worktree, can't touch each other's files (rationale). It keeps every render's images there, for looking at, and reports it as `directory`. **Must delete a run's directory if the run fails.** A later run deletes one over 24 hours old.
+- **Must fail with `no-stories` and exit 2 when no story was selected, as `render` does, after the first render.** A pattern that matched nothing beside one that matched is only a warning.
 - **Must take at least 2 renders, and 3 by default.**
 - **Must say how each render is going on stderr, at most every 10 seconds,** in the words of `describeRenderProgress` (`docs/specs/ui.md` → Screens), so stdout stays one document.
-- **Must exit 0 if nothing is reported, and 1 if anything is**, printing `{ schemaVersion, environment, renders, stories, flaky, warnings, directory }`, with `flaky` biggest pixel difference first, since what's biggest most often has one big cause.
+- **Must exit 0 if nothing is reported, and 1 if anything is**, printing `{ schemaVersion, environment, renders, stories, flaky, warnings, directory }`, with `flaky` biggest pixel difference first, counting changed, moved, and spacing pixels, since what's biggest most often has one big cause.
 - **Must report a story whose images differ, or that failed in any render, or with a `timeout`, `request`, or `play` error in any render, or with any other error in only some renders** (rationale).
 - **Must name a `play` error in every render `play` in `kinds`, and one in only some `errors`**, so a steady failure isn't called a flake.
-- **Must compare by pixels**, naming the most different pair and a picture of what differs.
+- **Must compare by pixels**, naming the most different pair and a picture of what differs. **Must call two images different whenever the differ finds a hunk between them**, even one it calls moved or spacing, since a review shows that story as changed.
 
 `selfie skill` prints a guide for a coding agent, in the format of an agent skill, so it works for a project that only has the CLI. `selfie skill quickstart` sets Selfie up in a repository, and `selfie skill fix-flakes` is how to use the above. This repository links the same file from `.claude/skills/`.
 

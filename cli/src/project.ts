@@ -1,6 +1,7 @@
 // One project's local data: `<home>/<slug>/`, which holds its store, the per-batch directories
 // reviews write, and the scratch directories renders use. Every fact about a batch is in the
 // store: a batch directory is only a disposable cache of what was exported for it.
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { FilesystemBlobStorage } from "selfie-store/adapters/filesystem-blob";
@@ -13,8 +14,8 @@ import { assertBatchId, isBatchId, projectSlug, selfieHome } from "./paths.ts";
 
 /** How many batches keep their exported images. Older ones are deleted by the next review. */
 const BATCH_DIRECTORIES_KEPT = 20;
-/** A render directory this old belongs to a process that crashed. */
-const STALE_RENDER_MS = 24 * 60 * 60 * 1000;
+/** A render directory this old belongs to a process that crashed, and a `selfie flakes` run's to one nobody is reading. */
+const STALE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The newest real render of each built Storybook this machine can reuse. Local only: it's in the project's
@@ -152,35 +153,48 @@ export const batchDirectory = (project: Project, batchId: string) => path.join(p
 /** A new directory for one render, so concurrent reviews never share one. */
 export const renderDirectory = (project: Project, id: string) => path.join(project.directory, "render", id);
 
+/** The directories under `root` this would have created itself, newest first. */
+async function dated(root: string): Promise<{ readonly name: string; readonly modified: number }[]> {
+  const names = await readdir(root).catch(() => [] as string[]);
+  const entries = await Promise.all(
+    names.filter(isBatchId).map(async (name) => {
+      const stats = await stat(path.join(root, name)).catch(() => null);
+      return { name, modified: stats?.mtimeMs ?? 0 };
+    }),
+  );
+  return entries.sort((a, b) => b.modified - a.modified);
+}
+
+async function dropStale(root: string): Promise<void> {
+  const oldest = Date.now() - STALE_MS;
+  await Promise.all(
+    (await dated(root))
+      .filter(({ modified }) => modified < oldest)
+      .map(({ name }) => rm(path.join(root, name), { recursive: true, force: true })),
+  );
+}
+
 /**
  * Keeps the newest batches' directories, and drops render directories left by a crash. Only ever
  * touches names it would have created itself, directly under these two directories.
  */
 export async function pruneOutput(project: Project, keepBatchId: string): Promise<void> {
   const batchesRoot = path.join(project.directory, "batches");
-  const dated = async (root: string) => {
-    const names = await readdir(root).catch(() => [] as string[]);
-    const entries = await Promise.all(
-      names.filter(isBatchId).map(async (name) => {
-        const stats = await stat(path.join(root, name)).catch(() => null);
-        return { name, modified: stats?.mtimeMs ?? 0 };
-      }),
-    );
-    return entries.sort((a, b) => b.modified - a.modified);
-  };
-
   const batches = (await dated(batchesRoot)).filter(({ name }) => name !== keepBatchId);
   await Promise.all(
     batches
       .slice(BATCH_DIRECTORIES_KEPT - 1)
       .map(({ name }) => rm(path.join(batchesRoot, name), { recursive: true, force: true })),
   );
+  await dropStale(path.join(project.directory, "render"));
+}
 
-  const renderRoot = path.join(project.directory, "render");
-  const oldest = Date.now() - STALE_RENDER_MS;
-  await Promise.all(
-    (await dated(renderRoot))
-      .filter(({ modified }) => modified < oldest)
-      .map(({ name }) => rm(path.join(renderRoot, name), { recursive: true, force: true })),
-  );
+/**
+ * A new directory for one run of `selfie flakes`, so concurrent runs never share one. Drops those of
+ * runs old enough that nobody is still reading their images.
+ */
+export async function newFlakesDirectory(project: Project): Promise<string> {
+  const root = path.join(project.directory, "flakes");
+  await dropStale(root);
+  return path.join(root, randomUUID());
 }

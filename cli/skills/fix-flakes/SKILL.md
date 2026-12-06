@@ -26,7 +26,7 @@ It renders every story that many times, records no batch, and stores nothing, so
     "story": "pages-home--default",
     "kinds": ["pixels"],
     "distinctImages": 2,
-    "worst": { "changedPixels": 210858, "maxChannelDelta": 255, "boundingBox": { "x": 224, "y": 41, "width": 952, "height": 875 } },
+    "worst": { "changedPixels": 210858, "movedPixels": 0, "spacingPixels": 0, "maxChannelDelta": 255, "boundingBox": { "x": 224, "y": 41, "width": 952, "height": 875 } },
     "images": { "first": "....png", "other": "....png", "diff": "....png" },
     "errors": [{ "source": "play", "message": "...", "renders": 2 }]
   }]
@@ -42,7 +42,7 @@ Three renders only catch what's frequent. Measure with more before calling anyth
 Most flakes in one Storybook share a few causes, and fixing the biggest usually clears most of the list. So don't start with the first story's code.
 
 1. **Look at the pictures.** Open `first` and `other` for the worst story, side by side, and `diff`. Do this before forming a theory. Compare what's around the difference as well: a layout that shifted looks like a change to everything right of or below it.
-2. **Group the list** by `maxChannelDelta`, by the shape of `boundingBox`, and by `changedPixels`. Many stories with the same box, or the same handful of pixels, are one cause.
+2. **Group the list** by `maxChannelDelta`, by the shape of `boundingBox`, and by `changedPixels`, `movedPixels`, and `spacingPixels`. Many stories with the same box, or the same handful of pixels, are one cause. A story with only moved or spacing pixels has something that landed somewhere else, or blank space that grew or shrank, with nothing else different.
 3. **Suspect what they share**, such as a layout or a shared component, and ask what changed recently. Then fix only the biggest group, and measure again before going on.
 
 ## 3. Diagnose by symptom
