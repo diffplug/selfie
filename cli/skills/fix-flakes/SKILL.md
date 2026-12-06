@@ -59,7 +59,7 @@ Most flakes in one Storybook share a few causes, and fixing the biggest usually 
 | `play`, though the play function passes under Vitest or another runner | Selfie renders a production `storybook build`, where Storybook runs nothing inside React's `act()`. So a `useEffect`, such as one setting the first focus, or the state update from a `fireEvent`, hasn't run when the next line checks | Wait for it: `await waitFor(...)` or `findBy*`, not `getBy*` or `expect` straight after mounting or an event |
 | A play function that expects motion finds no animation | Selfie renders with `prefers-reduced-motion: reduce` by default | In that story's play, stub `matchMedia` for that query, and restore it afterward. Don't change `recipe.reducedMotion`, which starts new goldens and animates every story |
 | `timeout`: "network not quiet", in every render | A request nobody answers, or a repeating poll. The message names what was in flight | Look at that URL. The render has no network, so stub what's external, and stop any poll in a render |
-| `request` errors | A request leaving the Storybook, which is aborted | Serve it from `staticDirs`, or stub it |
+| `request` errors | A request leaving the Storybook, which is aborted, or any WebSocket, which is closed before it connects | Serve a request from `staticDirs`, or stub it. Stub a WebSocket |
 | `failed` in some renders | A real intermittent crash, or a story near its time limit | Read `errors`. Treat a crash as a bug in the component, not in the story |
 | Only fails with many stories rendering at once | The story depends on timing, and load exposes it | Same fixes. Confirm with `--concurrency 1`, then keep the fix and measure at the default |
 

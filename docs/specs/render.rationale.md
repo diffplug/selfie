@@ -65,6 +65,8 @@ Across machines at 1×, comparing image hashes: 541/541 between two GitHub arm64
 
 **A listing, not a lookup.** A lookup answers as the host's filesystem does. A Mac's APFS finds `INDEX.JSON` for `index.json`, through Docker Desktop's bind mount into the container too, and Linux's ext4 doesn't, so a story with a wrong-case reference rendered an image on a Mac and a broken one on Linux, under the same environment ID, Storybook hash, and render identity. A lookup also follows a symlink, natively out of the build, to files the hash never saw. Listing the build once makes what's served what's hashed, on every host.
 
+**Every WebSocket closed.** Playwright's `route` never sees a WebSocket, so a native render's socket reached a host off the origin, and what that host sent reached the PNG, with nothing on the story. One on the origin can't connect either, since no server listens there, so every one is closed the same way, in both runners.
+
 **No byte cache.** Caching file bytes in the worker made no measurable difference, and needs a MIME table, since `route.fulfill` only infers a type from a path. All 541 stories at the adopted defaults, alternating:
 
 | | Batch 1 | Batch 2 | Batch 3 |
