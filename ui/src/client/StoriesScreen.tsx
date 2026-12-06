@@ -255,8 +255,12 @@ function OneStory({
   const [shown, setShown] = useState<ShownBatch>({ story, batchId: newest });
   const held = shownBatch(shown, story, newest);
   if (held !== shown) setShown(held);
-  // Only onto the story it's for, since someone may have moved on while it rendered.
-  const show = (batchId: string | null) => setShown((current) => (current.story === story ? { story, batchId } : current));
+  // Only onto the story it's for, since someone may have moved on while it rendered. A note asked for opened on the
+  // first render shown, so it doesn't open again on another.
+  const show = (batchId: string | null) => {
+    setNoteOn(null);
+    setShown((current) => (current.story === story ? { story, batchId } : current));
+  };
   if (entry === undefined) return <Banner variant="warning" title="This Storybook has no such story" description="Pick one from the list." />;
   if (held.batchId === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setNoteOn(story)} />;
   return (
