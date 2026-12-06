@@ -22,12 +22,6 @@ export interface D1RestConfig {
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
-const DEFAULT_RETRY: D1RestRetryOptions = { maxAttempts: 4, baseDelayMs: 1_000, maxDelayMs: 30_000 };
-
-// Cloudflare resolves an API request within 30 seconds, so this only trips on a
-// request that is already lost.
-const DEFAULT_REQUEST_TIMEOUT_MS = 35_000;
-
 // The messages Cloudflare's D1 docs say to retry, which say nothing of whether a
 // write took effect: https://developers.cloudflare.com/d1/observability/debug-d1/
 const TRANSIENT_D1_MESSAGES = [
@@ -106,8 +100,10 @@ export class D1RestAdapter implements SqlAdapter {
     // Called bare: a Worker's `fetch` throws when invoked as a method of something else.
     const platformFetch = config.fetch ?? globalThis.fetch;
     this.#fetch = (input, init) => platformFetch(input, init);
-    this.#retry = { ...DEFAULT_RETRY, ...config.retry };
-    this.#requestTimeoutMs = config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.#retry = { maxAttempts: 4, baseDelayMs: 1_000, maxDelayMs: 30_000, ...config.retry };
+    // Cloudflare resolves an API request within 30 seconds, so this only trips on a
+    // request that is already lost.
+    this.#requestTimeoutMs = config.requestTimeoutMs ?? 35_000;
     this.#sleep = config.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
@@ -157,14 +153,25 @@ export class D1RestAdapter implements SqlAdapter {
       });
       text = await response.text();
     } catch (error) {
-      return { kind: "unknown", detail: describeThrown(error), codes: [] };
+      const detail =
+        error instanceof Error
+          ? `${error.name}: ${error.message}${error.cause instanceof Error ? `: ${error.cause.message}` : ""}`
+          : String(error);
+      return { kind: "unknown", detail, codes: [] };
     }
 
-    const payload = parsePayload(text);
-    const errors = payload?.errors ?? [];
+    let payload: D1Payload | undefined;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (typeof parsed === "object" && parsed !== null) payload = parsed;
+    } catch {
+      // Not JSON, such as a gateway's HTML page.
+    }
+    const errors = Array.isArray(payload?.errors) ? payload.errors : [];
     const codes = errors.flatMap(({ code }) => (typeof code === "number" ? [code] : []));
     const status = response.status;
-    const detail = errors.length > 0 ? describeErrors(errors) : snippet(text);
+    const detail =
+      errors.length > 0 ? errors.map(({ code, message }) => `[${String(code)}] ${String(message)}`).join("; ") : snippet(text);
     const fail = (kind: Failure["kind"], reason = detail, retryAfterMs?: number): Failure => ({
       kind,
       detail: reason,
@@ -174,7 +181,10 @@ export class D1RestAdapter implements SqlAdapter {
     });
 
     if (status === 429) {
-      return fail("rejected", detail, parseRetryAfter(response.headers.get("Retry-After")));
+      // Cloudflare documents this as whole seconds, so anything else counts as absent.
+      const header = response.headers.get("Retry-After")?.trim();
+      const retryAfterMs = header !== undefined && /^\d+$/.test(header) ? Number(header) * 1000 : undefined;
+      return fail("rejected", detail, retryAfterMs);
     }
     if (!response.ok || payload?.success === false) {
       const transient = status >= 500 || TRANSIENT_D1_MESSAGES.some((message) => detail.includes(message));
@@ -225,35 +235,7 @@ interface D1Payload {
   }[];
 }
 
-function parsePayload(text: string): D1Payload | undefined {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null) return undefined;
-    const payload = parsed as D1Payload;
-    return Array.isArray(payload.errors) || payload.errors === undefined
-      ? payload
-      : { ...payload, errors: [] };
-  } catch {
-    return undefined;
-  }
-}
-
-function describeErrors(errors: NonNullable<D1Payload["errors"]>): string {
-  return errors.map(({ code, message }) => `[${String(code)}] ${String(message)}`).join("; ");
-}
-
 /** The start of a response that isn't D1's JSON, such as a gateway's HTML page. */
 function snippet(text: string): string {
   return text.length > 200 ? `${text.slice(0, 200)}...` : text;
-}
-
-function describeThrown(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-  const cause = error.cause instanceof Error ? `: ${error.cause.message}` : "";
-  return `${error.name}: ${error.message}${cause}`;
-}
-
-/** Cloudflare documents this as whole seconds, so anything else counts as absent. */
-function parseRetryAfter(header: string | null): number | undefined {
-  return header !== null && /^\d+$/.test(header.trim()) ? Number(header) * 1000 : undefined;
 }

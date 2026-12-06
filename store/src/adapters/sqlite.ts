@@ -4,9 +4,6 @@ import type { SqlAdapter, SqlRow, SqlStatement } from "../core/index.ts";
 // How long a connection waits on another connection's lock before failing.
 const BUSY_TIMEOUT_MS = 30_000;
 
-// The low byte of each errcode SQLite gives for another connection's lock.
-const SQLITE_BUSY = 5;
-
 /**
  * Local SQL through node:sqlite. One instance is one connection; open several on
  * the same file for several connections.
@@ -29,7 +26,8 @@ export class SqliteAdapter implements SqlAdapter {
         this.#db.exec("PRAGMA journal_mode = WAL");
         break;
       } catch (error) {
-        const locked = ((error as { errcode: number }).errcode & 0xff) === SQLITE_BUSY;
+        // SQLITE_BUSY, in the low byte of the errcode, is another connection's lock.
+        const locked = ((error as { errcode: number }).errcode & 0xff) === 5;
         if (!locked || Date.now() >= deadline) throw error;
         // Blocks the thread, as a statement waiting on a lock does.
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
