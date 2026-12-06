@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 import type { RenderRow } from "../shared/api.ts";
 import { DetailScreen } from "./DetailScreen.tsx";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
@@ -92,6 +92,26 @@ export const ANoteOnTheGoldenHoldsTheStorysOwnImage: Story = {
     writeIn(window, "The old label was clipped too");
     await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
     await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ imageHash: BUTTON.goldenHash, renderedHash: BUTTON.imageHash }));
+  },
+};
+/** Side by side shows every image, so a note there is on the story's own one, and not on what was last stacked, or on a box drawn there. */
+export const ANoteSideBySideIsOnTheStorysOwnImage: Story = {
+  args: { row: BUTTON, add: fn(async () => undefined) },
+  play: async ({ args, canvasElement }) => {
+    await press("f", "f")();
+    await stackedImagesLoaded(canvasElement);
+    const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
+    const { left, top } = stack.getBoundingClientRect();
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: stack, coords: { clientX: left + 100, clientY: top + 60 } },
+      { target: stack, coords: { clientX: left + 400, clientY: top + 160 } },
+      { keys: "[/MouseLeft]", target: stack, coords: { clientX: left + 400, clientY: top + 160 } },
+    ]);
+    const window = await rejectionWindow(canvasElement);
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Side by side" }));
+    writeIn(window, "The label is clipped");
+    await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
+    await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ imageHash: BUTTON.imageHash, box: null }));
   },
 };
 export const DrawingABox: Story = {
@@ -198,6 +218,22 @@ export const RejectingFromBeforeItRenderedOpensOnce: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Render again" }));
     await moveRendered();
     await expect(canvas.queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
+  },
+};
+/** A new story that failed on its first render, so there's no image to put a note on, only the story, which `r` still rejects. */
+export const RejectingAStoryWithNoImage: Story = {
+  args: { row: { ...rows.failed("components-dialog--open"), goldenHash: null }, add: fn(async () => undefined) },
+  play: async ({ args, canvasElement }) => {
+    await press("?")();
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(within(await body.findByRole("dialog", { name: "Keyboard shortcuts" })).queryByText(/^Reject/)).not.toBeNull();
+    await press("{Escape}")();
+    await waitFor(() => expect(body.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull());
+    await press("r")();
+    const window = await rejectionWindow(canvasElement);
+    writeIn(window, "It throws on open");
+    await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
+    await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ imageHash: null, renderedHash: null, box: null }));
   },
 };
 /** A button an agent has since changed, and a note on the image from before that. */

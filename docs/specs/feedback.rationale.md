@@ -8,6 +8,8 @@
 
 **Why any story.** The first thing a person wants to say to an agent while dogfooding Selfie's own UI is "this looks wrong", usually on a story that didn't change, or that's added because nothing has a golden yet. Notes only on changes would miss most of it.
 
+**Why side by side is on the story's own image.** Which image is stacked is hidden side by side, and stays as it was from story to story, so a note taken from it could land on a golden nothing on screen named. Such a note rejects nothing, since a story reads as rejected only by a note on its very image, and a box drawn on a stacked image no longer shows once side by side, so it isn't taken either.
+
 **Why notes don't decide anything.** A decision is a claim about whether an image is right, and a note is a request. Keeping them apart means what blocks has nothing new to reason about, and a person can write "make this bigger" on an image they'd still approve.
 
 **Why nothing records a note being handed over.** Notes used to be drafts until sent, with an agent's replies and a person's answers after, and resolved by the person. Each state was something for the person to keep track of, when what they want to know is whether the image is right yet. A new image answers that, so a note is pending until one replaces the image its story had, and handing notes over twice costs nothing but reading them again.

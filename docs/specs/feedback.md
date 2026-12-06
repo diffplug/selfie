@@ -28,7 +28,8 @@ A note is what's wrong with an image, for an agent to act on.
 | `at` | When it was written |
 
 - **Must let a note be on any story with any state**, not only on one that changed, since most feedback is that something looks wrong (rationale).
-- **Must take a note's box from what someone drew on a stacked image, or a zoomed one where it's the story's only image, or else the box around the hunks they selected, or else all of the image**, on whichever image is showing, where the diff image counts as the current one.
+- **Must put a note on the image showing: stacked, the one shown, where the diff image counts as the current one, and side by side, where every image shows, the story's own image, or with none, its golden** (rationale). A story with no image to show takes a note too, with no image.
+- **Must take a note's box from what someone drew on a stacked image, or a zoomed one where it's the story's only image, or else the box around the hunks they selected, or else all of the image**, on the image the note is on.
 - **Must draw a note's box on the image it's about, and on no other**, since a box is only meaningful on the pixels it was drawn on. A note on all of the image is a frame around it.
 - **Must name a note the same wherever it's shown, as Note and its `id`, on its chip on the image and in every list, and show both while either is pointed at**, so each note in a list can be found on its image.
 - **Must never let a note approve, undo an approval, or block anything.** What blocks doesn't know notes exist (rationale).

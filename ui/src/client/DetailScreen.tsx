@@ -34,7 +34,7 @@ const SHORTCUTS: readonly (readonly [string, string, Need | null])[] = [
   ["j", "Next story", null],
   ["k", "Previous story", null],
   ["a", "Approve, then go to the next", null],
-  ["r", "Reject: write notes on what's wrong, for your agent", "image"],
+  ["r", "Reject: write notes on what's wrong, for your agent", null],
   ["s", "Side by side", "images"],
   ["f", "Stacked at the current zoom, then flip between current and what it's compared with", "images"],
   ["d", "Show the diff", "diff"],

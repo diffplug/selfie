@@ -1,5 +1,5 @@
 // What Git says of a repository, against real history, in repositories shaped for each case.
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -107,6 +107,31 @@ describe("ancestorsOf", () => {
     expect(await ancestorsOf(opened, b)).toEqual([b]);
     const unknown = "9".repeat(40);
     expect(await ancestorsOf(opened, unknown)).toEqual([unknown]);
+  });
+});
+
+describe("openRepo", () => {
+  test("finds the repository from a subdirectory, with a Git older than 2.31", async () => {
+    const repo = await createRepo(scratch);
+    const subdirectory = path.join(repo, "sub");
+    await mkdir(subdirectory);
+    // Git 2.30's rev-parse knows no `--path-format`, and echoes it, as it echoes any option it doesn't know.
+    const bin = path.join(scratch, "bin");
+    await mkdir(bin);
+    await writeFile(
+      path.join(bin, "git"),
+      '#!/bin/sh\nfor a; do shift; case "$a" in --path-format=*) a=--unknown-before-2.31;; esac; set -- "$@" "$a"; done\nPATH="${PATH#*:}" exec git "$@"\n',
+    );
+    await chmod(path.join(bin, "git"), 0o755);
+    const original = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${original}`;
+    try {
+      const opened = await openRepo(subdirectory);
+      expect(opened.root).toBe(await realpath(repo));
+      expect(opened.commonDir).toBe(await realpath(path.join(repo, ".git")));
+    } finally {
+      process.env.PATH = original;
+    }
   });
 });
 
