@@ -8,8 +8,6 @@ import { storyError, type RenderRecipe, type StoryError, type Viewport, type Wor
 export const MANIFEST_FILE = "manifest.json";
 export const STORIES_DIR = "stories";
 
-const UNREPORTED = "the worker never reported this story";
-
 export interface ManifestStory {
   id: string;
   title: string;
@@ -77,7 +75,7 @@ export function toManifestStory(
     height: null,
     viewport: null,
     pngSha256: null,
-    errors: [storyError({ source: "worker", message: crash ?? UNREPORTED })],
+    errors: [storyError({ source: "worker", message: crash ?? "the worker never reported this story" })],
     durationMs: 0,
   };
   return {

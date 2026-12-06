@@ -27,21 +27,6 @@ const TYPED_SIZE_MINIMUM = 40;
 const asObject = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
-function fromOption(option: ViewportOption | undefined): Viewport | null {
-  const side = (length: unknown) => {
-    const pixels = /^([0-9]+)(px)?$/.exec(String(length))?.[1];
-    return pixels === undefined || Number(pixels) === 0 ? null : Number(pixels);
-  };
-  const [width, height] = [side(option?.styles?.width), side(option?.styles?.height)];
-  return width === null || height === null ? null : { width, height };
-}
-
-function fromTyped([, width, widthUnit, height, heightUnit]: RegExpExecArray): Viewport | null {
-  const inPixels = (unit: string | undefined) => unit === "" || unit === "px";
-  if (!inPixels(widthUnit) || !inPixels(heightUnit)) return null;
-  return { width: Math.max(Number(width), TYPED_SIZE_MINIMUM), height: Math.max(Number(height), TYPED_SIZE_MINIMUM) };
-}
-
 /**
  * The size a story declares, or null if it declares none, or else what's wrong with what it declares.
  * Newer Storybooks declare in `globals`, and older ones in `parameters.viewport.defaultViewport`.
@@ -56,14 +41,22 @@ export function resolveViewport({ global, parameter }: DeclaredViewport): { size
   const name = String(value);
   const options = asObject(parameters.options ?? parameters.viewports ?? STORYBOOK_VIEWPORTS) as Record<string, ViewportOption>;
   const typed = TYPED_SIZE.exec(name);
-  let size: Viewport | null;
+  let size: Viewport;
   if (typed !== null) {
-    size = fromTyped(typed);
-    if (size === null) return { problem: `Its viewport "${name}" isn't a size in pixels.` };
+    const [, width, widthUnit, height, heightUnit] = typed;
+    const inPixels = (unit: string | undefined) => unit === "" || unit === "px";
+    if (!inPixels(widthUnit) || !inPixels(heightUnit)) return { problem: `Its viewport "${name}" isn't a size in pixels.` };
+    size = { width: Math.max(Number(width), TYPED_SIZE_MINIMUM), height: Math.max(Number(height), TYPED_SIZE_MINIMUM) };
   } else {
     if (!Object.hasOwn(options, name)) return { problem: `Its viewport "${name}" isn't one of its options: ${Object.keys(options).join(", ") || "it has none"}.` };
-    size = fromOption(options[name]);
-    if (size === null) return { problem: `Its viewport "${name}" isn't a size in pixels: ${JSON.stringify(options[name]?.styles)}.` };
+    const side = (length: unknown) => {
+      const pixels = /^([0-9]+)(px)?$/.exec(String(length))?.[1];
+      return pixels === undefined || Number(pixels) === 0 ? null : Number(pixels);
+    };
+    const styles = options[name]?.styles;
+    const [width, height] = [side(styles?.width), side(styles?.height)];
+    if (width === null || height === null) return { problem: `Its viewport "${name}" isn't a size in pixels: ${JSON.stringify(styles)}.` };
+    size = { width, height };
   }
   const rotated = inGlobals ? declared.isRotated === true : parameters.defaultOrientation === "landscape";
   return { size: rotated ? { width: size.height, height: size.width } : size };
