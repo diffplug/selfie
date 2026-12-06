@@ -301,9 +301,8 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     if (index === null) return;
     setFocused(index);
     const box = boxOn(groups[index]!, hunkLayer(layer));
-    if (mode === "flip") {
-      if (box !== null) goToBox(box);
-    } else section.current?.querySelector(`[data-hunk="${index}"]`)?.scrollIntoView({ block: "center" });
+    if (mode === "side") section.current?.querySelector(`[data-hunk="${index}"]`)?.scrollIntoView({ block: "center" });
+    else if (box !== null) goToBox(box);
   };
 
   const hashOn = (on: Layer) => sourceOn(on)?.hash ?? null;

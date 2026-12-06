@@ -303,7 +303,7 @@ function Differences({
             : `Compared with what ${baseWords(state.sinceBase.base)} rendered, the newest batch of ${state.sinceBase.base.branch} this commit reaches. Approved or not, this is everything that changed since then.`}
         </Text>
       )}
-      {shown.length > 0 || source === null ? null : (
+      {source !== null && shown.length === 0 && (
         <Blankslate border>
           <Blankslate.Heading as="h4">
             {isFiltered ? "Nothing matches this filter" : "Nothing differs from what's approved"}
