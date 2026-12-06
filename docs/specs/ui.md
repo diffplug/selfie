@@ -149,6 +149,7 @@ Source of truth: `ui/src/client/`.
 
 **A batch's pages** have the same list at their left, of what differs, which is what's changed, added, removed, or failed, narrowed by what Show says, and showing what's unchanged only if that's what Show asks for. Next and previous go down that list, as far as it's narrowed. The list is where a batch's stories are: there's no table of them on the right.
 
+- **Must keep the list in the order the tree of every story it could show reads in, however it's narrowed**, so a filter or a decision never moves a folder, and next and previous go down the list as it reads, from a story a decision just took out of it too.
 - **Must say more of each story as the list is dragged wider:** its state and decision, then its pixels on a batch's pages, from its pair's record once that's had, or when it was rendered on every story.
 
 **A pair's record** is where a page gets what the differ makes of two images: a list's pixel stats and its filter for moves and spacing, one render's stats and hunks, and the keys crosscuts are found by (`docs/specs/system.md` → A pair's record). Source of truth: `ui/src/client/records.ts`.
@@ -159,12 +160,13 @@ Source of truth: `ui/src/client/`.
 - **Must keep a record it worked out on `selfie ui`'s server, and never in the cloud**, so no page on that machine works it out again (rationale). One past `SYNC_LIMITS.derivedBytes` isn't sent, and a refusal loses nothing but the keeping.
 - **Must ask for a list's records, and those crosscuts are looked for in, ahead of anything on screen**, so a story's own record and diff image never wait on a batch's.
 
-- **Must say a story is renamed if it's added and a removed story's reference is its very image**, one to one, and the closest names first where several share an image (rationale). The list has it once, under its new name. This is only to look at: to decisions they're still one added and one removed.
+- **Must say a story is renamed if it's added and a removed story's reference is its very image**, one to one, and the closest names first where several share an image (rationale). The list has it once, under its new name, or under its old one where Show leaves out the new one, as `undecided` does once that's approved. This is only to look at: to decisions they're still one added and one removed.
 
 **The batch** shows, in order: any [repeated changes](#screens); its commit, batch ID, whether its pixels were rendered earlier and by which batch, dirty state, environment, and decision actor; a warning if it was recorded dirty; the counts; blockers; and the differences.
 
 - **Must group blockers by reason, in words, and offer each as a filter of the list.**
 - **Must keep the filter, text and state, in the URL, and nowhere else**, so back, reload, and next and previous all follow it.
+- **Must match the text against each story's ID, title, and name, every word in any order and ignoring case, in the list and in Differences alike**, so Differences narrows to what the list does.
 - **Must list unchanged stories only when asked**, by the `unchanged` filter, which is when they're fetched.
 - **Must say so when a batch has changes approved earlier, and how to see them**, by the `approved-earlier` filter, with what they're compared with. Each opens as any changed, added, or removed render does, between what it replaced and this image, saying where it was approved, with a link to that, and offering no decision (rationale).
 
@@ -233,7 +235,7 @@ Source of truth: `ui/src/client/`.
 - **Must call a built Storybook clean only if nothing is uncommitted and it was built since HEAD last moved**, which is the most Selfie can know of a built Storybook it may not have made (rationale). Otherwise it says which, or both, and may still render.
 - **Must say, before rendering from uncommitted changes, what they are, that a render is marked so, and when the built Storybook itself is one of those files.**
 - **Must keep the list beside `/` and each `/stories/:story`, on the left, as Storybook's sidebar is** (rationale), with what `/` says, or that story, on the right. A filter stays in the query from page to page, and may be cleared in one click.
-- **Must nest by a story's title, keep the built Storybook's order, and use its names**: a top-level section, then a component, then each story, with Storybook's own icons and colors, so a person finds what they know from it (rationale). Only the sections start open. Moving to a story opens the way to it, and a filter opens everything.
+- **Must nest by a story's title, keep the built Storybook's order, and use its names**: a top-level section, then a component, then each story, with Storybook's own icons and colors, so a person finds what they know from it (rationale). Only the sections start open. Moving to a story opens the way to it, and a filter opens everything. A folder stays as someone opened or closed it, and one nobody has is as these say, whatever the list held when it was first drawn.
 - **Must mark each story in the list with its state, in words for a screen reader and on hover, and with any caveat**, and give a story's decision and when it was rendered on its page.
 - **Must list a story nothing has rendered, show it running at the project's environment's size, and offer to render it**, since it's still a real story to look at, and only rendering it says what size it declares. A note is on an image, so rejecting renders the story first, and then opens the rejection window. With no way to render here, it says what command does.
 - **Must offer to render again whatever story is on screen, and every story with no render or one known to be from another built Storybook, as Render the rest**, which is how a change fans out to the rest of a Storybook, **and always to render all of them**. Asking for every story records a whole batch, not a filtered one, which can say what's been removed (rationale).
