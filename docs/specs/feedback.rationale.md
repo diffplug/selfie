@@ -36,4 +36,4 @@
 
 ## In the cloud
 
-**Hashes, not links.** An agent acting on a rejection has the repository and `selfie`, and a link to an image works only in a browser signed in to a private repository, which an agent's fetch isn't. A batch and a hash name the image exactly, `selfie pull <batch>` brings it, and `selfie review <batch>` gives it as a file, beside the image it's compared with.
+**Hashes, not links.** An agent acting on a rejection has the repository and `selfie`, and a link to an image works only in a browser signed in to a private repository, which an agent's fetch isn't. A batch and a hash name the image exactly, `selfie pull <batch>` brings it, and `selfie review <batch>` gives it as a file, beside the image it's compared with. No paths either: the cloud's page knows no one's paths, and a path from one machine is wrong in another worktree or for an agent elsewhere, while a batch and a hash name the same image everywhere.
