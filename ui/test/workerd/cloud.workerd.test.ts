@@ -32,6 +32,8 @@ let holdStatus: { readonly waiting: () => void; readonly until: Promise<void> } 
 /** What GitHub says is open, or why it won't say, or an answer that never comes. */
 let openPulls: readonly OpenPullRequest[] | Error | Promise<never> = [];
 let pullsAsked = 0;
+/** Whether the built client's files are missing, as from a deploy without its build. */
+let clientMissing = false;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
@@ -152,7 +154,10 @@ beforeAll(() => {
         return open;
       },
     },
-    assets: { fetch: async () => new Response("<!doctype html><html><head><title>Selfie</title></head></html>", { headers: { "content-type": "text/html" } }) },
+    assets: {
+      fetch: async () =>
+        clientMissing ? new Response("Not Found", { status: 404 }) : new Response("<!doctype html><html><head><title>Selfie</title></head></html>", { headers: { "content-type": "text/html" } }),
+    },
   });
 });
 
@@ -163,6 +168,20 @@ describe("the cloud service", () => {
     expect(await page.text()).toContain('<meta name="selfie-base" content="/diffplug/selfie">');
     expect(page.headers.get("content-security-policy")).toContain(`frame-src ${STORYBOOKS}`);
     expect((await app.request(`${ORIGIN}/someone/else`)).status).toBe(404);
+  });
+
+  it("answers a page whose document can't be read with an error, and never with what the files answered", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    clientMissing = true;
+    try {
+      const page = await app.request(`${ORIGIN}/diffplug/selfie/batches/${FIRST}`);
+      expect(page.status).toBe(500);
+      expect(await page.text()).toMatch(/^Something went wrong in the Selfie server\.\nError code: [0-9A-Z]{8}$/);
+      expect((logged.mock.calls[0]?.[1] as Error).message).toBe("The client's document answered 404");
+    } finally {
+      clientMissing = false;
+      logged.mockRestore();
+    }
   });
 
   it("takes a batch from CI's token, and from nobody else", async () => {

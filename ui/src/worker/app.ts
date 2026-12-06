@@ -263,6 +263,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   const servePage = async (context: Context) => {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
     const page = await config.assets.fetch(new Request(new URL("/", context.req.url)));
+    if (!page.ok) throw new Error(`The client's document answered ${page.status}`);
     context.header("Cache-Control", "no-store");
     return context.html((await page.text()).replace("<head>", `<head><meta name="selfie-base" content="/${owner}/${repo}">`));
   };
