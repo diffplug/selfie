@@ -9,7 +9,7 @@ inputs:
     default: https://app.selfie.dev
 outputs:
   failed-count:
-    description: How many stories failed, which the status says too. The action passes with failed stories, so a workflow that wants its job to fail on one can check this.
+    description: How many stories failed.
     value: ${{ steps.render.outputs.failed-count }}
 runs:
   using: composite
@@ -26,8 +26,9 @@ runs:
       shell: bash
       # Exits 0 once a batch is recorded, even with failed stories, which the status says.
       run: |
-        node "$SELFIE_ROOT/cli/src/main.ts" render --build | tee "$RUNNER_TEMP/selfie-render.json"
-        echo "failed-count=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).failedCount' "$RUNNER_TEMP/selfie-render.json")" >> "$GITHUB_OUTPUT"
+        document="$(node "$SELFIE_ROOT/cli/src/main.ts" render --build)"
+        echo "$document"
+        echo "failed-count=$(node -p 'JSON.parse(process.argv[1]).failedCount' "$document")" >> "$GITHUB_OUTPUT"
     - name: Push the batch
       shell: bash
       env:

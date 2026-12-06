@@ -26,8 +26,7 @@ jobs:
         with:
           node-version: 24
       - run: cli/scripts/check-npm-package.sh "$RUNNER_TEMP/package"
-      # Here a failed story fails the job too, so CI goes red on it without waiting for the status,
-      # which stays yellow until a person approves.
+      # The action passes with failed stories, but here the job fails on one, so CI goes red without the status.
       - name: Fail if a story failed
         if: steps.selfie.outputs.failed-count != '0'
         env:

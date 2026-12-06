@@ -123,7 +123,7 @@ Done once. Only an admin may create, move, or delete a tag, except that the `sel
    | `App tag history` | `refs/tags/app/**` | update, deletion | an admin |
    | `All tags` | all | creation, update | an admin, and `selfie-tagger` |
 
-   `All tags` refuses nothing the others don't. It's there for `tend check`, which counts only a ruleset over all tags with nothing excluded when it asks whether `selfie-bot` can move a tag, and so whether a tag can reach `npm-production`. Don't run `tend check --fix` for it: the ruleset that makes lets only an admin by, so `selfie-tagger` couldn't tag. Run by an admin, `tend check` skips both checks, since it can't tell who `selfie-tagger` is. Only the bot's own run, which asks GitHub whether the bot can bypass, can pass them.
+   `All tags` refuses nothing the others don't. `tend check` counts only a ruleset over every tag, with nothing excluded, as keeping `selfie-bot` off tags (#103), so it can be deleted once tend credits narrower ones. Don't let `tend check --fix` make it, since its version lets only an admin by, which locks out `selfie-tagger`. An admin's `tend check` reports SKIP for `tag-protection` and `credential-environments`, and only the bot's own run can pass them.
 
    `Tag operations` exists already, as ruleset `27667494`. With `gh`:
 

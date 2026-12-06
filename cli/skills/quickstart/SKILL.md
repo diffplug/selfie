@@ -119,7 +119,8 @@ Say first what it asks of them, then go through these in order, and stop and say
      push:
        branches: ["**"]
    jobs:
-     selfie:
+     # Not named `selfie`, which is the commit status's context, so a check list can tell the two apart.
+     storybook:
        runs-on: ubuntu-24.04-arm
        steps:
          - uses: actions/checkout@v4
