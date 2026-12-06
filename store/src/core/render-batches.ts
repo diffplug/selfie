@@ -664,15 +664,12 @@ WHERE r.id = ${uuidBytes("?1")} AND rs.viewport_width IS NOT NULL`,
     });
     if (row !== undefined) return toBatch(row);
 
-    const [batchRows, countRows] = await this.#sql.batch([
+    const [batchRows, countRows] = (await this.#sql.batch([
       { sql: SELECT_BATCH, params: [batchId], idempotent: true },
       { sql: COUNT_RENDERS, params: [batchId], idempotent: true },
-    ]);
-    if (batchRows?.[0] === undefined) throw new BatchError("unknown-batch", `No batch ${batchId}`);
-    throw new BatchError(
-      "wrong-render-count",
-      `Batch ${batchId} holds ${String(countRows?.[0]?.total)} renders, not the ${expectedCount} expected`,
-    );
+    ])) as [SqlRow[], SqlRow[]];
+    if (batchRows[0] === undefined) throw new BatchError("unknown-batch", `No batch ${batchId}`);
+    throw new BatchError("wrong-render-count", `Batch ${batchId} holds ${countRows[0]!.total} renders, not the ${expectedCount} expected`);
   }
 
   async getBatch(batchId: string): Promise<RenderBatch | null> {
@@ -709,7 +706,7 @@ ORDER BY started_at DESC, key DESC`,
       ])) as [SqlRow[], SqlRow[], SqlRow[], SqlRow[], SqlRow[]];
 
     const batch = finishedBatch(batchRows, batchId);
-    if (baselineRows[0]?.batch_key === null) {
+    if (baselineRows[0]!.batch_key === null) {
       throw new BatchError("no-baseline-batch", `${baselineBatchId} isn't a finished batch in environment ${batch.environment}`);
     }
     return this.#againstBatch(batch, baselineBatchId, unchangedRows, firstCompared, firstRemoved, includeUnchanged);
@@ -756,7 +753,7 @@ ORDER BY started_at DESC, key DESC`,
           .map((row): ComparedRender => ({ story: row.story as string, state: "removed", imageHash: null, goldenHash: row.golden_hash as string, failure: null, decision: decisionOf(row) }))
           .sort(byStory),
       ],
-      unchangedCount: unchangedRows[0]?.total as number,
+      unchangedCount: unchangedRows[0]!.total as number,
     };
   }
 
