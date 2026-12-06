@@ -79,12 +79,11 @@ export function sameOriginWrites(allowedOrigin: (context: Context) => string): M
   const origin = sameOrigin(allowedOrigin);
   return (context, next) =>
     origin(context, async () => {
-      if (context.req.method !== "GET" && context.req.method !== "HEAD") {
-        const contentType = context.req.header("content-type")?.split(";")[0]?.trim();
-        if (context.req.header(REQUEST_HEADER) !== REQUEST_HEADER_VALUE || contentType !== "application/json") {
-          context.res = context.json(failure("bad-request-kind", "A change must come from the review page."), 403);
-          return;
-        }
+      const { method } = context.req;
+      const contentType = context.req.header("content-type")?.split(";")[0]?.trim();
+      if (method !== "GET" && method !== "HEAD" && (context.req.header(REQUEST_HEADER) !== REQUEST_HEADER_VALUE || contentType !== "application/json")) {
+        context.res = context.json(failure("bad-request-kind", "A change must come from the review page."), 403);
+        return;
       }
       await next();
     });
