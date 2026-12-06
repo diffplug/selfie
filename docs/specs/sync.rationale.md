@@ -32,6 +32,8 @@ What's given up: wrong bytes under a hash stay, a browser won't notice, and a pu
 
 **A remote with no route for records.** A new CLI meets an old Worker whenever CI updates first, and an old Worker answers a route it doesn't have with `not-found`. Records are a cache a browser can work out for itself, so a push that couldn't send them has still done its job. An old CLI meeting a new Worker sends no records, which is the same as a pair nobody pushed.
 
+**A built Storybook the remote won't take.** A built Storybook keeps every file of the build, so one large static asset or source map is enough to pass what a server takes, and nothing in the build would change that on the next push. A batch, its images, decisions and status refer to no file of it, and a batch with no built Storybook is already what a push of one never kept here sends, so failing the push would cost a commit its status for the sake of its stories' links.
+
 **Decisions rather than a batch.** A pull used to fetch one commit's goldens, a whole batch that CI had to make. What a review reads is decisions, so those are what it brings, which also means no walk for a commit to hold to.
 
 **The base, and not every batch.** Nobody renders the default branch on a laptop, since CI does, so a branch there had no base to be told apart from until it was pushed. A pull brings that one batch, which is what `approvedSinceOf` would look for, rather than a batch per commit. It's never the one at the commit pulled, since a batch there takes its base from further back, and since what a push sends by default is at HEAD, so a pulled base isn't sent back as if it were recorded here. The first page of renders isn't in the answer, so a second pull, finding the batch here, asks for nothing more.

@@ -9,7 +9,7 @@ import { createServer as createNetServer } from "node:net";
 import tls, { createServer as createTlsServer } from "node:tls";
 import { createLocalApp } from "selfie-ui/local";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
-import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
+import { createSyncApi, type SyncAccess, type SyncHost } from "selfie-ui/sync";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { DecisionKind } from "selfie-store";
@@ -34,6 +34,7 @@ let h: Harness;
 let cloudHome: string;
 let cloud: Project;
 let pushedCommits: Set<string> | null;
+let host: SyncHost;
 let app: ReturnType<typeof createSyncApi>;
 
 /** Runs a command on a machine, as a token, against the cloud. */
@@ -103,13 +104,14 @@ beforeEach(async () => {
   cloudHome = await mkdtemp(path.join(tmpdir(), "selfie-cloud-"));
   cloud = await openProject({ cwd: h.repo, env: { SELFIE_HOME: cloudHome } });
   pushedCommits = null;
-  app = createSyncApi({
+  host = {
     open: async (project, token) => {
       const access = project === "42" && token !== null ? ACCESS[token] : undefined;
       return access === undefined ? null : { access, defaultBranch: "main", batches: cloud.batches, store: cloud.store, storybooks: cloud.storybooks, derived: cloud.derived, hasCommit: async (sha) => pushedCommits === null || pushedCommits.has(sha) };
     },
     findProject: async (owner, name) => (owner === "diffplug" && name === "selfie" ? "42" : null),
-  });
+  };
+  app = createSyncApi(host);
 });
 afterEach(async () => {
   cloud.close();
@@ -237,6 +239,38 @@ describe("pushing", () => {
     expect(code).toBe(0);
     expect(json.diffs).toBe(0);
     expect(await cloud.derived.has(pair, DIFF_TAG)).toBe(false);
+  });
+
+  /** Keeps a built Storybook of these files on the laptop, as the one that rendered this batch. */
+  async function keepStorybook(batchId: string, contents: readonly Uint8Array[]) {
+    const build = "b".repeat(64);
+    await withStore(h.repo, h.home, async (project) => {
+      const files = await Promise.all(contents.map(async (bytes, i) => ({ path: `file-${i}`, fileHash: await project.storybooks.putFile(bytes) })));
+      await project.storybooks.putStorybook(build, files);
+      await project.storybooks.recordBatchStorybook(batchId, build);
+    });
+    return build;
+  }
+
+  test("sends the built Storybook that rendered a batch", async () => {
+    const batchId = await record();
+    const build = await keepStorybook(batchId, [new TextEncoder().encode("<!doctype html>")]);
+    const { code, json } = await laptop("ci", "push");
+    expect(code).toBe(0);
+    expect(json.storybook).toBe(true);
+    expect(await cloud.storybooks.storybookOfBatch(batchId)).toBe(build);
+  });
+
+  test("sends a batch without its built Storybook when the cloud won't take one of its files", async () => {
+    app = createSyncApi({ ...host, maxImageBytes: 1_024 });
+    const batchId = await record();
+    const build = await keepStorybook(batchId, [new TextEncoder().encode("<!doctype html>"), new Uint8Array(2_048)]);
+    const { code, json } = await laptop("ci", "push");
+    expect(code).toBe(0);
+    expect(json).toMatchObject({ batchId, images: { sent: 2 }, storybook: false });
+    expect((await cloud.batches.getBatch(batchId))?.status).toBe("complete");
+    expect(await cloud.storybooks.has(build)).toBe(false);
+    expect(await cloud.storybooks.storybookOfBatch(batchId)).toBeNull();
   });
 
   test("names who pushed as a decision's author, not what the laptop says", async () => {
