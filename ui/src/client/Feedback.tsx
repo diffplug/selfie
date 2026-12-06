@@ -1,7 +1,7 @@
 // What's on its way to an agent, on every screen: the shelf of notes, and how to hand them over.
 import { ChevronDownIcon, ChevronUpIcon, TrashIcon } from "@primer/octicons-react";
 import { Banner, Button, CounterLabel, Dialog, IconButton, Stack, Text } from "@primer/react";
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, type CSSProperties, type MouseEvent } from "react";
 import type { Note } from "../shared/api.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { kept, useKept } from "./kept.ts";
@@ -21,15 +21,15 @@ function CopyDialog({ text, onClose }: { readonly text: string; readonly onClose
   );
 }
 
-/** How long "Copied" says so, as what to do with it fades: the length of `selfie-shelf-copied`'s fading. */
+/** How long "Copied" says so, with what to do next beside it, which `selfie-shelf-copied` fades at the end of. */
 const COPIED_MS = 4000;
 
 /**
  * Copies the pending notes for an agent straight to the clipboard, and says so on the button, with what to do next
- * beside it, fading. Only if the browser won't copy does it show the text, for someone to copy themselves.
+ * beside it for a while. Only if the browser won't copy does it show the text, for someone to copy themselves.
  */
 function CopyAll({ pending, textFor }: { readonly pending: readonly Note[]; readonly textFor: FeedbackState["textFor"] }) {
-  // When it last copied, so copying again starts the fading again, or null once that's done.
+  // When it last copied, so copying again starts the wait again, or null once that's done.
   const [copiedAt, setCopiedAt] = useState<number | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
@@ -49,7 +49,7 @@ function CopyAll({ pending, textFor }: { readonly pending: readonly Note[]; read
   return (
     <>
       {copiedAt !== null && (
-        <span key={copiedAt} className="selfie-shelf-copied selfie-muted" role="status">
+        <span key={copiedAt} className="selfie-shelf-copied selfie-muted" role="status" style={{ "--selfie-copied-for": `${COPIED_MS}ms` } as CSSProperties}>
           Paste it to your agent
         </span>
       )}
@@ -93,6 +93,9 @@ function useOpen(): [boolean, (open: boolean) => void] {
 /** Where a note just saved goes, which a page shows it going to. */
 const SHELF_SELECTOR = ".selfie-shelf-title";
 
+/** How long it takes to get there, which is how long the shelf's count waits before it says one landed. */
+const FLIGHT_MS = 300;
+
 /**
  * Shows a note leaving where it was written for the shelf, so someone sees where it went. Only a picture of it, which
  * is gone when it lands, and nothing at all for someone who asked for less motion.
@@ -118,7 +121,8 @@ function fly(from: DOMRect, text: string): void {
         { transform: "none", opacity: 1 },
         { transform: `translate(${dx}px, ${dy}px) scale(0.15)`, opacity: 0.2 },
       ],
-      { duration: 450, easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
+      // It's on screen the whole way, so it eases at both ends.
+      { duration: FLIGHT_MS, easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
     )
     .finished.finally(() => note.remove());
 }
@@ -147,7 +151,7 @@ export function Shelf({
       <button type="button" className="selfie-shelf-title" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? <ChevronDownIcon /> : <ChevronUpIcon />}
         <strong>Notes to send to agent</strong>
-        <CounterLabel key={pending.length} className="selfie-shelf-count">
+        <CounterLabel key={pending.length} className="selfie-shelf-count" style={{ animationDelay: `${FLIGHT_MS}ms` }}>
           {pending.length}
         </CounterLabel>
       </button>
