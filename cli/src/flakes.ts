@@ -18,7 +18,7 @@ import { encodePng } from "./png.ts";
 import { renderInput, runBuild, type RenderBatchOptions } from "./review.ts";
 
 /** What can vary about a story from one render to the next, or shouldn't happen in any of them. */
-export type FlakeKind = "pixels" | "failed" | "timeout" | "request" | "errors";
+export type FlakeKind = "pixels" | "failed" | "timeout" | "request" | "play" | "errors";
 
 export interface FlakyStory {
   readonly story: string;
@@ -80,10 +80,12 @@ function kindsOfErrors(perRender: readonly (readonly StoryError[])[]): { kinds: 
   const errors = [...seen.values()];
   const kinds = new Set<FlakeKind>();
   for (const { source, renders } of errors) {
-    // Waiting on the network always counts. Anything else is the project's own code, which is only
-    // a flake if it comes and goes.
+    // Waiting on the network always counts, and so does a play function that throws in every
+    // render, since a review blocks on it. Anything else is the project's own code, which is only a
+    // flake if it comes and goes.
     if (source === "timeout" || source === "request") kinds.add(source);
     else if (renders < perRender.length) kinds.add("errors");
+    else if (source === "play") kinds.add("play");
   }
   return { kinds: [...kinds], errors };
 }

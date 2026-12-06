@@ -62,6 +62,7 @@ Source of truth: `render/src/render.ts`, `render/src/runners.ts`, `render/src/wo
 - **Must treat a story's failure as data.** A thrown render, Storybook's error display, or a timeout marks that story `failed` and the batch continues. A browser crash relaunches the browser for later stories. A worker crash marks the unreported stories `failed`.
 - **Must throw a `RenderError` only when no story could be attempted**, such as a missing `index.json`, a runner that can't run, or a browser that won't launch.
 - **Must call `onProgress` with `started` once, as the first story starts, and with `finished` as each story finishes, failed or not.** Each carries `finished` and `total`. Preparing the runner, pulling an image, and launching the browser all come before `started`, which the worker reports in its own event. With no stories to render it's never called, and a worker crash ends the calls early.
+- **Must say `failed` in a story's line of human progress whenever `failureOf` gives it a failure** ([Manifest](#manifest)) (rationale).
 - **Must clear only `manifest.json` and `stories/` in the output directory.**
 - **Must remove every container it starts**, on success, timeout, and abort. Each is `--rm` with a unique name and the label `selfie-render`.
 - **May render at most 6 stories at once by default**, or fewer if the machine has fewer CPUs. Concurrency is not part of the environment (rationale).
@@ -89,7 +90,7 @@ Browser options don't stop a project's own JavaScript timers. A project freezes 
 
 ## Manifest
 
-Source of truth: `render/src/manifest.ts`; tests in `render/test/manifest.test.ts`.
+Source of truth: `render/src/manifest.ts`, and `storyError` in `render/src/worker/protocol.ts`; tests in `render/test/manifest.test.ts`, `render/test/protocol.test.ts`.
 
 `manifest.json`, written atomically once render finishes:
 
@@ -100,15 +101,17 @@ Source of truth: `render/src/manifest.ts`; tests in `render/test/manifest.test.t
 | `settleMs`, `initScriptSha256` | The project input that can also decide pixels |
 | `runtime` | What ran: browser, Playwright, Node, OS, and architecture. Null if no story needed a browser |
 | `startedAt`, `durationMs`, `warnings` | About the batch |
-| `totals` | Counts of `stories` and `failed` |
+| `totals` | Counts of `stories`, and of those `failed` by `failureOf` |
 | `stories[]` | `id`, `title`, `name`, `status`, `file`, `width`, `height`, `viewport`, `pngSha256`, `errors`, `durationMs` |
 
 - **Must write file paths relative to the manifest.** `file` is null on a failed story.
 - **Must say in a story's `viewport` the window it laid out in, in CSS pixels:** what it declared, or else the environment's. It's null only if the worker never reported that story. `width` and `height` are its image's, which full-page and the scale make different.
 - **Must name a story's file `encodeURIComponent(id) + ".png"`**, since an ID comes from the built Storybook and may hold `/`.
 - **`pngSha256` is not the image hash**, which `docs/specs/store.md` → Image identity defines over decoded pixels.
-- **Must report a play function failure under the source `play`, from Storybook's `playFunctionThrewException` channel event, and keep `status: "ok"`**, since the story still rendered and has an image. The console error it also logs stays under `console`. `selfie review` lists the story as needing attention (`docs/specs/cli.md` → What blocks).
-- **May report other `errors` on an `ok` story:** console errors, page errors, and failed requests that didn't stop the render. Each has a `source`: `render`, `timeout`, `play`, `page`, `console`, `request`, `viewport`, or `worker`. A story keeps at most 20, each cut to 400 characters.
+- **Must report a play function failure under the source `play`, from Storybook's `playFunctionThrewException` channel event, and keep `status: "ok"`**, since the story still rendered and has an image. The console error it also logs stays under `console`.
+- **May report other `errors` on an `ok` story:** console errors, page errors, and failed requests that didn't stop the render. Each has a `source`: `render`, `timeout`, `play`, `page`, `console`, `request`, `viewport`, or `worker`. A story keeps at most 20.
+- **Must strip terminal escape sequences from an error's message, and then cut it to 400 characters** (rationale).
+- **`failureOf(story)` is what says a story failed**, and the message `selfie review` records for it (`docs/specs/cli.md` → What blocks): every error of a `failed` story, the `play` errors of an `ok` one, and nothing for an `ok` story without one.
 
 ## Render identity
 
@@ -139,7 +142,7 @@ Source of truth: `render/src/identity.ts`; tests in `render/test/identity.test.t
 
 Source of truth: `render/src/index.ts`.
 
-`selfie-render` is a library, and `docs/specs/cli.md` is its CLI. It exports `render(options)`, `renderIdentity(options)`, `defineEnvironment(overrides)`, `environmentId(environment)`, `filterStories(stories, patterns)`, which keeps whatever it is given that has an `id`, `unmatchedPatternWarning(pattern)`, `MANIFEST_FILE`, `RenderError`, `EnvironmentError`, and the types above, with `RenderProgressEvent` for `onProgress`. `selfie-render/testing` exports what a stand-in for `render` needs in another package's tests, so that it can't drift from what `render` writes. A native runner is `defineEnvironment({ runner: { kind: "native" } })`. `render` writes human progress to its `log` option, which defaults to stderr.
+`selfie-render` is a library, and `docs/specs/cli.md` is its CLI. It exports `render(options)`, `renderIdentity(options)`, `defineEnvironment(overrides)`, `environmentId(environment)`, `filterStories(stories, patterns)`, which keeps whatever it is given that has an `id`, `unmatchedPatternWarning(pattern)`, `failureOf(story)`, `MANIFEST_FILE`, `RenderError`, `EnvironmentError`, and the types above, with `RenderProgressEvent` for `onProgress`. `selfie-render/testing` exports what a stand-in for `render` needs in another package's tests, so that it can't drift from what `render` writes. A native runner is `defineEnvironment({ runner: { kind: "native" } })`. `render` writes human progress to its `log` option, which defaults to stderr.
 
 ## Future
 

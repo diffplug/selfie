@@ -13,6 +13,8 @@
   --hot: #fd259a;
   --cam: #ffd60a;
   --u: calc(min(100vw, 150vh) / 1536);
+  /* Fast off the mark, so a press answers at once. The keyword ease-out is too gentle to read at 0.12s. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 * { box-sizing: border-box; }
@@ -21,7 +23,8 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.1875r
 img { display: block; max-width: 100%; height: auto; }
 p { margin: 0 0 1em; }
 a { color: inherit; text-underline-offset: 0.15em; }
-a:hover { text-decoration-thickness: 2px; }
+/* Every hover is for a mouse only. On a touch screen it would stick to whatever was last tapped. */
+@media (hover: hover) and (pointer: fine) { a:hover { text-decoration-thickness: 2px; } }
 :focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; }
 ::selection { background: var(--yellow); color: var(--ink); }
 .icon-arrow { display: inline-block; width: 0.95em; height: 0.95em; margin-left: 0.15em; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -34,6 +37,8 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .strip { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0.25rem 1.25rem; padding: 0.7rem 1.25rem; background: var(--ink); color: #fff; font-size: 1.0625rem; line-height: 1.5; }
 .strip p { margin: 0; }
 .strip a { color: var(--yellow); font-weight: 600; white-space: nowrap; }
+.strip .icon-arrow { transition: transform 0.15s var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .strip a:hover .icon-arrow { transform: translateX(2px); } }
 
 .brand { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 1.875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; text-decoration: none; }
 
@@ -69,12 +74,12 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .brackets i:nth-child(4) { right: 0; bottom: 0; border-width: 0 0.6cqw 0.6cqw 0; }
 .controls { left: 0; top: 70.703%; width: 100%; height: 29.297%; }
 .controls > * { position: absolute; }
-.shutter { left: 30.653%; top: 4.889%; width: 33.166%; aspect-ratio: 1; display: grid; place-items: center; background: #f7f7f7; border-radius: 50%; color: var(--ink); font-size: 2.15cqw; font-weight: 600; text-decoration: none; box-shadow: inset 0 0 0 0.75cqw #f7f7f7, inset 0 0 0 1.05cqw #151516; transition: transform 0.12s ease-out; }
+.shutter { left: 30.653%; top: 4.889%; width: 33.166%; aspect-ratio: 1; display: grid; place-items: center; background: #f7f7f7; border-radius: 50%; color: var(--ink); font-size: 2.15cqw; font-weight: 600; text-decoration: none; box-shadow: inset 0 0 0 0.75cqw #f7f7f7, inset 0 0 0 1.05cqw #151516; transition: transform 0.12s var(--ease-out); }
 .shutter span { pointer-events: none; }
 .flash { inset: 0; z-index: 2; background: #fff; opacity: 0; pointer-events: none; }
 .flash.on { animation: flash 0.32s ease-out; }
 @keyframes flash { from { opacity: 0.85; } to { opacity: 0; } }
-.shutter:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+@media (hover: hover) and (pointer: fine) { .shutter:hover { text-decoration: underline; text-decoration-thickness: 2px; } }
 .shutter:active, .shutter.pressed { transform: scale(0.95); }
 .shutter:focus-visible { outline: 0.6cqw solid var(--hot); outline-offset: 0.6cqw; }
 .last-photo { left: 3.769%; top: 54.222%; width: 15.578%; aspect-ratio: 1; background: url("img/plates/yesterday.webp") 50% 12% / 140% auto; border: 0.5cqw solid #fff; border-radius: 50%; }
@@ -115,15 +120,17 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
   .argument-rest { margin-top: calc(20 * var(--u)); font-size: calc(26 * var(--u)); }
   .hero .lede { margin-top: calc(30 * var(--u)); font-size: calc(26 * var(--u)); }
   .price { margin-top: calc(6 * var(--u)); font-size: calc(48 * var(--u)); }
-  .btn-hero { margin-top: calc(40 * var(--u)); padding: calc(16 * var(--u)) calc(50 * var(--u)); border-width: calc(6 * var(--u)); font-weight: 700; color: var(--ink); border-radius: calc(14 * var(--u)); box-shadow: calc(5 * var(--u)) calc(8 * var(--u)) 0 var(--ink); font-size: calc(33 * var(--u)); }
-  .btn-hero:hover { box-shadow: calc(6 * var(--u)) calc(9 * var(--u)) 0 var(--ink); }
+  /* Named with .btn, which comes later in the file and would otherwise win with its own sizes. */
+  .btn.btn-hero { margin-top: calc(40 * var(--u)); padding: calc(16 * var(--u)) calc(50 * var(--u)); border-width: calc(6 * var(--u)); font-weight: 700; color: var(--ink); border-radius: calc(14 * var(--u)); box-shadow: calc(5 * var(--u)) calc(8 * var(--u)) 0 var(--ink); font-size: calc(33 * var(--u)); }
+  @media (hover: hover) and (pointer: fine) { .btn.btn-hero:hover { box-shadow: calc(6 * var(--u)) calc(9 * var(--u)) 0 var(--ink); } }
+  .btn.btn-hero:active { box-shadow: calc(1 * var(--u)) calc(2 * var(--u)) 0 var(--ink); }
   .shot { position: absolute; right: 0; top: 0; width: calc(776 * var(--u)); margin: 0; }
 }
 
 .actions { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1.75rem; }
 .actions-stack { flex-direction: column; margin-top: 0; }
-.btn { display: inline-block; padding: 0.7rem 1.25rem; background: #fff; border: var(--edge); border-radius: 12px; box-shadow: 4px 4px 0 var(--ink); font-weight: 600; text-align: center; text-decoration: none; transition: transform 0.12s ease-out, box-shadow 0.12s ease-out; }
-.btn:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
+.btn { display: inline-block; padding: 0.7rem 1.25rem; background: #fff; border: var(--edge); border-radius: 12px; box-shadow: 4px 4px 0 var(--ink); font-weight: 600; text-align: center; text-decoration: none; transition: transform 0.12s var(--ease-out), box-shadow 0.12s var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .btn:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); } }
 .btn:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
 .btn-primary { background: var(--yellow); }
 .btn-dark { background: var(--ink); color: #fff; }
@@ -132,10 +139,14 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .video-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; margin-top: 1.75rem; }
 .video { display: flex; flex-direction: column; gap: 0.25rem; text-decoration: none; }
 .video strong { margin-top: 0.75rem; font-size: 1.375rem; font-weight: 600; }
-.video:hover strong { text-decoration: underline; text-underline-offset: 0.15em; }
+@media (hover: hover) and (pointer: fine) {
+  .video:hover strong { text-decoration: underline; text-underline-offset: 0.15em; }
+  .video:hover .play { transform: scale(1.06); }
+}
+.video:active .play { transform: scale(0.97); }
 .video > span:last-child { color: var(--muted); }
 .thumb { position: relative; display: block; overflow: hidden; border: var(--edge); border-radius: 14px; }
-.play { position: absolute; left: 1rem; bottom: 1rem; width: 3.5rem; height: 3.5rem; background: var(--pink); border: var(--edge); border-radius: 50%; }
+.play { position: absolute; left: 1rem; bottom: 1rem; width: 3.5rem; height: 3.5rem; background: var(--pink); border: var(--edge); border-radius: 50%; transition: transform 0.15s var(--ease-out); }
 .play::after { content: ""; position: absolute; left: 1.2rem; top: 0.85rem; border-style: solid; border-width: 0.75rem 0 0.75rem 1.2rem; border-color: transparent transparent transparent #fff; }
 
 .loop { padding-block: 5rem; background: var(--ink); color: #fff; }
@@ -218,5 +229,6 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn, .shutter { transition: none; }
+  /* Important, since a rule this general otherwise loses to each class that sets a transition. */
+  * { transition: none !important; }
 }

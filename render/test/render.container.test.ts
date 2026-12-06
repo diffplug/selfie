@@ -62,10 +62,11 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     let outDir: string;
     let manifest: Manifest;
     const progress: RenderProgressEvent[] = [];
+    const lines: string[] = [];
 
     beforeAll(async () => {
       outDir = newOutDir();
-      manifest = await run({ storyTimeoutMs: 5_000, onProgress: (event) => progress.push(event) }, outDir);
+      manifest = await run({ storyTimeoutMs: 5_000, onProgress: (event) => progress.push(event), log: (line) => lines.push(line) }, outDir);
     }, 120_000);
 
     test("says when the first story starts, once, and when each one finishes", () => {
@@ -86,10 +87,15 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
       expect(served.status).toBe("ok");
     });
 
-    test("reports a play failure as its own source, without failing the story", () => {
+    test("reports a play failure as its own source, without its colors and without failing the story", () => {
       const played = story(manifest, "play--fails");
       expect(played.status).toBe("ok");
       expect(played.errors).toContainEqual({ source: "play", message: "this play function fails" });
+    });
+
+    test("says a story whose play function threw failed, as the store will count it", () => {
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/23 failed play--fails$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/23 ok basic--serving$/));
     });
 
     test("renders every story and leaves out docs", () => {

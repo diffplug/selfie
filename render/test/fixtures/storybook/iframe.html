@@ -129,12 +129,13 @@
           root.textContent = "served";
         },
         // The way Storybook handles a failed play function under throwPlayFunctionExceptions:
-        // false, with `errored` held long enough that a waiter is sure to see it.
+        // false, with `errored` held long enough that a waiter is sure to see it. Colored, as vitest's
+        // `expect` colors its messages.
         async "play--fails"() {
           root.textContent = "rendered, then play failed";
           render.phase = "playing";
           await new Promise((resolve) => setTimeout(resolve, 50));
-          channel.emit("playFunctionThrewException", { name: "Error", message: "this play function fails" });
+          channel.emit("playFunctionThrewException", { name: "Error", message: "this \u001b[31mplay\u001b[39m function fails" });
           render.phase = "errored";
           await new Promise((resolve) => setTimeout(resolve, 300));
           console.error(new Error("this play function fails"));

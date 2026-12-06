@@ -11,6 +11,7 @@ export {
 export { DEFAULT_RECIPE, type RecipeOverrides, type RenderRecipe } from "./worker/protocol.ts";
 export { storybookHash, renderIdentity } from "./identity.ts";
 export {
+  failureOf,
   MANIFEST_FILE,
   type Manifest,
   type ManifestStory,

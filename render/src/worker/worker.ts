@@ -7,6 +7,7 @@ import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page, type Request, type Route } from "playwright-core";
 import {
   PLAYWRIGHT_VERSION,
+  storyError,
   type StoryError,
   type Viewport,
   type WorkerEvent,
@@ -19,7 +20,6 @@ import { resolveViewport, type DeclaredViewport } from "./viewport.ts";
 const LAUNCH_TIMEOUT_MS = 60_000;
 const CLOSE_TIMEOUT_MS = 5_000;
 const MAX_ERRORS_PER_STORY = 20;
-const MAX_ERROR_LENGTH = 400;
 
 class TimeoutError extends Error {}
 
@@ -284,7 +284,7 @@ async function renderStory(
   const errors: StoryError[] = [];
   const record = (error: StoryError) => {
     if (errors.length < MAX_ERRORS_PER_STORY)
-      errors.push({ source: error.source, message: error.message.slice(0, MAX_ERROR_LENGTH) });
+      errors.push(storyError(error));
   };
   let viewport = job.viewport;
   let context: BrowserContext | undefined;

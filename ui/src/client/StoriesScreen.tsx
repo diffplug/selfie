@@ -66,7 +66,23 @@ export function RenderingStatus({ renders, progress, now }: { renders: Rendering
   return (
     <>
       {renders.error !== null && <ActionFailedBanner error={renders.error} onDismiss={renders.clearError} />}
-      {rendering > 0 && <Banner variant="info" title={title} description={<span className="selfie-render-progress">{description}</span>} />}
+      {rendering > 0 && (
+        <Banner
+          variant="info"
+          title={title}
+          description={
+            <>
+              <span className="selfie-render-progress">{description}</span>
+              {/* Only for the eye, since a screen reader follows the status below. One story has no part way to show. */}
+              {shown.total > 1 && (
+                <div className="selfie-render-bar" aria-hidden="true">
+                  <div style={{ transform: `scaleX(${shown.finished / shown.total})` }} />
+                </div>
+              )}
+            </>
+          }
+        />
+      )}
       <VisuallyHidden role="status">{rendering > 0 ? spoken.text : ""}</VisuallyHidden>
     </>
   );

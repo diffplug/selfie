@@ -186,7 +186,7 @@ Without leaving these out, every built Storybook hashed differently and the feat
 
 **Why a command, when `review --baseline` already compares two batches.** That records batches, and compares just two, and a batch keeps only a render's `play` errors. So the network wait on two stories showed as one line naming one of them, and nothing showed for a play failure that came and went. Measured on this repository's 134 stories, 2026-11: comparing four whole batches that way took about 3 minutes, and gave no way to see the rest.
 
-**What counts.** A `play`, `console`, or `page` error in every render is the project's own code being wrong in the same way, which `review` already says. In only some renders, it's a flake. A `timeout` or a `request` error counts even in every render: the image may be the same each time so far, but it only got there by running out the wait.
+**What counts.** A `console` or `page` error in every render is the project's own code being wrong in the same way, which isn't a flake. In only some renders, it's a flake. A `timeout` or a `request` error counts even in every render: the image may be the same each time so far, but it only got there by running out the wait. A `play` error counts even in every render too, since `review` blocks on it (What blocks), and an agent takes exit 0 as done. Onboarding Dormouse's 655 stories, 9 whose play functions threw in every render exited 0 with nothing said, and the agent concluded they passed.
 
 **What the first real use found.** 31 of 134 stories differed across four renders, and two more ran out the network wait in every one. The causes were few. Each count is from the measure that found it, since each fix let the next one show:
 
