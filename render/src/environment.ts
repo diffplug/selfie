@@ -152,13 +152,13 @@ function validateEnvironment(environment: RenderEnvironment): void {
   if (runner.kind === "container") {
     imageDigest(runner.image);
     // No variant, since `docker image inspect` reports none to compare one with.
-    if (!/^[a-z0-9]+\/[a-z0-9]+$/.test(runner.platform)) {
+    if (typeof runner.platform !== "string" || !/^[a-z0-9]+\/[a-z0-9]+$/.test(runner.platform)) {
       throw new EnvironmentError(
-        `Invalid container platform "${runner.platform}". Expected os/arch with no variant, like linux/arm64.`,
+        `Invalid container platform ${JSON.stringify(runner.platform)}. Expected os/arch with no variant, like linux/arm64.`,
       );
     }
   } else if (runner.kind === "native") {
-    if (!runner.os || !runner.osRelease || !runner.arch) {
+    if (![runner.os, runner.osRelease, runner.arch].every((value) => typeof value === "string" && value !== "")) {
       throw new EnvironmentError("A native runner must record its OS, OS release, and architecture.");
     }
   } else {
@@ -167,8 +167,8 @@ function validateEnvironment(environment: RenderEnvironment): void {
 
   const switches = new Set<string>();
   for (const flag of browserFlags) {
-    if (!/^--[a-zA-Z0-9][a-zA-Z0-9-]*(=.*)?$/.test(flag))
-      throw new EnvironmentError(`Invalid browser flag "${flag}". Expected --name or --name=value.`);
+    if (typeof flag !== "string" || !/^--[a-zA-Z0-9][a-zA-Z0-9-]*(=.*)?$/.test(flag))
+      throw new EnvironmentError(`Invalid browser flag ${JSON.stringify(flag)}. Expected --name or --name=value.`);
     if (HOUSEKEEPING_FLAGS.includes(flag))
       throw new EnvironmentError(`Browser flag "${flag}" is already applied to every launch.`);
     // Refused because Chromium's last duplicate wins, and the ID sorts flags.
@@ -193,7 +193,8 @@ function validateEnvironment(environment: RenderEnvironment): void {
 
 /** The digest of a pinned image, refusing a reference with a tag or no digest, since a tag can move. */
 function imageDigest(image: string): string {
-  const match = /^[a-z0-9][^@\s]*@(sha256:[0-9a-f]{64})$/.exec(image);
+  // A list holding one string would read as that string.
+  const match = typeof image === "string" ? /^[a-z0-9][^@\s]*@(sha256:[0-9a-f]{64})$/.exec(image) : null;
   if (
     !match ||
     image
@@ -202,7 +203,7 @@ function imageDigest(image: string): string {
       ?.includes(":")
   ) {
     throw new EnvironmentError(
-      `Container image "${image}" must be pinned as name@sha256:<64 hex digits>, with no tag. A floating tag can change the pixels without changing the environment ID.`,
+      `Container image ${JSON.stringify(image)} must be pinned as name@sha256:<64 hex digits>, with no tag. A floating tag can change the pixels without changing the environment ID.`,
     );
   }
   return match[1] as string;
