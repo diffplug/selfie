@@ -104,23 +104,6 @@ export async function resolveCommit(repo: Repo, ref: string): Promise<string | n
   return sha !== null && isGitSha(sha) ? sha : null;
 }
 
-/** One process however many names it tries, since this is asked often. */
-async function defaultBranchRef(repo: Repo): Promise<string | null> {
-  const listed = await ask(repo.root, ["for-each-ref", "--format=%(objecttype) %(refname) %(symref)", ORIGIN_HEAD, ...DEFAULT_BRANCH_CANDIDATES]);
-  const commits = new Map(
-    (listed ?? "")
-      .split("\n")
-      .map((line) => line.split(" "))
-      .filter(([type]) => type === "commit")
-      .map(([, ref, target]) => [ref!, target ?? ""]),
-  );
-  const remoteHead = commits.get(ORIGIN_HEAD);
-  return remoteHead || (DEFAULT_BRANCH_CANDIDATES.find((ref) => commits.has(ref)) ?? null);
-}
-
-/** As a batch names the branch it was on, so `refs/remotes/origin/main` is `main`, which is what HEAD there is called. */
-const branchNameOf = (ref: string | null) => ref?.replace(/^refs\/(?:remotes\/[^/]+|heads)\//, "") ?? null;
-
 /** Each commit this one reaches with what came right before it, for a server with no Git to ask. Nothing if this clone doesn't have it. */
 export async function commitGraph(repo: Repo, sha: string): Promise<readonly { readonly sha: string; readonly parents: readonly string[] }[]> {
   const listed = await ask(repo.root, ["rev-list", "--parents", `--max-count=${MAX_COMMITS}`, sha]);
@@ -138,9 +121,19 @@ export async function ancestorsOf(repo: Repo, sha: string): Promise<readonly str
 
 /** The default branch, by name, and where a commit left it. Each is null if Git can't say. */
 export async function defaultBranchOf(repo: Repo, sha: string): Promise<{ readonly defaultBranch: string | null; readonly mergeBase: string | null }> {
-  const ref = await defaultBranchRef(repo);
+  // One process however many names it tries, since this is asked often.
+  const listed = await ask(repo.root, ["for-each-ref", "--format=%(objecttype) %(refname) %(symref)", ORIGIN_HEAD, ...DEFAULT_BRANCH_CANDIDATES]);
+  const commits = new Map(
+    (listed ?? "")
+      .split("\n")
+      .map((line) => line.split(" "))
+      .filter(([type]) => type === "commit")
+      .map(([, ref, target]) => [ref!, target ?? ""]),
+  );
+  const ref = commits.get(ORIGIN_HEAD) || (DEFAULT_BRANCH_CANDIDATES.find((candidate) => commits.has(candidate)) ?? null);
   return {
-    defaultBranch: branchNameOf(ref),
+    // As a batch names the branch it was on, so `refs/remotes/origin/main` is `main`, which is what HEAD there is called.
+    defaultBranch: ref?.replace(/^refs\/(?:remotes\/[^/]+|heads)\//, "") ?? null,
     mergeBase: ref === null ? null : await ask(repo.root, ["merge-base", sha, ref]),
   };
 }

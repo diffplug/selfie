@@ -28,13 +28,6 @@ export interface DecideResult {
   readonly comparison: Comparison;
 }
 
-/** Exactly these rows, each still holding the image named, or nothing is decided. */
-function exactly(renders: readonly ComparedRender[], targets: readonly DecisionTarget[]): readonly ComparedRender[] {
-  const { rows, stale } = exactRows(renders, targets);
-  if (stale > 0) throw new SelfieError("stale-decision", staleDecisionMessage(stale));
-  return rows;
-}
-
 export async function decide(project: Project, { batchId, decision, actor, stories }: DecideRequest): Promise<DecideResult> {
   const patterns = stories === "all" || "targets" in stories ? null : stories;
   // Unchanged rows only say whether a pattern matched anything.
@@ -47,7 +40,10 @@ export async function decide(project: Project, { batchId, decision, actor, stori
           renders.map((render) => ({ ...render, id: render.story })),
           patterns,
         );
-  const chosen = (stories !== "all" && "targets" in stories ? exactly(renders, stories.targets) : (matching?.stories ?? renders)).filter(({ state }) => state !== "unchanged");
+  // Exactly these rows, each still holding the image named, or nothing is decided.
+  const exact = stories !== "all" && "targets" in stories ? exactRows(renders, stories.targets) : null;
+  if (exact !== null && exact.stale > 0) throw new SelfieError("stale-decision", staleDecisionMessage(exact.stale));
+  const chosen = (exact?.rows ?? matching?.stories ?? renders).filter(({ state }) => state !== "unchanged");
   const decided = chosen.filter((render) => takesDecision(decision, render));
   const { batch } = before;
   await project.batches.decide({

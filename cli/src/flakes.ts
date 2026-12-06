@@ -52,22 +52,6 @@ export interface FlakeOptions extends RenderBatchOptions {
 /** Often enough that a long render doesn't look stuck, and few enough to read. */
 const PROGRESS_LINE_EVERY_MS = 10_000;
 
-/** Says how one render is going, with whatever `prefix` says about which it is. */
-function progressLines(log: (line: string) => void, prefix: string): (progress: RenderProgressEvent) => void {
-  const startedAtMs = Date.now();
-  let progress: RenderProgress = { total: 0, finished: 0, startedAtMs, firstStoryStartedAtMs: null };
-  let saidAt = startedAtMs;
-  return (event) => {
-    const now = Date.now();
-    progress = advanceRenderProgress(progress, event, now);
-    if (now - saidAt < PROGRESS_LINE_EVERY_MS) return;
-    saidAt = now;
-    log(`${prefix}: ${describeRenderProgress(progress, now)}`);
-  };
-}
-
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-
 /** How different a pair is. What the differ calls moved or spacing still differs. */
 const differing = (diff: Omit<PixelDiff, "hunks"> | null) => (diff === null ? 0 : diff.changedPixels + diff.movedPixels + diff.spacingPixels);
 
@@ -106,7 +90,7 @@ async function compare(
         const checked = await regularFileInside(path.join(directory, String(at)), story.file);
         if ("refused" in checked) return [];
         const bytes = await readFile(checked.file);
-        return [{ file: checked.file, bytes, hash: sha256(bytes) }];
+        return [{ file: checked.file, bytes, hash: createHash("sha256").update(bytes).digest("hex") }];
       }),
     )
   ).flat();
@@ -142,8 +126,18 @@ export async function findFlakes(project: Project, options: FlakeOptions): Promi
   try {
     const manifests: Manifest[] = [];
     for (let at = 0; at < options.times; at++) {
-      log(`Render ${at + 1} of ${options.times}`);
-      const onProgress = progressLines(log, `Render ${at + 1} of ${options.times}`);
+      const which = `Render ${at + 1} of ${options.times}`;
+      log(which);
+      const startedAtMs = Date.now();
+      let progress: RenderProgress = { total: 0, finished: 0, startedAtMs, firstStoryStartedAtMs: null };
+      let saidAt = startedAtMs;
+      const onProgress = (event: RenderProgressEvent) => {
+        const now = Date.now();
+        progress = advanceRenderProgress(progress, event, now);
+        if (now - saidAt < PROGRESS_LINE_EVERY_MS) return;
+        saidAt = now;
+        log(`${which}: ${describeRenderProgress(progress, now)}`);
+      };
       const input = renderInput({ outDir: path.join(directory, String(at)), log: () => {} }, settings, { ...options, onProgress });
       const manifest = await render(options.concurrency === undefined ? input : { ...input, concurrency: options.concurrency });
       // Before the other renders, which would select the same nothing.
