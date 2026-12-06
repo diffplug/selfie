@@ -5,6 +5,7 @@ import type { DecisionTarget, PixelDiff, RenderRow, SinceBaseRow } from "../shar
 import { isLayoutOnly } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 import { NOTHING_REJECTED } from "./rejected.ts";
+import { nameFromId, type namesOf } from "./storyTree.ts";
 
 export const SHOW_OPTIONS = [
   ["all", "All differences"],
@@ -43,10 +44,14 @@ export const NO_ROWS: readonly RenderRow[] = [];
  */
 export const diffOfFor = (show: Show, { diffOf }: { readonly diffOf: DiffOf }): DiffOf => (show === "layout" ? diffOf : NO_DIFFS);
 
-/** What a filter needs beyond the rows: their diffs, for moved and spacing only, and which stories read as rejected. */
+/**
+ * What a filter needs beyond the rows: their diffs, for moved and spacing only, which stories read as rejected,
+ * and what each is called, for the text, which is what its ID says unless the batch's `storyNames` say more.
+ */
 export interface RowFacts {
   readonly diffOf?: DiffOf;
   readonly rejected?: ReadonlySet<string>;
+  readonly names?: ReturnType<typeof namesOf>;
 }
 
 function inShow(row: RenderRow, show: Show, { diffOf = NO_DIFFS, rejected = NOTHING_REJECTED }: RowFacts): boolean {
@@ -72,18 +77,22 @@ function inShow(row: RenderRow, show: Show, { diffOf = NO_DIFFS, rejected = NOTH
   }
 }
 
-/** Every word of the text must appear in the story's ID, in any order, ignoring case. */
-export function matchesText(story: string, text: string): boolean {
-  const lowered = story.toLowerCase();
+/** Every word of the text must appear in the story's ID, title, or name, in any order, ignoring case. */
+function matchesText({ story, title, name }: { readonly story: string; readonly title: string; readonly name: string }, text: string): boolean {
+  const lowered = `${story} ${title} ${name}`.toLowerCase();
   return text.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lowered.includes(word));
 }
+
+export const matchingStories = <Story extends { readonly story: string; readonly title: string; readonly name: string }>(stories: readonly Story[], text: string) =>
+  stories.filter((entry) => matchesText(entry, text));
 
 /** Where a story is in what's shown, in words. */
 export const positionWords = (at: number, shown: number) => (at === -1 ? `Not in this filter, which shows ${plural(shown, "other")}` : `${at + 1} of ${shown}`);
 
 /** `diffOf` is only for moved and spacing only, which shows a row once its record is had. */
 export function applyFilter(rows: readonly RenderRow[], { text, show }: RowFilter, facts: RowFacts = {}): RenderRow[] {
-  return rows.filter((row) => inShow(row, show, facts) && matchesText(row.story, text));
+  const { names = nameFromId } = facts;
+  return rows.filter((row) => inShow(row, show, facts) && matchesText({ story: row.story, ...names(row.story) }, text));
 }
 
 /** What these rows have to decide on, leaving out what's rejected, which nothing approves in bulk. */
@@ -92,6 +101,10 @@ export const decidableIn = (rows: readonly RenderRow[], rejected: ReadonlySet<st
 /** The rows a Show picks from: what differs, unless it asks for what's read separately, and then null until that's read. */
 export const rowsFor = (show: Show, rows: readonly RenderRow[], { unchanged, approvedSince, sinceBase }: Pick<BatchState, "unchanged" | "approvedSince" | "sinceBase">): readonly RenderRow[] | null =>
   show === "unchanged" ? unchanged : show === "approved-earlier" ? (approvedSince?.rows ?? null) : show === "since-base" ? (sinceBase?.rows ?? null) : rows;
+
+/** Why `rowsFor` has none for a Show, if what it asks for couldn't be read. */
+export const readErrorFor = (show: Show, { readErrors }: Pick<BatchState, "readErrors">) =>
+  show === "unchanged" ? readErrors.unchanged : show === "approved-earlier" ? readErrors.approvedSince : show === "since-base" ? readErrors.sinceBase : null;
 
 /**
  * The batch's own row for the very image a row from another comparison shows, which is what a decision on it
@@ -134,8 +147,8 @@ export interface StoryNavigation {
 }
 
 /**
- * Through `shown`, as the list beside a story's page has it. `all` is the same list with no filter,
- * so a story a decision just took out of the filter still has neighbors.
+ * Through `shown`, as the list beside a story's page has it. `all` is every story `shown` could hold, in the
+ * order `shown` keeps, so a story a decision just took out of the filter still has neighbors.
  */
 export function navigationThrough<Row extends { readonly story: string }>(
   all: readonly Row[],
