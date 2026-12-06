@@ -347,8 +347,7 @@ async function main(): Promise<void> {
   let launched = launch();
   const first = await launched;
   // Only the browser knows every locale and time zone it takes, so one it refuses stops the render here
-  // rather than failing every story.
-  // It opens no story, so it has nothing to record.
+  // rather than failing every story. It opens no story, so it has nothing to record.
   const probe = await prepareContext(first, job, files, job.viewport, () => {});
   await probe.newPage();
   await closeContext(probe);

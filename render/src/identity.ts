@@ -77,10 +77,9 @@ export function storybookHash(
 
 /**
  * Changes whenever a render of this build could: its bytes, the environment, the init script, how
- * long it settles, or
- * the renderer's own code, which also covers its defaults, and which a package version wouldn't
- * in a checkout. Null if a render can't be recognized: a native machine's ID doesn't describe all
- * of it, and a build that's missing or holds a symlink can't be hashed.
+ * long it settles, or the renderer's own code, which also covers its defaults, and which a package
+ * version wouldn't in a checkout. Null if a render can't be recognized: a native machine's ID
+ * doesn't describe all of it, and a build that's missing or holds a symlink can't be hashed.
  */
 export async function renderIdentity({
   storybookDir,
