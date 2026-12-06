@@ -121,6 +121,9 @@ Done once. Only an admin may create, move, or delete a tag, except that the `sel
    | `Tag operations` | all but `refs/tags/app/**` | creation, update, deletion | an admin |
    | `App tag creation` | `refs/tags/app/**` | creation | an admin, and `selfie-tagger` |
    | `App tag history` | `refs/tags/app/**` | update, deletion | an admin |
+   | `All tags` | all | creation, update | an admin, and `selfie-tagger` |
+
+   `All tags` refuses nothing the others don't. `tend check` counts only a ruleset over every tag, with nothing excluded, as keeping `selfie-bot` off tags (#103), so it can be deleted once tend credits narrower ones. Don't let `tend check --fix` make it, since its version lets only an admin by, which locks out `selfie-tagger`. An admin's `tend check` reports SKIP for `tag-protection` and `credential-environments`, and only the bot's own run can pass them.
 
    `Tag operations` exists already, as ruleset `27667494`. With `gh`:
 
@@ -128,6 +131,7 @@ Done once. Only an admin may create, move, or delete a tag, except that the `sel
    gh api -X PUT repos/diffplug/selfie/rulesets/27667494 --input - <<< '{"conditions":{"ref_name":{"include":["~ALL"],"exclude":["refs/tags/app/**"]}},"rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"}]}'
    gh api -X POST repos/diffplug/selfie/rulesets --input - <<< '{"name":"App tag creation","target":"tag","enforcement":"active","conditions":{"ref_name":{"include":["refs/tags/app/**"],"exclude":[]}},"rules":[{"type":"creation"}],"bypass_actors":[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"exempt"},{"actor_type":"Integration","actor_id":<APP_ID>,"bypass_mode":"always"}]}'
    gh api -X POST repos/diffplug/selfie/rulesets --input - <<< '{"name":"App tag history","target":"tag","enforcement":"active","conditions":{"ref_name":{"include":["refs/tags/app/**"],"exclude":[]}},"rules":[{"type":"update"},{"type":"deletion"}],"bypass_actors":[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"exempt"}]}'
+   gh api -X POST repos/diffplug/selfie/rulesets --input - <<< '{"name":"All tags","target":"tag","enforcement":"active","conditions":{"ref_name":{"include":["~ALL"],"exclude":[]}},"rules":[{"type":"creation"},{"type":"update"}],"bypass_actors":[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"exempt"},{"actor_type":"Integration","actor_id":<APP_ID>,"bypass_mode":"always"}]}'
    ```
 
 ## Logs
