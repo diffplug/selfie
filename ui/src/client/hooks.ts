@@ -25,6 +25,28 @@ export interface BatchState {
 const asRequestError = (error: unknown) =>
   error instanceof RequestError ? error : new RequestError("unexpected", (error as Error).message);
 
+/** What a read has to say once it settles: its answer, or why there's none. */
+export interface Read<T> {
+  readonly data: T | null;
+  readonly error: RequestError | null;
+}
+
+/**
+ * Starts `load`, and has `hear` told how it settled unless it's called off first, by what this gives back. A load
+ * needn't heed the signal for that, as one from a shared cache doesn't, since whoever asks next wants its answer.
+ */
+export function loading<T>(load: (signal: AbortSignal) => Promise<T>, hear: (read: Read<T>) => void): () => void {
+  const controller = new AbortController();
+  const settle = (read: Read<T>) => {
+    if (!controller.signal.aborted) hear(read);
+  };
+  load(controller.signal).then(
+    (data) => settle({ data, error: null }),
+    (error: unknown) => settle({ data: null, error: asRequestError(error) }),
+  );
+  return () => controller.abort();
+}
+
 /**
  * One batch as the server last described it. Every action answers with a new description, and the
  * page reads again whenever it regains focus, since a CLI or another tab may have decided too.
@@ -191,14 +213,7 @@ export function useFetched<T>(key: string | null, load: (signal: AbortSignal) =>
   });
   useEffect(() => {
     if (key === null) return;
-    const controller = new AbortController();
-    load(controller.signal).then(
-      (data) => setState({ key, data, error: null }),
-      (error: unknown) => {
-        if (!controller.signal.aborted) setState({ key, data: null, error: asRequestError(error) });
-      },
-    );
-    return () => controller.abort();
+    return loading(load, (read) => setState({ key, ...read }));
     // `load` is a function of `key`.
   }, [key]);
   return state.key === key ? state : { data: null, error: null };
