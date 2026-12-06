@@ -20,12 +20,6 @@ const VOLATILE_TEXT = new Map([
   ["manifests/components.html", /Generation took <strong>[\d.]+s<\/strong>/],
 ]);
 
-function withoutVolatileText(file: string, bytes: Buffer): Uint8Array {
-  const volatile = VOLATILE_TEXT.get(file);
-  // latin1 keeps every byte as one character, so nothing else about the file can change here.
-  return volatile === undefined ? bytes : Buffer.from(bytes.toString("latin1").replace(volatile, ""), "latin1");
-}
-
 /** Null for a path that isn't there, which a build being rewritten can cause anywhere in its tree. */
 function nullIfMissing(error: NodeJS.ErrnoException): null {
   if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
@@ -70,15 +64,22 @@ export function storybookHash(
   storybookDir: string,
   onFile?: (file: string, bytes: Uint8Array) => Promise<void>,
 ): Promise<string | null> {
-  return hashTree(storybookDir, withoutVolatileText, onFile);
+  return hashTree(
+    storybookDir,
+    (file, bytes) => {
+      const volatile = VOLATILE_TEXT.get(file);
+      // latin1 keeps every byte as one character, so nothing else about the file can change here.
+      return volatile === undefined ? bytes : Buffer.from(bytes.toString("latin1").replace(volatile, ""), "latin1");
+    },
+    onFile,
+  );
 }
 
 /**
  * Changes whenever a render of this build could: its bytes, the environment, the init script, how
- * long it settles, or
- * the renderer's own code, which also covers its defaults, and which a package version wouldn't
- * in a checkout. Null if a render can't be recognized: a native machine's ID doesn't describe all
- * of it, and a build that's missing or holds a symlink can't be hashed.
+ * long it settles, or the renderer's own code, which also covers its defaults, and which a package
+ * version wouldn't in a checkout. Null if a render can't be recognized: a native machine's ID
+ * doesn't describe all of it, and a build that's missing or holds a symlink can't be hashed.
  */
 export async function renderIdentity({
   storybookDir,

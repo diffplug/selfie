@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { text } from "node:stream/consumers";
-import { chromium, type Browser, type BrowserContext, type Page, type Request, type Route } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Page, type Request } from "playwright-core";
 import {
   PLAYWRIGHT_VERSION,
   storyError,
@@ -23,7 +23,10 @@ const LAUNCH_TIMEOUT_MS = 60_000;
 const CLOSE_TIMEOUT_MS = 5_000;
 const MAX_ERRORS_PER_SOURCE = 20;
 
-class TimeoutError extends Error {}
+/** Named as Playwright names its own, so one check finds either. */
+class TimeoutError extends Error {
+  override name = "TimeoutError";
+}
 
 function emit(event: WorkerEvent): void {
   process.stdout.write(`${JSON.stringify(event)}\n`);
@@ -35,81 +38,6 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<
     timer = setTimeout(() => reject(new TimeoutError(message)), ms);
   });
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
-}
-
-/** The dimensions from a PNG's IHDR, which the format fixes at the start of the file. */
-function pngDimensions(png: Buffer): { width: number; height: number } {
-  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
-}
-
-/**
- * Counts a page's requests from the start, and returns a wait for none to have been in flight
- * for a quiet period, which at the bound resolves to what's still in flight, and otherwise to null. Playwright's `networkidle` is the
- * same thing with a fixed 500 ms.
- */
-function trackRequests(page: Page): (quietMs: number, boundMs: number) => Promise<readonly string[] | null> {
-  const inFlight = new Set<Request>();
-  let lastChange = Date.now();
-  const started = (request: Request) => {
-    inFlight.add(request);
-    lastChange = Date.now();
-  };
-  const ended = (request: Request) => {
-    inFlight.delete(request);
-    lastChange = Date.now();
-  };
-  page.on("request", started);
-  page.on("requestfinished", ended);
-  page.on("requestfailed", ended);
-  return async (quietMs, boundMs) => {
-    const deadline = Date.now() + boundMs;
-    while (inFlight.size > 0 || Date.now() - lastChange < quietMs) {
-      if (Date.now() >= deadline) return [...inFlight].map((request) => request.url());
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    return null;
-  };
-}
-
-/**
- * Answers a request from the build's files, and aborts any that leaves the origin. That abort is
- * only needed natively, since the container has no network. A request that can't be answered is
- * aborted, so it's reported rather than holding the network wait to its bound.
- */
-async function answerFromStorybook(route: Route, job: WorkerJob, files: ReadonlySet<string>): Promise<void> {
-  const url = new URL(route.request().url());
-  try {
-    if (url.origin !== job.recipe.origin) return await route.abort();
-    const file = servedFile(files, url.pathname);
-    await (file === null
-      ? route.fulfill({ status: 404 })
-      : route.fulfill({ path: path.join(job.buildDir, file), headers: { "cache-control": "no-store" } }));
-  } catch {
-    // Which only fails if the context has closed, and then there's nothing left to answer.
-    await route.abort().catch(() => {});
-  }
-}
-
-/**
- * Storybook logs a play function's failure and completes the render, when the build sets
- * `throwPlayFunctionExceptions: false`. Its channel is the one signal that isn't log text.
- * It must be subscribed before the preview starts, so this catches the channel on assignment.
- */
-function watchPlayFailures(): void {
-  const failures: string[] = [];
-  (window as unknown as { __SELFIE_PLAY_FAILURES__: string[] }).__SELFIE_PLAY_FAILURES__ = failures;
-  type Channel = { on(event: string, listener: (error?: { message?: string }) => void): void };
-  let channel: Channel | undefined;
-  Object.defineProperty(globalThis, "__STORYBOOK_ADDONS_CHANNEL__", {
-    configurable: true,
-    get: () => channel,
-    set: (next: Channel) => {
-      if (next !== channel) {
-        next.on("playFunctionThrewException", (error) => failures.push(String(error?.message)));
-      }
-      channel = next;
-    },
-  });
 }
 
 async function prepareContext(
@@ -133,9 +61,42 @@ async function prepareContext(
   // Date only: timers still run, which is why a project may need its own freeze.
   if (recipe.fixedTime !== null) await context.clock.setFixedTime(new Date(recipe.fixedTime));
   await context.addInitScript(`window.${recipe.renderGlobal} = true;`);
-  await context.addInitScript(watchPlayFailures);
+  // Storybook logs a play function's failure and completes the render, when the build sets
+  // `throwPlayFunctionExceptions: false`. Its channel is the one signal that isn't log text.
+  // It must be subscribed before the preview starts, so this catches the channel on assignment.
+  await context.addInitScript(() => {
+    const failures: string[] = [];
+    (window as unknown as { __SELFIE_PLAY_FAILURES__: string[] }).__SELFIE_PLAY_FAILURES__ = failures;
+    type Channel = { on(event: string, listener: (error?: { message?: string }) => void): void };
+    let channel: Channel | undefined;
+    Object.defineProperty(globalThis, "__STORYBOOK_ADDONS_CHANNEL__", {
+      configurable: true,
+      get: () => channel,
+      set: (next: Channel) => {
+        if (next !== channel) {
+          next.on("playFunctionThrewException", (error) => failures.push(String(error?.message)));
+        }
+        channel = next;
+      },
+    });
+  });
   if (job.initScript !== null) await context.addInitScript({ content: job.initScript });
-  await context.route("**/*", (route) => answerFromStorybook(route, job, files));
+  // Every request is answered from the build's files, and any that leaves the origin is aborted. That
+  // abort is only needed natively, since the container has no network. A request that can't be
+  // answered is aborted, so it's reported rather than holding the network wait to its bound.
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    try {
+      if (url.origin !== recipe.origin) return await route.abort();
+      const file = servedFile(files, url.pathname);
+      await (file === null
+        ? route.fulfill({ status: 404 })
+        : route.fulfill({ path: path.join(job.buildDir, file), headers: { "cache-control": "no-store" } }));
+    } catch {
+      // Which only fails if the context has closed, and then there's nothing left to answer.
+      await route.abort().catch(() => {});
+    }
+  });
   // `route` never sees a WebSocket, and no server listens on the origin, so every one is closed
   // before it connects, with the code a page sees of a socket that never could.
   await context.routeWebSocket(/.*/, async (socket) => {
@@ -152,7 +113,12 @@ async function inEveryFrame(page: Page, work: () => void | Promise<void>): Promi
 
 interface OpenedStory {
   page: Page;
-  networkQuiet: ReturnType<typeof trackRequests>;
+  /**
+   * Waits for no request to have been in flight for the recipe's quiet period, and at its bound
+   * records what's still in flight and returns. Playwright's `networkidle` is the same thing with a
+   * fixed 500 ms.
+   */
+  settleNetwork: () => Promise<void>;
 }
 
 /** A new page on a story, with everything that goes wrong on it reported from the start. */
@@ -165,7 +131,33 @@ async function openStory(
   const { recipe } = job;
   const page = await context.newPage();
   page.setDefaultTimeout(job.storyTimeoutMs);
-  const networkQuiet = trackRequests(page);
+  // Counted from the start, so the network wait knows of every request.
+  const inFlight = new Set<Request>();
+  let lastChange = Date.now();
+  const ended = (request: Request) => {
+    inFlight.delete(request);
+    lastChange = Date.now();
+  };
+  page.on("request", (request) => {
+    inFlight.add(request);
+    lastChange = Date.now();
+  });
+  page.on("requestfinished", ended);
+  page.on("requestfailed", ended);
+  const settleNetwork = async () => {
+    const deadline = Date.now() + recipe.networkQuietBoundMs;
+    while (inFlight.size > 0 || Date.now() - lastChange < recipe.networkQuietMs) {
+      if (Date.now() >= deadline) {
+        const unanswered = [...inFlight].map((request) => request.url());
+        record({
+          source: "timeout",
+          message: `network not quiet after ${recipe.networkQuietBoundMs}ms; rendered anyway${unanswered.length === 0 ? "" : `, with these in flight: ${unanswered.join(", ")}`}`,
+        });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
   page.on("console", (message) => {
     if (message.type() === "error") record({ source: "console", message: message.text() });
   });
@@ -177,7 +169,7 @@ async function openStory(
   await page.goto(`${recipe.origin}/iframe.html?id=${encodeURIComponent(story.id)}&viewMode=story`, {
     waitUntil: "load",
   });
-  return { page, networkQuiet };
+  return { page, settleNetwork };
 }
 
 /**
@@ -208,7 +200,7 @@ async function declaredViewport(page: Page): Promise<DeclaredViewport> {
 
 /** Waits through Storybook's loaders, render, and play function, then takes the screenshot. */
 async function screenshotStory(
-  { page, networkQuiet }: OpenedStory,
+  { page, settleNetwork }: OpenedStory,
   job: WorkerJob,
   record: (error: StoryError) => void,
 ): Promise<Buffer> {
@@ -240,14 +232,6 @@ async function screenshotStory(
   );
   for (const message of playFailures) record({ source: "play", message });
 
-  const settleNetwork = async () => {
-    const unanswered = await networkQuiet(recipe.networkQuietMs, recipe.networkQuietBoundMs);
-    if (unanswered === null) return;
-    record({
-      source: "timeout",
-      message: `network not quiet after ${recipe.networkQuietBoundMs}ms; rendered anyway${unanswered.length === 0 ? "" : `, with these in flight: ${unanswered.join(", ")}`}`,
-    });
-  };
   await settleNetwork();
   if (recipe.loadImages) {
     // Eager first, since a lazy image below the fold isn't even asked for yet. Sync, since one decoded
@@ -321,17 +305,17 @@ async function renderStory(
     return {
       id: story.id,
       status: "ok",
-      ...pngDimensions(png),
+      // From the PNG's IHDR, which the format fixes at the start of the file.
+      width: png.readUInt32BE(16),
+      height: png.readUInt32BE(20),
       viewport,
       pngSha256: createHash("sha256").update(png).digest("hex"),
       errors,
       durationMs: Date.now() - started,
     };
   } catch (error) {
-    const timedOut =
-      error instanceof TimeoutError || (error instanceof Error && error.name === "TimeoutError");
     record({
-      source: timedOut ? "timeout" : "render",
+      source: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "render",
       message: error instanceof Error ? error.message : String(error),
     });
     return {
@@ -363,8 +347,7 @@ async function main(): Promise<void> {
   let launched = launch();
   const first = await launched;
   // Only the browser knows every locale and time zone it takes, so one it refuses stops the render here
-  // rather than failing every story.
-  // It opens no story, so it has nothing to record.
+  // rather than failing every story. It opens no story, so it has nothing to record.
   const probe = await prepareContext(first, job, files, job.viewport, () => {});
   await probe.newPage();
   await closeContext(probe);

@@ -66,6 +66,11 @@ export function defineEnvironment(overrides: EnvironmentOverrides = {}): RenderE
   checkSettings("environment", "runner.", runner, runner?.kind === "native" ? ["kind", "os", "osRelease", "arch"] : ["kind", "image", "platform"]);
   checkSettings("environment", "viewport.", viewport, ["width", "height"]);
   if (!Array.isArray(browserFlags)) throw new EnvironmentError(`Browser flags must be a list, got ${JSON.stringify(browserFlags)}.`);
+  checkSettings("recipe", "", recipe, [...Object.keys(RECIPE_RULES), "screenshot"]);
+  const { screenshot = {}, ...recipeRest } = recipe;
+  checkSettings("recipe", "screenshot.", screenshot, Object.keys(SCREENSHOT_RULES));
+  checkAgainst(RECIPE_RULES, "", recipeRest);
+  checkAgainst(SCREENSHOT_RULES, "screenshot.", screenshot);
   const environment: RenderEnvironment = {
     runner:
       runner.kind === "native" && !("os" in runner)
@@ -74,7 +79,7 @@ export function defineEnvironment(overrides: EnvironmentOverrides = {}): RenderE
     browserFlags: [...browserFlags],
     viewport: { width: 1200, height: 900, ...viewport },
     scale,
-    recipe: recipeFrom(recipe),
+    recipe: { ...DEFAULT_RECIPE, ...recipeRest, screenshot: { ...DEFAULT_RECIPE.screenshot, ...screenshot } },
   };
   validateEnvironment(environment);
   return environment;
@@ -92,7 +97,9 @@ const INTL_TAKES = (take: (value: string) => unknown) => (value: unknown) => {
   }
 };
 
-const RECIPE_RULES: Readonly<Record<string, { check: (value: unknown) => boolean; expected: string }>> = {
+type Rules = Readonly<Record<string, { check: (value: unknown) => boolean; expected: string }>>;
+
+const RECIPE_RULES: Rules = {
   origin: {
     check: (value) => {
       try {
@@ -118,7 +125,7 @@ const RECIPE_RULES: Readonly<Record<string, { check: (value: unknown) => boolean
   loadImages: { check: BOOLEAN, expected: "true or false" },
 };
 
-const SCREENSHOT_RULES: Readonly<Record<string, { check: (value: unknown) => boolean; expected: string }>> = {
+const SCREENSHOT_RULES: Rules = {
   animations: { check: ONE_OF("disabled", "allow"), expected: 'one of "disabled", "allow"' },
   caret: { check: ONE_OF("hide", "initial"), expected: 'one of "hide", "initial"' },
   scale: { check: ONE_OF("device", "css"), expected: 'one of "device", "css"' },
@@ -133,20 +140,11 @@ function checkSettings(owner: string, prefix: string, given: unknown, known: rea
   if (unknown !== undefined) throw new EnvironmentError(`The ${owner} has no setting "${prefix}${unknown}" to change. It has ${known.join(", ")}.`);
 }
 
-function checkAgainst(rules: typeof RECIPE_RULES, prefix: string, given: object): void {
+function checkAgainst(rules: Rules, prefix: string, given: object): void {
   for (const [key, value] of Object.entries(given)) {
-    const rule = rules[key] as (typeof rules)[string];
+    const rule = rules[key] as Rules[string];
     if (!rule.check(value)) throw new EnvironmentError(`The recipe's ${prefix}${key} must be ${rule.expected}, got ${JSON.stringify(value)}.`);
   }
-}
-
-function recipeFrom(overrides: RecipeOverrides): RenderRecipe {
-  checkSettings("recipe", "", overrides, [...Object.keys(RECIPE_RULES), "screenshot"]);
-  const { screenshot = {}, ...rest } = overrides;
-  checkSettings("recipe", "screenshot.", screenshot, Object.keys(SCREENSHOT_RULES));
-  checkAgainst(RECIPE_RULES, "", rest);
-  checkAgainst(SCREENSHOT_RULES, "screenshot.", screenshot);
-  return { ...DEFAULT_RECIPE, ...rest, screenshot: { ...DEFAULT_RECIPE.screenshot, ...screenshot } };
 }
 
 function validateEnvironment(environment: RenderEnvironment): void {
