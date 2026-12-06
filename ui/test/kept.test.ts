@@ -236,6 +236,27 @@ describe("notes a local page keeps", () => {
   });
 });
 
+describe("a change whose answer was lost", () => {
+  test("counts as kept once a read finds the server has it, and as unkept while the server lacks it", async () => {
+    const server = localServer({ [KEY]: "[1]" });
+    const { kept, startKeeping } = await page({ hosted: false });
+    await startKeeping();
+    server.answerLost = true;
+    expect(await kept.change(KEY, add(2))).toMatchObject({ code: "unreachable" });
+    expect(kept.unkept(KEY)).toBe(true);
+    server.answerLost = false;
+    await server.readAgain();
+    expect(kept.get(KEY)).toBe("[1,2]");
+    expect(kept.unkept(KEY)).toBe(false);
+    server.keepFails = true;
+    expect(await kept.change(KEY, add(3))).toMatchObject({ status: 500 });
+    server.keepFails = false;
+    await server.readAgain();
+    expect(kept.get(KEY)).toBe("[1,2,3]");
+    expect(kept.unkept(KEY)).toBe(true);
+  });
+});
+
 describe("what a page in the cloud keeps", () => {
   /** This browser's storage, which refuses whatever it's told to. */
   function storage(refuses: { readonly reading: boolean }) {

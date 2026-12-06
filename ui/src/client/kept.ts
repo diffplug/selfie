@@ -107,7 +107,14 @@ async function read(): Promise<void> {
   seen = true;
   const now = new Map(Object.entries(next.kept));
   for (const key of unkept.keys()) {
-    const value = replay(key, now.get(key) ?? null);
+    const held = now.get(key) ?? null;
+    const value = replay(key, held);
+    // What the server holds has every change that wasn't, as when it kept one but its answer was lost, so it's kept.
+    if (value === held) {
+      unkept.delete(key);
+      changed();
+      continue;
+    }
     if (value === null) now.delete(key);
     else now.set(key, value);
   }
@@ -172,11 +179,17 @@ const server: Backend = {
 
 const backend = isHosted ? browser : server;
 
-export const kept = { get: backend.get, change: backend.change };
+/** Whether the page has a change of this key that the server hasn't been seen to keep. */
+const isUnkept = (key: string) => unkept.has(key);
+
+export const kept = { get: backend.get, change: backend.change, unkept: isUnkept };
 export const startKeeping = backend.start;
 
 /** A kept value, kept in step with whatever changes it here or in another tab, or null with no key yet. */
 export const useKept = (key: string | null): string | null => useSyncExternalStore(subscribe, () => (key === null ? null : backend.get(key)));
+
+/** Whether the page has a change of this key the server hasn't been seen to keep, false with no key yet. */
+export const useUnkept = (key: string | null): boolean => useSyncExternalStore(subscribe, () => key !== null && isUnkept(key));
 
 /** The folder this page is on, and the newest batch recorded there. */
 export const useSession = (): Session => useSyncExternalStore(subscribe, () => session);
