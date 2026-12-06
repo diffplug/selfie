@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import tls, { createServer as createTlsServer } from "node:tls";
 import { createLocalApp } from "selfie-ui/local";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
@@ -453,6 +454,32 @@ describe("the remote", () => {
       const code = await runCli(["pull"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: `https://localhost:${port}`, SELFIE_TOKEN: "x" }, stdout: (text) => void (stdout += text), stderr: () => undefined });
       // No handshake finished, so no request, and no token, went under it.
       expect({ code, error: JSON.parse(stdout).error.code, handshakes }).toEqual({ code: 2, error: "remote-not-post-quantum", handshakes: 0 });
+    } finally {
+      Object.assign(tls, { DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION });
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  test("is never reached through a server that knows no TLS 1.3, and isn't asked again", async () => {
+    // A server from before TLS 1.3 ignores the versions a client offers, as it ignores any extension it doesn't
+    // know, and answers every hello as TLS 1.2: ECDHE-RSA-AES128-GCM-SHA256, no session, no extensions.
+    const serverHello = Buffer.concat([
+      Buffer.from([0x16, 0x03, 0x03, 0x00, 0x2a, 0x02, 0x00, 0x00, 0x26, 0x03, 0x03]),
+      Buffer.alloc(32, 0x5a),
+      Buffer.from([0x00, 0xc0, 0x2f, 0x00]),
+    ]);
+    let hellos = 0;
+    const server = createNetServer((socket) => {
+      socket.once("data", () => (hellos++, socket.write(serverHello)));
+      socket.on("error", () => undefined);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    const { DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION } = tls;
+    try {
+      let stdout = "";
+      const code = await runCli(["pull"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: `https://localhost:${port}`, SELFIE_TOKEN: "x" }, stdout: (text) => void (stdout += text), stderr: () => undefined });
+      expect({ code, error: JSON.parse(stdout).error.code, hellos }).toEqual({ code: 2, error: "remote-not-post-quantum", hellos: 1 });
     } finally {
       Object.assign(tls, { DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION });
       await new Promise((resolve) => server.close(resolve));

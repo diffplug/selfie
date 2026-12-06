@@ -60,8 +60,9 @@ function postQuantumFetch(): Fetch {
     try {
       return await fetch(input, init);
     } catch (error) {
-      // With only `KEY_EXCHANGE` offered over TLS 1.3, a failed handshake, or one refused for its version, means the other end won't do it.
-      if (!/(HANDSHAKE_FAILURE|ALERT_PROTOCOL_VERSION)$/.test(String((error as { cause?: { code?: unknown } }).cause?.code))) throw error;
+      // With only `KEY_EXCHANGE` offered over TLS 1.3, the other end won't do it if the handshake fails, if it
+      // refuses the version, or if it knows no TLS 1.3 and answers in TLS 1.2, which this end refuses.
+      if (!/(HANDSHAKE_FAILURE|ALERT_PROTOCOL_VERSION|UNSUPPORTED_PROTOCOL)$/.test(String((error as { cause?: { code?: unknown } }).cause?.code))) throw error;
       const { origin } = new URL(input instanceof Request ? input.url : input);
       throw new RemoteError("remote-not-post-quantum", `${origin} won't do the post-quantum key exchange ${KEY_EXCHANGE}, which a token goes under. A proxy that inspects TLS refuses it too.`);
     }
