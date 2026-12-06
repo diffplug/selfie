@@ -7,10 +7,10 @@ import path from "node:path";
 import { FilesystemBlobStorage } from "selfie-store/adapters/filesystem-blob";
 import { sharpCodec } from "selfie-store/adapters/sharp-codec";
 import { SqliteAdapter } from "selfie-store/adapters/sqlite";
-import { Blobs, initStoreSchema, RenderBatches, Sql, Store, BuiltStorybooks, DerivedBlobs, type ApprovedSince, type SinceBase, type CompareOptions, type Comparison, type RenderBatch } from "selfie-store";
+import { Blobs, initStoreSchema, isBatchId, RenderBatches, Sql, Store, BuiltStorybooks, DerivedBlobs, type ApprovedSince, type SinceBase, type CompareOptions, type Comparison, type RenderBatch } from "selfie-store";
 import { SelfieError } from "./errors.ts";
 import { ancestorsOf, defaultBranchOf, earliestAuthoredSince, headSha, openRepo, type Repo } from "./git.ts";
-import { assertBatchId, isBatchId, projectSlug, selfieHome } from "./paths.ts";
+import { assertBatchId, projectSlug, selfieHome } from "./paths.ts";
 
 /** How many batches keep their exported images. Older ones are deleted by the next review. */
 const BATCH_DIRECTORIES_KEPT = 20;

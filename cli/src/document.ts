@@ -2,36 +2,28 @@
 // here, since none of it belongs in anything a store or a UI would keep.
 import { groupHunks } from "selfie-ui/hunks";
 import { baselineName, type GivenBaseline, type RenderBatchResult, type ReviewResult, type StoryDiff } from "./review.ts";
-import { summarizeBatch, type BatchSummary } from "selfie-store";
+import { summarizeBatch } from "selfie-store";
 
 const DIRTY_PATHS_SHOWN = 20;
 
 const comparedWith = (given: GivenBaseline | null) =>
   given === null ? { source: "approvals", sha: null, batch: null } : { source: "given", sha: given.sha ?? null, batch: given.batch ?? null };
 
-function nextSteps({ comparison, given, differences }: ReviewResult, checked: BatchSummary): string[] {
-  const { id: batchId } = comparison.batch;
-  const steps: string[] = [];
-  if (differences.some(({ state }) => state === "changed")) {
-    const against = given === null ? "" : ` --baseline ${baselineName(given)}`;
-    steps.push(`For a picture of what changed in a story, highlighted on its current image: selfie diff ${batchId} <story>${against}`);
-  }
-  if (given !== null) {
-    steps.push(`This compared with ${baselineName(given)} for this review alone. selfie approve still decides on what differs from what history has approved.`);
-    return steps;
-  }
-  if (checked.counts.undecided > 0) {
-    steps.push(`Look at the images, then: selfie approve ${batchId} --all, or with --story <pattern>.`);
-  }
-  if (checked.failed.length > 0) steps.push("Stories that failed to render have no image to approve. Fix them and review again.");
-  return steps;
-}
-
 /** The one document `selfie review` prints. */
-export function buildReviewDocument(result: ReviewResult) {
-  const { comparison, given, hunkMergeDistance, dirtyPaths, differences, failures, warnings } = result;
+export function buildReviewDocument({ comparison, given, hunkMergeDistance, dirtyPaths, differences, failures, warnings }: ReviewResult) {
   const { batch } = comparison;
   const shown = summarizeBatch(comparison);
+  const next: string[] = [];
+  if (differences.some(({ state }) => state === "changed")) {
+    const against = given === null ? "" : ` --baseline ${baselineName(given)}`;
+    next.push(`For a picture of what changed in a story, highlighted on its current image: selfie diff ${batch.id} <story>${against}`);
+  }
+  if (given !== null) {
+    next.push(`This compared with ${baselineName(given)} for this review alone. selfie approve still decides on what differs from what history has approved.`);
+  } else {
+    if (shown.counts.undecided > 0) next.push(`Look at the images, then: selfie approve ${batch.id} --all, or with --story <pattern>.`);
+    if (shown.failed.length > 0) next.push("Stories that failed to render have no image to approve. Fix them and review again.");
+  }
   return {
     // 2 took out each difference's `diff`, a diff image's path, which `selfie diff` paints on demand.
     schemaVersion: 2,
@@ -57,7 +49,7 @@ export function buildReviewDocument(result: ReviewResult) {
     })),
     failures,
     warnings,
-    next: nextSteps(result, shown),
+    next,
   };
 }
 

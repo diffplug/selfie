@@ -63,8 +63,6 @@ export function selfieHome(env: NodeJS.ProcessEnv): string {
   return path.resolve(env.SELFIE_HOME || path.join(homedir(), ".config", "selfie"));
 }
 
-export { isBatchId };
-
 /** Refuses anything but a batch ID before it reaches a path. */
 export function assertBatchId(batch: string): void {
   if (!isBatchId(batch)) throw new SelfieError("bad-batch-id", `"${batch}" isn't a batch ID. A review's JSON gives it as batchId.`);

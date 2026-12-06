@@ -18,7 +18,10 @@ import {
 import {
   chunks,
   ImageDecodeError,
+  isBatchId,
+  isDecidable,
   mapConcurrently,
+  summarizeBatch,
   type ComparedRender,
   type CompareOptions,
   type Comparison,
@@ -28,13 +31,12 @@ import {
   type RenderBatch,
   type BuiltStorybookFile,
   type StoryFilter,
-  type Viewport,
 } from "selfie-store";
 import { resolveRenderSettings, resolveHunkMergeDistance, type RenderSettings } from "./config.ts";
 import { diffToPng, keptRecord, type PixelDiff } from "./diff.ts";
 import { SelfieError } from "./errors.ts";
 import { ancestorsOf, currentBranch, dirtyPaths, headSha, resolveCommit } from "./git.ts";
-import { isBatchId, regularFileInside } from "./paths.ts";
+import { regularFileInside } from "./paths.ts";
 import { encodePng } from "./png.ts";
 import {
   renderDirectory,
@@ -44,7 +46,6 @@ import {
   batchDirectory,
   type Project,
 } from "./project.ts";
-import { isDecidable, summarizeBatch } from "selfie-store";
 
 /** Each group is read into memory whole. */
 const IMAGES_PER_GROUP = 100;
@@ -143,41 +144,10 @@ export function assertStoriesRendered(count: number, storybookDir: string, stori
   );
 }
 
-/**
- * Stores a group's PNGs as written. A file the store refuses is that story's failure, not the
- * batch's: `putImages` can't say which one it was, so a refused group goes one at a time.
- */
-async function storeGroup(
-  project: Project,
-  files: readonly { readonly story: string; readonly png: Uint8Array }[],
-): Promise<{ hashes: Map<string, string>; refused: Map<string, string> }> {
-  const hashes = new Map<string, string>();
-  const refused = new Map<string, string>();
-  try {
-    const stored = await project.store.putImages(files.map(({ png }) => png));
-    stored.forEach(({ hash }, i) => hashes.set(files[i]!.story, hash));
-  } catch (error) {
-    if (!(error instanceof ImageDecodeError)) throw error;
-    for (const { story, png } of files) {
-      try {
-        hashes.set(story, (await project.store.putImage(png)).hash);
-      } catch (inner) {
-        if (!(inner instanceof ImageDecodeError)) throw inner;
-        refused.set(story, inner.message);
-      }
-    }
-  }
-  return { hashes, refused };
-}
-
-/** The window a story laid out in, if that isn't its environment's. */
-function ownViewport({ viewport }: Manifest["stories"][number], { width, height }: Viewport): Viewport | undefined {
-  return viewport === null || (viewport.width === width && viewport.height === height) ? undefined : viewport;
-}
-
 /** Puts the render's images in the store, and returns one row per story. */
 async function storeRender(project: Project, renderDir: string, manifest: Manifest): Promise<RecordedRender[]> {
   const records: RecordedRender[] = [];
+  const { width, height } = manifest.environment.viewport;
   for (const group of chunks(manifest.stories, IMAGES_PER_GROUP)) {
     const failures = new Map<string, string>();
     const files: { story: string; png: Uint8Array }[] = [];
@@ -190,11 +160,27 @@ async function storeRender(project: Project, renderDir: string, manifest: Manife
       if ("refused" in checked) failures.set(story.id, `The render is unusable: ${checked.refused}`);
       else files.push({ story: story.id, png: await readFile(checked.file) });
     }
-    const stored = await storeGroup(project, files);
-    for (const [story, message] of stored.refused) failures.set(story, `The store refused its image: ${message}`);
+    // A file the store refuses is that story's failure, not the batch's: `putImages` can't say
+    // which one it was, so a refused group goes one at a time.
+    const hashes = new Map<string, string>();
+    try {
+      const stored = await project.store.putImages(files.map(({ png }) => png));
+      stored.forEach(({ hash }, i) => hashes.set(files[i]!.story, hash));
+    } catch (error) {
+      if (!(error instanceof ImageDecodeError)) throw error;
+      for (const { story, png } of files) {
+        try {
+          hashes.set(story, (await project.store.putImage(png)).hash);
+        } catch (inner) {
+          if (!(inner instanceof ImageDecodeError)) throw inner;
+          failures.set(story, `The store refused its image: ${inner.message}`);
+        }
+      }
+    }
     for (const story of group) {
-      const imageHash = stored.hashes.get(story.id);
-      const viewport = ownViewport(story, manifest.environment.viewport);
+      const imageHash = hashes.get(story.id);
+      // The window a story laid out in, if that isn't its environment's.
+      const viewport = story.viewport === null || (story.viewport.width === width && story.viewport.height === height) ? undefined : story.viewport;
       records.push(imageHash !== undefined ? { story: story.id, viewport, imageHash, failure: failureOf(story) } : { story: story.id, viewport, failure: failures.get(story.id)! });
     }
   }
@@ -388,54 +374,6 @@ async function renderFresh(
   };
 }
 
-/**
- * Says which build rendered a batch, and keeps that built Storybook so its stories can still be opened. A built Storybook
- * that changed while it rendered isn't what rendered these images, so nothing is said of it. The batch
- * is sound either way, so failing to keep a built Storybook only costs its stories' links.
- */
-async function keepStorybook(project: Project, batch: RenderBatch, storybookDir: string, before: string | null, log: (line: string) => void): Promise<void> {
-  if (before === null) return;
-  try {
-    const files: BuiltStorybookFile[] = [];
-    const after = await storybookHash(storybookDir, async (path, bytes) => void files.push({ path, fileHash: await project.storybooks.putFile(bytes) }));
-    if (after !== before) return;
-    await project.storybooks.putStorybook(before, files);
-    await project.storybooks.recordBatchStorybook(batch.id, before);
-  } catch (error) {
-    log(`This batch's Storybook wasn't kept: ${(error as Error).message}`);
-  }
-}
-
-/** What a batch says about where it was recorded. */
-interface BatchFacts {
-  readonly gitSha: string;
-  readonly settings: RenderSettings;
-  readonly dirty: boolean;
-  readonly branch: string | null;
-  readonly storyFilter: StoryFilter | null;
-}
-
-async function recordBatch(
-  project: Project,
-  recording: Recording,
-  fields: BatchFacts,
-): Promise<RenderBatch> {
-  const { batches } = project;
-  const batch = await batches.beginBatch({
-    gitSha: fields.gitSha,
-    environment: fields.settings.environmentId,
-    scale: fields.settings.environment.scale,
-    viewport: fields.settings.environment.viewport,
-    dirty: fields.dirty,
-    branch: fields.branch,
-    storyFilter: fields.storyFilter,
-    reusedFromBatch: recording.reusedFromBatch,
-  });
-  const records = await recording.records();
-  await batches.recordRenders(batch.id, records);
-  return batches.finishBatch(batch.id, records.length);
-}
-
 /** What recording left, for `render` to report and `review` to go on from. */
 export interface RenderBatchResult {
   readonly batch: RenderBatch;
@@ -443,20 +381,6 @@ export interface RenderBatchResult {
   readonly dirtyPaths: readonly string[];
   readonly warnings: readonly string[];
   readonly timings: { readonly renderMs: number; readonly storeMs: number; readonly totalMs: number };
-}
-
-/** The batch that already says all this about this built Storybook at this commit, so a review needs no new one. */
-async function sameBatch(project: Project, renderedBy: string, fields: BatchFacts): Promise<RenderBatch | null> {
-  const batches = await project.batches.batchesAt(fields.gitSha, fields.settings.environmentId);
-  const same = batches.find(
-    ({ id, reusedFromBatch, status, dirty, branch, storyFilter }) =>
-      (id === renderedBy || reusedFromBatch === renderedBy) &&
-      status !== "recording" &&
-      dirty === fields.dirty &&
-      branch === fields.branch &&
-      JSON.stringify(storyFilter) === JSON.stringify(fields.storyFilter),
-  );
-  return same ?? null;
 }
 
 async function renderAndRecord(project: Project, options: RenderBatchOptions, { reuse }: { reuse: boolean }): Promise<RenderBatchResult> {
@@ -495,23 +419,55 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
     }
     const dirty = [...new Set([...dirtyBefore, ...(await dirtyPaths(repo))])];
 
-    // 5. Record, unless a batch already says all this.
-    const fields = {
-      gitSha,
-      settings,
+    // 5. Record, unless a batch already says all this about this built Storybook at this commit.
+    const { batches } = project;
+    const { reusedFromBatch } = recording;
+    const facts = {
       dirty: dirty.length > 0,
       branch: await currentBranch(repo),
       storyFilter: storyFilterOf(options.stories, recording.storyIds),
     };
-    const existing = recording.reusedFromBatch === null ? null : await sameBatch(project, recording.reusedFromBatch, fields);
-    const batch = existing ?? (await recordBatch(project, recording, fields));
-    const stored = Date.now();
-    if (existing === null) {
+    let batch = reusedFromBatch === null ? undefined : (await batches.batchesAt(gitSha, settings.environmentId)).find(
+      (candidate) =>
+        (candidate.id === reusedFromBatch || candidate.reusedFromBatch === reusedFromBatch) &&
+        candidate.status !== "recording" &&
+        candidate.dirty === facts.dirty &&
+        candidate.branch === facts.branch &&
+        JSON.stringify(candidate.storyFilter) === JSON.stringify(facts.storyFilter),
+    );
+    let stored = Date.now();
+    if (batch !== undefined) {
+      log(`Batch ${batch.id} already describes this built Storybook at this commit, so nothing new was recorded. Run selfie render to render again.`);
+    } else {
+      const { id } = await batches.beginBatch({
+        gitSha,
+        environment: settings.environmentId,
+        scale: settings.environment.scale,
+        viewport: settings.environment.viewport,
+        ...facts,
+        reusedFromBatch,
+      });
+      const records = await recording.records();
+      await batches.recordRenders(id, records);
+      batch = await batches.finishBatch(id, records.length);
+      stored = Date.now();
       log(`Recorded batch ${batch.id}: ${recording.storyIds.length} stories.`);
       await recording.finished(batch);
-      await keepStorybook(project, batch, storybookDir, buildBefore, log);
-    } else {
-      log(`Batch ${batch.id} already describes this built Storybook at this commit, so nothing new was recorded. Run selfie render to render again.`);
+      // Keeps the built Storybook that rendered the batch, so its stories can still be opened. One that changed while
+      // it rendered isn't what rendered these images, so nothing is said of it. The batch is sound either way, so
+      // failing to keep a built Storybook only costs its stories' links.
+      if (buildBefore !== null) {
+        try {
+          const files: BuiltStorybookFile[] = [];
+          const after = await storybookHash(storybookDir, async (path, bytes) => void files.push({ path, fileHash: await project.storybooks.putFile(bytes) }));
+          if (after === buildBefore) {
+            await project.storybooks.putStorybook(buildBefore, files);
+            await project.storybooks.recordBatchStorybook(batch.id, buildBefore);
+          }
+        } catch (error) {
+          log(`This batch's Storybook wasn't kept: ${(error as Error).message}`);
+        }
+      }
     }
     return {
       batch,
@@ -530,17 +486,6 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
  */
 export function renderBatch(project: Project, options: RenderBatchOptions): Promise<RenderBatchResult> {
   return renderAndRecord(project, options, { reuse: false });
-}
-
-/** A review of a batch that's already recorded, which is what recording would have given it. */
-async function namedBatch(project: Project, batchId: string): Promise<RenderBatchResult> {
-  const batch = await requireBatch(project, batchId);
-  return {
-    batch,
-    dirtyPaths: [],
-    warnings: (batch.storyFilter?.unmatched ?? []).map(unmatchedPatternWarning),
-    timings: { renderMs: 0, storeMs: 0, totalMs: 0 },
-  };
 }
 
 /** What `--baseline` means: a batch by its ID, or else a commit by anything Git calls one. */
@@ -610,8 +555,16 @@ export async function diffStory(project: Project, options: { readonly batch: str
  */
 export async function review(project: Project, options: ReviewOptions): Promise<ReviewResult> {
   const started = Date.now();
-  const recorded =
-    options.batch !== undefined ? await namedBatch(project, options.batch) : await renderAndRecord(project, options, { reuse: true });
+  // A batch that's already recorded gets what recording would have given it.
+  const recorded: RenderBatchResult =
+    options.batch === undefined
+      ? await renderAndRecord(project, options, { reuse: true })
+      : await requireBatch(project, options.batch).then((batch) => ({
+          batch,
+          dirtyPaths: [],
+          warnings: (batch.storyFilter?.unmatched ?? []).map(unmatchedPatternWarning),
+          timings: { renderMs: 0, storeMs: 0, totalMs: 0 },
+        }));
   const { batch } = recorded;
   const given = options.baseline === undefined ? null : await resolveGiven(project, options.baseline);
 
