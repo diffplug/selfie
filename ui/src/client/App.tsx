@@ -33,7 +33,7 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
   const rejected = useMemo(() => (rows === undefined ? NOTHING_REJECTED : rejectedStories(notes, rows)), [notes, rows]);
   // The notes this batch hasn't shown to be acted on. An unchanged story isn't among the rows, so a note on one this
   // batch rendered after it was written waits on reading those.
-  const images = useMemo(() => new Map([...(rows ?? []), ...(unchanged ?? [])].map(({ story, imageHash }) => [story, imageHash])), [view, unchanged]);
+  const images = useMemo(() => new Map([...(rows ?? []), ...(unchanged ?? [])].map(({ story, imageHash }) => [story, imageHash])), [rows, unchanged]);
   const needsUnchanged = unchanged === null && batch !== null && notes.some((note) => !images.has(note.story) && batch.startedAt > note.at);
   useEffect(() => {
     if (needsUnchanged) loadUnchanged();

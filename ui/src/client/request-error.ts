@@ -18,7 +18,7 @@ export class RequestError extends Error {
   }
 }
 
-export const asRequestError = (error: unknown) => (error instanceof RequestError ? error : new RequestError("unexpected", (error as Error).message));
+export const asRequestError = (error: unknown) => (error instanceof RequestError ? error : new RequestError("unexpected", error instanceof Error ? error.message : String(error)));
 
 /** Whether asking again could work: the connection dropped, the server was busy, or something went wrong there. */
 export const mightPassLater = (error: unknown) => error instanceof RequestError && (error.code === "unreachable" || error.status === 429 || (error.status ?? 0) >= 500);
