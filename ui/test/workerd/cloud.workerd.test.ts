@@ -3,6 +3,7 @@
 import { gzip } from "selfie-store";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { ExecutionContext } from "hono";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
@@ -91,12 +92,17 @@ const projectApi = (project: string) => (method: string, route: string, token: s
 const api = projectApi("42");
 
 /** As the review page asks: signed in, with a session the auth adapter can't answer for, or neither. */
-const review = (method: string, route: string, { body, signedIn = false, session }: { body?: unknown; signedIn?: boolean; session?: string } = {}) =>
-  app.request(`${ORIGIN}/diffplug/selfie/api${route}`, {
-    method,
-    headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(signedIn ? { cookie } : session === undefined ? {} : { cookie: session }) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+const review = (method: string, route: string, { body, signedIn = false, session, executionContext }: { body?: unknown; signedIn?: boolean; session?: string; executionContext?: ExecutionContext } = {}) =>
+  app.request(
+    `${ORIGIN}/diffplug/selfie/api${route}`,
+    {
+      method,
+      headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(signedIn ? { cookie } : session === undefined ? {} : { cookie: session }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    },
+    {},
+    executionContext,
+  );
 
 const facts = (gitSha: string, branch = "main") => ({ gitSha, environment: ENV, startedAt: 500, dirty: false, storyFilter: null, reusedFromBatch: null, scale: 1, viewport: { width: 1200, height: 900 }, branch });
 
@@ -352,8 +358,8 @@ describe("the cloud service", () => {
     const background: Promise<unknown>[] = [];
     const executionContext = { waitUntil: (work: Promise<unknown>) => void background.push(work), passThroughOnException: () => undefined, props: {} };
     const decide = async (decision: string) => {
-      const init = { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", cookie }, body: JSON.stringify({ decision, renders: [{ story: "a", imageHash: hash }] }) };
-      expect((await app.request(`${ORIGIN}/diffplug/selfie/api/batches/${FIRST}/decisions`, init, {}, executionContext)).status).toBe(200);
+      const body = { decision, renders: [{ story: "a", imageHash: hash }] };
+      expect((await review("POST", `/batches/${FIRST}/decisions`, { signedIn: true, body, executionContext })).status).toBe(200);
     };
     const crossed = async (slow: string, quick: string) => {
       let release!: () => void;

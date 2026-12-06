@@ -47,7 +47,7 @@ export interface CloudConfig {
 
 /** How many later commits a decision says the status of again, besides its own. See docs/specs/cloud.md -> Commit status. */
 const MAX_STATUSES_REACHING = 50;
-/** How many times a commit's status is posted at once, if it keeps reading differently from what was just posted. */
+/** How many times one publish posts a commit's status, while it keeps reading differently from what it just posted. */
 const MAX_STATUS_POSTS = 3;
 /** How long a project's open pull requests are kept, and how long GitHub refusing to say is. */
 const PULL_REQUESTS_KEPT_MS = 60 * 1000;
