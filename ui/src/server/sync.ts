@@ -5,7 +5,7 @@ import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { assertViewport, decisionsThatCount, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type DerivedBlobs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
-import { afterResponse, boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { afterResponse, boundedBody, boundedJson, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { sha256OfGzipped, TooLargeError } from "./gzipped-hash.ts";
 
 /** What a token may do in a project. */
@@ -45,7 +45,7 @@ export interface SyncHost {
 const DEFAULT_MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 
 /** What a 413 says is too large, by its code. */
-const NOUNS = { image: "images", file: "files", derived: "derived blobs" } as const;
+const NOUNS = { image: "images", file: "files", derived: "derived blobs", body: "request bodies" } as const;
 
 class Refusal extends Error {
   readonly code: string;
@@ -66,10 +66,6 @@ const asRecord = (value: unknown): Record<string, unknown> => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw badRequest("Expected a JSON object.");
   return value as Record<string, unknown>;
 };
-
-async function bodyOf(context: Context): Promise<Record<string, unknown>> {
-  return asRecord(await context.req.json().catch(() => null));
-}
 
 function listOf(value: unknown, most: number, what: string): readonly unknown[] {
   if (!Array.isArray(value) || value.length > most) throw badRequest(`${what} must be a list of at most ${most}.`);
@@ -184,6 +180,7 @@ export function createSyncApi(host: SyncHost): Hono {
 
   const tooLarge = (kind: keyof typeof NOUNS, most: number, as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${NOUNS[kind]} of at most ${most} bytes${as}.`);
   const readLimited = (context: Context, kind: keyof typeof NOUNS = "file", most = maxImageBytes) => boundedBody(context, most, () => tooLarge(kind, most));
+  const bodyOf = async (context: Context, most: number) => asRecord(await boundedJson(context, most, () => tooLarge("body", most)));
 
   api.onError((error, context) => {
     if (error instanceof Refusal) return context.json(failure(error.code, error.message), error.status);
@@ -205,7 +202,7 @@ export function createSyncApi(host: SyncHost): Hono {
   api.get("/projects/:project", needing("any", async (context, { access: { view, upload, decider } }) => context.json({ view, upload, decide: decider !== null } satisfies ProjectAccess)));
 
   api.post("/projects/:project/images/missing", needing("upload", async (context, { store }) => {
-    const hashes = listOf((await bodyOf(context)).hashes, SYNC_LIMITS.hashes, "hashes").map(readHash);
+    const hashes = listOf((await bodyOf(context, SYNC_LIMITS.hashesBytes)).hashes, SYNC_LIMITS.hashes, "hashes").map(readHash);
     return context.json({ missing: await store.missingImages(hashes) });
   }));
 
@@ -230,7 +227,7 @@ export function createSyncApi(host: SyncHost): Hono {
   api.put("/projects/:project/batches/:id", needing("upload", async (context, project) => {
     const { batches } = project;
     const id = readBatchId(context.req.param("id"));
-    const received = receivedBatch(id, await bodyOf(context), now());
+    const received = receivedBatch(id, await bodyOf(context, SYNC_LIMITS.jsonBytes), now());
     if (received.dirty) throw new Refusal(409, "batch-dirty", "This batch is from a dirty tree, so it may show work that's in no commit.");
     const existing = await batches.getBatch(id);
     if (existing?.gitSha !== received.gitSha && !(await project.hasCommit(received.gitSha))) {
@@ -242,13 +239,13 @@ export function createSyncApi(host: SyncHost): Hono {
   }));
 
   api.post("/projects/:project/batches/:id/renders", needing("upload", async (context, { batches }) => {
-    const items = listOf((await bodyOf(context)).renders, SYNC_LIMITS.renders, "renders").map(recordedRender);
+    const items = listOf((await bodyOf(context, SYNC_LIMITS.jsonBytes)).renders, SYNC_LIMITS.renders, "renders").map(recordedRender);
     await batches.recordRenders(readBatchId(context.req.param("id")), items);
     return context.json({ recorded: items.length });
   }));
 
   api.post("/projects/:project/batches/:id/finish", needing("upload", async (context, { batches }) => {
-    const { count, finishedAt } = await bodyOf(context);
+    const { count, finishedAt } = await bodyOf(context, SYNC_LIMITS.hashesBytes);
     const { status } = await batches.finishBatch(readBatchId(context.req.param("id")), readWhole(count, "count"), Math.min(readWhole(finishedAt, "finishedAt"), now()));
     return context.json({ status });
   }));
@@ -263,7 +260,7 @@ export function createSyncApi(host: SyncHost): Hono {
   }));
 
   api.post("/projects/:project/decisions", needing("decide", async (context, { batches, access }) => {
-    const { environment, decisions } = await bodyOf(context);
+    const { environment, decisions } = await bodyOf(context, SYNC_LIMITS.jsonBytes);
     const at = now();
     const received = listOf(decisions, SYNC_LIMITS.decisions, "decisions").map((decision) => receivedDecision(decision, access.decider!, at));
     await batches.mergeDecisions(readText(environment, "environment"), received);
@@ -271,7 +268,7 @@ export function createSyncApi(host: SyncHost): Hono {
   }));
 
   api.post("/projects/:project/commits", needing("upload", async (context, { batches }) => {
-    const commits = listOf((await bodyOf(context)).commits, SYNC_LIMITS.commits, "commits").map((value) => {
+    const commits = listOf((await bodyOf(context, SYNC_LIMITS.jsonBytes)).commits, SYNC_LIMITS.commits, "commits").map((value) => {
       const { sha, parents } = asRecord(value);
       return { sha: readSha(sha, "sha"), parents: listOf(parents, 64, "parents").map((parent) => readSha(parent, "A parent")) };
     });
@@ -280,7 +277,7 @@ export function createSyncApi(host: SyncHost): Hono {
   }));
 
   api.post("/projects/:project/storybooks/files/missing", needing("upload", async (context, { storybooks }) => {
-    const hashes = listOf((await bodyOf(context)).hashes, SYNC_LIMITS.hashes, "hashes").map(readHash);
+    const hashes = listOf((await bodyOf(context, SYNC_LIMITS.hashesBytes)).hashes, SYNC_LIMITS.hashes, "hashes").map(readHash);
     return context.json({ missing: await storybooks.missingFiles(hashes) });
   }));
 
@@ -302,7 +299,7 @@ export function createSyncApi(host: SyncHost): Hono {
 
   api.put("/projects/:project/storybooks/:build", needing("upload", async (context, { storybooks }) => {
     const build = readHash(context.req.param("build"));
-    const files = listOf((await bodyOf(context)).files, 100_000, "files").map((value) => {
+    const files = listOf((await bodyOf(context, SYNC_LIMITS.jsonBytes)).files, 100_000, "files").map((value) => {
       const { path, fileHash } = asRecord(value);
       return { path: readText(path, "path"), fileHash: readHash(fileHash) };
     });
@@ -314,7 +311,7 @@ export function createSyncApi(host: SyncHost): Hono {
   }));
 
   api.post("/projects/:project/batches/:id/storybook", needing("upload", async (context, { storybooks }) => {
-    const build = readHash((await bodyOf(context)).build);
+    const build = readHash((await bodyOf(context, SYNC_LIMITS.hashesBytes)).build);
     await storybooks.recordBatchStorybook(readBatchId(context.req.param("id")), build);
     return context.json({ build });
   }));
@@ -342,14 +339,14 @@ export function createSyncApi(host: SyncHost): Hono {
 
   // What a local store needs to read a commit as this one does. Not by the graph, since that commit may not have been pushed yet.
   api.post("/projects/:project/decisions/reached", needing("view", async (context, { batches }) => {
-    const { environment, commits } = await bodyOf(context);
+    const { environment, commits } = await bodyOf(context, SYNC_LIMITS.hashesBytes);
     const shas = listOf(commits, SYNC_LIMITS.shas, "commits").map((sha) => readSha(sha, "A commit"));
     return context.json({ decisions: decisionsThatCount(await batches.decisionsAt(readText(environment, "environment"), shas)) });
   }));
 
   // A commit's base, for a store that doesn't render the default branch. By the commits it's sent, as `decisions/reached` is.
   api.post("/projects/:project/batches/base", needing("view", async (context, { batches }) => {
-    const { environment, branch, gitSha, commits } = await bodyOf(context);
+    const { environment, branch, gitSha, commits } = await bodyOf(context, SYNC_LIMITS.hashesBytes);
     const shas = listOf(commits, SYNC_LIMITS.shas, "commits").map((sha) => readSha(sha, "A commit"));
     const batch = await batches.baseAmong(readText(branch, "branch"), { environment: readText(environment, "environment"), gitSha: readSha(gitSha, "gitSha") }, shas);
     return context.json({ batch } satisfies BaseAnswer);

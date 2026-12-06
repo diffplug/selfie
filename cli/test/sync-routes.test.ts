@@ -7,7 +7,7 @@ import { openProject, type Project } from "../src/project.ts";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createHarness, RED, GREEN, BLUE, solid, type Color, type Harness } from "./support.ts";
+import { createHarness, RED, GREEN, BLUE, solid, unsizedBody, type Color, type Harness } from "./support.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
@@ -158,6 +158,48 @@ describe("who may ask", () => {
   test("finds a repository's project, and says nothing of one it can't", async () => {
     expect(await (await app.request("/repositories/diffplug/selfie")).json()).toEqual({ project: "42" });
     expect((await app.request("/repositories/diffplug/secret")).status).toBe(404);
+  });
+});
+
+describe("a body that doesn't say its length", () => {
+  const BUILD = "d".repeat(64);
+  // What each route that reads a body takes at most, and what it says of more.
+  const routes: readonly (readonly [method: string, route: string, token: string | null, most: number, code: string])[] = [
+    ["POST", "/images/missing", "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["PUT", `/images/${UNKNOWN_HASH}`, "ci", 10_000, "image-too-large"],
+    ["PUT", `/batches/${BATCH}`, "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", `/batches/${BATCH}/renders`, "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", `/batches/${BATCH}/finish`, "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["POST", "/decisions", "writer", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", "/commits", "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", "/storybooks/files/missing", "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["PUT", `/storybooks/files/${UNKNOWN_HASH}`, "ci", 10_000, "file-too-large"],
+    ["PUT", `/storybooks/${BUILD}`, "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", `/batches/${BATCH}/storybook`, "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["PUT", `/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, "ci", SYNC_LIMITS.derivedBytes, "derived-too-large"],
+    ["POST", "/decisions/reached", null, SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["POST", "/batches/base", null, SYNC_LIMITS.hashesBytes, "body-too-large"],
+  ];
+  const sendUnsized = (method: string, route: string, token: string | null, sent: ReturnType<typeof unsizedBody>) =>
+    app.request(`/projects/42${route}`, { method, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), "content-encoding": "gzip" }, ...sent.init });
+
+  test("is read no further than its route takes, and refused", async () => {
+    for (const [method, route, token, most, code] of routes) {
+      const named = `${method} ${route}`;
+      const sent = unsizedBody(2 * most + 1024 * 1024);
+      const response = await sendUnsized(method, route, token, sent);
+      expect(response.status, named).toBe(413);
+      expect(await response.json(), named).toMatchObject({ error: { code } });
+      // Refused for passing the most, with a piece or two on their way when it did.
+      expect(sent.read(), named).toBeGreaterThan(most);
+      expect(sent.read(), named).toBeLessThanOrEqual(most + 64 * 1024);
+    }
+  });
+
+  test("is taken whole if it's no more than that", async () => {
+    const sent = unsizedBody(SYNC_LIMITS.derivedBytes);
+    expect((await sendUnsized("PUT", `/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, "ci", sent)).status).toBe(200);
+    expect(await cloud.derived.get({ current: UNKNOWN_HASH, golden: UNKNOWN_HASH }, "diff-1")).toHaveLength(SYNC_LIMITS.derivedBytes);
   });
 });
 

@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { MAX_KEPT_CHARACTERS } from "selfie-ui/api";
+import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { beforeEach, describe, expect, test } from "vitest";
-import { PORT, HOST, ORIGIN, UNKNOWN_HASH, UNKNOWN_BATCH, h, app, review, get, change, viewOf } from "./ui-support.ts";
+import { unsizedBody } from "./support.ts";
+import { PORT, HOST, ORIGIN, PAGE_HEADERS, UNKNOWN_HASH, UNKNOWN_BATCH, h, app, review, get, change, viewOf } from "./ui-support.ts";
 
 describe("who may ask", () => {
   test("refuses any Host but its own loopback address and port, on every route", async () => {
@@ -102,6 +105,30 @@ describe("who may ask", () => {
       });
       expect(fromLocalhost.status).toBe(200);
     });
+  });
+});
+
+describe("a body that doesn't say its length", () => {
+  // What each route that reads a body takes at most, and what it says of more.
+  const routes: readonly (readonly [method: string, route: string, most: number, status: number, code: string])[] = [
+    ["POST", "/api/renders", SYNC_LIMITS.jsonBytes, 413, "body-too-large"],
+    ["POST", `/api/batches/${UNKNOWN_BATCH}/decisions`, SYNC_LIMITS.jsonBytes, 413, "body-too-large"],
+    ["PUT", "/api/kept/selfie:notes:", 6 * MAX_KEPT_CHARACTERS + 64, 400, "bad-request"],
+    ["POST", "/api/derived/read", SYNC_LIMITS.hashesBytes, 413, "body-too-large"],
+    ["PUT", `/api/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, SYNC_LIMITS.derivedBytes, 413, "derived-too-large"],
+  ];
+
+  test("is read no further than its route takes, and refused", async () => {
+    for (const [method, route, most, status, code] of routes) {
+      const named = `${method} ${route}`;
+      const sent = unsizedBody(2 * most + 1024 * 1024);
+      const response = await app.request(route, { method, headers: PAGE_HEADERS, ...sent.init });
+      expect(response.status, named).toBe(status);
+      expect(await response.json(), named).toMatchObject({ error: { code } });
+      // Refused for passing the most, with a piece or two on their way when it did.
+      expect(sent.read(), named).toBeGreaterThan(most);
+      expect(sent.read(), named).toBeLessThanOrEqual(most + 64 * 1024);
+    }
   });
 });
 

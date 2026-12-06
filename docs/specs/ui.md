@@ -94,7 +94,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, keeping what a page worked out, and the session and what it keeps |
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |
 | 409 | `render-busy`, `render-failed`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
-| 413 | `derived-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes` |
+| 413 | `derived-too-large`, `body-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes`, or a JSON body past what its route takes |
 | 500 | `bad-config` | The repository's config can't be used as it stands (`docs/specs/cli.md` → Configuration) |
 
 On a hosted Storybook's own origin (`docs/specs/access.md` → Local review server), `selfie-ui/storybook` serves each kept built Storybook's files at `/built-storybooks/<hash>/`, and locally the directory as it stands is at `/`.
@@ -105,7 +105,8 @@ On a hosted Storybook's own origin (`docs/specs/access.md` → Local review serv
 - **Must give images `Cache-Control: private, max-age=31536000, immutable`**, since they're addressed by content (`docs/specs/access.md` → Local review server), and every other API answer `no-store`.
 - **Must decide on exactly the images a request names, or none:** the library's `decide` refuses with `stale-decision` if any named story and hash isn't a changed or added image of that batch, or a null hash a removed story of it, and takes the names exactly, never as patterns (rationale).
 - **Must answer `derived/read` from what's kept alone, and never work out a record that's missing**, on someone's own machine as in the cloud, so a page has one way to get a record wherever it is: read it, or work it out itself (rationale).
-- **Must keep a derived blob a page sends as it's sent, never parsing it, checking only its two hashes, its tag's shape, and its size, refusing a larger one before reading it with `derived-too-large`**, as the sync routes keep what a push sends (`docs/specs/sync.md` → What a store takes). Only `selfie ui`'s source keeps one, and a hosted one refuses with `read-only` (`docs/specs/access.md` → Who can do what).
+- **Must keep a derived blob a page sends as it's sent, never parsing it, checking only its two hashes, its tag's shape, and its size, refusing a larger one with `derived-too-large`**, as the sync routes keep what a push sends (`docs/specs/sync.md` → What a store takes). Only `selfie ui`'s source keeps one, and a hosted one refuses with `read-only` (`docs/specs/access.md` → Who can do what).
+- **Must read a body no further than its route takes, as the sync routes do** (`docs/specs/sync.md` → Routes): `derived/read`'s at most `SYNC_LIMITS.hashesBytes`, and `renders`' and `decisions`' at most `SYNC_LIMITS.jsonBytes`, refusing more with `body-too-large`.
 - **Must refuse a bulk request no differently from a single one.** Nothing on the server knows "all": the client sends what it showed.
 - **Must compare a batch at most twice for a decision, and once for anything else**, never reading unchanged rows unless a route asks for them. What's approved since a base also compares it with that base's approvals, and a page reads that once.
 - **Must serve any page but `/assets/*` and `/api/*` as the client's one document**, with `no-store`, and a missing asset as 404.
@@ -324,3 +325,4 @@ Also its own guard in place of `loopbackHosts`, keeping `sameOriginWrites` and `
 - Finding batches at other commits. `/batches/:id` opens any of them, and `selfie ui <batch>` prints that URL, but nothing lists them: `render_batches` has no index that would serve it without a scan.
 - Keeping how someone's looking at the images when the next story's render is from another batch, since each batch's page is its own, and it reads that batch again. The live stories do stay as they were.
 - Sorting the list by size of change.
+- Refusing a change in the cloud before reading its body. A hosted source refuses `render`, `keep`, and a decision from someone signed out only once the route has read the body, up to `SYNC_LIMITS.jsonBytes`, and parsed it, which for JSON built to cost the most can take more than a Worker's 128 MB (`docs/specs/sync.rationale.md` → What a store takes).
