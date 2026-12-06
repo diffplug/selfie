@@ -237,11 +237,11 @@ export function createCloudApp(config: CloudConfig): Hono {
     const found = byName(owner, repo);
     if (found === undefined) return context.text("No such project.", 404);
     // Everything past here, and every link the client makes, has the one spelling the project is listed under.
-    if (found.project.owner !== owner || found.project.name !== repo) {
-      const url = new URL(context.req.url);
-      // The path's own first two segments, since the params are read without the escapes the path may spell them with.
-      return context.redirect(`${url.pathname.replace(/^\/[^/]*\/[^/]*/, `/${found.project.owner}/${found.project.name}`)}${url.search}`, 308);
-    }
+    // The path's own first two segments are compared, since the params are read without the escapes the path may spell them with.
+    const url = new URL(context.req.url);
+    const asked = /^\/[^/]*\/[^/]*/.exec(url.pathname)![0];
+    const listed = `/${found.project.owner}/${found.project.name}`;
+    if (asked !== listed) return context.redirect(`${listed}${url.pathname.slice(asked.length)}${url.search}`, 308);
     return next();
   };
   const reviewHeaders = pageHeaders(storybookOrigin);

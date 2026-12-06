@@ -436,6 +436,8 @@ describe("the cloud service", () => {
       // Spelled with an escape, which the path keeps and the name is read without.
       [`/diffplug/Selfi%65/batches/${FIRST}?x=1`, `/diffplug/selfie/batches/${FIRST}?x=1`],
       ["/diff%70lug/selfie%2Dhackathon/batches/a%2Fb", "/diffplug/selfie/batches/a%2Fb"],
+      // An escape alone, whose name reads as exactly the listed one, which the client still can't route.
+      [`/diffplug/selfi%65/batches/${FIRST}`, `/diffplug/selfie/batches/${FIRST}`],
       [`/diffplug/capitals/api/batches/${FIRST}`, `/DiffPlug/Capitals/api/batches/${FIRST}`],
     ]) {
       const page = await app.request(`${ORIGIN}${asked}`);
