@@ -50,7 +50,7 @@ A `RenderEnvironment` is a typed object:
 
 ## Render
 
-Source of truth: `render/src/render.ts`, `render/src/runners.ts`, `render/src/worker/worker.ts`; tests in `render/test/render.container.test.ts`, `render/test/container-args.test.ts`, with the fixture in `render/test/fixtures/storybook/`.
+Source of truth: `render/src/render.ts`, `render/src/runners.ts`, `render/src/worker/worker.ts`; tests in `render/test/render.container.test.ts`, `render/test/prepare-runner.test.ts`, `render/test/worker.test.ts`, `render/test/container-args.test.ts`, with the fixture in `render/test/fixtures/storybook/`.
 
 - **Must render the `type: "story"` entries of the built Storybook's `index.json`, sorted by ID.** Docs entries are never rendered. A filter is a list of ID patterns where `*` matches any run of characters. A pattern that matches nothing is a manifest warning.
 - **Must answer every browser request in the worker, from the built Storybook directory, on the recipe's fixed origin.** No server listens. A path outside the built Storybook or missing from it gets a 404, as does a directory with no `index.html`, since a request nobody answers holds the network wait to its bound. The wait's error names what was still in flight. The same worker runs in both runners, so the only difference between them is where it runs.
@@ -61,12 +61,13 @@ Source of truth: `render/src/render.ts`, `render/src/runners.ts`, `render/src/wo
 - **Must wait, in order, for:** the page load, with the story at its viewport ([A story's viewport](#a-storys-viewport)), Storybook's render phase, no request in flight for the network quiet period; with `loadImages`, every image made eager and synchronous, the network quiet again, and every image decoded; `document.fonts.ready`, `settleMs` (default 100 ms), and two animation frames. Then it screenshots the whole page, with `animations: "disabled"`, so an image is at least the story's viewport's size and may be taller or wider (rationale). Content in an inner scroller, or a layout fixed to the viewport's height, shows only what the viewport does.
 - **Must not treat Storybook's `errored` phase as final.** A play failure passes through it on the way to `completed`, so the error display, `aborted`, and the timeout are what fail a story (rationale).
 - **Must bound every wait.** `storyTimeoutMs` (default 60 s) bounds a story from context to screenshot. The network wait alone is soft and independent of it: it records an error after 15 s and renders anyway. The worker exits on its own at a deadline derived from the story count, so a container outlives no host process.
-- **Must treat a story's failure as data.** A thrown render, Storybook's error display, or a timeout marks that story `failed` and the batch continues. A browser crash relaunches the browser for later stories. A worker crash marks the unreported stories `failed`.
-- **Must throw a `RenderError` only when no story could be attempted**, such as a missing `index.json`, a runner that can't run, a browser that won't launch, or a locale or time zone the browser refuses.
+- **Must treat a story's failure as data.** A thrown render, Storybook's error display, or a timeout marks that story `failed` and the batch continues. A browser crash relaunches the browser for later stories, and a relaunch that fails is tried again by the next story. A worker crash marks the unreported stories `failed`.
+- **Must throw a `RenderError` only on an abort, or when no story could be attempted**, such as a missing `index.json`, a runner that can't run, a browser that won't launch, or a locale or time zone the browser refuses.
 - **Must call `onProgress` with `started` once, as the first story starts, and with `finished` as each story finishes, failed or not.** Each carries `finished` and `total`. Preparing the runner, pulling an image, and launching the browser all come before `started`, which the worker reports in its own event. With no stories to render it's never called, and a worker crash ends the calls early.
 - **Must say `failed` in a story's line of human progress whenever `failureOf` gives it a failure** ([Manifest](#manifest)) (rationale).
 - **Must clear only `manifest.json` and `stories/` in the output directory.**
 - **Must remove every container it starts**, on success, timeout, and abort. Each is `--rm` with a unique name and the label `selfie-render`.
+- **Must stop when `signal` aborts, and reject with the `RenderError` `Render aborted.`** While the runner is being checked, that stops the check or the pull, and clears no output. After that it stops the worker, which exits on SIGTERM and takes its browser with it, rendering no further story.
 - **May render at most 6 stories at once by default**, or fewer if the machine has fewer CPUs. Concurrency is not part of the environment (rationale).
 
 ## A story's viewport

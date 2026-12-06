@@ -12,6 +12,8 @@
 
 **Two verbs rather than flags.** `--no-reuse` and `--stability` were flags on `review` because one verb did both jobs. Someone reviewing wants it as fast as possible, and someone recording wants a render, perhaps two a minute apart to look for flakiness, so each is a verb. The `--no-reuse` measurements here are what `selfie render` does now.
 
+**A signal stops every command.** The binary handles SIGINT and SIGTERM itself so that a render can remove its container before the process ends, which turns off Node's default of ending at once. Most commands never look at the signal, such as a `push` or `pull` waiting on a server that doesn't answer, so the signal ends them after the grace, and `timeout 300 selfie push` returns. 10 seconds covers a render's own stop: its worker gets 5 seconds after SIGTERM before SIGKILL.
+
 ## Library
 
 **Facts and verdicts apart.** The local review UI is the next caller. It approves images one at a time, and must show what's left after each without re-rendering, so whatever computes a verdict must take only what a comparison returns. `summarizeBatch` does, and the CLI's `blockers` and `undecided` both come from it, so they can't disagree.
