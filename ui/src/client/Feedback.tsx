@@ -171,26 +171,26 @@ export function Shelf({
                       <AppLink href={storyHref(story)}>{story}</AppLink>
                     )}
                     <ul className="selfie-shelf-notes">
-                      {notes.map(({ id, text: said }) => (
+                      {notes.map((note) => (
                         // Clicking one shows where it is: going to its story if that's not on screen, and flashing its box.
                         <NoteRow
-                          key={id}
-                          id={id}
+                          key={note.id}
+                          id={note.id}
                           onClick={() => {
                             if (!here) navigate(storyHref(story));
-                            flashNote(id);
+                            flashNote(note.id);
                           }}
                         >
-                          <Text className="selfie-shelf-note-text">{said}</Text>
+                          <Text className="selfie-shelf-note-text">{note.text}</Text>
                           <IconButton
                             className="selfie-shelf-delete"
                             icon={TrashIcon}
-                            aria-label={`Delete note ${id}`}
+                            aria-label={`Delete note ${note.id}`}
                             size="small"
                             variant="invisible"
                             onClick={(event: MouseEvent) => {
                               event.stopPropagation();
-                              void remove(id);
+                              void remove(note);
                             }}
                           />
                         </NoteRow>

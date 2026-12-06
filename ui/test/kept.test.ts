@@ -171,6 +171,54 @@ describe("what a local page keeps", () => {
   });
 });
 
+describe("notes a local page keeps", () => {
+  /** A note as `who` wrote it at `at`, numbered `id`. */
+  const note = (who: string, at: number, id: number) => ({ id, story: "button--primary", batchId: "b1", imageHash: "h1", renderedHash: "h1", box: null, text: `From ${who}.`, at });
+  const said = (text: string | null) => (JSON.parse(text ?? "[]") as { readonly id: number; readonly text: string }[]).map(({ id, text }) => `${id}: ${text}`);
+
+  /** The page's notes, changed as `useFeedback` changes them. */
+  async function notesPage() {
+    const { kept, startKeeping } = await page({ hosted: false });
+    const { adding, notesOf, removing } = await import("../src/client/keptNotes.ts");
+    await startKeeping();
+    const notes = () => notesOf(kept.get(KEY));
+    const change = (next: (all: ReturnType<typeof notesOf>) => ReturnType<typeof notesOf>) => kept.change(KEY, (now) => JSON.stringify(next(notesOf(now))));
+    return {
+      notes,
+      add: (who: string, at: number) => change(adding(note(who, at, 0), Math.max(0, ...notes().map(({ id }) => id)) + 1)),
+      remove: (id: number) => change(removing(notes().find((kept) => kept.id === id)!)),
+    };
+  }
+
+  test("deleted and not kept, stays deleted, and leaves another tab's note with its number alone", async () => {
+    const server = localServer({ [KEY]: "[]" });
+    const page = await notesPage();
+    server.keepFails = true;
+    await page.add("this tab", 10);
+    expect(said(JSON.stringify(page.notes()))).toEqual(["1: From this tab."]);
+    expect(await page.remove(1)).toMatchObject({ status: 500 });
+    server.held[KEY] = JSON.stringify([note("another tab", 20, 1)]);
+    await server.readAgain();
+    expect(said(JSON.stringify(page.notes()))).toEqual(["1: From another tab."]);
+    server.keepFails = false;
+    expect(await page.add("this tab again", 30)).toBeNull();
+    expect(said(server.held[KEY]!)).toEqual(["1: From another tab.", "2: From this tab again."]);
+  });
+
+  test("not kept, keeps its number through what another tab did, unless that tab gave the number to a note of its own", async () => {
+    const server = localServer({ [KEY]: JSON.stringify([note("another tab", 1, 1), note("another tab", 2, 2)]) });
+    const page = await notesPage();
+    server.keepFails = true;
+    await page.add("this tab", 10);
+    server.held[KEY] = JSON.stringify([note("another tab", 1, 1)]);
+    await server.readAgain();
+    expect(said(JSON.stringify(page.notes()))).toEqual(["1: From another tab.", "3: From this tab."]);
+    server.held[KEY] = JSON.stringify([note("another tab", 1, 1), note("another tab", 3, 3)]);
+    await server.readAgain();
+    expect(said(JSON.stringify(page.notes()))).toEqual(["1: From another tab.", "3: From another tab.", "4: From this tab."]);
+  });
+});
+
 describe("what a page in the cloud keeps", () => {
   /** This browser's storage, which refuses whatever it's told to. */
   function storage(refuses: { readonly reading: boolean }) {
