@@ -19,6 +19,7 @@ A `RenderEnvironment` is a typed object:
 | `scale` | 1 |
 
 - **Must refuse a container image that isn't exactly `name@sha256:<digest>`**, including one that also has a tag.
+- **Must refuse a container platform that isn't exactly `os/arch`**, such as `linux/arm64/v8`, since the runner check compares only those two ([Render](#render)).
 - **Must keep one ID format:** `container-<os>-<arch>-<hash>` or `native-<os>-<arch>-<hash>`, where the hash is 16 hex digits and the prefix is only for reading. `environmentId()` is what a render's name carries (`docs/specs/renders.md` → Render names).
 - **Must hash the image digest and platform, or the native OS, OS release, and architecture; the browser flags; viewport; scale; `recipe`; and the Playwright version.**
 - **Never hash an image's registry, the order of flags, or the order of properties**, since they can't change pixels.
@@ -39,7 +40,8 @@ A `RenderEnvironment` is a typed object:
 | `screenshot` | `{ animations: "disabled", caret: "hide", scale: "device", fullPage: true }` |
 
 - **Must let a project set any of those, and start over by changing one**, since they're hashed like the rest (rationale).
-- **Must refuse a recipe setting it doesn't have, or a value it can't use**, so a typo can't quietly render the default.
+- **Must refuse overrides holding a setting the environment doesn't have, at any depth, anything but an object where settings go, or a value it can't use**, so a typo can't quietly render the default.
+- **Must refuse a locale not in its canonical spelling**, like `DE-de` or `de_DE` for `de-DE`, so one locale can't be two environments.
 - **Never let a project set `waitSequence`, `headless`, or `serviceWorkers`.** The first says what the worker does, a container has no display, and a service worker could answer requests that the worker has to (rationale).
 - **Must bump `waitSequence` when the order of waits changes.**
 - **Must pass `--use-mock-keychain --password-store=basic` on every browser launch, and keep them out of the environment and its ID** (rationale).
@@ -60,7 +62,7 @@ Source of truth: `render/src/render.ts`, `render/src/runners.ts`, `render/src/wo
 - **Must not treat Storybook's `errored` phase as final.** A play failure passes through it on the way to `completed`, so the error display, `aborted`, and the timeout are what fail a story (rationale).
 - **Must bound every wait.** `storyTimeoutMs` (default 60 s) bounds a story from context to screenshot. The network wait alone is soft and independent of it: it records an error after 15 s and renders anyway. The worker exits on its own at a deadline derived from the story count, so a container outlives no host process.
 - **Must treat a story's failure as data.** A thrown render, Storybook's error display, or a timeout marks that story `failed` and the batch continues. A browser crash relaunches the browser for later stories. A worker crash marks the unreported stories `failed`.
-- **Must throw a `RenderError` only when no story could be attempted**, such as a missing `index.json`, a runner that can't run, or a browser that won't launch.
+- **Must throw a `RenderError` only when no story could be attempted**, such as a missing `index.json`, a runner that can't run, a browser that won't launch, or a locale or time zone the browser refuses.
 - **Must call `onProgress` with `started` once, as the first story starts, and with `finished` as each story finishes, failed or not.** Each carries `finished` and `total`. Preparing the runner, pulling an image, and launching the browser all come before `started`, which the worker reports in its own event. With no stories to render it's never called, and a worker crash ends the calls early.
 - **Must say `failed` in a story's line of human progress whenever `failureOf` gives it a failure** ([Manifest](#manifest)) (rationale).
 - **Must clear only `manifest.json` and `stories/` in the output directory.**

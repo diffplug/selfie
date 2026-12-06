@@ -215,6 +215,12 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     expect(manifest.environmentId).not.toBe(environmentId(defineEnvironment()));
   });
 
+  test("a recipe the browser refuses stops the render rather than failing every story", async () => {
+    // Intl takes it, so only the browser can refuse it.
+    const environment = defineEnvironment({ recipe: { timezoneId: "utc" } });
+    await expect(run({ environment, stories: ["basic--*"] })).rejects.toThrow(/Invalid timezone ID: utc/);
+  });
+
   test("viewport and scale reach the pixels", async () => {
     const environment = defineEnvironment({ viewport: { width: 400, height: 300 }, scale: 2 });
     const manifest = await run({ environment, stories: ["basic--tall", "basic--animation"] });
