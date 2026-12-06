@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { hooks, run } from "./hookRunner.ts";
 
 const KEY = "selfie:notes:";
 
@@ -236,24 +237,42 @@ describe("notes a local page keeps", () => {
   });
 });
 
-describe("a change whose answer was lost", () => {
-  test("counts as kept once a read finds the server has it, and as unkept while the server lacks it", async () => {
-    const server = localServer({ [KEY]: "[1]" });
-    const { kept, startKeeping } = await page({ hosted: false });
+describe("the shelf of a local page", () => {
+  /** `useFeedback` drawn as the shelf draws it, on a page that has started keeping. */
+  async function shelf() {
+    vi.resetModules();
+    vi.doMock("react", () => hooks);
+    vi.stubGlobal("document", { hidden: false, querySelector: () => null });
+    vi.stubGlobal("window", { addEventListener: () => undefined });
+    const { startKeeping } = await import("../src/client/kept.ts");
+    const { useFeedback } = await import("../src/client/keptNotes.ts");
     await startKeeping();
+    return run(() => useFeedback({ branch: "main", gitSha: null }));
+  }
+  const newNote = (text: string) => ({ story: "button--primary", batchId: "b1", imageHash: "h1", renderedHash: "h1", removed: false, box: null, text });
+  /** Lets what a change answered be drawn. */
+  const drawn = () => new Promise((resolve) => setTimeout(resolve));
+
+  test("stops saying a note wasn't kept once a read finds the server has it, and goes on saying so while the server lacks it", async () => {
+    const server = localServer({ [KEY]: "[]" });
+    const page = await shelf();
     server.answerLost = true;
-    expect(await kept.change(KEY, add(2))).toMatchObject({ code: "unreachable" });
-    expect(kept.unkept(KEY)).toBe(true);
+    await page.current().add(newNote("Kept, though its answer was lost."));
+    await drawn();
+    expect(page.current().error).toMatchObject({ code: "unreachable" });
     server.answerLost = false;
     await server.readAgain();
-    expect(kept.get(KEY)).toBe("[1,2]");
-    expect(kept.unkept(KEY)).toBe(false);
+    expect(page.current().notes).toHaveLength(1);
+    expect(page.current().error).toBeNull();
     server.keepFails = true;
-    expect(await kept.change(KEY, add(3))).toMatchObject({ status: 500 });
+    await page.current().add(newNote("Never kept."));
+    await drawn();
+    expect(page.current().error).toMatchObject({ status: 500 });
     server.keepFails = false;
     await server.readAgain();
-    expect(kept.get(KEY)).toBe("[1,2,3]");
-    expect(kept.unkept(KEY)).toBe(true);
+    expect(page.current().notes).toHaveLength(2);
+    expect(page.current().error).toMatchObject({ status: 500 });
+    page.unmount();
   });
 });
 

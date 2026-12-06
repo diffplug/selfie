@@ -69,7 +69,7 @@ export const removing =
 export function notesOf(text: string | null): readonly Note[] {
   try {
     const held = JSON.parse(text ?? "[]") as unknown;
-    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ renderedHash: note.imageHash, removed: false, ...note })) : [];
+    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ ...note, renderedHash: note.renderedHash === undefined ? note.imageHash : note.renderedHash, removed: note.removed ?? false })) : [];
   } catch {
     return [];
   }

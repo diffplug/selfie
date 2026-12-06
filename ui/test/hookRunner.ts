@@ -1,5 +1,5 @@
-// A hook drawn as React would draw it, with no DOM: state, refs, memos, and effects that run after each draw whose
-// dependencies changed. For `vi.doMock("react", () => hooks)`, then `run(() => useSomething())`.
+// A hook drawn as React would draw it, with no DOM: state, refs, memos, external stores, and effects that run after each
+// draw whose dependencies changed. For `vi.doMock("react", () => hooks)`, then `run(() => useSomething())`.
 
 type Deps = readonly unknown[] | undefined;
 type Slot = { value?: unknown; deps?: Deps; cleanup?: (() => void) | void };
@@ -54,6 +54,11 @@ export const hooks = {
   useCallback: <T>(callback: T, deps: Deps) => useMemo(() => callback, deps),
   useEffect,
   useLayoutEffect: useEffect,
+  useSyncExternalStore<T>(subscribe: (listener: () => void) => () => void, get: () => T): T {
+    const held = slot();
+    if (!("cleanup" in held)) held.cleanup = subscribe(() => redraw());
+    return get();
+  },
   createContext: <T>(value: T) => ({ _currentValue: value, Provider: null, Consumer: null }),
 };
 

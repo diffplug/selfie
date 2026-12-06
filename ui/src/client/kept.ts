@@ -179,17 +179,14 @@ const server: Backend = {
 
 const backend = isHosted ? browser : server;
 
-/** Whether the page has a change of this key that the server hasn't been seen to keep. */
-const isUnkept = (key: string) => unkept.has(key);
-
-export const kept = { get: backend.get, change: backend.change, unkept: isUnkept };
+export const kept = { get: backend.get, change: backend.change };
 export const startKeeping = backend.start;
 
 /** A kept value, kept in step with whatever changes it here or in another tab, or null with no key yet. */
 export const useKept = (key: string | null): string | null => useSyncExternalStore(subscribe, () => (key === null ? null : backend.get(key)));
 
 /** Whether the page has a change of this key the server hasn't been seen to keep, false with no key yet. */
-export const useUnkept = (key: string | null): boolean => useSyncExternalStore(subscribe, () => key !== null && isUnkept(key));
+export const useUnkept = (key: string | null): boolean => useSyncExternalStore(subscribe, () => key !== null && unkept.has(key));
 
 /** The folder this page is on, and the newest batch recorded there. */
 export const useSession = (): Session => useSyncExternalStore(subscribe, () => session);
