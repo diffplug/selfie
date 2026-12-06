@@ -385,7 +385,7 @@ async function pullBase(project: Project, remote: Remote, route: string, { envir
   const { batch } = await askJson<BaseAnswer>(remote, `${route}/batches/base`, "POST", { environment, branch: defaultBranch, gitSha: sha, commits } satisfies BaseRequest);
   if (batch === null) return null;
   const { id, gitSha, finishedAt } = batch;
-  if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !commits.includes(gitSha)) {
+  if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.storyFilter !== null || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !commits.includes(gitSha)) {
     throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the base asked for.`);
   }
   return { batchId: id, gitSha, images: (await takeBatch(project, remote, route, id)).images };

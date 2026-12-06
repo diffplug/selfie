@@ -247,9 +247,12 @@ CROSS JOIN decisions d ON d.environment_key = ${BATCH_ENVIRONMENT_KEY} AND d.com
 CROSS JOIN commits c ON c.key = d.commit_key
 ${NAMES_OF_DECISION}`;
 
-/** The newest finished batch of a branch among these commits, in another's environment, and never at that one's own commit. */
+/**
+ * The newest finished batch of a branch among these commits, in another's environment, and never at that one's own commit.
+ * Only one from a clean tree that rendered every story, since a base's images stand for all that its commit shows.
+ */
 const newestOfBranchWhere = (branch: string, environment: string, commit: string, commits: string, columns = BATCH_COLUMNS) => `SELECT ${columns} FROM render_batches
-WHERE branch = ${branch} AND finished_at IS NOT NULL AND environment_key = ${environment} AND commit_key != ${commit} AND commit_key IN (${commits})
+WHERE branch = ${branch} AND finished_at IS NOT NULL AND dirty = 0 AND story_filter IS NULL AND environment_key = ${environment} AND commit_key != ${commit} AND commit_key IN (${commits})
 ORDER BY started_at DESC LIMIT 1`;
 
 const baseReached = (columns?: string) =>
