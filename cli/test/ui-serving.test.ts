@@ -311,6 +311,41 @@ describe("selfie ui", () => {
     }
   });
 
+  test("closing waits for a request still being answered, which may read the store", async () => {
+    let reached!: () => void;
+    const answering = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let answered = false;
+    const source = localReviewSource(project);
+    const server = await serveLocal({
+      source: {
+        ...source,
+        storiesView: async () => {
+          reached();
+          await released;
+          const view = await source.storiesView();
+          answered = true;
+          return view;
+        },
+      },
+      port: 0,
+      clientDir,
+    });
+    const asked = fetch(`${server.url}api/stories`).catch(() => null);
+    await answering;
+    const closed = server.close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    await closed;
+    expect(answered).toBe(true);
+    await asked;
+  });
+
   test("listens only on loopback", async () => {
     const source = localReviewSource(project);
     const server: LocalServer = await serveLocal({ source, port: 0, clientDir });
