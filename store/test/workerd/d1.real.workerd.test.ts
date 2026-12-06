@@ -1,5 +1,5 @@
 // The D1 REST adapter inside workerd, through the runtime's real `fetch`, against real
-// D1, and then the production combination: the whole `Store` over it and R2. Opt-in
+// D1, and then the whole `Store` over it and R2. Opt-in
 // through `pnpm test:d1:workerd`, since it needs credentials and spends the account's
 // shared API rate limit. A batch reports the requests it sent and stops
 // at its budget. Only one batch of any real-D1 suite at a time: all of them use the same database.

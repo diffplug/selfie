@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { ancestorsOf, defaultBranchOf, dirtyPaths, headSha, openRepo } from "../src/git.ts";
+import { ancestorsOf, defaultBranchOf, dirtyPaths, headSha, openRepo, resolveCommit } from "../src/git.ts";
 import { commit, createRepo, git } from "./support.ts";
 
 let scratch: string;
@@ -107,6 +107,14 @@ describe("ancestorsOf", () => {
     expect(await ancestorsOf(opened, b)).toEqual([b]);
     const unknown = "9".repeat(40);
     expect(await ancestorsOf(opened, unknown)).toEqual([unknown]);
+  });
+});
+
+describe("resolveCommit", () => {
+  test("is the commit a name means, and nothing for what Git answers with that isn't one", async () => {
+    const repo = await openRepo(await createRepo(scratch));
+    expect(await resolveCommit(repo, "HEAD")).toBe(await headSha(repo));
+    expect(await resolveCommit(repo, "^HEAD")).toBeNull();
   });
 });
 

@@ -22,6 +22,7 @@ A note is what's wrong with an image, for an agent to act on.
 | `story` | The story's name, so a note follows it into later batches |
 | `batchId` | The batch it was written on |
 | `imageHash` | The image it's about, or null for a story with no image, such as one that failed |
+| `renderedHash` | The story's image on that batch, which may not be the one it's about, or null if it had none |
 | `box` | The part of that image, in its pixels, or null for all of it |
 | `text` | What's wrong |
 | `at` | When it was written |
@@ -32,7 +33,7 @@ A note is what's wrong with an image, for an agent to act on.
 - **Must name a note the same wherever it's shown, as Note and its `id`, on its chip on the image and in every list, and show both while either is pointed at**, so each note in a list can be found on its image.
 - **Must never let a note approve, undo an approval, or block anything.** What blocks doesn't know notes exist (rationale).
 - **Must keep no record of whether a note's been handed over**, so copying it again loses nothing (rationale).
-- **Must count a note as pending until a batch rendered after it was written shows its story with another image** (`isActedOn`), and not one that rendered the same image, or didn't render the story. Nothing else closes a note, so an agent's change that moved nothing leaves it pending (rationale). A page goes by the batch it shows, or on every story, each story's newest render.
+- **Must count a note as pending until a batch rendered after it was written shows its story with another image than the one it had then** (`isActedOn`, `renderedHash`), whichever image the note is on, and not one that rendered the same image, or has no image of the story: one that didn't render it, that it's gone from, or where it failed with nothing rendered. Nothing else closes a note, so an agent's change that moved nothing leaves it pending (rationale). A page goes by the batch it shows, or on every story, each story's newest render.
 - **May delete any note.**
 
 ## Rejecting
@@ -44,7 +45,7 @@ Reject, or `r`, on a story's page opens the rejection window: notes on the image
 - **Must save a note and empty the box for another with Save note and add another, or ⌘↵**, and show it going to the shelf.
 - **Must offer one way out, greyed out while anything's written, so nothing written is lost: Cancel, or Esc, with no note on the story's image, which rejects nothing, or once there is one, Go to next change, or ⇧⌘↵**, which goes on to the next story if this one takes a decision, as approving does, and otherwise closes.
 - **Must open the window when a box is drawn**, and keep the box for the next note saved.
-- **Must read a story as rejected while a note is on its very image, and that image isn't approved**, on every page of a batch: the Rejected label and filter, and out of Needs a decision and the way to the undecided. Approving the image ends it, and so does a new image, which the note isn't on.
+- **Must read a story as rejected while a note is on its very image, and that image isn't approved**, on every page of a batch and of every story: the Rejected label and filter, and out of Needs a decision and the way to the undecided. Approving the image ends it, and so does a new image, which the note isn't on.
 - **Never store a rejection as a decision**, so it never turns a commit red, blocks a review, or reaches another store (`docs/specs/renders.rationale.md` → A rejection isn't a decision).
 
 ## Starting from a Storybook
