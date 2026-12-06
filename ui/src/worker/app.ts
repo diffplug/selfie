@@ -47,6 +47,8 @@ export interface CloudConfig {
 
 /** How many later commits a decision says the status of again, besides its own. See docs/specs/cloud.md -> Commit status. */
 const MAX_STATUSES_REACHING = 50;
+/** How many times a commit's status is posted at once, if it keeps reading differently from what was just posted. */
+const MAX_STATUS_POSTS = 3;
 /** How long a project's open pull requests are kept, and how long GitHub refusing to say is. */
 const PULL_REQUESTS_KEPT_MS = 60 * 1000;
 const PULL_REQUESTS_REFUSED_MS = 15 * 1000;
@@ -112,13 +114,26 @@ export function createCloudApp(config: CloudConfig): Hono {
   const byName = (owner: string | undefined, name: string | undefined) =>
     opened.find(({ project }) => sameName(project.owner, owner) && [project.name, ...(project.formerNames ?? [])].some((listed) => sameName(listed, name)));
 
-  /** Says what a commit reads as where people look. A person's decision stands whether or not GitHub hears of it. */
+  /**
+   * Says what a commit reads as where people look, then reads it again, and says it again if it reads differently. GitHub
+   * keeps whichever status reaches it last, and one read before a decision can reach it after one read since, so
+   * whoever posted last has to see that it still holds. A person's decision stands whether or not GitHub hears of it.
+   */
   const publish = async ({ project, hosted }: Opened, gitSha: string, environment: string, known?: Comparison) => {
     try {
-      const atCommit = await hosted.batches.batchesAt(gitSha, environment);
-      const newest = atCommit.find(({ status }) => status !== "recording");
-      if (newest === undefined) return;
-      await github.postStatus(project, gitSha, await statusOfBatch(hosted, newest, atCommit, known), `${reviewOrigin}/${project.owner}/${project.name}/batches/${newest.id}`);
+      let posted: string | null = null;
+      for (let posts = 0; posts < MAX_STATUS_POSTS; posts++) {
+        const atCommit = await hosted.batches.batchesAt(gitSha, environment);
+        const newest = atCommit.find(({ status }) => status !== "recording");
+        if (newest === undefined) return;
+        // What a decision already read is only ever the first reading, never the one that checks a post.
+        const status = await statusOfBatch(hosted, newest, atCommit, posted === null ? known : undefined);
+        const url = `${reviewOrigin}/${project.owner}/${project.name}/batches/${newest.id}`;
+        const reads = JSON.stringify([status, url]);
+        if (reads === posted) return;
+        await github.postStatus(project, gitSha, status, url);
+        posted = reads;
+      }
     } catch (error) {
       console.error(error);
     }

@@ -26,6 +26,8 @@ const png = fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4
 const hash = "6fc35503986a1b85896ca807408798a0bbbf1ad557fd91ee6d19f5ba0469e636";
 
 const statuses: { sha: string; status: CommitStatus; url: string }[] = [];
+/** Makes the next status wait before it reaches GitHub, as a slow answer does, and says when it's waiting. */
+let holdStatus: { readonly waiting: () => void; readonly until: Promise<void> } | null = null;
 /** What GitHub says is open, or why it won't say, or an answer that never comes. */
 let openPulls: readonly OpenPullRequest[] | Error | Promise<never> = [];
 let pullsAsked = 0;
@@ -128,7 +130,13 @@ beforeAll(() => {
     now: () => clock,
     github: {
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
-      postStatus: async (_repository, sha, status, url) => void statuses.push({ sha, status, url }),
+      postStatus: async (_repository, sha, status, url) => {
+        const held = holdStatus;
+        holdStatus = null;
+        held?.waiting();
+        await held?.until;
+        statuses.push({ sha, status, url });
+      },
       openPullRequests: async () => {
         pullsAsked++;
         const open = await openPulls;
@@ -336,6 +344,35 @@ describe("the cloud service", () => {
     expect((await decide("undone")).status).toBe(200);
     expect(statuses.at(-1)!.status.state).toBe("pending");
     expect((await decide("approved")).status).toBe(200);
+    expect(statuses.at(-1)!.status.state).toBe("success");
+  });
+
+  it("ends on what a commit reads as last, when an earlier status reaches GitHub after a later one", async () => {
+    // As a Worker runs it: a status is posted after its decision is answered, so two of them can cross.
+    const background: Promise<unknown>[] = [];
+    const executionContext = { waitUntil: (work: Promise<unknown>) => void background.push(work), passThroughOnException: () => undefined, props: {} };
+    const decide = async (decision: string) => {
+      const init = { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", cookie }, body: JSON.stringify({ decision, renders: [{ story: "a", imageHash: hash }] }) };
+      expect((await app.request(`${ORIGIN}/diffplug/selfie/api/batches/${FIRST}/decisions`, init, {}, executionContext)).status).toBe(200);
+    };
+    const crossed = async (slow: string, quick: string) => {
+      let release!: () => void;
+      const until = new Promise<void>((resolve) => (release = resolve));
+      const waiting = new Promise<void>((resolve) => (holdStatus = { waiting: resolve, until }));
+      await decide(slow);
+      await waiting;
+      await decide(quick);
+      await background.at(-1);
+      release();
+      await Promise.all(background);
+      return statuses.findLast(({ sha }) => sha === FIRST_SHA)!.status.state;
+    };
+    expect(await crossed("undone", "approved")).toBe("success");
+    await decide("undone");
+    await Promise.all(background);
+    expect(await crossed("approved", "undone")).toBe("pending");
+    await decide("approved");
+    await Promise.all(background);
     expect(statuses.at(-1)!.status.state).toBe("success");
   });
 
