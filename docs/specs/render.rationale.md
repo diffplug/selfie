@@ -59,9 +59,15 @@ Across machines at 1×, comparing image hashes: 541/541 between two GitHub arm64
 
 **One image check, without `--platform`.** GitHub's arm64 runners have Docker 28.0.4, which rejects `docker image inspect --platform` with `unknown flag: --platform`. On Docker 29.9.2 with the containerd store, that flag also exits 0 for a platform with no content, printing an empty OS and architecture. Plain `inspect` reported the right platform for the default arm64 digest on 28.0.4 and 29.9.2, and for an amd64 digest on an arm64 host on 29.9.2. A multi-platform tag on 29.9.2 answered for the host instead, which is why a multi-platform digest for another platform is refused.
 
+**The longest wait.** Node's `setTimeout` holds at most 2³¹ − 1 ms. A longer delay fires after 1 ms with only a warning, which turns a generous timeout into an almost immediate one: an hour per story, over 1,200 stories at a concurrency of 2, is a run deadline of 2,160,090,000 ms, and uncapped, that render failed after 3 ms with nothing rendered. A run that long has no deadline worth keeping, so it is capped rather than refused, while a single wait that long is a mistake in the config, so it is refused.
+
 **Container isolation doesn't change pixels.** On the 30-story sample with its freeze, before the raster flag, this package's PNGs were byte-identical on 30 of 30 to an earlier experiment's. The experiment ran as root with `--ipc=host`, a writable root, Docker's default capabilities, no request blocking, a static server, and one story at a time.
 
 **`route.fulfill` instead of a server.** PNGs stayed byte-identical on 30 of 30 sample stories when the static server was replaced. It removes the server, the port, and the MIME table, and a fixed origin keeps a story that reads its location the same in both runners.
+
+**A listing, not a lookup.** A lookup answers as the host's filesystem does. A Mac's APFS finds `INDEX.JSON` for `index.json`, through Docker Desktop's bind mount into the container too, and Linux's ext4 doesn't, so a story with a wrong-case reference rendered an image on a Mac and a broken one on Linux, under the same environment ID, Storybook hash, and render identity. A lookup also follows a symlink, natively out of the build, to files the hash never saw. Listing the build once makes what's served what's hashed, on every host.
+
+**Every WebSocket closed.** Playwright's `route` never sees a WebSocket, so a native render's socket reached a host off the origin, and what that host sent reached the PNG, with nothing on the story. One on the origin can't connect either, since no server listens there, so every one is closed the same way, in both runners.
 
 **No byte cache.** Caching file bytes in the worker made no measurable difference, and needs a MIME table, since `route.fulfill` only infers a type from a path. All 541 stories at the adopted defaults, alternating:
 
@@ -106,6 +112,8 @@ The reverse was left out too, for the same complexity: retrying a story that doe
 ## Manifest
 
 **Terminal escape sequences.** Vitest's `expect` colors its messages, so a `play` error from one arrived as `\x1b[2mexpect(\x1b[22m\x1b[31melement\x1b[39m…`, and the review UI showed the codes as text. Stripping them where the error is recorded keeps every later reader, the CLI's JSON, the stores, and the UI, from each having to. Stripping before the cut keeps them from using up its 400 characters.
+
+**Twenty of each source.** Everything that reads a story's errors asks which sources it had: `failureOf` for `play`, the manifest's warnings for `viewport`, and reuse for `request` and `timeout` (`docs/specs/cli.md` → Recording only if necessary). A page's console errors and failed requests arrive first and without limit, and what the worker itself finds arrives last: a play failure, an unusable viewport, the network wait, why a story failed. Under one limit of 20 across all sources, in the pinned container, 2026-12, ten images from another origin filled it, at a `request` and a `console` error each, and a play function that then threw left no `play` error, so a review would count no failure. A story that logged 25 console errors and then threw was `failed` with no reason, one that declared an unknown viewport got no warning, and one whose request was blocked had no `request` error to stop its render being reused.
 
 ## Render identity
 

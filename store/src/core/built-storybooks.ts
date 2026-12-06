@@ -3,7 +3,7 @@
 // bytes, and a file goes from upload to a browser as it's kept. See docs/specs/store.md -> Built Storybooks.
 import type { Blobs } from "./blob.ts";
 import { gunzip, gzip } from "./gzip.ts";
-import { insertHashKeyStatement, lookupHashKeyStatement } from "./hash-keys.ts";
+import { insertHashKeyStatement, lookupHashKeyStatement, missingHashes } from "./hash-keys.ts";
 import { assertImageHash, isImageHash, sha256, toHex } from "./image-hash.ts";
 import type { Sql } from "./sql.ts";
 import { uuidBytes } from "./sql-bytes.ts";
@@ -14,8 +14,12 @@ export const CREATE_BUILT_STORYBOOK_TABLES: readonly string[] = [
   key INTEGER PRIMARY KEY,
   hash BLOB NOT NULL CHECK (length(hash) = 32)
 ) STRICT`,
+  // A row says a file's bytes are kept, since it's written after them, so nothing asks blob storage which files are here.
+  `CREATE TABLE IF NOT EXISTS built_storybook_files (
+  key INTEGER PRIMARY KEY,
+  hash BLOB NOT NULL CHECK (length(hash) = 32)
+) STRICT`,
 ];
-
 
 /** A built Storybook's files by their path in it. Written last and whole, so that having one means having them all. */
 type StorybookManifest = Readonly<Record<string, string>>;
@@ -52,8 +56,11 @@ export class BuiltStorybooks {
   /** Keeps a file, gzipped, if it isn't here already, and says what to call it: the hash of its bytes as built. */
   async putFile(bytes: Uint8Array): Promise<string> {
     const fileHash = toHex(await sha256(bytes as Uint8Array<ArrayBuffer>));
+    if ((await this.missingFiles([fileHash])).length === 0) return fileHash;
     const key = fileBlobKey(fileHash);
+    // Bytes with no row are still this file's, so they aren't gzipped and written again.
     if (!(await this.#blob.has(key))) await this.#blob.put(key, await gzip(bytes));
+    await this.#sql.run(insertHashKeyStatement("built_storybook_files", fileHash));
     return fileHash;
   }
 
@@ -65,17 +72,19 @@ export class BuiltStorybooks {
   async putGzippedFile(gzipped: Uint8Array, hashOf: (gzipped: Uint8Array) => Promise<string>): Promise<string> {
     const fileHash = await hashOf(gzipped);
     assertImageHash(fileHash);
+    // Bytes before the row that says they're here, as an image's are.
     await this.#blob.put(fileBlobKey(fileHash), gzipped);
+    await this.#sql.run(insertHashKeyStatement("built_storybook_files", fileHash));
     return fileHash;
   }
 
-  /** Those of these file hashes whose bytes aren't here, for a sender deciding what to upload. */
+  /**
+   * Those of these file hashes that aren't kept here, each once, in the order given, for a sender deciding what to
+   * upload. From the table alone, as `ReceivingStore.missingImages` is, since blob storage answers for one key at a time.
+   */
   async missingFiles(fileHashes: readonly string[]): Promise<readonly string[]> {
-    const held = await Promise.all(fileHashes.map(async (fileHash) => {
-      assertImageHash(fileHash);
-      return this.#blob.has(fileBlobKey(fileHash));
-    }));
-    return fileHashes.filter((_, i) => !held[i]);
+    for (const fileHash of fileHashes) assertImageHash(fileHash);
+    return missingHashes(this.#sql, "built_storybook_files", fileHashes);
   }
 
   /** Each file of a kept built Storybook, or null if it isn't kept. */
@@ -103,8 +112,8 @@ export class BuiltStorybooks {
   async readGzippedFile(build: string, path: string): Promise<Uint8Array | null> {
     if (!isImageHash(build)) return null;
     const manifest = await this.#manifest(build);
-    const fileHash = manifest !== null && Object.hasOwn(manifest, path) ? manifest[path]! : null;
-    return fileHash === null ? null : this.#blob.get(fileBlobKey(fileHash));
+    if (manifest === null || !Object.hasOwn(manifest, path)) return null;
+    return this.#blob.get(fileBlobKey(manifest[path]!));
   }
 
   /** As `readGzippedFile`, decompressed, for a caller that reads what's in it. */

@@ -5,7 +5,12 @@ import { openInBrowser } from "./open.ts";
 const abort = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   // Through the signal, so a render stops its container rather than leaving it to its deadline.
-  process.once(signal, () => abort.abort());
+  process.once(signal, () => {
+    abort.abort();
+    // A command has this long to finish, such as a render stopping its container, before the signal stops it anyway.
+    // The handler is gone, so this one ends the process as the signal does by default.
+    setTimeout(() => process.kill(process.pid, signal), 10_000).unref();
+  });
 }
 
 // Through `exitCode`, so stdout finishes flushing to a pipe before the process ends.

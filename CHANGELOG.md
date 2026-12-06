@@ -8,10 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- The `fix-flakes` and `quickstart` skills look for freezes a Storybook already has for Argos, Chromatic, Percy, or Loki, which a Selfie render doesn't turn on, and say how to reach them, often with an `initScript` and no change to the project.
 - In the cloud, a page keeps notes for each pull request, by its branch, so notes written on one never show on another's shelf or reach its agent.
 - In the cloud, each repository uploads with a token of its own, which uploads to its project alone, and the quickstart skill sets a repository's secret from `~/.config/selfie-cloud/upload-tokens/<owner>-<name>`.
 - `selfie flakes` reports a story whose play function throws in every render, with `play` in its `kinds`, and exits 1, since `selfie review` blocks on it. It used to say nothing, as if the story passed. A play error in only some renders is still `errors`.
+- `selfie flakes` reports a story whose renders differ only by something that moved or by blank space, as `selfie review` shows it changed, and ranks stories by changed, moved, and spacing pixels together. It fails with `no-stories` and exit 2 when `--story` matches no story, or there are none, as `selfie render` does. Each run renders into a directory of its own, `<project>/flakes/<uuid>/`, kept for a day, so two runs for one repository can't spoil each other's report.
+- `selfie push` and `selfie pull` reach an https remote only over TLS 1.3. A server or a proxy that speaks only TLS 1.2 could otherwise take the token under RSA key transport or finite-field Diffie-Hellman, which the post-quantum key exchange doesn't govern. They fail against one with `remote-not-post-quantum`.
+- `selfie push` and `selfie pull` follow no redirect, and fail with `remote-moved`, naming where it points. Through `https://hackathon.selfie.dev`, fetch dropped the token on the way to `app.selfie.dev`, so a push was refused as `not-allowed`, as if its token were wrong.
+- `selfie push` and `selfie pull` try again when an answer stops partway, as for a server they can't reach, and say why they couldn't reach it, such as `ENOTFOUND`, not only "fetch failed". A refusal from something in front of the remote, such as a gateway's 403, is reported by its status, where it was a `TypeError`.
 - A story whose play function throws says `failed` in the render's progress, as `selfie review` counts it, rather than `ok`, and the manifest's `totals.failed` counts it too. Error messages are stored without terminal color codes, which the review page showed as text.
+
+### Fixed
+
+- An environment in `selfie.config.json` whose image, platform, native runner field, or browser flag isn't a string is refused with `bad-config`. A list holding one string, such as `"platform": ["linux/arm64"]`, was taken as that string but gave the environment a different ID, and a browser flag that was a list stopped the command with a `TypeError`.
+- In the cloud, a push of a built Storybook with more than about 1,000 files, or of a batch with more than about 1,000 changed pairs, succeeds. The cloud asked blob storage about each file and each pair in one request, past what a Worker may make, so such a push failed every time. A table says which files are here, and `selfie push` asks for the records the cloud wants a page at a time.
+- Two runs of `selfie ui` on one worktree, such as yours and an agent's, keep both of two notes written at once. One server's note was lost, though its page said it was kept.
+- In `selfie ui` and the cloud, folding a folder in the story list during a search folds it, and clearing the search leaves it as it was before. It used to stay open, and then closed once the search was cleared.
 
 ## [0.2.0] - 2026-12-05
 

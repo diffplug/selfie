@@ -8,25 +8,48 @@ export const CONTENT_ADDRESSED = "private, max-age=31536000, immutable";
 
 export const failure = (code: string, message: string): ApiError => ({ error: { code, message } });
 
+/** An error a caller tells by its code, which the review routes answer with that code's status. */
+export const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
+
 /**
- * A body of at most `most` bytes, or `tooLarge()` thrown, before reading it where its length says so, since
- * it can't be checked without holding it.
+ * A body of at most `most` bytes, or `tooLarge()` thrown, before reading it where its length says so, and
+ * otherwise once it's sent more, since a sender may say nothing of its length.
  */
 export async function boundedBody(context: Context, most: number, tooLarge: () => Error): Promise<Uint8Array> {
   if (Number(context.req.header("content-length") ?? 0) > most) throw tooLarge();
-  const bytes = new Uint8Array(await context.req.arrayBuffer());
-  if (bytes.length > most) throw tooLarge();
+  const pieces: Uint8Array[] = [];
+  let length = 0;
+  for await (const piece of context.req.raw.body ?? []) {
+    length += piece.length;
+    // Leaving the loop cancels the rest of the body.
+    if (length > most) throw tooLarge();
+    pieces.push(piece);
+  }
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, at);
+    at += piece.length;
+  }
   return bytes;
+}
+
+/** What a body of at most `most` bytes, read as `boundedBody` reads it, says as JSON, or null if it isn't JSON. */
+export async function boundedJson(context: Context, most: number, tooLarge: () => Error): Promise<unknown> {
+  const text = new TextDecoder().decode(await boundedBody(context, most, tooLarge));
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 export const INTERNAL_ERROR = failure("internal", "Something went wrong in the Selfie server. Its log says what.");
 
-/** Crockford's base 32, which has no I, L, O, or U to misread or mishear. */
-const ERROR_ID_DIGITS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
 /** A new code for one error, which what a person sees and the log both carry, so one finds the other. */
 export function errorId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => ERROR_ID_DIGITS[byte % 32]).join("");
+  // Crockford's base 32, which has no I, L, O, or U to misread or mishear.
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[byte % 32]).join("");
 }
 
 /** Says what went wrong under its code, with the error behind it if there is one. */

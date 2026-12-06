@@ -41,8 +41,6 @@ const TO_EVERY_STORY = (
   </AppLinkButton>
 );
 
-const reload = () => window.location.reload();
-
 export function NotFound() {
   return (
     <Blank icon={QuestionIcon} title="There's nothing at this address" action={TO_EVERY_STORY}>
@@ -68,7 +66,7 @@ export function LoadFailure({ error }: { readonly error: RequestError }) {
     );
   }
   return (
-    <Blank icon={ServerIcon} title="That didn't load" action={<Button onClick={reload}>Try again</Button>}>
+    <Blank icon={ServerIcon} title="That didn't load" action={<Button onClick={() => window.location.reload()}>Try again</Button>}>
       <ErrorText error={error} />
     </Blank>
   );

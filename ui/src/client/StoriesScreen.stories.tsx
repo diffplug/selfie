@@ -1,12 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { OpenPullRequest, RenderProgress, ReviewedBatch, ReviewsView, StoriesView } from "../shared/api.ts";
 import { RequestError } from "./api.ts";
 import { Checklist } from "./Checklist.tsx";
 import { Reviews } from "./Reviews.tsx";
+import { anyStoryPath, navigate } from "./router.tsx";
 import type { RenderingState } from "./hooks.ts";
 import { RenderingStatus, StoriesLayout, StoriesOverview } from "./StoriesScreen.tsx";
 import { MIXED, rendered, rendering, setupOf, unrendered, view } from "./stories/everyStory.ts";
 import { BATCH_ID, OTHER_BATCH_ID, SHA } from "./stories/fixtures.ts";
+import { moveRendered } from "./stories/storyPage.tsx";
 
 function StoriesScreen({
   view: shown,
@@ -15,17 +18,20 @@ function StoriesScreen({
   progress = null,
   now = 0,
   reviews,
+  stale = null,
 }: {
   view: StoriesView;
   search: string;
   renders: RenderingState;
+  /** Why the list couldn't be read again, since `view` was read. */
+  stale?: RequestError | null;
   progress?: RenderProgress | null;
   now?: number;
   /** In the cloud, what's up for review, in place of where a checkout stands. */
   reviews?: ReviewsView;
 }) {
   return (
-    <StoriesLayout view={shown} story={null} search={search}>
+    <StoriesLayout view={shown} stale={stale} notes={[]} story={null} search={search}>
       <RenderingStatus renders={renders} progress={progress} now={now} />
       <StoriesOverview view={shown} standing={reviews === undefined ? <Checklist view={shown} renders={renders} recheck={() => undefined} /> : <Reviews reviews={reviews} />} />
     </StoriesLayout>
@@ -43,10 +49,40 @@ const NOT_RENDERED = [unrendered("components-button--primary"), unrendered("comp
 const NOT_BUILT = { storybookUrl: null, canRender: false, newestBatchId: null, setup: setupOf({ storybookDir: "ui/storybook-static", buildCommand: "pnpm --filter ui build-storybook" }) };
 export const NoCommits: Story = { args: { view: view([], { ...NOT_BUILT, head: null }), search: "", renders: rendering({ can: false }) } };
 export const NoBuiltStorybook: Story = { args: { view: view([], NOT_BUILT), search: "", renders: rendering({ can: false }) } };
+// The checklist asks for something done in a terminal, and whoever stops `selfie ui` to do it there is told the page can't move on.
+export const NoBuiltStorybookAndTheServerGone: Story = {
+  args: { view: view([], NOT_BUILT), search: "", renders: rendering({ can: false }), stale: new RequestError("unreachable", "Can't reach the Selfie server. Is selfie ui still running?") },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("This may be out of date")).toBeVisible();
+    await expect(canvas.getByText("Can't reach the Selfie server. Is selfie ui still running?")).toBeVisible();
+    await expect(canvas.getByRole("list", { name: "Where this commit stands" })).toBeVisible();
+  },
+};
 export const NoStories: Story = { args: { view: view([], { newestBatchId: null, canRender: false }), search: "", renders: rendering({ can: false }) } };
 export const BuiltBeforeThisCommit: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, setup: setupOf({ builtBeforeHead: true }) }), search: "", renders: rendering() } };
 export const DetachedHead: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, branch: null }), search: "", renders: rendering() } };
 export const NothingRendered: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null }), search: "", renders: rendering() } };
+// Rendering the first story opens its page, but not over another story someone opened while it rendered.
+let firstRendered: (batchId: string | null) => void = () => undefined;
+export const FirstRenderedAfterOpeningAnother: Story = {
+  args: { view: view(NOT_RENDERED, { newestBatchId: null }), search: "", renders: rendering({ render: () => new Promise<string | null>((resolve) => (firstRendered = resolve)) }) },
+  play: async ({ canvasElement }) => {
+    const renderFirst = within(canvasElement).getByRole("button", { name: "Render Components / Button / Primary" });
+    const asked = window.location.href;
+    await userEvent.click(renderFirst);
+    firstRendered(BATCH_ID);
+    await waitFor(() => expect(window.location.pathname).toBe(anyStoryPath("components-button--primary")));
+    window.history.replaceState(null, "", asked);
+    await userEvent.click(renderFirst);
+    // As the list's link to it does.
+    navigate(anyStoryPath("components-button--secondary"));
+    firstRendered(BATCH_ID);
+    await moveRendered();
+    expect(window.location.pathname).toBe(anyStoryPath("components-button--secondary"));
+    window.history.replaceState(null, "", asked);
+  },
+};
 export const NothingRenderedNatively: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, setup: setupOf({ usesDocker: false }) }), search: "", renders: rendering() } };
 export const NothingRenderedWithUncommittedChanges: Story = {
   args: { view: view(NOT_RENDERED, { newestBatchId: null, setup: setupOf({ uncommitted: ["src/Button.tsx", "src/Card.tsx", "storybook-static/", "README.md", "package.json"] }) }), search: "", renders: rendering() },

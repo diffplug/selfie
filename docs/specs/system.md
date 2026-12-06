@@ -108,7 +108,7 @@ flowchart LR
 | `selfie diff` (`docs/specs/cli.md` → selfie diff) | The one changed pair an agent names, by batch and story, always, for the mask | The diff image, as `diff.png` beside that story's exported images. The record, as `selfie review` keeps it, whose `PixelDiff` it reports once it's there | Its batch directory is pruned. A record stays | An agent, by the path in its JSON |
 | `selfie push` (`docs/specs/sync.md` → Routes) | Each one the Worker says it has no record for: a batch's own, and those of what's approved and changed since its base, fetching an image it doesn't hold | A record it works out, in the local store, as `selfie review` does. The Worker keeps the record in R2 under the project, at `derived/<current>/<golden>/diff-1`, as sent, with nothing in it checked | Nothing removes one | A cloud page |
 | A page (`docs/specs/ui.md` → Screens) | Each changed pair whose record it can't read, a list's ahead of what's on screen. For a story's diff layer, the pair on screen once it has that pair's record, and the next story's. All from the images the page shows, checked against their hashes | Each record, in memory, and a local page's on `selfie ui`'s server, which keeps it in the local store as `selfie review` does. The diff image, in memory, for the last 16 pairs | The tab closes. A record kept locally stays | Its list's pixel stats, a story's stats and hunks, crosscuts, and the diff layer. A record kept locally, by any local page after it, and by `selfie push` |
-| `selfie flakes` (`docs/specs/cli.md` → Flakes) | Each of a story's distinct renders against its first, from the files it rendered, and never the store | The worst one's diff image, in `<project>/flakes/diffs/` | It next runs | An agent, by path |
+| `selfie flakes` (`docs/specs/cli.md` → Flakes) | Each of a story's distinct renders against its first, from the files it rendered, and never the store | The worst one's diff image, in the run's own `<project>/flakes/<uuid>/diffs/` | A later run, once it's 24 hours old | An agent, by path |
 
 - Neither `selfie render` nor the Worker diffs, and the Worker can't decode an image (`docs/specs/cloud.md` → Without Git or a decoder). A cloud page works out what nobody pushed a record for, as any page does, and keeps it only for the tab.
 - `selfie ui`'s server and the Worker only serve the records they hold, and never work one out, and neither diffs a pair (`docs/specs/ui.md` → Routes).
@@ -145,7 +145,7 @@ flowchart LR
 | Crosscuts: one change repeated across stories (`docs/specs/ui.md` → Screens, Repeated changes) | A browser, on a batch's page, for someone who may decide | Every changed pair's record, with each hunk's key, read all at once, or worked out in the Web Worker. Then the images of each straggler and of each crosscut it could join, decoded on the page, to fit it within a level | What's found, in memory, for the tab. What's accepted, in `localStorage`, by batch |
 
 - What a key fits is worked out only in a browser, and kept nowhere.
-- Accepting a crosscut redraws a story's golden and diff image in the browser, from both images, with the diff image drawn again in the Web Worker with what's accepted as unchanged, and its `PixelDiff` from the hunks left (`docs/specs/ui.md` → Screens, Repeated changes).
+- Accepting a crosscut redraws a story's golden and diff image in the browser, from both images, with the hunks left explained again in the Web Worker against the redrawn golden, which gives the diff image and its `PixelDiff` (`docs/specs/ui.md` → Screens, Repeated changes).
 
 ## Future
 
@@ -189,7 +189,7 @@ Selfie is for fully opaque images, and transparency is never allowed: `docs/spec
 
 **Scope: change-grouping** — Muse Spark reads before/after renders with the code diff and the stated intent, groups changed renders by the code change that caused them, and flags changes nobody asked for, for batch approval or rejection. Is not ordered against `sync` or `trust`.
 
-**Scope: platforms-upgrade** — Possible future: reach each project's existing D1 through Workers for Platforms bindings instead of the REST API, when the shared API rate limit constrains the service. Requires no data migration.
+**Scope: platforms-upgrade** — Possible future: reach each project's existing D1 through Workers for Platforms bindings, when one Worker can no longer bind them all. Requires no data migration.
 
 **Scope: customer-subdomains** — Possible future offer: a subdomain per customer. Independent of `platforms-upgrade`.
 

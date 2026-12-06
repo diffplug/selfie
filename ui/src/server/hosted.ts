@@ -29,11 +29,7 @@ import {
 } from "../shared/api.ts";
 import { commitStatusOf, type CommitStatus } from "../shared/commit-status.ts";
 import { batchViews, type BatchViews } from "./batch-view.ts";
-
-/** Nothing in the cloud reads a project's own config, so it groups hunks as a project does by default. */
-const HUNK_MERGE_DISTANCE = 12;
-
-const refusal = (code: string, message: string) => Object.assign(new Error(message), { code });
+import { coded } from "./http.ts";
 
 export interface HostedProject {
   readonly batches: RenderBatches;
@@ -63,7 +59,8 @@ export function hostedViews(project: HostedProject): BatchViews {
       const url = await keptStorybookUrl(batchId);
       return url === null ? null : { url, exactStorybook: true };
     },
-    hunkMergeDistance: async () => HUNK_MERGE_DISTANCE,
+    // Nothing in the cloud reads a project's own config, so it groups hunks as a project does by default.
+    hunkMergeDistance: async () => 12,
   });
 }
 
@@ -97,7 +94,7 @@ export function hostedReviewSource(
   const { batches, storybooks, store, derived } = project;
 
   const notHere = (): never => {
-    throw refusal("read-only", "Rendering is only in selfie ui, on your own machine, and a page in the cloud keeps its things in the browser.");
+    throw coded("read-only", "Rendering is only in selfie ui, on your own machine, and a page in the cloud keeps its things in the browser.");
   };
 
   /** A batch, and what its commit's status says, given every batch at its commit, which are found if not given. */
@@ -106,12 +103,19 @@ export function hostedReviewSource(
 
   return {
     async batchView(batchId): Promise<BatchView> {
-      const [comparison, who] = await Promise.all([batches.compareReached(batchId), actor()]);
+      // Anyone may look, so the auth adapter failing to say who's asking costs them only the controls that decide.
+      const [comparison, who] = await Promise.all([
+        batches.compareReached(batchId),
+        actor().catch((error: unknown) => {
+          console.error(error);
+          return null;
+        }),
+      ]);
       return views.viewOf(comparison, who);
     },
     async batchContext(batchId) {
       const [batch, open] = await Promise.all([batches.getBatch(batchId), project.pullRequests()]);
-      if (batch === null) throw refusal("unknown-batch", `No batch ${batchId}.`);
+      if (batch === null) throw coded("unknown-batch", `No batch ${batchId}.`);
       // There's no checkout here for a batch to be behind. A fork's branch is none of this repository's.
       const pullRequest = open?.find((pull) => !pull.fromFork && pull.branch === batch.branch) ?? null;
       return { head: batch.gitSha, branch: batch.branch, pullRequest };
@@ -124,10 +128,10 @@ export function hostedReviewSource(
     sinceBase: async (batchId) => views.sinceBaseView(await batches.sinceBaseReached(batchId, project.defaultBranch)),
     async decide(batchId: string, decision: DecisionKind, targets: readonly DecisionTarget[]) {
       const who = await actor();
-      if (who === null) throw refusal("not-signed-in", "Sign in to approve.");
+      if (who === null) throw coded("not-signed-in", "Sign in to approve.");
       const before = await batches.compareReached(batchId);
       const { rows, stale } = exactRows(summarizeBatch(before).inFilter, targets);
-      if (stale > 0) throw refusal("stale-decision", staleDecisionMessage(stale));
+      if (stale > 0) throw coded("stale-decision", staleDecisionMessage(stale));
       const { batch } = before;
       const renders = rows.filter((render) => takesDecision(decision, render));
       await batches.decide({ environment: batch.environment, decision, actor: who, renders, on: { batchId, gitSha: batch.gitSha } });
@@ -136,7 +140,7 @@ export function hostedReviewSource(
       return views.viewOf(after, who);
     },
     async storiesView(): Promise<StoriesView> {
-      const batch = (await batches.newestFinished(project.defaultBranch)) ?? (await batches.newestFinished());
+      const batch = (await batches.newestFinishedWhole(project.defaultBranch)) ?? (await batches.newestFinishedWhole());
       if (batch === null) return { head: null, branch: project.defaultBranch, storybookUrl: null, viewport: { width: 1200, height: 900 }, stories: [], newestBatchId: null, canRender: false, setup: null };
       const { renders } = await batches.compareReached(batch.id, { includeUnchanged: true });
       const found = await newestRenders([batch], async () => renders);
@@ -165,7 +169,7 @@ export function hostedReviewSource(
     },
     async reviews(): Promise<ReviewsView> {
       const ofDefaultBranch = async () => {
-        const batch = await batches.newestFinished(project.defaultBranch);
+        const batch = await batches.newestFinishedWhole(project.defaultBranch);
         // The default branch's own batch is at its commit, so it's its own base.
         return reviewed(batch, batch === null ? [] : [batch]);
       };
@@ -177,7 +181,7 @@ export function hostedReviewSource(
           : await Promise.all(
               open
                 .filter((pull) => pull.fromFork || pull.branch !== project.defaultBranch)
-                .map(async (pullRequest) => ({ pullRequest, batch: pullRequest.fromFork ? null : await reviewed(await batches.newestFinished(pullRequest.branch)) })),
+                .map(async (pullRequest) => ({ pullRequest, batch: pullRequest.fromFork ? null : await reviewed(await batches.newestFinishedWhole(pullRequest.branch)) })),
             );
       return { defaultBranch: { branch: project.defaultBranch, batch: defaultBatch }, pullRequests };
     },
@@ -190,7 +194,7 @@ export function hostedReviewSource(
     derived: (tag, pairs) => derived.getEach(pairs, tag),
     // Not yet: a cloud page works out what it lacks every time, until this is opened to whoever may decide.
     keepDerived: async () => {
-      throw refusal("read-only", "Only selfie ui keeps what a page works out, on your own machine.");
+      throw coded("read-only", "Only selfie ui keeps what a page works out, on your own machine.");
     },
   };
 }

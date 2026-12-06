@@ -1,12 +1,13 @@
 // The whole cloud service: the sync routes for whoever pushes, the review page and its routes for
 // whoever looks, and kept built Storybooks on an origin of their own. See docs/specs/cloud.md.
 import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, type Comparison } from "selfie-store";
 import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
 import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject } from "../server/hosted.ts";
-import { afterResponse, errorCodes } from "../server/http.ts";
+import { afterResponse, boundedBody, errorCodes } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
 import { createSyncApi, type SyncAccess, type SyncProject } from "../server/sync.ts";
 import { sameSecret, WRITER } from "./auth.ts";
@@ -47,12 +48,11 @@ export interface CloudConfig {
 
 /** How many later commits a decision says the status of again, besides its own. See docs/specs/cloud.md -> Commit status. */
 const MAX_STATUSES_REACHING = 50;
+/** How many times one publish posts a commit's status, while it keeps reading differently from what it just posted. */
+const MAX_STATUS_POSTS = 3;
 /** How long a project's open pull requests are kept, and how long GitHub refusing to say is. */
 const PULL_REQUESTS_KEPT_MS = 60 * 1000;
 const PULL_REQUESTS_REFUSED_MS = 15 * 1000;
-
-/** Its one form posts here, and is answered with a redirect to GitHub, which `form-action` also governs. */
-const SIGN_IN_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'";
 
 export function createCloudApp(config: CloudConfig): Hono {
   const { github, projects, bucket, login, writerToken, reviewOrigin, storybookOrigin } = config;
@@ -63,21 +63,21 @@ export function createCloudApp(config: CloudConfig): Hono {
   const open = (project: CloudProject) => {
     const sql = new Sql(new D1BindingAdapter(project.db));
     const blob = new Blobs(new R2BlobStorage({ bucket, project: project.id }));
-    // Kept for a while, so each look at the page doesn't ask GitHub, and one ask is shared by whoever looks meanwhile.
-    let pulls: { readonly open: Promise<readonly OpenPullRequest[] | null>; readonly until: number } | null = null;
-    const pullRequests = () => {
+    // Kept for a while, so each look at the page doesn't ask GitHub. Only an answer is, and never the asking, since a
+    // request waiting on another's would wait forever if that one were canceled. Whoever looks meanwhile asks too.
+    let pulls: { readonly open: readonly OpenPullRequest[] | null; readonly until: number } | null = null;
+    const pullRequests = async () => {
       if (pulls !== null && pulls.until > now()) return pulls.open;
-      const asked = github.openPullRequests(project).then(
-        (open) => open,
-        (error: unknown) => {
-          console.error(error);
-          // Not as long as an answer, so GitHub coming back is seen soon.
-          pulls = { open: asked, until: now() + PULL_REQUESTS_REFUSED_MS };
-          return null;
-        },
-      );
-      pulls = { open: asked, until: now() + PULL_REQUESTS_KEPT_MS };
-      return asked;
+      try {
+        const open = await github.openPullRequests(project);
+        pulls = { open, until: now() + PULL_REQUESTS_KEPT_MS };
+        return open;
+      } catch (error) {
+        console.error(error);
+        // Not as long as an answer, so GitHub coming back is seen soon.
+        pulls = { open: null, until: now() + PULL_REQUESTS_REFUSED_MS };
+        return null;
+      }
     };
     const hosted: HostedProject = {
       batches: new RenderBatches({ sql }),
@@ -107,16 +107,33 @@ export function createCloudApp(config: CloudConfig): Hono {
   type Opened = ReturnType<typeof open>;
   const opened = projects.map(open);
   const byId = (id: string | undefined) => opened.find(({ project }) => project.id === id);
+  // Whatever their capitals, as GitHub finds a repository, and as `selfie push` asks, with its origin's in lowercase.
+  const sameName = (listed: string, asked: string | undefined) => listed.toLowerCase() === asked?.toLowerCase();
   const byName = (owner: string | undefined, name: string | undefined) =>
-    opened.find(({ project }) => project.owner === owner && (project.name === name || project.formerNames?.includes(name ?? "") === true));
+    opened.find(({ project }) => sameName(project.owner, owner) && [project.name, ...(project.formerNames ?? [])].some((listed) => sameName(listed, name)));
 
-  /** Says what a commit reads as where people look. A person's decision stands whether or not GitHub hears of it. */
+  /**
+   * Says what a commit reads as where people look, then reads it again, and says it again if it reads differently. GitHub
+   * keeps whichever status reaches it last, and one read before a decision can reach it after one read since, so
+   * whoever posted last has to see that it still holds. A person's decision stands whether or not GitHub hears of it.
+   */
   const publish = async ({ project, hosted }: Opened, gitSha: string, environment: string, known?: Comparison) => {
     try {
-      const atCommit = await hosted.batches.batchesAt(gitSha, environment);
-      const newest = atCommit.find(({ status }) => status !== "recording");
-      if (newest === undefined) return;
-      await github.postStatus(project, gitSha, await statusOfBatch(hosted, newest, atCommit, known), `${reviewOrigin}/${project.owner}/${project.name}/batches/${newest.id}`);
+      let posted: string | null = null;
+      for (let posts = 0; posts < MAX_STATUS_POSTS; posts++) {
+        const atCommit = await hosted.batches.batchesAt(gitSha, environment);
+        // One of every story first, since a filtered batch says nothing of the stories it left out.
+        const finished = atCommit.filter(({ status }) => status !== "recording");
+        const newest = finished.find(({ storyFilter }) => storyFilter === null) ?? finished[0];
+        if (newest === undefined) return;
+        // What a decision already read is only ever the first reading, never the one that checks a post.
+        const status = await statusOfBatch(hosted, newest, atCommit, posted === null ? known : undefined);
+        const url = `${reviewOrigin}/${project.owner}/${project.name}/batches/${newest.id}`;
+        const reads = JSON.stringify([status, url]);
+        if (reads === posted) return;
+        await github.postStatus(project, gitSha, status, url);
+        posted = reads;
+      }
     } catch (error) {
       console.error(error);
     }
@@ -155,11 +172,11 @@ export function createCloudApp(config: CloudConfig): Hono {
   // First, so it sees every answer, from every origin.
   app.use("*", errorCodes);
   // Without Hono's own logging, since `errorCodes` logs it under the code the person sees.
-  app.onError((_error, context) => context.text("Something went wrong in the Selfie server.", 500));
+  app.onError((error, context) => (error instanceof HTTPException ? error.getResponse() : context.text("Something went wrong in the Selfie server.", 500)));
   app.use("*", async (context, next) => {
     const url = new URL(context.req.url);
     if (url.host === storybookHost) return storybooks.fetch(context.req.raw);
-    // 308, so a `selfie push` still pointed at an old origin sends its body again.
+    // 308, so a link to an old origin still lands. It can't carry a `selfie push`, since fetch drops the token on the way.
     if (formerHosts.has(url.host)) return context.redirect(`${reviewOrigin}${url.pathname}${url.search}`, 308);
     // Any other name for this Worker, such as its workers.dev one, is never an alias for the review origin.
     if (url.host !== reviewHost) return context.text("Unknown origin.", 421);
@@ -169,22 +186,26 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.get("/", (context) => context.redirect(`/${projects[0]!.owner}/${projects[0]!.name}`));
 
   const signInPolicy = async (context: Context, next: () => Promise<void>) => {
-    context.header("Content-Security-Policy", SIGN_IN_POLICY);
     await next();
+    // On the answer itself, since `login` makes its own, which a header set ahead of it wouldn't reach. `form-action`
+    // governs where the sign-in page's one form posts, and every redirect that follows until a page is answered, so
+    // each of those is to this site or to GitHub.
+    context.res.headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'");
   };
   app.get("/sign-in", signInPolicy, (context) => {
     const failed = context.req.query("failed");
     // Only a code the callback could have made, since anyone can link here with anything after `failed=`.
     const code = failed !== undefined && /^[0-9A-Z]{8}$/.test(failed) ? failed : null;
-    return context.html(signInPage(localPath(context.req.query("next")), failed !== undefined, code), failed !== undefined ? 401 : 200);
+    return context.html(signInPage(localPath(context.req.query("next"), reviewOrigin), failed !== undefined, code), failed !== undefined ? 401 : 200);
   });
   app.post("/sign-in", signInPolicy, sameOrigin(() => reviewOrigin), async (context) => {
-    const form = await context.req.parseBody();
-    return login.begin(context.req.raw, localPath(form.next));
+    // Its one field is a path on this site, so a larger form is no sign-in, and is read no further.
+    const form = await boundedBody(context, 16 * 1024, () => new HTTPException(413, { message: "A sign-in form is never this large." }));
+    return login.begin(context.req.raw, localPath(new URLSearchParams(new TextDecoder().decode(form)).get("next"), reviewOrigin));
   });
   // GitHub's redirect back is the one route of the auth adapter that anything outside the Worker reaches.
   app.get("/api/auth/callback/github", (context) => login.callback(context.req.raw));
-  app.get("/signed-in", (context) => login.landed(context.req.raw));
+  app.get("/signed-in", signInPolicy, (context) => login.landed(context.req.raw));
   app.post("/sign-out", sameOrigin(() => reviewOrigin), (context) => login.signOut(context.req.raw));
 
   app.route(
@@ -217,24 +238,22 @@ export function createCloudApp(config: CloudConfig): Hono {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
     const found = byName(owner, repo);
     if (found === undefined) return context.text("No such project.", 404);
-    if (found.project.name !== repo) {
-      const url = new URL(context.req.url);
-      return context.redirect(`/${owner}/${found.project.name}${url.pathname.slice(`/${owner}/${repo}`.length)}${url.search}`, 308);
-    }
+    // Everything past here, and every link the client makes, has the one spelling the project is listed under.
+    // The path's own first two segments are compared, since the params are read without the escapes the path may spell them with.
+    const url = new URL(context.req.url);
+    const asked = /^\/[^/]*\/[^/]*/.exec(url.pathname)![0];
+    const listed = `/${found.project.owner}/${found.project.name}`;
+    if (asked !== listed) return context.redirect(`${listed}${url.pathname.slice(asked.length)}${url.search}`, 308);
     return next();
   };
   const reviewHeaders = pageHeaders(storybookOrigin);
 
   app.use("/:owner/:repo/api/*", knownProject, reviewHeaders, sameOriginWrites(() => reviewOrigin));
-  const readyProject = async (context: Context) => {
-    const found = byName(context.req.param("owner"), context.req.param("repo"))!;
-    await found.ready();
-    return found;
-  };
   app.route(
     "/:owner/:repo/api",
     createReviewApi(async (context) => {
-      const found = await readyProject(context);
+      const found = byName(context.req.param("owner"), context.req.param("repo"))!;
+      await found.ready();
       return hostedReviewSource(found.hosted, found.views, {
         actor: () => login.writerOf(context.req.raw),
         decided: (comparison) => afterResponse(context, publishDecided(found, comparison)),
@@ -246,6 +265,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   const servePage = async (context: Context) => {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
     const page = await config.assets.fetch(new Request(new URL("/", context.req.url)));
+    if (!page.ok) throw new Error(`The client's document answered ${page.status}`);
     context.header("Cache-Control", "no-store");
     return context.html((await page.text()).replace("<head>", `<head><meta name="selfie-base" content="/${owner}/${repo}">`));
   };

@@ -20,7 +20,7 @@ A name is two strings: `story` and `environment`.
 
 Source of truth: `store/src/core/render-batches.ts`; the contract suite is `store/test/contract/render-batches-contract.ts`.
 
-A batch is one recording of a set of renders against one full Git SHA in one environment. A SHA may have any number of batches, and each stays separate. A batch keeps its `id` and times in every store that receives it, and **must refuse with `batch-conflict` a different batch under an ID already held**, since a batch never changes.
+A batch is one recording of a set of renders against one full Git SHA in one environment. A SHA may have any number of batches, and each stays separate. A batch keeps its `id` and times in every store that receives it, and **must refuse with `batch-conflict` a different batch under an ID already held**, one that differs in anything it's told when it begins, since a batch never changes.
 
 | Status | Meaning | Compare | Accept |
 |---|---|---|---|
@@ -34,9 +34,10 @@ A batch is one recording of a set of renders against one full Git SHA in one env
 - **Must record a story that failed to render as a row with its failure message**, never leave it absent, so only a `recording` batch can lack a story. A message is cut to 2,000 characters.
 - **Must record a story that rendered and then failed, such as by its play function throwing, with both its image and its failure**, so what it looked like is there to work out why. It's `failed` like any other, and `failure` is what says a story failed (`docs/specs/cli.md` → What blocks).
 - **Must refuse a render whose image isn't stored**, so a row's image is always here. A `CHECK` requires a row to have an image, a failure, or both. Rows hold image keys, and the API only takes and returns image hashes, per `docs/specs/store.md` → Image identity.
-- **Must let a batch's newest result for a name replace the older one until it is finished**, and refuse any change after that, since decisions and later batches read it. **May set `storybook_key` after that**, since it's only known once a built Storybook is kept, and changes nothing a comparison reads.
+- **Must let a batch's newest result for a name replace the older one until it is finished**, and refuse any change after that with `batch-finished`, since decisions and later batches read it. **Must take a render a finished batch already holds exactly, image, failure, and window alike, as no change**, so sending a batch again is safe whenever it lands (`docs/specs/sync.md` → Pushing and pulling). **May set `storybook_key` after that**, since it's only known once a built Storybook is kept, and changes nothing a comparison reads.
 - **Must mark a batch finished only in a statement that counts its rows against the number the caller expected.** A batch that never landed fails that count, and the batch stays `recording`.
 - **Must refuse to compare a `recording` batch**, since a render it doesn't hold yet would read as removed.
+- **Must take the newest of several batches to be the one that started last, and of those that started at once, the one with the greater batch ID, never the one a store was given last**, so every store holding the same batches finds the same one, whatever order a push or a pull brought them in.
 
 ### Crashes and retries
 
@@ -91,13 +92,13 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory` i
 **A story's reference at a commit is the image of its newest approval that commit's history reaches.** Nothing has to be accepted, promoted, or rendered again on the default branch.
 
 - **May assume a repository only ever merges with merge commits**, never a squash, or a rebase onto its default branch, so that what was approved on a pull request's commits stays in the merged commit's history (rationale).
-- **Must reach, from a batch: its commit's ancestors through every parent, up to 1,000 commits, and if it's on a branch other than the default, every commit its branch's batches were recorded at, from the earliest author time of the commits that branch has and the default doesn't, up to when this batch started** (rationale). A branch with no commits of its own reaches only its ancestors. A detached batch reaches only its ancestors. A commit this clone doesn't have reaches only itself.
+- **Must reach, from a batch: its commit's ancestors through every parent, up to 1,000 commits, and if it's on a branch other than the default, every commit its branch's batches were recorded at, from the earliest author time of the commits that branch has and the default doesn't, up to when this batch started** (rationale). A branch with no commits of its own reaches only its ancestors. A detached batch reaches only its ancestors, and so does every batch in a repository with no default branch (`docs/specs/cli.md` → Git). A commit this clone doesn't have reaches only itself.
 - **Must leave Git to the caller.** The store is told which commits are reachable, and runs no Git.
 - **Must leave out approvals made on the batch being compared**, or a story would read as unchanged the moment someone approved it, and vanish from its review. Later batches see them, including later ones at the same commit (rationale).
 - **Must count an image's decision only if it's no older than the reference's approval**, so a bug that brings back an image approved long ago asks again, and an undo on an older image doesn't stick to a newer reference (rationale).
 - **Must let an undo leave the reference alone, unless it replaces the approval of that image at that commit**, which is what undoing an approval is ([Decisions](#decisions)). Otherwise it only says who undid it.
 - **Must make a removal a decision like any other.** Once approved, the story has no reference for later batches, and reads as `added` if it comes back.
-- **Never read a story that a batch's filter left out as gone.** It's for `summarizeBatch` to set these apart (`docs/specs/cli.md` → What blocks), and they take no decision.
+- **Never read a story that a batch's filter left out as gone.** A comparison lists it as `removed`, and `leftOutByFilter` tells it apart, for `summarizeBatch` (`docs/specs/cli.md` → What blocks) and [Changed since a base](#changed-since-a-base). It takes no decision.
 - **Must let a batch recorded on a dirty tree take approvals**, which count from its commit.
 - **Must read one commit list as one statement**, however long, so that history isn't a statement per commit (rationale).
 
@@ -107,7 +108,7 @@ Source of truth: `approvedSinceBase`, `RenderBatches.approvedSinceReached`, `com
 
 Once it's approved, a change is what later batches compare with, so they read it as unchanged. This is how they can still show it.
 
-- **Must take a batch's base to be the newest finished batch of the default branch, in its environment, at a commit it reaches other than its own**, by when they started (rationale). A batch that reaches none has no base, and every approval it reaches counts. With no default branch to go by, there's nothing to say. `baseAmong` may be asked for a commit the store has never heard of, which has no batch to leave out, as a remote is when a pull asks for the base of a commit not yet pushed (`docs/specs/sync.md` → Pushing and pulling).
+- **Must take a batch's base to be the newest finished batch of the default branch, in its environment, from a clean tree and of every story, at a commit it reaches other than its own**, newest as [Render batches](#render-batches) says (rationale). A batch that reaches none has no base, and every approval it reaches counts. With no default branch to go by, there's nothing to say. `baseAmong` may be asked for a commit the store has never heard of, which has no batch to leave out, as a remote is when a pull asks for the base of a commit not yet pushed (`docs/specs/sync.md` → Pushing and pulling).
 - **Must list each story that doesn't differ now and would by the base's approvals, as those compare it**, so `goldenHash` is what it replaced, with the newest approval's `decision` and the batch it was made on as `approvedIn`. That takes in what's been added, and a removal that's been approved.
 - **Must leave out what the batch still lists**, which is for it to decide on, including what was approved on this batch, which stays there as [Approvals](#approvals) says.
 - **Must compare a batch with its base's images as `compareWithBatch` does, against the same base**, which `docs/specs/cloud.md` → Commit status uses to tell what a branch changed from what it inherited.
@@ -121,7 +122,9 @@ What differs from what's approved isn't what a commit changed: a default branch 
 
 - **Must take the same base as [Approved since a base](#approved-since-a-base)**, and with none, list nothing.
 - **Must compare with the base's own images, not its approvals**, by `compareWithBatch`, and list what isn't `unchanged`, with `goldenBatchId` the base.
+- **Never list a story the batch's filter left out** ([Approvals](#approvals)).
 - **Must give each the decision on exactly its image as the batch's comparison with approvals has it, whatever its state there**, and `approvedIn`, the batch whose approval made it the reference, when it reads as unchanged there because it was approved on another batch.
+- **Must give a removal approved on another batch, which the comparison with approvals doesn't list, that approval's `decision`, and its batch as `approvedIn`.**
 - **Never take a decision of its own.** One on a row here is a decision on the same image as the batch compares it with approvals, which `decide` takes only if that's decidable there.
 
 ## Schema
@@ -163,7 +166,7 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 Source of truth: `store/src/core/render-batches.ts`; `store/test/render-batches.test.ts` measures these at 10,000 renders.
 
 - **Must send at most 400 statements per request, and at most 5,000 rows per page**, so that a batch under about 18,600 renders records in one request (rationale). A request also gives its stories their keys, in a statement per 1,000. A statement holds 49 renders, or 200 decisions, as one JSON parameter.
-- **Must run the model's contract against every SQL adapter.** `pnpm test` runs it on local SQLite with both parameter forms. In `store/`, `pnpm test:d1:render-batches` runs it on real D1 at about 90 requests, and `pnpm test:d1` runs it after the SQL contract (`docs/specs/store.md` → D1 REST adapter).
+- **Must run the model's contract against every SQL adapter.** `pnpm test` runs it on local SQLite with both parameter forms, and inside workerd on local D1 through the binding (`docs/specs/store.md` → D1 binding adapter). In `store/`, `pnpm test:d1:render-batches` runs it on real D1 at about 90 requests, and `pnpm test:d1` runs it after the SQL contract (`docs/specs/store.md` → D1 REST adapter).
 
 ## Future
 

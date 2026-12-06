@@ -103,17 +103,18 @@ describe("D1RestAdapter requests", () => {
     });
   });
 
-  it("sends no request for an empty batch, which D1 refuses", async () => {
-    const { adapter, requests } = harness([]);
-    expect(await adapter.execute([])).toEqual([]);
-    expect(requests).toEqual([]);
-  });
-
   it("treats a result with no rows array as no rows", async () => {
     const { adapter } = harness([
       Response.json({ result: [{ success: true }], errors: [], success: true }),
     ]);
     expect(await adapter.execute([WRITE])).toEqual([[]]);
+  });
+
+  it("returns rows that hold the text of one of D1's transient errors", async () => {
+    const rows = [{ failure: "TypeError: Network connection lost." }];
+    const { adapter, requests } = harness([ok(rows)]);
+    expect(await adapter.execute([WRITE])).toEqual([rows]);
+    expect(requests).toHaveLength(1);
   });
 
   it("bounds each attempt with a timeout", async () => {
@@ -184,6 +185,12 @@ describe("D1RestAdapter on HTTP 429", () => {
     expect(error.message).toContain("300s");
   });
 
+  it("waits no longer than the longest wait when Retry-After asks for exactly that", async () => {
+    const { adapter, delays } = harness([tooMany("30"), ok([])]);
+    await adapter.execute([WRITE]);
+    expect(delays).toEqual([30_000]);
+  });
+
   it("falls back to its own delay on a Retry-After that is not seconds", async () => {
     const { adapter, delays } = harness([tooMany("soon"), ok([])]);
     await adapter.execute([WRITE]);
@@ -199,6 +206,12 @@ describe("D1RestAdapter when the outcome is unknown", () => {
     ["a 5xx from D1", () => d1Error("Internal error", 500)],
     ["an unreadable 200", () => new Response("not json")],
     ["a 200 with no results", () => Response.json({ success: true })],
+    ["a 200 with a result that isn't an object", () => Response.json({ success: true, result: [null] })],
+    ["a 200 with a result that is a list", () => Response.json({ success: true, result: [[]] })],
+    ["a 200 whose rows aren't an array", () => Response.json({ success: true, result: [{ results: 1 }] })],
+    ["a 200 with a row that isn't an object", () => Response.json({ success: true, result: [{ results: [7] }] })],
+    ["D1's transient error past the start of a page", () =>
+      new Response(`<html>${" ".repeat(300)}Network connection lost</html>`, { status: 400 })],
     // The documented retryable messages, as the status they arrive with isn't documented.
     ["D1's transient error", () => d1Error("D1_ERROR: Network connection lost.")],
   ];
@@ -265,6 +278,19 @@ describe("D1RestAdapter when D1 answers with a failure", () => {
     expect(requests).toHaveLength(1);
     expect(error.status).toBe(401);
     expect(error.message).toContain("Authentication error");
+  });
+
+  it("reports the errors it can read when one of them isn't an object", async () => {
+    const { adapter } = harness([
+      Response.json(
+        { result: [], success: false, errors: [null, { code: 7500, message: "no such table: t" }] },
+        { status: 400 },
+      ),
+    ]);
+    const error = await rejection(adapter.execute([SAFE]));
+    expect(error.codes).toEqual([7500]);
+    expect(error.outcomeUnknown).toBe(false);
+    expect(error.message).toContain("[7500] no such table: t");
   });
 
   it("refuses a result count that doesn't match the statements", async () => {

@@ -1,9 +1,9 @@
-import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { defineEnvironment, renderIdentity } from "../src/index.ts";
+import { defineEnvironment, renderIdentity, storybookHash } from "../src/index.ts";
 
 const GENERATED = (at: number) => `{"generatedAt":${at},"userSince":1,"storybookVersion":"10.6.5"}`;
 const TIMING = (seconds: string) => `<p>Generation took <strong>${seconds}s</strong>.</p>`;
@@ -126,6 +126,12 @@ describe("what else decides pixels", () => {
     expect(await script("")).not.toBe(await identity());
   });
 
+  test("how long it settles", async () => {
+    const settle = (settleMs: number) => renderIdentity({ storybookDir: build, environment, settleMs });
+    expect(await settle(100)).toBe(await settle(100));
+    expect(await settle(100)).not.toBe(await settle(200));
+  });
+
   test("the renderer's own code, by one byte of the worker", async () => {
     // Real copies of the source, each a renderer of its own, since it hashes wherever it lives.
     const src = fileURLToPath(new URL("../src", import.meta.url));
@@ -150,6 +156,24 @@ describe("what else decides pixels", () => {
     } finally {
       await rm(copies, { recursive: true, force: true });
     }
+  });
+});
+
+describe("storybookHash", () => {
+  test("is null for a build that loses a file while it's read, as for one that changed", async () => {
+    const losing = async (file: string) => {
+      if (file === "assets/app.css") await rm(inBuild("iframe.html"));
+    };
+    expect(await storybookHash(build, losing)).toBeNull();
+  });
+
+  test("fails as onFile does, rather than calling the build one it can't hash", async () => {
+    await expect(storybookHash(build, async () => Promise.reject(new Error("disk full")))).rejects.toThrow("disk full");
+  });
+
+  test("fails for a file it can't read, rather than calling the build one it can't hash", async () => {
+    await chmod(inBuild("assets/app.css"), 0o000);
+    await expect(storybookHash(build)).rejects.toThrow("EACCES");
   });
 });
 

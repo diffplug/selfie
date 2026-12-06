@@ -8,11 +8,17 @@
 
 **Why any story.** The first thing a person wants to say to an agent while dogfooding Selfie's own UI is "this looks wrong", usually on a story that didn't change, or that's added because nothing has a golden yet. Notes only on changes would miss most of it.
 
+**Why side by side is on the story's own image.** Which image is stacked is hidden side by side, and stays as it was from story to story, so a note taken from it could land on a golden nothing on screen named. Such a note rejects nothing, since a story reads as rejected only by a note on its very image, and a box drawn on a stacked image no longer shows once side by side, so it isn't taken either.
+
 **Why notes don't decide anything.** A decision is a claim about whether an image is right, and a note is a request. Keeping them apart means what blocks has nothing new to reason about, and a person can write "make this bigger" on an image they'd still approve.
 
-**Why nothing records a note being handed over.** Notes used to be drafts until sent, with an agent's replies and a person's answers after, and resolved by the person. Each state was something for the person to keep track of, when what they want to know is whether the image is right yet. A new image answers that, so a note is pending until one replaces the image it's on, and handing notes over twice costs nothing but reading them again.
+**Why nothing records a note being handed over.** Notes used to be drafts until sent, with an agent's replies and a person's answers after, and resolved by the person. Each state was something for the person to keep track of, when what they want to know is whether the image is right yet. A new image answers that, so a note is pending until one replaces the image its story had, and handing notes over twice costs nothing but reading them again.
 
-**Why only a new image closes a note.** It's the same reason moved stories need a decision: the agent is the one claiming it's fixed, so it can't also be the one saying so. A new image is the change itself, and a person who still sees what's wrong writes another note.
+**Why only a new image closes a note.** It's the same reason moved stories need a decision: the agent is the one claiming it's fixed, so it can't also be the one saying so. A new image is the change itself, and a person who still sees what's wrong writes another note. A story that's gone, or that failed with nothing rendered, is no image at all, so a change that broke the story doesn't read as having answered what was said about it.
+
+**Why a note records whether its story was gone.** A story that's gone and one that failed with nothing rendered both show their golden, so Reject on either writes the same note on it. Without `removed`, a note like "this crashes, fix it or drop it" on a failed story would reject the removal it asked for, keeping it out of Approve all.
+
+**Why a note holds the story's image as well as its own.** A note may be on the golden, or on the image an earlier note is on, which the story's own image already differs from. Judged by the image it's on, such a note would close on the first render after it, whether or not anything changed, and stay pending when an agent put the golden back.
 
 ## The shelf
 

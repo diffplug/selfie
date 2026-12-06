@@ -8,13 +8,14 @@ export const describeNote = ({ id, story, imageHash, box, text }: Note): string 
   `Note ${id}, on ${story}${imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${text}`;
 
 /**
- * Whether a batch shows a note's been acted on: it was rendered after the note was written, and its story has another
- * image there. `imageOf` is undefined for a story the batch says nothing about, which says nothing about the note.
+ * Whether a batch shows a note's been acted on: it was rendered after the note was written, and has another image of
+ * its story than the story had then. `imageOf` is null or undefined for a story the batch has no image of, whether
+ * it's gone from it, failed with nothing rendered, or isn't in it, which says nothing about the note.
  */
 export const isActedOn = (note: Note, batch: { readonly startedAt: number }, imageOf: (story: string) => string | null | undefined): boolean => {
   if (batch.startedAt <= note.at) return false;
   const image = imageOf(note.story);
-  return image !== undefined && image !== note.imageHash;
+  return image != null && image !== note.renderedHash;
 };
 
 /** The notes still for an agent to act on, as of this batch, or all of them with none to go by. */
@@ -38,10 +39,17 @@ export function comparedImage(
 }
 
 /**
- * The stories whose image here has a note on that very image, and isn't approved: rejected, until the image is
- * approved, or a new one replaces it. Nothing stores it as a decision.
+ * Whether a note is on a story's very image here. A story with no image here, removed or failed with nothing rendered,
+ * shows its golden as its image, so a note on that is on it if written while the story had no image, and was gone
+ * just as it is here: one on the golden of a story that failed then isn't on its removal now, nor the reverse.
  */
-export function rejectedStories(notes: readonly Note[], rows: readonly ComparedRender[]): ReadonlySet<string> {
-  const noted = new Set(notes.map(({ story, imageHash }) => `${story}\n${imageHash}`));
-  return new Set(rows.filter((row) => isUndecided(row) && noted.has(`${row.story}\n${row.imageHash}`)).map(({ story }) => story));
-}
+export const isOnImageOf = (note: Note, { story, state, imageHash, goldenHash }: Pick<ComparedRender, "story" | "state" | "imageHash" | "goldenHash">): boolean =>
+  note.story === story &&
+  (imageHash === null ? note.renderedHash === null && note.removed === (state === "removed") && note.imageHash === goldenHash : note.imageHash === imageHash);
+
+/**
+ * The stories with a note on their very image here, and not approved: rejected, until the image is approved, or a
+ * new one replaces it. Nothing stores it as a decision.
+ */
+export const rejectedStories = (notes: readonly Note[], rows: readonly Pick<ComparedRender, "story" | "state" | "decision" | "imageHash" | "goldenHash">[]): ReadonlySet<string> =>
+  new Set(rows.filter((row) => isUndecided(row) && notes.some((note) => isOnImageOf(note, row))).map(({ story }) => story));

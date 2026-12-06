@@ -4,30 +4,23 @@ import { BookmarkHollowIcon, ChevronSmallDownIcon, ChevronSmallRightIcon, Compon
 import { Button, PageLayout, Stack, Text, TextInput, VisuallyHidden } from "@primer/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ListedStory } from "../shared/api.ts";
-import { filterQuery, matchesText, parseFilter } from "./filter.ts";
+import { filterQuery, matchingStories, parseFilter } from "./filter.ts";
 import { useHotkeys } from "./hooks.ts";
 import { plural } from "../shared/plural.ts";
 import { followLink, navigate } from "./router.tsx";
-import { buildStoryTree, initiallyClosed, isSection, openedAround, storiesIn, visibleRows, type StoryFolder } from "./storyTree.ts";
-import { toggled } from "./selection.ts";
+import { buildStoryTree, inTreeOrder, isOpen, isSection, openedAround, storiesIn, visibleRows, type StoryFolder } from "./storyTree.ts";
 import { DecisionLabel, renamedWords, StateLabel, StateMark } from "./words.tsx";
-
-export const matchingStories = (stories: readonly ListedStory[], text: string) => stories.filter(({ story, title, name }) => matchesText(`${story} ${title} ${name}`, text));
-
-/** What a render can't be relied on for, in words, or nothing if it can. */
-function renderCaveats({ render }: ListedStory): string {
-  if (render === null) return "";
-  return [render.dirty && "Uncommitted changes", render.fromHostedStorybook === false && "From another built Storybook"].filter(Boolean).join(", ");
-}
 
 /** Indents a row by how deep it is, as the Storybook's sidebar does. */
 const indented = (depth: number) => ({ paddingLeft: `calc(var(--base-size-8) + ${depth} * var(--base-size-16))` });
 
 function StoryRow({ entry, depth, href, current, renamedFrom, more }: { entry: ListedStory; depth: number; href: string; current: boolean; renamedFrom: string | undefined; more: ReactNode }) {
   const link = useRef<HTMLAnchorElement>(null);
-  const caveats = renderCaveats(entry);
+  // What the render can't be relied on for, in words, or nothing if it can.
+  const { render } = entry;
+  const caveats = render === null ? "" : [render.dirty && "Uncommitted changes", render.fromHostedStorybook === false && "From another built Storybook"].filter(Boolean).join(", ");
   useEffect(() => {
-    if (current) link.current?.scrollIntoView({ block: "nearest" });
+    if (current) link.current!.scrollIntoView({ block: "nearest" });
   }, [current]);
   return (
     <li>
@@ -96,37 +89,38 @@ interface TreeProps {
   readonly more?: ((entry: ListedStory) => ReactNode) | undefined;
 }
 
-function StoryTree({ stories, story, search, hrefOf, renames, startOpen = false, more, filtering }: TreeProps & { filtering: boolean }) {
-  const tree = useMemo(() => buildStoryTree(stories), [stories]);
+export function StorySidebar({ emptyWords, stories, story, search, hrefOf, renames, startOpen = false, more }: TreeProps & { emptyWords: string }) {
+  const filter = useMemo(() => parseFilter(search), [search]);
+  const filtering = filter.text !== "";
+  const input = useRef<HTMLInputElement>(null);
+  // In the order the tree of all of them reads, so narrowing it never moves a folder.
+  const shown = useMemo(() => matchingStories(inTreeOrder(stories), filter.text), [stories, filter.text]);
+  const tree = useMemo(() => buildStoryTree(shown), [shown]);
   const entry = stories.find((candidate) => candidate.story === story);
-  const [closed, setClosed] = useState<ReadonlySet<string>>(() => (startOpen ? new Set() : openedAround(new Set(initiallyClosed(tree)), entry)));
-  // Whatever moves to a story opens the way to it, during this render so it's there to scroll to.
+  // Here, where it outlasts a search that matches nothing.
+  const [chosen, setChosen] = useState(() => openedAround(new Map(), entry));
+  // A filter means looking for something, so nothing it found stays folded away, but for a folder someone folded
+  // during this search, which leaves what they chose before it as it was.
+  const [chosenInSearch, setChosenInSearch] = useState<ReadonlyMap<string, boolean>>(new Map());
+  // Whatever moves to a story opens the way to it, during this render so it's there to scroll to, and in a search too.
   const [shownFor, setShownFor] = useState(story);
   if (shownFor !== story) {
     setShownFor(story);
-    setClosed(openedAround(closed, entry));
+    setChosen(openedAround(chosen, entry));
+    setChosenInSearch(openedAround(chosenInSearch, entry));
   }
-  // A filter means looking for something, so nothing it found stays folded away.
-  const rows = useMemo(() => visibleRows(tree, filtering ? new Set() : closed), [tree, filtering, closed]);
-  const toggle = (path: string) => setClosed((previous) => toggled(previous, path));
-  return (
-    <ul className="selfie-nav-tree">
-      {rows.map((row) =>
-        row.kind === "story" ? (
-          <StoryRow key={row.entry.story} entry={row.entry} depth={row.depth} href={hrefOf(row.entry.story, search)} current={row.entry.story === story} renamedFrom={renames?.get(row.entry.story)} more={more?.(row.entry)} />
-        ) : (
-          <FolderRow key={row.path} folder={row} depth={row.depth} open={filtering || !closed.has(row.path)} onToggle={() => toggle(row.path)} />
-        ),
-      )}
-    </ul>
+  const [searchedFor, setSearchedFor] = useState(filter.text);
+  if (searchedFor !== filter.text) {
+    setSearchedFor(filter.text);
+    setChosenInSearch(new Map());
+  }
+  const open = useMemo(
+    () => (filtering ? (folder: StoryFolder) => chosenInSearch.get(folder.path) ?? true : isOpen(chosen, startOpen)),
+    [filtering, chosenInSearch, chosen, startOpen],
   );
-}
-
-export function StorySidebar({ emptyWords, ...tree }: TreeProps & { emptyWords: string }) {
-  const { stories, search } = tree;
-  const filter = useMemo(() => parseFilter(search), [search]);
-  const input = useRef<HTMLInputElement>(null);
-  const shown = useMemo(() => matchingStories(stories, filter.text), [stories, filter.text]);
+  const toggle = (folder: StoryFolder, depth: number) =>
+    (filtering ? setChosenInSearch : setChosen)((previous) => new Map(previous).set(folder.path, !open(folder, depth)));
+  const rows = useMemo(() => visibleRows(tree, open), [tree, open]);
   // Stays on this page, with whatever else the query says.
   const setText = (text: string) => navigate(`${window.location.pathname}${filterQuery({ ...filter, text })}`, { replace: true });
   useHotkeys({ "/": () => input.current?.focus() });
@@ -141,7 +135,7 @@ export function StorySidebar({ emptyWords, ...tree }: TreeProps & { emptyWords: 
         placeholder="Press / to search"
         onChange={(event) => setText(event.target.value)}
         trailingAction={
-          filter.text === "" ? undefined : (
+          filtering ? (
             <TextInput.Action
               icon={XCircleFillIcon}
               aria-label="Clear the search"
@@ -150,11 +144,19 @@ export function StorySidebar({ emptyWords, ...tree }: TreeProps & { emptyWords: 
                 input.current?.focus();
               }}
             />
-          )
+          ) : undefined
         }
       />
       {shown.length > 0 ? (
-        <StoryTree {...tree} stories={shown} filtering={filter.text !== ""} />
+        <ul className="selfie-nav-tree">
+          {rows.map((row) =>
+            row.kind === "story" ? (
+              <StoryRow key={row.entry.story} entry={row.entry} depth={row.depth} href={hrefOf(row.entry.story, search)} current={row.entry.story === story} renamedFrom={renames?.get(row.entry.story)} more={more?.(row.entry)} />
+            ) : (
+              <FolderRow key={row.path} folder={row} depth={row.depth} open={open(row, row.depth)} onToggle={() => toggle(row, row.depth)} />
+            ),
+          )}
+        </ul>
       ) : filter.text === "" ? (
         <Text as="p" className="selfie-muted">
           {emptyWords}

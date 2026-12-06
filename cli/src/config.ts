@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { defineEnvironment, EnvironmentError, environmentId, type EnvironmentOverrides, type RenderEnvironment } from "selfie-render";
+import { checkTimings, defineEnvironment, EnvironmentError, environmentId, type EnvironmentOverrides, type RenderEnvironment } from "selfie-render";
 import { SelfieError } from "./errors.ts";
 import type { Repo } from "./git.ts";
 import { resolveInside } from "./paths.ts";
@@ -29,8 +29,11 @@ interface ProjectConfig {
  */
 async function loadConfig(repo: Repo): Promise<ProjectConfig> {
   const file = path.join(repo.root, CONFIG_FILE);
-  const text = await readFile(file, "utf8").catch(() => null);
-  if (text === null) {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new SelfieError("bad-config", `Can't read ${file}: ${(error as Error).message}`);
     throw new SelfieError("no-config", `There's no ${CONFIG_FILE} at ${repo.root}. Write one that says where this project's built Storybook is and how to build it, such as ${JSON.stringify(EXAMPLE_CONFIG)}, or have a coding agent follow selfie skill quickstart.`);
   }
 
@@ -76,10 +79,15 @@ export async function resolveRenderSettings(
   { native = false }: { readonly native?: boolean | undefined } = {},
 ): Promise<RenderSettings> {
   const config = await loadConfig(repo);
+  const { environment: overrides = {} } = config;
+  // Before it's spread, which would make an object of anything.
+  if (overrides === null || typeof overrides !== "object" || Array.isArray(overrides)) {
+    throw new SelfieError("bad-config", `The config's environment must be an object, got ${JSON.stringify(overrides)}.`);
+  }
   let environment: RenderEnvironment;
   try {
     environment = defineEnvironment({
-      ...config.environment,
+      ...overrides,
       ...(native ? { runner: { kind: "native" as const } } : {}),
     });
   } catch (error) {
@@ -100,9 +108,10 @@ export async function resolveRenderSettings(
   }
   const storybookDir = resolveInside(repo.root, config.storybookDir);
   if (storybookDir === null) throw new SelfieError("bad-config", `The config's storybookDir must be inside ${repo.root}.`);
-  for (const key of ["settleMs", "storyTimeoutMs"] as const) {
-    const value = config[key];
-    if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new SelfieError("bad-config", `The config's ${key} must be a whole number of milliseconds, got ${JSON.stringify(value)}.`);
+  try {
+    checkTimings(config);
+  } catch (error) {
+    throw new SelfieError("bad-config", `The config's ${(error as Error).message}`);
   }
   return {
     environment,

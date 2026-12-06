@@ -1,5 +1,6 @@
 // Where local data lives, and the rules that keep untrusted names inside it.
 import { createHash } from "node:crypto";
+import type { Stats } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -8,7 +9,6 @@ import { SelfieError } from "./errors.ts";
 import type { Repo } from "./git.ts";
 
 const READABLE_SLUG_CHARACTERS = 80;
-const READABLE_NAME_CHARACTERS = 80;
 
 const shortHash = (value: string, characters: number) =>
   createHash("sha256").update(value).digest("hex").slice(0, characters);
@@ -64,20 +64,6 @@ export function selfieHome(env: NodeJS.ProcessEnv): string {
   return path.resolve(env.SELFIE_HOME || path.join(homedir(), ".config", "selfie"));
 }
 
-/**
- * A directory name for a story, whose ID comes from the project's build. No separator, no dot,
- * and a hash so that IDs differing only by case or by punctuation stay apart.
- */
-export function storyDirName(story: string): string {
-  const readable = story
-    .replace(/[^A-Za-z0-9_-]+/g, "-")
-    .slice(0, READABLE_NAME_CHARACTERS)
-    .replace(/^-+|-+$/g, "");
-  return `${readable === "" ? "story" : readable}-${shortHash(story, 10)}`;
-}
-
-export { isBatchId };
-
 /** Refuses anything but a batch ID before it reaches a path. */
 export function assertBatchId(batch: string): void {
   if (!isBatchId(batch)) throw new SelfieError("bad-batch-id", `"${batch}" isn't a batch ID. A review's JSON gives it as batchId.`);
@@ -91,7 +77,8 @@ export function resolveInside(root: string, relative: string): string | null {
 
 /**
  * The manifest's path for a file, or why it can't be trusted. The manifest and the directory
- * are both within reach of the worker, so the file must lie under `root` and be a regular file.
+ * are both within reach of the worker, so the file must lie under `root`, reached through no symlink, and be a
+ * regular file.
  */
 export async function regularFileInside(
   root: string,
@@ -99,8 +86,15 @@ export async function regularFileInside(
 ): Promise<{ file: string } | { refused: string }> {
   const file = resolveInside(root, relative);
   if (file === null) return { refused: `manifest path ${JSON.stringify(relative)} is outside the output directory` };
-  const stats = await lstat(file).catch(() => null);
-  if (stats === null) return { refused: `manifest path ${JSON.stringify(relative)} doesn't exist` };
-  if (!stats.isFile()) return { refused: `manifest path ${JSON.stringify(relative)} isn't a regular file` };
+  // `lstat` follows a symlink in any directory above the last name, so each name below the root is checked in turn.
+  let at = path.resolve(root);
+  let stats: Stats | null = null;
+  for (const name of path.relative(at, file).split(path.sep)) {
+    if (stats?.isSymbolicLink()) return { refused: `manifest path ${JSON.stringify(relative)} passes through a symlink` };
+    at = path.join(at, name);
+    stats = await lstat(at).catch(() => null);
+    if (stats === null) return { refused: `manifest path ${JSON.stringify(relative)} doesn't exist` };
+  }
+  if (!stats!.isFile()) return { refused: `manifest path ${JSON.stringify(relative)} isn't a regular file` };
   return { file };
 }

@@ -1,7 +1,7 @@
 // Real Chromium in the real pinned container, against a tiny Storybook-like fixture.
 // vitest.config.ts decides whether these run, and says why if they don't.
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,13 +94,13 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     });
 
     test("says a story whose play function threw failed, as the store will count it", () => {
-      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/23 failed play--fails$/));
-      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/23 ok basic--serving$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/28 failed play--fails$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/28 ok basic--serving$/));
     });
 
     test("renders every story and leaves out docs", () => {
       expect(manifest.stories.map((entry) => entry.id)).not.toContain("guide--docs");
-      expect(manifest.totals.stories).toBe(23);
+      expect(manifest.totals.stories).toBe(28);
     });
 
     test("applies the page conditions before story code runs", () => {
@@ -142,10 +142,48 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
       expect(blocked.durationMs).toBeLessThan(15_000);
     });
 
-    test("blocks external requests and reports them without failing the story", () => {
+    test("blocks external requests and every WebSocket, and reports them without failing the story", () => {
       const external = story(manifest, "basic--external-request");
       expect(external.status).toBe("ok");
-      expect(external.errors.map((error) => error.message).join()).toContain("example.invalid");
+      const requests = external.errors.filter((error) => error.source === "request").map((error) => error.message);
+      expect(requests).toContainEqual(expect.stringContaining("https://example.invalid/never"));
+      expect(requests).toContainEqual(expect.stringContaining("ws://example.invalid/never"));
+      expect(requests).toContainEqual(expect.stringContaining("ws://127.0.0.1:6199/socket"));
+      expect(external.errors.map((error) => error.message).join()).not.toContain("opened");
+    });
+
+    // Each `noisy` story comes after 25 console errors, and a story keeps 20 of a source.
+    const noise = Array.from({ length: 20 }, (_, at) => ({ source: "console", message: `noise ${at + 1}` }));
+    const logged = (id: string) => story(manifest, id).errors.filter(({ source }) => source === "console");
+
+    test("keeps a play failure that comes after more console errors than a story keeps", () => {
+      const played = story(manifest, "noisy--play-fails");
+      expect(played.status).toBe("ok");
+      expect(played.errors).toContainEqual({ source: "play", message: "this play function fails after the noise" });
+      expect(logged("noisy--play-fails")).toEqual(noise);
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/28 failed noisy--play-fails$/));
+    });
+
+    test("keeps why a story failed after more console errors than a story keeps", () => {
+      const thrown = story(manifest, "noisy--throws");
+      expect(thrown.status).toBe("failed");
+      expect(thrown.errors).toContainEqual({ source: "render", message: "this story throws after the noise" });
+      expect(logged("noisy--throws")).toEqual(noise);
+    });
+
+    test("warns of a viewport it can't use after more console errors than a story keeps", () => {
+      const { errors } = story(manifest, "noisy--unknown-viewport");
+      const declared = errors.find(({ source }) => source === "viewport");
+      expect(declared?.message).toMatch(/"no-such-size" isn't one of its options/);
+      expect(manifest.warnings).toContain(`noisy--unknown-viewport: ${declared?.message}`);
+      expect(logged("noisy--unknown-viewport")).toEqual(noise);
+    });
+
+    test("keeps a blocked request after more console errors than a story keeps", () => {
+      const external = story(manifest, "noisy--external-request");
+      expect(external.status).toBe("ok");
+      expect(external.errors).toContainEqual({ source: "request", message: expect.stringContaining("example.invalid") });
+      expect(logged("noisy--external-request")).toEqual(noise);
     });
 
     test("writes only what it owns", async () => {
@@ -184,6 +222,13 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     expect(story(await run(options), "timers--frozen-by-project").pngSha256).toBe(story(frozen, "timers--frozen-by-project").pngSha256);
   });
 
+  test("a job longer than one read of the worker's stdin arrives with every character whole", async () => {
+    // Three bytes a character, so two reads in three that end inside this end inside a character.
+    const said = "ボ".repeat(70_000);
+    const manifest = await run({ stories: ["basic--tall"], initScript: `console.error([...new Set(${JSON.stringify(said)})].join(""));` });
+    expect(story(manifest, "basic--tall").errors).toEqual([{ source: "console", message: "ボ" }]);
+  });
+
   test("a digest for another platform is refused before the output is touched", async () => {
     const outDir = newOutDir();
     await run({ stories: ["basic--detail"] }, outDir);
@@ -215,6 +260,12 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     expect(manifest.environmentId).not.toBe(environmentId(defineEnvironment()));
   });
 
+  test("a recipe the browser refuses stops the render rather than failing every story", async () => {
+    // Intl takes it, so only the browser can refuse it.
+    const environment = defineEnvironment({ recipe: { timezoneId: "utc" } });
+    await expect(run({ environment, stories: ["basic--*"] })).rejects.toThrow(/Invalid timezone ID: utc/);
+  });
+
   test("viewport and scale reach the pixels", async () => {
     const environment = defineEnvironment({ viewport: { width: 400, height: 300 }, scale: 2 });
     const manifest = await run({ environment, stories: ["basic--tall", "basic--animation"] });
@@ -243,6 +294,10 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
 
     test("still lets a tall story grow past it", () => {
       expect(story(manifest, "viewport--tall")).toMatchObject({ status: "ok", errors: [], width: 414, height: 2000, viewport: { width: 414, height: 896 } });
+    });
+
+    test("reports only what its render at the declared size did", () => {
+      expect(story(manifest, "viewport--sockets").errors).toEqual([{ source: "request", message: "ws://example.invalid/414 WebSocket refused" }]);
     });
 
     test("leaves a story that declares nothing at the environment's size", () => {
@@ -296,6 +351,25 @@ test("a build directory that isn't a Storybook is refused", async () => {
   await expect(
     render({ storybookDir: path.join(STORYBOOK, "missing"), outDir: newOutDir(), log: quiet }),
   ).rejects.toThrow(/index/);
+});
+
+test.each([
+  [{ storyTimeoutMs: 2 ** 31 }, "storyTimeoutMs"],
+  [{ settleMs: 2 ** 31 }, "settleMs"],
+])("%j is refused, since no timer waits that long", async (options, named) => {
+  await expect(run(options)).rejects.toThrow(named);
+});
+
+test("a render that's already aborted clears nothing", async () => {
+  const outDir = newOutDir();
+  await mkdir(path.join(outDir, "stories"), { recursive: true });
+  await writeFile(path.join(outDir, "stories", "old.png"), "");
+  const aborted = run(
+    { environment: defineEnvironment({ runner: { kind: "native" } }), signal: AbortSignal.abort() },
+    outDir,
+  );
+  await expect(aborted).rejects.toThrow("Render aborted.");
+  expect(await readdir(path.join(outDir, "stories"))).toEqual(["old.png"]);
 });
 
 test("a native runner warns, and its environment never names the container", async (context) => {

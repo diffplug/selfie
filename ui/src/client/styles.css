@@ -585,13 +585,19 @@ code {
   overflow-y: auto;
 }
 
+/*
+ * Centered by its margins rather than a transform. A transform of half its width can land it on half a pixel, as in
+ * the 1px-wide frame a full-page screenshot sometimes lays out, and a browser that moves it back by the transform alone
+ * keeps the text it drew at the half pixel. Margins too narrow to center it are 0, so its left stays whole.
+ */
 .selfie-rejection-window {
   position: fixed;
   top: var(--base-size-16);
-  left: 50%;
+  right: 0;
+  left: 0;
   z-index: 20;
   width: min(40rem, calc(100vw - 2 * var(--base-size-16)));
-  transform: translateX(-50%);
+  margin-inline: auto;
   border: var(--borderWidth-thin) solid var(--borderColor-default);
   border-radius: var(--borderRadius-medium);
   background: var(--bgColor-default);
@@ -600,7 +606,8 @@ code {
 
 /* Dropped somewhere, so its left and top are its own. */
 .selfie-rejection-window[data-moved] {
-  transform: none;
+  right: auto;
+  margin-inline: 0;
 }
 
 .selfie-rejection-window-title {

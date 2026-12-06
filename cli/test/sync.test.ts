@@ -5,16 +5,18 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import tls, { createServer as createTlsServer } from "node:tls";
 import { createLocalApp } from "selfie-ui/local";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
-import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
+import { createSyncApi, type SyncAccess, type SyncHost } from "selfie-ui/sync";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { DecisionKind } from "selfie-store";
 import { runCli } from "../src/cli.ts";
 import { encodePng } from "../src/png.ts";
 import { approvedSinceOf, openProject, type Project } from "../src/project.ts";
+import { pull, type Remote } from "../src/sync.ts";
 import { localReviewSource } from "../src/ui.ts";
 import { BLUE, commit, createHarness, fakeRender, git, GREEN, RED, solid, type FakeStory, type Harness, writeTestConfig } from "./support.ts";
 
@@ -32,6 +34,7 @@ let h: Harness;
 let cloudHome: string;
 let cloud: Project;
 let pushedCommits: Set<string> | null;
+let host: SyncHost;
 let app: ReturnType<typeof createSyncApi>;
 
 /** Runs a command on a machine, as a token, against the cloud. */
@@ -101,13 +104,14 @@ beforeEach(async () => {
   cloudHome = await mkdtemp(path.join(tmpdir(), "selfie-cloud-"));
   cloud = await openProject({ cwd: h.repo, env: { SELFIE_HOME: cloudHome } });
   pushedCommits = null;
-  app = createSyncApi({
+  host = {
     open: async (project, token) => {
       const access = project === "42" && token !== null ? ACCESS[token] : undefined;
       return access === undefined ? null : { access, defaultBranch: "main", batches: cloud.batches, store: cloud.store, storybooks: cloud.storybooks, derived: cloud.derived, hasCommit: async (sha) => pushedCommits === null || pushedCommits.has(sha) };
     },
     findProject: async (owner, name) => (owner === "diffplug" && name === "selfie" ? "42" : null),
-  });
+  };
+  app = createSyncApi(host);
 });
 afterEach(async () => {
   cloud.close();
@@ -204,6 +208,29 @@ describe("pushing", () => {
     expect(await withStore(h.repo, h.home, (project) => project.derived.get(pair, DIFF_TAG))).toEqual(sent);
   });
 
+  test("asks which records the remote wants a page at a time, and sends every page's", async () => {
+    const [redA, greenB] = await imagesOf(await approved());
+    await laptop("writer", "push");
+    await commit(h.repo, "changes both");
+    stories = [{ id: "a", color: BLUE }, { id: "b", color: [1, 2, 3] }];
+    const [blueA, otherB] = await imagesOf(await record());
+    // The cloud's own answer, handed over a pair to a page.
+    let left: unknown[] | null = null;
+    const after: (string | null)[] = [];
+    const paged = machine(h.repo, h.home, () => (async (url: string, init?: RequestInit) => {
+      if (!url.includes("/derived/needed")) return toCloud(url, init);
+      after.push(new URL(url).searchParams.get("after"));
+      left ??= ((await (await toCloud(url, init)).json()) as { pairs: unknown[] }).pairs;
+      const pair = left.shift();
+      return Response.json({ pairs: [pair], next: left.length > 0 ? "the-next-page" : null });
+    }) as typeof fetch);
+    const { code, json } = await paged("writer", "push");
+    expect(code).toBe(0);
+    expect(json.diffs).toBe(2);
+    expect(after).toEqual(["", "the-next-page"]);
+    expect(await cloud.derived.hasEach([{ current: blueA!, golden: redA! }, { current: otherB!, golden: greenB! }], DIFF_TAG)).toEqual([true, true]);
+  });
+
   test("takes a remote with no route for records as wanting none", async () => {
     const { pair } = await changedOnLaptop();
     const old = machine(h.repo, h.home, () => (async (url: string, init?: RequestInit) =>
@@ -212,6 +239,38 @@ describe("pushing", () => {
     expect(code).toBe(0);
     expect(json.diffs).toBe(0);
     expect(await cloud.derived.has(pair, DIFF_TAG)).toBe(false);
+  });
+
+  /** Keeps a built Storybook of these files on the laptop, as the one that rendered this batch. */
+  async function keepStorybook(batchId: string, contents: readonly Uint8Array[]) {
+    const build = "b".repeat(64);
+    await withStore(h.repo, h.home, async (project) => {
+      const files = await Promise.all(contents.map(async (bytes, i) => ({ path: `file-${i}`, fileHash: await project.storybooks.putFile(bytes) })));
+      await project.storybooks.putStorybook(build, files);
+      await project.storybooks.recordBatchStorybook(batchId, build);
+    });
+    return build;
+  }
+
+  test("sends the built Storybook that rendered a batch", async () => {
+    const batchId = await record();
+    const build = await keepStorybook(batchId, [new TextEncoder().encode("<!doctype html>")]);
+    const { code, json } = await laptop("ci", "push");
+    expect(code).toBe(0);
+    expect(json.storybook).toBe(true);
+    expect(await cloud.storybooks.storybookOfBatch(batchId)).toBe(build);
+  });
+
+  test("sends a batch without its built Storybook when the cloud won't take one of its files", async () => {
+    app = createSyncApi({ ...host, maxImageBytes: 1_024 });
+    const batchId = await record();
+    const build = await keepStorybook(batchId, [new TextEncoder().encode("<!doctype html>"), new Uint8Array(2_048)]);
+    const { code, json } = await laptop("ci", "push");
+    expect(code).toBe(0);
+    expect(json).toMatchObject({ batchId, images: { sent: 2 }, storybook: false });
+    expect((await cloud.batches.getBatch(batchId))?.status).toBe("complete");
+    expect(await cloud.storybooks.has(build)).toBe(false);
+    expect(await cloud.storybooks.storybookOfBatch(batchId)).toBeNull();
   });
 
   test("names who pushed as a decision's author, not what the laptop says", async () => {
@@ -408,9 +467,84 @@ describe("the remote", () => {
     }
   });
 
+  test.each([
+    ["RSA key transport", {}],
+    ["finite-field Diffie-Hellman", { ciphers: "DHE-RSA-AES256-GCM-SHA384", dhparam: "auto" as const }],
+  ])("is never reached over TLS 1.2, whose %s agrees no group at all", async (_, options) => {
+    const key = path.join(h.scratch, "key.pem");
+    const cert = path.join(h.scratch, "cert.pem");
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost"], { stdio: "ignore" });
+    let handshakes = 0;
+    const server = createTlsServer({ key: await readFile(key), cert: await readFile(cert), maxVersion: "TLSv1.2", ...options }, (socket) => {
+      handshakes++;
+      socket.end();
+    });
+    server.on("tlsClientError", () => undefined);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    const { DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION } = tls;
+    try {
+      let stdout = "";
+      const code = await runCli(["pull"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: `https://localhost:${port}`, SELFIE_TOKEN: "x" }, stdout: (text) => void (stdout += text), stderr: () => undefined });
+      // No handshake finished, so no request, and no token, went under it.
+      expect({ code, error: JSON.parse(stdout).error.code, handshakes }).toEqual({ code: 2, error: "remote-not-post-quantum", handshakes: 0 });
+    } finally {
+      Object.assign(tls, { DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION });
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  test("is never reached through a server that knows no TLS 1.3, and isn't asked again", async () => {
+    // A server from before TLS 1.3 ignores the versions a client offers, as it ignores any extension it doesn't
+    // know, and answers every hello as TLS 1.2: ECDHE-RSA-AES128-GCM-SHA256, no session, no extensions.
+    const serverHello = Buffer.concat([
+      Buffer.from([0x16, 0x03, 0x03, 0x00, 0x2a, 0x02, 0x00, 0x00, 0x26, 0x03, 0x03]),
+      Buffer.alloc(32, 0x5a),
+      Buffer.from([0x00, 0xc0, 0x2f, 0x00]),
+    ]);
+    let hellos = 0;
+    const server = createNetServer((socket) => {
+      socket.once("data", () => (hellos++, socket.write(serverHello)));
+      socket.on("error", () => undefined);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    const { DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION } = tls;
+    try {
+      let stdout = "";
+      const code = await runCli(["pull"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: `https://localhost:${port}`, SELFIE_TOKEN: "x" }, stdout: (text) => void (stdout += text), stderr: () => undefined });
+      expect({ code, error: JSON.parse(stdout).error.code, hellos }).toEqual({ code: 2, error: "remote-not-post-quantum", hellos: 1 });
+    } finally {
+      Object.assign(tls, { DEFAULT_ECDH_CURVE, DEFAULT_MIN_VERSION });
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   test("must be https, since a token goes to it, unless it's this machine", async () => {
     expect(await plain({ SELFIE_REMOTE: "http://example.com", SELFIE_TOKEN: "x" }, "push")).toBe(2);
     expect(await plain({ SELFIE_REMOTE: "not a url" }, "push")).toBe(2);
+  });
+
+  /** Pulls from `remote`, answered by the cloud, saying what was asked and how it ended. */
+  const pullAt = async (remote: string) => {
+    const asked: string[] = [];
+    let stdout = "";
+    const answer = (async (url: string, init?: RequestInit) => (asked.push(url), toCloud(REMOTE + url.slice(url.indexOf("/api/")), init))) as typeof fetch;
+    const code = await runCli(["pull"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: remote, SELFIE_TOKEN: "reader" }, stdout: (text) => void (stdout += text), stderr: () => undefined, fetch: answer });
+    return { code, error: JSON.parse(stdout).error?.code, asked };
+  };
+
+  test.each(["http://localhost:9", "http://127.0.0.1:9", "http://127.1.2.3:9", "http://[::1]:9"])("may be plain http at %s, which is this machine", async (remote) => {
+    expect(await pullAt(remote)).toMatchObject({ code: 0 });
+  });
+
+  test("is a server's address alone, under whose path every request goes", async () => {
+    const { code, asked } = await pullAt("https://remote.example/selfie//");
+    expect(code).toBe(0);
+    expect(asked.every((url) => url.startsWith("https://remote.example/selfie/api/"))).toBe(true);
+    for (const remote of ["https://remote.example/?x", "https://remote.example/#x", "https://someone:secret@remote.example"]) {
+      expect(await pullAt(remote)).toEqual({ code: 2, error: "bad-remote", asked: [] });
+    }
   });
 
   test("comes from no file in a checkout", async () => {
@@ -422,6 +556,137 @@ describe("the remote", () => {
     git(h.repo, "remote", "set-url", "origin", "https://gitlab.com/diffplug/selfie.git");
     await record();
     expect((await laptop("writer", "push")).json.error.code).toBe("no-github-origin");
+  });
+
+  test("that sends a request on elsewhere is never followed there, and says where", async () => {
+    await record();
+    const arrived: string[] = [];
+    const listening = async (server: Server) => {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return { server, origin: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+    };
+    const moved = await listening(createServer((request, response) => void (arrived.push(`${request.method} ${request.url} ${request.headers.authorization}`), response.end())));
+    const former = await listening(createServer((request, response) => void response.writeHead(308, { location: `${moved.origin}${request.url}` }).end()));
+    try {
+      let stdout = "";
+      const code = await runCli(["push"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: former.origin, SELFIE_TOKEN: "writer" }, stdout: (text) => void (stdout += text), stderr: () => undefined });
+      const { error } = JSON.parse(stdout);
+      expect({ code, error: error.code, arrived }).toEqual({ code: 2, error: "remote-moved", arrived: [] });
+      expect(error.message).toContain(moved.origin);
+    } finally {
+      for (const { server } of [moved, former]) await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  test("that sends a request on to another path of its own is never followed there, and says which", async () => {
+    const arrived: string[] = [];
+    const server = createServer((request, response) => {
+      arrived.push(request.url!);
+      response.writeHead(308, { location: `${request.url}/` }).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      let stdout = "";
+      const code = await runCli(["pull"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: `http://127.0.0.1:${(server.address() as { port: number }).port}`, SELFIE_TOKEN: "reader" }, stdout: (text) => void (stdout += text), stderr: () => undefined });
+      const { error } = JSON.parse(stdout);
+      expect({ code, error: error.code, arrived }).toEqual({ code: 2, error: "remote-moved", arrived: ["/api/repositories/diffplug/selfie"] });
+      expect(error.message).toContain("/api/repositories/diffplug/selfie/");
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+describe("a remote that fails", () => {
+  /** A body that stops partway, as when a connection drops after the headers. */
+  const cutOff = () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("{\"dec"));
+      controller.error(new TypeError("terminated"));
+    },
+  }));
+  /** Pulls into a fresh store from a remote that answers as `answer` does, trying again at once. */
+  const pullFrom = (answer: (url: string, init?: RequestInit) => Promise<Response>) => {
+    const remote: Remote = { url: REMOTE, token: "reader", retryDelaysMs: [0, 0], fetch: answer as typeof fetch };
+    return withStore(h.repo, path.join(h.scratch, "fresh-home"), (project) => pull(project, remote, { commit: undefined, native: undefined }));
+  };
+
+  beforeEach(async () => {
+    await approved();
+    await laptop("writer", "push");
+  });
+
+  test.each([["an image", "/images/"], ["an answer", "/decisions/reached"]])("is asked again for %s cut off partway", async (_, part) => {
+    const asked: string[] = [];
+    const pulled = await pullFrom(async (url, init) => {
+      if (!url.includes(part)) return toCloud(url, init);
+      asked.push(url);
+      return asked.length === 1 ? cutOff() : toCloud(url, init);
+    });
+    expect(pulled).toMatchObject({ decisions: 2, images: { received: 2 } });
+    expect(asked.filter((url) => url === asked[0])).toHaveLength(2);
+  });
+
+  test("that never answers whole is unreachable after three tries", async () => {
+    let asked = 0;
+    await expect(pullFrom(async () => (asked++, cutOff()))).rejects.toMatchObject({ code: "remote-unreachable" });
+    expect(asked).toBe(3);
+  });
+
+  test("that can't be reached says why", async () => {
+    let asked = 0;
+    const notFound = Object.assign(new Error("getaddrinfo ENOTFOUND remote.example"), { code: "ENOTFOUND" });
+    await expect(pullFrom(async () => {
+      asked++;
+      throw new TypeError("fetch failed", { cause: notFound });
+    })).rejects.toMatchObject({ code: "remote-unreachable", message: expect.stringContaining("ENOTFOUND") });
+    expect(asked).toBe(3);
+  });
+
+  test.each([
+    ["an object of its own", 403, { message: "Forbidden" }, 1],
+    ["a string", 403, "Forbidden", 1],
+    ["no error", 403, { error: null }, 1],
+    ["a 503's object of its own", 503, { message: "Service Unavailable" }, 3],
+  ])("refusing with %s, not Selfie's error, is said by its status", async (_, status, body, tries) => {
+    let asked = 0;
+    await expect(pullFrom(async () => (asked++, Response.json(body, { status })))).rejects.toMatchObject({ code: "remote-failed", message: `${REMOTE} answered ${status}.` });
+    expect(asked).toBe(tries);
+  });
+
+  test.each([429, 503])("answering %i with a Retry-After is asked again once that wait is over", async (status) => {
+    let busyUntil: number | null = null;
+    const pulled = await pullFrom(async (url, init) => {
+      // Busy for less than the second it asks for, and too long for three tries at once.
+      busyUntil ??= Date.now() + 900;
+      return Date.now() < busyUntil ? new Response("busy", { status, headers: { "retry-after": "1" } }) : toCloud(url, init);
+    });
+    expect(pulled).toMatchObject({ decisions: 2, images: { received: 2 } });
+  });
+
+  test("a 429 asking to wait longer than a push waits fails at once, saying how long it asked", async () => {
+    let asked = 0;
+    await expect(pullFrom(async () => (asked++, new Response("busy", { status: 429, headers: { "retry-after": "300" } })))).rejects.toMatchObject({
+      code: "remote-failed",
+      message: `${REMOTE} answered 429, and asked to wait 300 s before trying again.`,
+    });
+    expect(asked).toBe(1);
+  });
+
+  test("a 429 asking to wait until a date is tried again at its own pace, as one that asked nothing", async () => {
+    let asked = 0;
+    const until = new Date(Date.now() + 300_000).toUTCString();
+    await expect(pullFrom(async () => (asked++, new Response("busy", { status: 429, headers: { "retry-after": until } })))).rejects.toMatchObject({
+      code: "remote-failed",
+      message: `${REMOTE} answered 429.`,
+    });
+    expect(asked).toBe(3);
+  });
+
+  test.each([429, 503])("answering %i twice, and then not, is no failure", async (status) => {
+    let refusals = 2;
+    const pulled = await pullFrom(async (url, init) => (refusals-- > 0 ? new Response("busy", { status }) : toCloud(url, init)));
+    expect(pulled).toMatchObject({ decisions: 2, images: { received: 2 } });
   });
 });
 
@@ -790,6 +1055,16 @@ describe("another machine", () => {
       expect((await desktop("reader", "pull", batchId)).json.batch.images).toEqual({ received: 0, alreadyHere: 2 });
     });
 
+    test("isn't the folder's newest once a render here started after it, though it arrived last", async () => {
+      const fromCi = await record();
+      await laptop("ci", "push");
+      const own = await record(desktop);
+      expect((await desktop("reader", "pull", fromCi)).code).toBe(0);
+      await withStore(desktopRepo, desktopHome, async (local) => {
+        expect((await localReviewSource(local).session()).latestBatchId).toBe(own);
+      });
+    });
+
     test("is only the batch, when this clone lacks its commit", async () => {
       await commit(h.repo, "only on the laptop");
       const batchId = await record();
@@ -874,6 +1149,31 @@ describe("another machine", () => {
       git(desktopRepo, "switch", "--quiet", "-c", "feature");
       await commit(desktopRepo, "on a branch");
       expect((await desktop("reader", "pull")).json.base).toMatchObject({ batchId: second });
+    });
+
+    test("is a batch of every story, never one a filter narrowed", async () => {
+      const whole = await record();
+      await laptop("ci", "push");
+      const narrowed = (await laptop("writer", "render", "--story", "a")).json.batchId as string;
+      expect((await laptop("ci", "push", narrowed)).code).toBe(0);
+      expect((await cloud.batches.getBatch(narrowed))?.storyFilter).toEqual({ patterns: ["a"], unmatched: [] });
+      git(desktopRepo, "switch", "--quiet", "-c", "feature");
+      await commit(desktopRepo, "on a branch");
+      expect((await desktop("reader", "pull")).json.base).toMatchObject({ batchId: whole });
+    });
+
+    test("one a filter narrowed is refused, as a remote older than this CLI may answer", async () => {
+      const { onMain } = await ciOnMain();
+      const fromOlderRemote = machine(desktopRepo, desktopHome, () => (async (url: string, init?: RequestInit) => {
+        const response = await toCloud(url, init);
+        if (!url.endsWith("/batches/base")) return response;
+        const { batch } = (await response.json()) as { batch: object };
+        return Response.json({ batch: { ...batch, storyFilter: { patterns: ["a"], unmatched: [] } } });
+      }) as typeof fetch);
+      const { code, json } = await fromOlderRemote("reader", "pull");
+      expect(code).toBe(2);
+      expect(json.error.code).toBe("remote-failed");
+      expect(await withStore(desktopRepo, desktopHome, ({ batches }) => batches.getBatch(onMain))).toBeNull();
     });
 
     test("one whose image the cloud holds wrongly stops the pull, by name, and leaves no batch here", async () => {

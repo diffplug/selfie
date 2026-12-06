@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { applyFilter, decidableIn, filterQuery, neighbors, NO_FILTER, parseFilter, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
-import { notesKey, textForAgent } from "../src/client/keptNotes.ts";
+import { applyFilter, decidableIn, filterQuery, matchingStories, navigationThrough, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
+import { RequestError } from "../src/client/api.ts";
+import { notesKey, notesOf, textForAgent } from "../src/client/keptNotes.ts";
+import { batchLists, namesOf } from "../src/client/storyTree.ts";
 import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
-import { isActedOn, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
+import { isActedOn, isOnImageOf, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
 
 const row = (story: string, overrides: Partial<RenderRow> = {}): RenderRow => ({
   story,
@@ -41,17 +43,38 @@ test("every word must appear, in any order, ignoring case", () => {
   expect(applyFilter(rows, { text: "button nothing", show: "all" })).toEqual([]);
 });
 
+test("the text matches a story's title and name too, so Differences shows what the list beside it does", () => {
+  const batch = { id: "r", startedAt: 1 } as never;
+  const storyNames = [
+    { story: "components-button--hover", title: "Components/Button", name: "Hover state" },
+    { story: "design-system-date-picker--default", title: "Design System/Date Picker", name: "Default" },
+  ];
+  const changed = [row("components-button--hover"), row("design-system-date-picker--default"), row("components-card--plain")];
+  const shown = (text: string, named = storyNames) => stories(applyFilter(changed, { text, show: "all" }, { names: namesOf(named) }));
+  expect(shown("state")).toEqual(["components-button--hover"]);
+  expect(shown("system/date")).toEqual(["design-system-date-picker--default"]);
+  for (const named of [storyNames, []]) {
+    for (const text of ["state", "system/date", "button", "HOVER components", "card plain", "nothing"]) {
+      expect(shown(text, named), text).toEqual(matchingStories(batchLists({ batch, storyNames: named }, changed, changed, new Map()).stories, text).map(({ story }) => story));
+    }
+  }
+});
+
 test("a bulk decision targets only what can take a decision, which a removal can", () => {
   expect(stories(decidableIn(rows))).toEqual(["button--large", "button--small", "card--new", "gone"]);
 });
 
 test("neighbors skip what's filtered out, and survive the current story leaving the filter", () => {
   const shown = applyFilter(rows, { text: "", show: "undecided" });
-  expect(neighbors(rows, shown, "button--large")).toEqual({ previous: null, next: shown[1] });
+  const neighbors = (story: string) => {
+    const { previous, next } = navigationThrough(rows, shown, story, (to) => to, "");
+    return { previous, next };
+  };
+  expect(neighbors("button--large")).toEqual({ previous: null, next: shown[1]!.story });
   // Approved a moment ago, so no longer shown, and next still means the one after it.
-  expect(neighbors(rows, shown, "button--small")).toEqual({ previous: shown[0], next: shown[1] });
-  expect(neighbors(rows, shown, "card--new")).toEqual({ previous: shown[0], next: shown[2] });
-  expect(neighbors(rows, shown, "gone")).toEqual({ previous: shown[1], next: null });
+  expect(neighbors("button--small")).toEqual({ previous: shown[0]!.story, next: shown[1]!.story });
+  expect(neighbors("card--new")).toEqual({ previous: shown[0]!.story, next: shown[2]!.story });
+  expect(neighbors("gone")).toEqual({ previous: shown[1]!.story, next: null });
 });
 
 test("a read keeps the objects of rows it didn't change, so only a changed row re-renders", () => {
@@ -94,6 +117,16 @@ test("what's read separately is null until it's been read, and otherwise a Show 
   expect(rowsFor("since-base", [differs], { ...read, sinceBase: { base: null, rows: [{ ...earlier, approvedIn: null }] } })).toHaveLength(1);
 });
 
+test("a Show that asks for what's read separately fails as that read did, and no other", () => {
+  const [unchanged, approvedSince, sinceBase] = ["unchanged", "approved since", "since base"].map((what) => new RequestError("bad-response", `Reading what's ${what} was answered 503.`, null, 503));
+  const failed = { readErrors: { unchanged: unchanged!, approvedSince: approvedSince!, sinceBase: sinceBase! } };
+  expect(readErrorFor("unchanged", failed)).toBe(unchanged);
+  expect(readErrorFor("approved-earlier", failed)).toBe(approvedSince);
+  expect(readErrorFor("since-base", failed)).toBe(sinceBase);
+  expect(readErrorFor("all", failed)).toBeNull();
+  expect(readErrorFor("since-base", { readErrors: { ...failed.readErrors, sinceBase: null } })).toBeNull();
+});
+
 describe("what's changed since a base", () => {
   const own = { story: "own", state: "changed", imageHash: "h2", goldenHash: "h1", decision: null } as RenderRow;
   const inherited = { story: "inherited", state: "added", imageHash: "h3", goldenHash: null, decision: null } as RenderRow;
@@ -121,30 +154,85 @@ describe("what's changed since a base", () => {
 });
 
 describe("rejections", () => {
-  const noteOn = (story: string, imageHash: string | null, at = 10): Note => ({ id: 1, story, batchId: "b", imageHash, box: null, text: "Too quiet.", at });
+  // On the story's own image, unless it says which the story had.
+  const noteOn = (story: string, imageHash: string | null, at = 10, renderedHash = imageHash): Note => ({ id: 1, story, batchId: "b", imageHash, renderedHash, removed: false, box: null, text: "Too quiet.", at });
+  const [A, B, C] = ["a".repeat(64), "b".repeat(64), "c".repeat(64)];
+  const after = { startedAt: 20 };
 
   test("a story reads as rejected while a note is on its very image, and it isn't approved", () => {
     const notes = [noteOn("button--large", "a".repeat(64)), noteOn("button--small", "a".repeat(64)), noteOn("card--new", "c".repeat(64))];
     expect([...rejectedStories(notes, rows)]).toEqual(["button--large"]);
-    expect([...rejectedStories([noteOn("gone", null)], rows)]).toEqual(["gone"]);
+  });
+
+  test("a removed story reads as rejected while a note written on its removal is on its golden", () => {
+    // B is the removed story's golden, which its page shows as its image.
+    const onRemoval = { ...noteOn("gone", B, 10, null), removed: true };
+    expect([...rejectedStories([onRemoval], rows)]).toEqual(["gone"]);
+    // Not by a note on its golden from while it had an image, nor by one with no image, as a story that failed has.
+    expect([...rejectedStories([noteOn("gone", B, 10, A)], rows)]).toEqual([]);
+    expect([...rejectedStories([noteOn("gone", null)], rows)]).toEqual([]);
+    // Nor by one from while it failed with nothing rendered, which is on the same golden, since that page shows it too.
+    expect([...rejectedStories([noteOn("gone", B, 10, null)], rows)]).toEqual([]);
+  });
+
+  test("a note on the golden of a story that failed with nothing rendered is on its image if written while it failed, and not on its removal", () => {
+    // What the rejection window lists, since a failed story takes no decision, so never reads as rejected.
+    const failed = row("broken", { state: "failed", imageHash: null, failure: "boom" });
+    expect(isOnImageOf(noteOn("broken", B, 10, null), failed)).toBe(true);
+    expect(isOnImageOf({ ...noteOn("broken", B, 10, null), removed: true }, failed)).toBe(false);
+  });
+
+  test("the list of every story reads one as rejected from its newest render, as its batch does", () => {
+    const listed = (story: string, decision: RenderRow["decision"] = null) => ({ story, state: "changed" as const, decision, imageHash: A, goldenHash: null });
+    const notes = [noteOn("button--large", A), noteOn("button--small", A), noteOn("card--new", B)];
+    expect([...rejectedStories(notes, [listed("button--large"), listed("button--small", approved), listed("card--new")])]).toEqual(["button--large"]);
   });
 
   test("a note is acted on once a batch rendered after it has another image for its story", () => {
     const images = new Map<string, string | null>([
-      ["changed", "b".repeat(64)],
-      ["same", "a".repeat(64)],
-      ["failed", null],
+      ["changed", B],
+      ["same", A],
     ]);
     const imageOf = (story: string) => images.get(story);
-    const after = { startedAt: 20 };
-    expect(isActedOn(noteOn("changed", "a".repeat(64)), after, imageOf)).toBe(true);
-    expect(isActedOn(noteOn("failed", "a".repeat(64)), after, imageOf)).toBe(true);
-    expect(isActedOn(noteOn("same", "a".repeat(64)), after, imageOf)).toBe(false);
+    expect(isActedOn(noteOn("changed", A), after, imageOf)).toBe(true);
+    expect(isActedOn(noteOn("same", A), after, imageOf)).toBe(false);
     // A batch that says nothing of the story says nothing of the note, and one rendered first can't have acted on it.
-    expect(isActedOn(noteOn("elsewhere", "a".repeat(64)), after, imageOf)).toBe(false);
-    expect(isActedOn(noteOn("changed", "a".repeat(64), 30), after, imageOf)).toBe(false);
-    expect(pendingNotes([noteOn("changed", "a".repeat(64)), noteOn("same", "a".repeat(64))], after, imageOf).map(({ story }) => story)).toEqual(["same"]);
-    expect(pendingNotes([noteOn("changed", "a".repeat(64))], null, imageOf)).toHaveLength(1);
+    expect(isActedOn(noteOn("elsewhere", A), after, imageOf)).toBe(false);
+    expect(isActedOn(noteOn("changed", A, 30), after, imageOf)).toBe(false);
+    expect(pendingNotes([noteOn("changed", A), noteOn("same", A)], after, imageOf).map(({ story }) => story)).toEqual(["same"]);
+    expect(pendingNotes([noteOn("changed", A)], null, imageOf)).toHaveLength(1);
+  });
+
+  test("a batch with no image of a note's story leaves it pending, whether the story's gone from it or failed", () => {
+    // As a batch's rows have them: a removed story, and one that failed with nothing rendered, have no image.
+    const images = new Map<string, string | null>([
+      ["gone", null],
+      ["failed", null],
+      ["back", A],
+    ]);
+    const imageOf = (story: string) => images.get(story);
+    expect(pendingNotes([noteOn("gone", A), noteOn("failed", A)], after, imageOf).map(({ story }) => story)).toEqual(["gone", "failed"]);
+    // A note on a story with no image, which for one that's gone is on its golden, waits for the story to have one.
+    expect(isActedOn(noteOn("gone", A, 10, null), after, imageOf)).toBe(false);
+    expect(isActedOn(noteOn("failed", null), after, imageOf)).toBe(false);
+    expect(isActedOn(noteOn("back", A, 10, null), after, imageOf)).toBe(true);
+  });
+
+  test("a note on a golden, or on the image an earlier note is on, is acted on by a new image of its story, and not by the story's own", () => {
+    // The story had B, and the note is on A, its golden or the image it had when an earlier note was written.
+    const onAnother = noteOn("button", A, 10, B);
+    expect(isActedOn(onAnother, after, () => B)).toBe(false);
+    expect(pendingNotes([onAnother], after, () => B)).toEqual([onAnother]);
+    expect(isActedOn(onAnother, after, () => C)).toBe(true);
+    // An agent that put the golden back changed the story's image.
+    expect(isActedOn(onAnother, after, () => A)).toBe(true);
+  });
+
+  test("a note kept before notes held their story's image reads as written on the story's own, and one kept before they held `removed` as not on a removal", () => {
+    const { renderedHash: _, removed: __, ...kept } = noteOn("button", A);
+    expect(notesOf(JSON.stringify([kept]))).toEqual([noteOn("button", A)]);
+    expect(notesOf(JSON.stringify([noteOn("gone", A, 10, null)]))).toEqual([noteOn("gone", A, 10, null)]);
+    expect(notesOf(JSON.stringify([{ ...noteOn("gone", A, 10, null), removed: true }]))).toEqual([{ ...noteOn("gone", A, 10, null), removed: true }]);
   });
 
   test("one rejected waits on the agent: out of what needs a decision, and of what's approved in bulk", () => {

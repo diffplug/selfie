@@ -1,8 +1,9 @@
 import { chunks, STATEMENTS_PER_REQUEST } from "./chunks.ts";
-import { missingImages, resolvedHashKey } from "./hash-keys.ts";
+import { missingHashes, resolvedHashKey } from "./hash-keys.ts";
 import { assertImageHash, truncateHexHash } from "./image-hash.ts";
-import type { Sql, SqlRow, SqlStatement } from "./sql.ts";
+import type { Sql, SqlParam, SqlRow, SqlStatement } from "./sql.ts";
 import { hexOrNull, uuidBytes } from "./sql-bytes.ts";
+import { filterStories } from "./stories.ts";
 
 /**
  * The tables behind `RenderBatches`, which `initStoreSchema` creates. Anything repeated across a great
@@ -120,8 +121,9 @@ const NAMED_BATCH_KEY = `(SELECT b.key FROM render_batches b
 // newest, as `newestFirst` orders them. A batch is at one commit, so the commit's key only settles rows no store tells apart.
 // The index is named since SQLite, without statistics, picks the primary key, and so reads every decision
 // in the environment for every render: `docs/specs/renders.rationale.md` -> Finding a decision by its image.
-const DECISION_ON_RENDER = `LEFT JOIN decisions d INDEXED BY decisions_by_image ON d.environment_key = r.environment_key AND d.story_key = rs.story_key
-  AND d.image_key = rs.image_key
+// A story being gone is decided at an image key of 0.
+const newestDecisionOn = (environment: string, story: string, image: string) => `LEFT JOIN decisions d INDEXED BY decisions_by_image ON d.environment_key = ${environment} AND d.story_key = ${story}
+  AND d.image_key = ${image}
   AND NOT EXISTS (SELECT 1 FROM decisions n INDEXED BY decisions_by_image
     WHERE n.environment_key = d.environment_key AND n.story_key = d.story_key AND n.image_key = d.image_key
       AND (n.decided_at, n.undone, n.batch_uuid, n.commit_key) > (d.decided_at, d.undone, d.batch_uuid, d.commit_key))
@@ -139,17 +141,18 @@ CROSS JOIN renders rs ON rs.batch_key = r.key
 LEFT JOIN renders gs ON gs.batch_key = ${baselineKey} AND gs.story_key = rs.story_key
 LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN images gi ON gi.key = gs.image_key
-${DECISION_ON_RENDER}
+${newestDecisionOn("r.environment_key", "rs.story_key", "rs.image_key")}
 LEFT JOIN stories s ON s.key = rs.story_key
 WHERE r.id = ${uuidBytes("?1")}${and} AND rs.story_key > CAST(?3 AS INTEGER)
   AND (CAST(?5 AS INTEGER) = 1 OR rs.failure IS NOT NULL
     OR rs.image_key IS NOT gs.image_key)
 ORDER BY rs.story_key
 LIMIT CAST(?4 AS INTEGER)`,
-  removedPage: `SELECT gs.story_key, s.id AS story, ${hexOrNull("gi.hash")} AS golden_hash
+  removedPage: `SELECT gs.story_key, s.id AS story, ${hexOrNull("gi.hash")} AS golden_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at
 FROM renders gs
 JOIN images gi ON gi.key = gs.image_key
 JOIN stories s ON s.key = gs.story_key
+${newestDecisionOn(BATCH_ENVIRONMENT_KEY, "gs.story_key", "0")}
 WHERE gs.batch_key = ${baselineKey}${and} AND gs.story_key > CAST(?3 AS INTEGER)
   AND NOT EXISTS (SELECT 1 FROM renders rs
     WHERE rs.batch_key = ${BATCH_KEY} AND rs.story_key = gs.story_key)
@@ -162,10 +165,7 @@ WHERE rs.batch_key = ${BATCH_KEY}${and} AND rs.image_key = gs.image_key AND rs.f
 });
 
 /** A comparison's statements, against the finished batch named by ?2. */
-const AGAINST_BATCH = {
-  baseline: `SELECT ${NAMED_BATCH_KEY} AS batch_key`,
-  ...againstBatch(NAMED_BATCH_KEY),
-};
+const AGAINST_BATCH = againstBatch(NAMED_BATCH_KEY);
 
 // Counted in the statement that marks the batch, so statements that never landed can't be
 // marked finished. Running it again changes nothing, since a finished batch takes no rows.
@@ -198,7 +198,6 @@ LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN stories s ON s.key = rs.story_key
 ${BATCH_PAGE_TAIL}`;
 
-// A commit at a time, each of which is a range of the primary key. A commit this store has never heard of finds nothing.
 // What `toPlacedDecision` reads, of a row of `d` and its commit `c`.
 const PLACED_DECISION = `SELECT s.id AS story, ${hexOrNull("i.hash")} AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha`;
 const NAMES_OF_DECISION = `CROSS JOIN actors a ON a.key = d.actor_key
@@ -221,36 +220,41 @@ const REACH_OF_BATCH = `WITH RECURSIVE reach(key) AS (
 )`;
 
 // The commits whose history reaches the one named by ?1, itself first, walked by key as `REACH_OF_BATCH` is, the other way.
-const DESCENDANTS_OF_COMMIT = `WITH RECURSIVE descendants(key) AS (
+// At each of those but the commit itself, its newest finished batch in the environment named by ?2, as `batchesAt` orders them.
+const BATCHES_REACHING = `WITH RECURSIVE descendants(key) AS (
   SELECT ${commitKey("?1")}
   UNION
   SELECT p.commit_key FROM descendants CROSS JOIN commit_parents p ON p.parent_key = descendants.key
   LIMIT ${MAX_REACHED_COMMITS}
-)`;
-
-// At each of those but the commit itself, its newest finished batch in the environment named by ?2, as `batchesAt` orders them.
-const BATCHES_REACHING = `${DESCENDANTS_OF_COMMIT}
+)
 SELECT ${BATCH_COLUMNS} FROM render_batches
 WHERE key IN (
   SELECT (SELECT b.key FROM render_batches b
     WHERE b.commit_key = descendants.key AND b.environment_key = ${environmentKey("?2")} AND b.finished_at IS NOT NULL
-    ORDER BY b.started_at DESC, b.key DESC LIMIT 1)
+    ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
   FROM descendants WHERE descendants.key != ${commitKey("?1")}
 )
-ORDER BY started_at DESC, key DESC
+ORDER BY started_at DESC, id DESC
 LIMIT CAST(?3 AS INTEGER)`;
 
-const DECISIONS_REACHED = `${REACH_OF_BATCH}
+const decisionsReached = (batchId: string): SqlStatement => ({
+  sql: `${REACH_OF_BATCH}
 ${PLACED_DECISION}
 FROM reach r
 CROSS JOIN decisions d ON d.environment_key = ${BATCH_ENVIRONMENT_KEY} AND d.commit_key = r.key
 CROSS JOIN commits c ON c.key = d.commit_key
-${NAMES_OF_DECISION}`;
+${NAMES_OF_DECISION}`,
+  params: [batchId],
+  idempotent: true,
+});
 
-/** The newest finished batch of a branch among these commits, in another's environment, and never at that one's own commit. */
+/**
+ * The newest finished batch of a branch among these commits, as `batchesAt` orders them, in another's environment, and never at that one's own commit.
+ * Only one from a clean tree that rendered every story, since a base's images stand for all that its commit shows.
+ */
 const newestOfBranchWhere = (branch: string, environment: string, commit: string, commits: string, columns = BATCH_COLUMNS) => `SELECT ${columns} FROM render_batches
-WHERE branch = ${branch} AND finished_at IS NOT NULL AND environment_key = ${environment} AND commit_key != ${commit} AND commit_key IN (${commits})
-ORDER BY started_at DESC LIMIT 1`;
+WHERE branch = ${branch} AND finished_at IS NOT NULL AND dirty = 0 AND story_filter IS NULL AND environment_key = ${environment} AND commit_key != ${commit} AND commit_key IN (${commits})
+ORDER BY started_at DESC, id DESC LIMIT 1`;
 
 const baseReached = (columns?: string) =>
   newestOfBranchWhere("?2", BATCH_ENVIRONMENT_KEY, BATCH_COMMIT_KEY, "SELECT key FROM reach", columns);
@@ -282,6 +286,13 @@ const removedPage = (against: ReturnType<typeof againstBatch>, batchId: string, 
 
 const rendersPage = (batchId: string, after: string): SqlStatement => ({ sql: READ_RENDERS_PAGE, params: [batchId, after, ROWS_PER_PAGE], idempotent: true });
 
+/** The batch named, then what `alongside` reads, then the batch's first page of renders: one request for a batch shorter than a page. */
+const withRenders = (batchId: string, alongside: readonly SqlStatement[] = []): SqlStatement[] => [
+  { sql: SELECT_BATCH, params: [batchId], idempotent: true },
+  ...alongside,
+  rendersPage(batchId, START),
+];
+
 const COMMITS_OF_BRANCH = `SELECT DISTINCT lower(hex(c.sha_bytes)) AS git_sha FROM render_batches r JOIN commits c ON c.key = r.commit_key
 WHERE r.branch = ?1 AND r.environment_key = ${environmentKey("?2")} AND r.started_at BETWEEN CAST(?3 AS INTEGER) AND CAST(?4 AS INTEGER)`;
 
@@ -294,13 +305,18 @@ const jsonRows = (parameter: string, columns: readonly string[]) => `v(${columns
   FROM json_each(${parameter})
 )`;
 
-// A row with a hash the images table lacks, or a finished batch, matches nothing, so the
-// statement returns too few rows, which is how `recordRenders` knows.
+// A row with a hash the images table lacks, or one a finished batch doesn't hold exactly, matches
+// nothing, so the statement returns too few rows, which is how `recordRenders` knows. One a finished
+// batch holds exactly is written over with the same values, so a push that overlaps another of the
+// same batch finishes too.
 const RECORD_RENDERS = `WITH ${jsonRows("?2", ["story", "image_hash", "image_prefix", "failure", "viewport_width", "viewport_height"])}
 INSERT INTO renders(batch_key, story_key, image_key, failure, viewport_width, viewport_height)
 SELECT r.key, s.key, ${resolvedHashKey("images", "v.image_hash", "v.image_prefix")} AS resolved_key, v.failure, v.viewport_width, v.viewport_height
 FROM render_batches r CROSS JOIN v CROSS JOIN stories s ON s.id = v.story LEFT JOIN images candidate ON candidate.key = v.image_prefix
-WHERE r.id = ${uuidBytes("?1")} AND r.finished_at IS NULL AND (v.image_hash IS NULL OR resolved_key IS NOT NULL)
+WHERE r.id = ${uuidBytes("?1")} AND (v.image_hash IS NULL OR resolved_key IS NOT NULL) AND (r.finished_at IS NULL OR EXISTS (
+  SELECT 1 FROM renders held LEFT JOIN images i ON i.key = held.image_key
+  WHERE held.batch_key = r.key AND held.story_key = s.key AND i.hash IS unhex(v.image_hash) AND held.failure IS v.failure
+    AND held.viewport_width IS v.viewport_width AND held.viewport_height IS v.viewport_height))
 ON CONFLICT(batch_key, story_key) DO UPDATE SET
   image_key = excluded.image_key, failure = excluded.failure,
   viewport_width = excluded.viewport_width, viewport_height = excluded.viewport_height
@@ -414,7 +430,7 @@ export const isDecidable = (state: RenderState): boolean => state === "changed" 
 export const isApproved = ({ decision }: { readonly decision: Decision | null }): boolean => decision?.decision === "approved";
 
 /** Whether a render still waits for someone: it takes a decision, and isn't approved. */
-export const isUndecided = (render: ComparedRender): boolean => isDecidable(render.state) && !isApproved(render);
+export const isUndecided = (render: Pick<ComparedRender, "state" | "decision">): boolean => isDecidable(render.state) && !isApproved(render);
 
 /** Whether a render takes this decision. Taking back what isn't approved would only say it's still undecided. */
 export const takesDecision = (decision: DecisionKind, render: ComparedRender): boolean => isDecidable(render.state) && (decision === "approved" || isApproved(render));
@@ -452,9 +468,21 @@ export interface SinceBase {
   /**
    * Each that differs from the base, with `goldenHash` the base's image, `goldenBatchId` the base, and the
    * decision on exactly its image as approvals have it. `approvedIn` is the batch whose approval made its image
-   * what's approved, when it reads as unchanged against approvals, and otherwise null.
+   * what's approved, when it reads as unchanged against approvals, or approved its being gone, when approvals
+   * no longer list it, and otherwise null. A story the batch's filter left out isn't among them.
    */
   readonly renders: readonly (ComparedRender & { readonly approvedIn: string | null })[];
+}
+
+/**
+ * The stories a comparison reads as removed only because the batch's filter left them out, which says nothing
+ * about whether they're gone. See `docs/specs/renders.md` -> Approvals.
+ */
+export function leftOutByFilter({ storyFilter }: RenderBatch, renders: readonly ComparedRender[]): ReadonlySet<ComparedRender> {
+  if (storyFilter === null) return new Set();
+  const removed = renders.filter(({ state }) => state === "removed").map((render) => ({ id: render.story, render }));
+  const asked = new Set(filterStories(removed, storyFilter.patterns).stories);
+  return new Set(removed.filter((story) => !asked.has(story)).map(({ render }) => render));
 }
 
 export interface Comparison {
@@ -507,7 +535,7 @@ export interface BatchPage {
 
 export type BatchErrorCode =
   | "unknown-batch"
-  /** The batch takes no more renders, since it was finished. */
+  /** The batch is finished, and holds other renders than these. */
   | "batch-finished"
   /** The batch is still `recording`, so it can't be compared. */
   | "batch-not-finished"
@@ -574,8 +602,8 @@ export class RenderBatches {
   async receiveBatch(received: ReceivedBatch): Promise<RenderBatch> {
     const rows = await this.#sql.batch([...insertBatchStatements(received), { sql: SELECT_BATCH, params: [received.id], idempotent: true }]);
     const batch = toBatch(rows.at(-1)![0]!);
-    const { gitSha, environment, startedAt, dirty, scale, viewport } = received;
-    if (batch.gitSha !== gitSha || batch.environment !== environment || batch.startedAt !== startedAt || batch.dirty !== dirty || batch.scale !== scale || batch.viewport.width !== viewport.width || batch.viewport.height !== viewport.height) {
+    const held = batchFacts(batch);
+    if (batchFacts(received).some((fact, at) => fact !== held[at])) {
       throw new BatchError("batch-conflict", `Batch ${received.id} is already here, and it isn't this one`);
     }
     return batch;
@@ -584,28 +612,47 @@ export class RenderBatches {
   /**
    * Adds renders to a `recording` batch. A failure can leave any of them written, so
    * after one, send them again: a name the batch already holds takes the newer result.
+   * A finished batch takes only renders exactly as it holds them, which changes nothing.
    * Each image must already be stored, by `Store.putImages`.
    */
   async recordRenders(batchId: string, renders: readonly RecordedRender[]): Promise<void> {
-    const statements = recordStatements(batchId, renders);
+    const names = new Set<string>();
+    for (const { story, imageHash, viewport } of renders) {
+      assertNamePart(story, "story");
+      if (imageHash !== undefined) assertImageHash(imageHash);
+      if (viewport !== undefined) assertViewport(viewport);
+      if (names.has(story)) throw new RangeError(`Story recorded twice in one call: ${story}`);
+      names.add(story);
+    }
+
+    // Each with how many rows it must return, one for each render it wrote.
+    const statements = [
+      ...nameStatements("stories", [...names]).map((statement) => ({ statement, rows: 0 })),
+      ...chunks(renders, RENDERS_PER_STATEMENT).map((group) => ({
+        statement: {
+          sql: RECORD_RENDERS,
+          params: [batchId, JSON.stringify(group.map(({ story, imageHash, failure, viewport }) => [
+            story, imageHash ?? null, imageHash === undefined ? null : truncateHexHash(imageHash),
+            // Cut by code point, so a cut never splits a surrogate pair.
+            failure === undefined ? null : Array.from(failure.replaceAll("\0", "")).slice(0, MAX_MESSAGE_CHARACTERS).join(""),
+            viewport?.width ?? null, viewport?.height ?? null,
+          ]))],
+          idempotent: true,
+        },
+        rows: group.length,
+      })),
+    ];
     for (const group of chunks(statements, STATEMENTS_PER_REQUEST)) {
       const results = await this.#sql.batch(group.map(({ statement }) => statement));
       const written = results.reduce((sum, rows) => sum + rows.length, 0);
       const sent = group.reduce((sum, { rows }) => sum + rows, 0);
-      if (written < sent) await this.#explainUnrecorded(batchId, sent - written);
+      if (written < sent) {
+        const batch = await this.getBatch(batchId);
+        if (batch === null) throw new BatchError("unknown-batch", `No batch ${batchId}`);
+        if (batch.status !== "recording") throw new BatchError("batch-finished", `Batch ${batchId} is finished, and holds other renders than these`);
+        throw new BatchError("unknown-image", `${sent - written} renders were not recorded, since their images are not stored`);
+      }
     }
-  }
-
-  async #explainUnrecorded(batchId: string, missing: number): Promise<never> {
-    const batch = await this.getBatch(batchId);
-    if (batch === null) throw new BatchError("unknown-batch", `No batch ${batchId}`);
-    if (batch.status !== "recording") {
-      throw new BatchError("batch-finished", `Batch ${batchId} is finished and takes no more renders`);
-    }
-    throw new BatchError(
-      "unknown-image",
-      `${missing} renders were not recorded, since their images are not stored`,
-    );
   }
 
   /** Those of a batch's stories that laid out in a window other than the batch's. */
@@ -633,15 +680,12 @@ WHERE r.id = ${uuidBytes("?1")} AND rs.viewport_width IS NOT NULL`,
     });
     if (row !== undefined) return toBatch(row);
 
-    const [batchRows, countRows] = await this.#sql.batch([
+    const [batchRows, countRows] = (await this.#sql.batch([
       { sql: SELECT_BATCH, params: [batchId], idempotent: true },
       { sql: COUNT_RENDERS, params: [batchId], idempotent: true },
-    ]);
-    if (batchRows?.[0] === undefined) throw new BatchError("unknown-batch", `No batch ${batchId}`);
-    throw new BatchError(
-      "wrong-render-count",
-      `Batch ${batchId} holds ${String(countRows?.[0]?.total)} renders, not the ${expectedCount} expected`,
-    );
+    ])) as [SqlRow[], SqlRow[]];
+    if (batchRows[0] === undefined) throw new BatchError("unknown-batch", `No batch ${batchId}`);
+    throw new BatchError("wrong-render-count", `Batch ${batchId} holds ${countRows[0]!.total} renders, not the ${expectedCount} expected`);
   }
 
   async getBatch(batchId: string): Promise<RenderBatch | null> {
@@ -655,7 +699,7 @@ WHERE r.id = ${uuidBytes("?1")} AND rs.viewport_width IS NOT NULL`,
     const rows = await this.#sql.run({
       sql: `SELECT ${BATCH_COLUMNS} FROM render_batches
 WHERE commit_key = ${commitKey("?1")} AND environment_key = ${environmentKey("?2")}
-ORDER BY started_at DESC, key DESC`,
+ORDER BY started_at DESC, id DESC`,
       params: [gitSha, environment],
       idempotent: true,
     });
@@ -671,14 +715,14 @@ ORDER BY started_at DESC, key DESC`,
     const [batchRows, baselineRows, unchangedRows, firstCompared, firstRemoved] =
       (await this.#sql.batch([
         { sql: SELECT_BATCH, params: [batchId], idempotent: true },
-        { sql: AGAINST_BATCH.baseline, params: [batchId, baselineBatchId], idempotent: true },
+        { sql: `SELECT ${NAMED_BATCH_KEY} AS batch_key`, params: [batchId, baselineBatchId], idempotent: true },
         { sql: AGAINST_BATCH.unchangedCount, params: [batchId, baselineBatchId], idempotent: true },
         comparedPage(AGAINST_BATCH, batchId, baselineBatchId, START, includeUnchanged),
         removedPage(AGAINST_BATCH, batchId, baselineBatchId, START),
       ])) as [SqlRow[], SqlRow[], SqlRow[], SqlRow[], SqlRow[]];
 
     const batch = finishedBatch(batchRows, batchId);
-    if (baselineRows[0]?.batch_key === null) {
+    if (baselineRows[0]!.batch_key === null) {
       throw new BatchError("no-baseline-batch", `${baselineBatchId} isn't a finished batch in environment ${batch.environment}`);
     }
     return this.#againstBatch(batch, baselineBatchId, unchangedRows, firstCompared, firstRemoved, includeUnchanged);
@@ -711,8 +755,21 @@ ORDER BY started_at DESC, key DESC`,
     const removed = await this.#remainingPages(firstRemoved, (after) => removedPage(AGAINST_BATCH, batch.id, baselineBatchId, after));
     return {
       batch,
-      renders: [...compared.map(toComparedRender).sort(byStory), ...removed.map(toRemovedRender).sort(byStory)],
-      unchangedCount: unchangedRows[0]?.total as number,
+      renders: [
+        ...compared
+          .map((row): ComparedRender => {
+            const imageHash = row.image_hash as string | null;
+            const goldenHash = row.golden_hash as string | null;
+            const failure = row.failure as string | null;
+            const state = stateOf(imageHash, goldenHash, failure);
+            return { story: row.story as string, state, imageHash, goldenHash, failure, decision: state === "failed" ? null : decisionOf(row) };
+          })
+          .sort(byStory),
+        ...removed
+          .map((row): ComparedRender => ({ story: row.story as string, state: "removed", imageHash: null, goldenHash: row.golden_hash as string, failure: null, decision: decisionOf(row) }))
+          .sort(byStory),
+      ],
+      unchangedCount: unchangedRows[0]!.total as number,
     };
   }
 
@@ -723,29 +780,25 @@ ORDER BY started_at DESC, key DESC`,
    * the decisions lets a caller read them once for many batches. See `docs/specs/renders.md` -> Approvals.
    */
   async compareFromHistory(batchId: string, decisions: readonly PlacedDecision[], options?: CompareOptions): Promise<Comparison> {
-    const [batchRows, firstRenders] = (await this.#sql.batch([{ sql: SELECT_BATCH, params: [batchId], idempotent: true }, rendersPage(batchId, START)])) as [SqlRow[], SqlRow[]];
-    return this.#withApprovals(batchId, batchRows, firstRenders, decisions, options);
+    const { batch, rendered } = await this.#renderedOf(batchId, await this.#sql.batch(withRenders(batchId)));
+    return compareWithApprovals(batch, rendered, decisions, options);
   }
 
   /** As `compareFromHistory`, with what the batch's commit reaches by `recordCommits`, for a store with no Git to ask. One request, for a batch shorter than a page. */
   async compareReached(batchId: string, options?: CompareOptions): Promise<Comparison> {
-    const [batchRows, decisionRows, firstRenders] = (await this.#sql.batch([
-      { sql: SELECT_BATCH, params: [batchId], idempotent: true },
-      { sql: DECISIONS_REACHED, params: [batchId], idempotent: true },
-      rendersPage(batchId, START),
-    ])) as [SqlRow[], SqlRow[], SqlRow[]];
-    return this.#withApprovals(batchId, batchRows, firstRenders, decisionRows.map(toPlacedDecision), options);
+    const { batch, rendered, alongside: [decisionRows] } = await this.#renderedOf(batchId, await this.#sql.batch(withRenders(batchId, [decisionsReached(batchId)])));
+    return compareWithApprovals(batch, rendered, decisionRows!.map(toPlacedDecision), options);
   }
 
-  async #withApprovals(batchId: string, batchRows: readonly SqlRow[], firstRenders: readonly SqlRow[], decisions: readonly PlacedDecision[], { includeUnchanged = false }: CompareOptions = {}): Promise<Comparison> {
-    const { batch, rendered } = await this.#renderedOf(batchId, batchRows, firstRenders);
-    return compareWithApprovals(batch, rendered, decisions, { includeUnchanged });
-  }
-
-  async #renderedOf(batchId: string, batchRows: readonly SqlRow[], firstRenders: readonly SqlRow[]): Promise<{ readonly batch: RenderBatch; readonly rendered: readonly RenderedStory[] }> {
-    const batch = finishedBatch(batchRows, batchId);
-    const rows = await this.#remainingPages(firstRenders, (after) => rendersPage(batchId, after));
-    return { batch, rendered: rows.map((row) => ({ story: row.story as string, imageHash: row.image_hash as string | null, failure: row.failure as string | null })).sort(byStory) };
+  /** The finished batch and its renders in story order, from what `withRenders` read, with the rows of what it read alongside. */
+  async #renderedOf(batchId: string, [batchRows, ...rest]: readonly SqlRow[][]): Promise<{ readonly batch: RenderBatch; readonly rendered: readonly RenderedStory[]; readonly alongside: readonly SqlRow[][] }> {
+    const batch = finishedBatch(batchRows!, batchId);
+    const rows = await this.#remainingPages(rest.at(-1)!, (after) => rendersPage(batchId, after));
+    return {
+      batch,
+      rendered: rows.map((row) => ({ story: row.story as string, imageHash: row.image_hash as string | null, failure: row.failure as string | null })).sort(byStory),
+      alongside: rest.slice(0, -1),
+    };
   }
 
   /**
@@ -753,16 +806,13 @@ ORDER BY started_at DESC, key DESC`,
    * its commit reaches, and what was approved as of there. See `docs/specs/renders.md` -> Approved since a base.
    */
   async approvedSinceReached(batchId: string, defaultBranch: string): Promise<ApprovedSince & { readonly current: Comparison }> {
-    const [batchRows, decisionRows, baseRows, firstRenders] = (await this.#sql.batch([
-      { sql: SELECT_BATCH, params: [batchId], idempotent: true },
-      { sql: DECISIONS_REACHED, params: [batchId], idempotent: true },
-      { sql: BASE_REACHED, params: [batchId, defaultBranch], idempotent: true },
-      rendersPage(batchId, START),
-    ])) as [SqlRow[], SqlRow[], SqlRow[], SqlRow[]];
-    const base = baseRows[0] === undefined ? null : toBatch(baseRows[0]);
-    const baseDecisions = base === null ? [] : await this.#sql.run({ sql: DECISIONS_REACHED, params: [base.id], idempotent: true });
-    const { batch, rendered } = await this.#renderedOf(batchId, batchRows, firstRenders);
-    const decisions = decisionRows.map(toPlacedDecision);
+    const { batch, rendered, alongside: [decisionRows, baseRows] } = await this.#renderedOf(
+      batchId,
+      await this.#sql.batch(withRenders(batchId, [decisionsReached(batchId), { sql: BASE_REACHED, params: [batchId, defaultBranch], idempotent: true }])),
+    );
+    const base = baseRows![0] === undefined ? null : toBatch(baseRows![0]);
+    const baseDecisions = base === null ? [] : await this.#sql.run(decisionsReached(base.id));
+    const decisions = decisionRows!.map(toPlacedDecision);
     const current = compareWithApprovals(batch, rendered, decisions);
     return { base, current, renders: approvedSinceBase(current, rendered, decisions, baseDecisions.map(toPlacedDecision)) };
   }
@@ -778,23 +828,25 @@ ORDER BY started_at DESC, key DESC`,
 
   /** As `approvedSinceReached`, with decisions from `decisionsAt`, for a caller with Git. */
   async approvedSinceFromHistory(batchId: string, decisions: readonly PlacedDecision[], baseDecisions: readonly PlacedDecision[]): Promise<ApprovedSince["renders"]> {
-    const [batchRows, firstRenders] = (await this.#sql.batch([{ sql: SELECT_BATCH, params: [batchId], idempotent: true }, rendersPage(batchId, START)])) as [SqlRow[], SqlRow[]];
-    const { batch, rendered } = await this.#renderedOf(batchId, batchRows, firstRenders);
+    const { batch, rendered } = await this.#renderedOf(batchId, await this.#sql.batch(withRenders(batchId)));
     return approvedSinceBase(compareWithApprovals(batch, rendered, decisions), rendered, decisions, baseDecisions);
   }
 
   /** As `approvedSinceReached`, but with the base's images and not its approvals: what the batch changed since its base, approved or not. */
   async sinceBaseReached(batchId: string, defaultBranch: string): Promise<SinceBase> {
     // Two requests at once, rather than finding the base and then comparing with it.
-    const [found, approvals] = await Promise.all([this.compareWithBaseReached(batchId, defaultBranch), this.compareReached(batchId, { includeUnchanged: true })]);
+    const [found, rows] = await Promise.all([this.compareWithBaseReached(batchId, defaultBranch), this.#sql.batch(withRenders(batchId, [decisionsReached(batchId)]))]);
     if (found === null) return { base: null, renders: [] };
-    return { base: found.base, renders: changedSinceBase(found.comparison, approvals, found.base) };
+    const { batch, rendered, alongside: [decisionRows] } = await this.#renderedOf(batchId, rows);
+    const decisions = decisionRows!.map(toPlacedDecision);
+    const approvals = compareWithApprovals(batch, rendered, decisions, { includeUnchanged: true });
+    return { base: found.base, renders: changedSinceBase(found.comparison, approvals, decisions, found.base) };
   }
 
   /** As `sinceBaseReached`, for a caller with Git, who found the base and the decisions history reaches. */
   async sinceBaseFromHistory(batchId: string, base: RenderBatch, decisions: readonly PlacedDecision[]): Promise<SinceBase["renders"]> {
     const [againstBase, approvals] = await Promise.all([this.compareWithBatch(batchId, base.id), this.compareFromHistory(batchId, decisions, { includeUnchanged: true })]);
-    return changedSinceBase(againstBase, approvals, base);
+    return changedSinceBase(againstBase, approvals, decisions, base);
   }
 
   /** Every decision made at these commits. One parameter however many, so a long history is one statement. */
@@ -833,10 +885,19 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
     return rows.map(toBatch);
   }
 
-  /** The newest finished batch here, on this branch if one is given, or null. */
+  /** The newest finished batch here, as `batchesAt` orders them, on this branch if one is given, or null. */
   async newestFinished(branch?: string): Promise<RenderBatch | null> {
+    return this.#newestFinished(branch, "");
+  }
+
+  /** As `newestFinished`, but one of every story if there's one, since a filtered batch says nothing of the stories it left out. */
+  async newestFinishedWhole(branch?: string): Promise<RenderBatch | null> {
+    return this.#newestFinished(branch, "story_filter IS NOT NULL, ");
+  }
+
+  async #newestFinished(branch: string | undefined, firstBy: string): Promise<RenderBatch | null> {
     const [row] = await this.#sql.run({
-      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY key DESC LIMIT 1`,
+      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY ${firstBy}started_at DESC, id DESC LIMIT 1`,
       ...(branch === undefined ? {} : { params: [branch] }),
       idempotent: true,
     });
@@ -883,7 +944,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /** A decision names an image held here, as a render does, so that it can hold that image's key. Refuses them all if any isn't. */
   async #writeDecisions(environment: string, decisions: readonly PlacedDecision[], upsert: string): Promise<void> {
-    const missing = await missingImages(this.#sql, decisions.flatMap(({ imageHash }) => imageHash ?? []));
+    const missing = await missingHashes(this.#sql, "images", decisions.flatMap(({ imageHash }) => imageHash ?? []));
     if (missing.length > 0) throw new BatchError("unknown-image", `${missing.length} of these decisions are on images this store doesn't hold, so none were recorded`);
     const statements: SqlStatement[] = [
       ...nameStatements("environments", [environment]),
@@ -947,53 +1008,11 @@ const START = "";
 /** As a comparison lists them, whatever order a story first came to this store in. */
 const byStory = (a: { readonly story: string }, b: { readonly story: string }) => (a.story < b.story ? -1 : a.story > b.story ? 1 : 0);
 
-interface RecordStatement {
-  readonly statement: SqlStatement;
-  /** How many rows it must return, one for each render it wrote. */
-  readonly rows: number;
-}
-
-function recordStatements(batchId: string, renders: readonly RecordedRender[]): RecordStatement[] {
-  const names = new Set<string>();
-  for (const { story, imageHash, viewport } of renders) {
-    assertNamePart(story, "story");
-    if (imageHash !== undefined) assertImageHash(imageHash);
-    if (viewport !== undefined) assertViewport(viewport);
-    if (names.has(story)) throw new RangeError(`Story recorded twice in one call: ${story}`);
-    names.add(story);
-  }
-
-  return [
-    ...nameStatements("stories", [...names]).map((statement) => ({ statement, rows: 0 })),
-    ...chunks(renders, RENDERS_PER_STATEMENT).map((group) => ({
-      statement: {
-        sql: RECORD_RENDERS,
-        params: [batchId, JSON.stringify(group.map(({ story, imageHash, failure, viewport }) => [
-          story, imageHash ?? null, imageHash === undefined ? null : truncateHexHash(imageHash),
-          failure === undefined ? null : cleanMessage(failure), viewport?.width ?? null, viewport?.height ?? null,
-        ]))],
-        idempotent: true,
-      },
-      rows: group.length,
-    })),
-  ];
-}
-
-/** Cut by code point, so a cut never splits a surrogate pair. */
-function cleanMessage(message: string): string {
-  return Array.from(message.replaceAll("\0", "")).slice(0, MAX_MESSAGE_CHARACTERS).join("");
-}
-
 function finishedBatch(rows: readonly SqlRow[], batchId: string): RenderBatch {
   const [row] = rows;
   if (row === undefined) throw new BatchError("unknown-batch", `No batch ${batchId}`);
   const batch = toBatch(row);
-  if (batch.status === "recording") {
-    throw new BatchError(
-      "batch-not-finished",
-      `Batch ${batchId} is still recording, so what it lacks can't be told from what was removed`,
-    );
-  }
+  if (batch.status === "recording") throw new BatchError("batch-not-finished", `Batch ${batchId} is still recording, so what it lacks can't be told from what was removed`);
   return batch;
 }
 
@@ -1037,7 +1056,7 @@ const toPlacedDecision = (row: SqlRow): PlacedDecision => ({
   gitSha: row.git_sha as string,
 });
 
-// The same order as `DECISION_ON_RENDER` and the merge rule (`docs/specs/renders.md` -> Decisions). A UUID's text sorts as its bytes do.
+// The same order as `newestDecisionOn` and the merge rule (`docs/specs/renders.md` -> Decisions). A UUID's text sorts as its bytes do.
 const descending = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
 const newestFirst = (a: PlacedDecision, b: PlacedDecision) =>
   b.at - a.at || b.decision.localeCompare(a.decision) || descending(a.batchId, b.batchId) || descending(a.gitSha, b.gitSha) || descending(a.imageHash ?? "", b.imageHash ?? "");
@@ -1138,13 +1157,20 @@ export function approvedSinceBase(current: Comparison, rendered: readonly Render
 
 /**
  * What differs from the base, each with the decision approvals have on exactly its image, whatever its state
- * against them, so a change approved earlier still says so. `approvals` must list unchanged renders too.
+ * against them, so a change approved earlier still says so. `approvals` must list unchanged renders too, and
+ * compare with `decisions`.
  */
-export function changedSinceBase(againstBase: Comparison, approvals: Comparison, base: RenderBatch): SinceBase["renders"] {
+export function changedSinceBase(againstBase: Comparison, approvals: Comparison, decisions: readonly PlacedDecision[], base: RenderBatch): SinceBase["renders"] {
+  const { batch } = againstBase;
   const approvalOf = new Map(approvals.renders.map((render) => [render.story, render]));
+  const decisionsOf = decisionsByStory(decisions);
+  const leftOut = leftOutByFilter(batch, againstBase.renders);
   return againstBase.renders.flatMap((render) => {
-    if (render.state === "unchanged") return [];
+    if (render.state === "unchanged" || leftOut.has(render)) return [];
     const approved = approvalOf.get(render.story);
+    // Approvals list nothing for a story that's gone once that's approved on another batch, which is then its newest approval.
+    const gone = approved === undefined ? newestApproval(decisionsOf, render.story, batch.id) : undefined;
+    if (gone !== undefined) return [{ ...render, goldenBatchId: base.id, decision: { decision: gone.decision, actor: gone.actor, at: gone.at }, approvedIn: gone.batchId }];
     const same = approved !== undefined && approved.imageHash === render.imageHash;
     return [
       {
@@ -1160,57 +1186,32 @@ export function changedSinceBase(againstBase: Comparison, approvals: Comparison,
 const stateOf = (imageHash: string | null, goldenHash: string | null, failure: string | null): RenderState =>
   failure !== null || imageHash === null ? "failed" : goldenHash === null ? "added" : imageHash === goldenHash ? "unchanged" : "changed";
 
-function toComparedRender(row: SqlRow): ComparedRender {
-  const imageHash = row.image_hash as string | null;
-  const goldenHash = row.golden_hash as string | null;
-  const failure = row.failure as string | null;
-  const state = stateOf(imageHash, goldenHash, failure);
-  return {
-    story: row.story as string,
-    state,
-    imageHash,
-    goldenHash,
-    failure,
-    decision:
-      row.decision === null || state === "failed"
-        ? null
-        : {
-            decision: row.decision as DecisionKind,
-            actor: row.actor as string,
-            at: row.decided_at as number,
-          },
-  };
-}
-
-function toRemovedRender(row: SqlRow): ComparedRender {
-  return {
-    story: row.story as string,
-    state: "removed",
-    imageHash: null,
-    goldenHash: row.golden_hash as string,
-    failure: null,
-    decision: null,
-  };
-}
+/** The decision `newestDecisionOn` joined to a row, if it found one. */
+const decisionOf = (row: SqlRow): Decision | null =>
+  row.decision === null ? null : { decision: row.decision as DecisionKind, actor: row.actor as string, at: row.decided_at as number };
 
 function assertGitSha(gitSha: string): void {
-  if (!GIT_SHA.test(gitSha)) {
-    throw new RangeError(`Not a full lowercase Git SHA: ${JSON.stringify(gitSha)}`);
-  }
+  if (!GIT_SHA.test(gitSha)) throw new RangeError(`Not a full lowercase Git SHA: ${JSON.stringify(gitSha)}`);
 }
 
 // NUL is refused because stores needn't agree on where such a string ends.
 function assertNamePart(part: string, what: string): void {
-  if (part === "" || part.includes("\0")) {
-    throw new RangeError(`A render's ${what} must be non-empty with no NUL: ${JSON.stringify(part)}`);
-  }
+  if (part === "" || part.includes("\0")) throw new RangeError(`A render's ${what} must be non-empty with no NUL: ${JSON.stringify(part)}`);
 }
 
 export function assertViewport({ width, height }: Viewport): void {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) throw new RangeError(`A viewport must be positive whole numbers, got ${width}x${height}`);
 }
 
-function insertBatchStatements({ id, gitSha, environment, startedAt, dirty, storyFilter, reusedFromBatch, scale, viewport, branch }: ReceivedBatch): SqlStatement[] {
+/**
+ * Everything a batch is told when it begins, as its row binds it, so that what's written is what tells a
+ * different batch under the same ID. Sql binds no nulls, so an empty string stands for one.
+ */
+const batchFacts = ({ id, gitSha, environment, startedAt, dirty, storyFilter, reusedFromBatch, scale, viewport, branch }: ReceivedBatch): SqlParam[] =>
+  [id, gitSha, environment, startedAt, dirty ? 1 : 0, storyFilter === null ? "" : JSON.stringify(storyFilter), reusedFromBatch ?? "", scale, branch ?? "", viewport.width, viewport.height];
+
+function insertBatchStatements(batch: ReceivedBatch): SqlStatement[] {
+  const { gitSha, environment, scale, viewport } = batch;
   assertGitSha(gitSha);
   assertNamePart(environment, "environment");
   if (!Number.isFinite(scale) || scale <= 0) throw new RangeError(`A batch's scale must be a positive number, got ${scale}`);
@@ -1219,11 +1220,10 @@ function insertBatchStatements({ id, gitSha, environment, startedAt, dirty, stor
     ...nameStatements("commits", [gitSha]),
     ...nameStatements("environments", [environment]),
     {
-      // Sql binds no nulls, so an empty string stands for one.
       sql: `INSERT INTO render_batches(id, commit_key, environment_key, started_at, dirty, story_filter, reused_from_batch, scale, branch, viewport_width, viewport_height)
 VALUES (${uuidBytes("?1")}, ${commitKey("?2")}, ${environmentKey("?3")}, CAST(?4 AS INTEGER), CAST(?5 AS INTEGER), NULLIF(?6, ''), ${uuidBytes("NULLIF(?7, '')")}, ?8, NULLIF(?9, ''), CAST(?10 AS INTEGER), CAST(?11 AS INTEGER))
 ON CONFLICT(id) DO NOTHING`,
-      params: [id, gitSha, environment, startedAt, dirty ? 1 : 0, storyFilter === null ? "" : JSON.stringify(storyFilter), reusedFromBatch ?? "", scale, branch ?? "", viewport.width, viewport.height],
+      params: batchFacts(batch),
       idempotent: true,
     },
   ];

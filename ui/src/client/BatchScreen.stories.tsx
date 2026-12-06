@@ -1,13 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type { BatchView, OpenPullRequest } from "../shared/api.ts";
 import type { BatchState } from "./hooks.ts";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
 import { RejectedContext } from "./rejected.ts";
-import { approved, crosscutFrom, crosscutsOf, failure, OTHER_BATCH_ID, PULL_REQUEST, rows, batchOf, stateOf, viewOf, undone } from "./stories/fixtures.ts";
+import { approved, crosscutFrom, crosscutsOf, failure, NO_READ_ERRORS, OTHER_BATCH_ID, PULL_REQUEST, rows, batchOf, stateOf, viewOf, undone } from "./stories/fixtures.ts";
 
 interface Args {
   readonly view: BatchView;
@@ -157,10 +157,25 @@ export const ACrosscutThatGrew: Story = {
 /** Accepting one that leaves nothing different in two images approves them, without asking again. */
 export const AcceptingACrosscutThatFinishesImages: Story = {
   args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: OFFERS, finishes: () => [rows.changed(AFFECTED[0]!), rows.changed(AFFECTED[1]!)] }) },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const [first] = within(canvasElement).getAllByRole("button", { name: "Accept this crosscut to all affected snapshots" });
     await userEvent.click(first!);
     await expect(within(document.body).queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(args.crosscuts!.accept).toHaveBeenCalledWith(OFFERS[0]));
+  },
+};
+/** One whose approval didn't go through isn't accepted, so it's there to accept again. */
+export const ACrosscutWhoseApprovalFailed: Story = {
+  args: {
+    view: viewOf(SOME_CHANGES),
+    crosscuts: crosscutsOf({ offers: OFFERS, finishes: () => [rows.changed(AFFECTED[0]!), rows.changed(AFFECTED[1]!)] }),
+    state: { decide: fn(async () => false), actionError: failure("stale-decision", "These images changed since this page read them, so nothing was decided.") },
+  },
+  play: async ({ canvasElement, args }) => {
+    const [first] = within(canvasElement).getAllByRole("button", { name: "Accept this crosscut to all affected snapshots" });
+    await userEvent.click(first!);
+    await waitFor(() => expect(args.state!.decide).toHaveBeenCalledOnce());
+    await expect(args.crosscuts!.accept).not.toHaveBeenCalled();
   },
 };
 export const AcceptedCrosscuts: Story = {
@@ -188,4 +203,16 @@ export const ChangedSinceBase: Story = {
   args: { view: viewOf([...INHERITED, OWN]), state: { sinceBase: { base: BASE, rows: [...sinceBase(OWN).rows, { ...rows.spaced("pages-home--with-more-space", approved()), goldenBatchId: OTHER_BATCH_ID, approvedIn: OTHER_BATCH_ID }] } } },
 };
 export const ChangedSinceBaseListed: Story = { ...ChangedSinceBase, args: { ...ChangedSinceBase.args, search: "?show=since-base" } };
+// What changed since the base is read apart from the batch, so it can fail when the batch didn't.
+export const ChangedSinceBaseNotRead: Story = {
+  args: { view: viewOf(SOME_CHANGES), state: { readErrors: { ...NO_READ_ERRORS, sinceBase: failure("bad-response", "The server answered 503.") } }, search: "?show=since-base" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Some of this batch didn't load")).toBeVisible();
+    await expect(canvas.getByText("The server answered 503.")).toBeVisible();
+    await expect(canvas.getByText(/These stories couldn't be read\./)).toBeVisible();
+    expect(canvas.queryByText(/Reading these stories/)).toBeNull();
+    expect(canvas.queryByText("That didn't happen")).toBeNull();
+  },
+};
 export const NoBase: Story = { args: { view: viewOf(SOME_CHANGES), state: { sinceBase: { base: null, rows: [] } }, search: "?show=since-base" } };

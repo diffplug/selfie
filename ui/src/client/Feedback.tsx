@@ -6,7 +6,7 @@ import type { Note } from "../shared/api.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { kept, useKept } from "./kept.ts";
 import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
-import { ActionFailedBanner } from "./ActionFailure.tsx";
+import { ErrorText } from "./ActionFailure.tsx";
 import { flashNote, NoteRow } from "./hoveredNote.tsx";
 
 /** What to paste into an agent, for when the browser wouldn't copy it, so someone can copy it themselves. */
@@ -84,15 +84,6 @@ export function NewerBatchBanner({ latestBatchId, batchId, story }: { readonly l
 
 const OPEN_KEY = "selfie:notes-open";
 
-/** Whether the list was last left open, which is only a convenience, so one not kept is just closed next time. */
-function useOpen(): [boolean, (open: boolean) => void] {
-  const open = useKept(OPEN_KEY) === "1";
-  return [open, (next) => void kept.set(OPEN_KEY, next ? "1" : null)];
-}
-
-/** Where a note just saved goes, which a page shows it going to. */
-const SHELF_SELECTOR = ".selfie-shelf-title";
-
 /** How long it takes to get there, which is how long the shelf's count waits before it says one landed. */
 const FLIGHT_MS = 300;
 
@@ -102,34 +93,33 @@ const FLIGHT_MS = 300;
  */
 export function flyToShelf(from: DOMRect, text: string): void {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  // A frame on, since the first note saved is what puts the shelf up.
-  requestAnimationFrame(() => fly(from, text));
-}
-
-function fly(from: DOMRect, text: string): void {
-  const to = document.querySelector(SHELF_SELECTOR)?.getBoundingClientRect();
-  if (to === undefined) return;
-  const note = document.createElement("div");
-  note.className = "selfie-note-flying";
-  note.textContent = text;
-  Object.assign(note.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
-  document.body.append(note);
-  const [dx, dy] = [to.left + to.width / 2 - (from.left + from.width / 2), to.top + to.height / 2 - (from.top + from.height / 2)];
-  note
-    .animate(
-      [
-        { transform: "none", opacity: 1 },
-        { transform: `translate(${dx}px, ${dy}px) scale(0.15)`, opacity: 0.2 },
-      ],
-      // It's on screen the whole way, so it eases at both ends.
-      { duration: FLIGHT_MS, easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
-    )
-    .finished.finally(() => note.remove());
+  // A frame on, since the first note saved is what puts the shelf up. It lands on the shelf's title.
+  requestAnimationFrame(() => {
+    const to = document.querySelector(".selfie-shelf-title")?.getBoundingClientRect();
+    if (to === undefined) return;
+    const note = document.createElement("div");
+    note.className = "selfie-note-flying";
+    note.textContent = text;
+    Object.assign(note.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+    document.body.append(note);
+    const [dx, dy] = [to.left + to.width / 2 - (from.left + from.width / 2), to.top + to.height / 2 - (from.top + from.height / 2)];
+    note
+      .animate(
+        [
+          { transform: "none", opacity: 1 },
+          { transform: `translate(${dx}px, ${dy}px) scale(0.15)`, opacity: 0.2 },
+        ],
+        // It's on screen the whole way, so it eases at both ends.
+        { duration: FLIGHT_MS, easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
+      )
+      .finished.finally(() => note.remove());
+  });
 }
 
 /**
  * The notes waiting for an agent, on every screen: a toast at the bottom right, which opens to list them, and copies
- * them. Nothing at all with no notes, so a person who isn't using an agent never sees it.
+ * them. Open or not, it says when one wasn't kept. Nothing at all with no notes, so a person who isn't using an agent
+ * never sees it.
  */
 export function Shelf({
   feedback,
@@ -144,20 +134,21 @@ export function Shelf({
   readonly storyHref: (story: string) => string;
 }) {
   const { error, clearError, textFor, remove } = feedback;
-  const [open, setOpen] = useOpen();
+  // Whether the list was last left open, which is only a convenience, so one not kept is just closed next time.
+  const open = useKept(OPEN_KEY) === "1";
   if (pending.length === 0 && error === null) return null;
   return (
     <section className="selfie-shelf" aria-label="Notes to send to agent">
-      <button type="button" className="selfie-shelf-title" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="selfie-shelf-title" aria-expanded={open} onClick={() => void kept.change(OPEN_KEY, () => (open ? null : "1"))}>
         {open ? <ChevronDownIcon /> : <ChevronUpIcon />}
         <strong>Notes to send to agent</strong>
         <CounterLabel key={pending.length} className="selfie-shelf-count" style={{ animationDelay: `${FLIGHT_MS}ms` }}>
           {pending.length}
         </CounterLabel>
       </button>
-      {open && (
+      {(open || error !== null) && (
         <div className="selfie-shelf-body">
-          {pending.length > 0 && (
+          {open && pending.length > 0 && (
             <ul className="selfie-shelf-stories">
               {/* In the order each story was first written on, so the list doesn't jump about as notes come and go. */}
               {[...Map.groupBy(pending, ({ story }) => story)].map(([story, notes]) => {
@@ -170,26 +161,26 @@ export function Shelf({
                       <AppLink href={storyHref(story)}>{story}</AppLink>
                     )}
                     <ul className="selfie-shelf-notes">
-                      {notes.map(({ id, text: said }) => (
+                      {notes.map((note) => (
                         // Clicking one shows where it is: going to its story if that's not on screen, and flashing its box.
                         <NoteRow
-                          key={id}
-                          id={id}
+                          key={note.id}
+                          id={note.id}
                           onClick={() => {
                             if (!here) navigate(storyHref(story));
-                            flashNote(id);
+                            flashNote(note.id);
                           }}
                         >
-                          <Text className="selfie-shelf-note-text">{said}</Text>
+                          <Text className="selfie-shelf-note-text">{note.text}</Text>
                           <IconButton
                             className="selfie-shelf-delete"
                             icon={TrashIcon}
-                            aria-label={`Delete note ${id}`}
+                            aria-label={`Delete note ${note.id}`}
                             size="small"
                             variant="invisible"
                             onClick={(event: MouseEvent) => {
                               event.stopPropagation();
-                              void remove(id);
+                              void remove(note);
                             }}
                           />
                         </NoteRow>
@@ -200,10 +191,12 @@ export function Shelf({
               })}
             </ul>
           )}
-          {error !== null && <ActionFailedBanner error={error} onDismiss={clearError} />}
-          <Stack direction="horizontal" align="center" justify="end" gap="condensed">
-            <CopyAll pending={pending} textFor={textFor} />
-          </Stack>
+          {error !== null && <Banner variant="critical" title="That wasn't kept, so it lasts only as long as this page" description={<ErrorText error={error} />} onDismiss={clearError} />}
+          {open && (
+            <Stack direction="horizontal" align="center" justify="end" gap="condensed">
+              <CopyAll pending={pending} textFor={textFor} />
+            </Stack>
+          )}
         </div>
       )}
     </section>

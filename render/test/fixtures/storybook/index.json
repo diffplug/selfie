@@ -156,6 +156,14 @@
       "importPath": "./viewport.stories.js",
       "exportName": "Tall"
     },
+    "viewport--sockets": {
+      "id": "viewport--sockets",
+      "title": "Viewport",
+      "name": "Sockets",
+      "type": "story",
+      "importPath": "./viewport.stories.js",
+      "exportName": "Sockets"
+    },
     "viewport--unknown-name": {
       "id": "viewport--unknown-name",
       "title": "Viewport",
@@ -179,6 +187,38 @@
       "type": "story",
       "importPath": "./viewport.stories.js",
       "exportName": "Percentoption"
+    },
+    "noisy--play-fails": {
+      "id": "noisy--play-fails",
+      "title": "Noisy",
+      "name": "Play fails",
+      "type": "story",
+      "importPath": "./noisy.stories.js",
+      "exportName": "Playfails"
+    },
+    "noisy--throws": {
+      "id": "noisy--throws",
+      "title": "Noisy",
+      "name": "Throws",
+      "type": "story",
+      "importPath": "./noisy.stories.js",
+      "exportName": "Throws"
+    },
+    "noisy--unknown-viewport": {
+      "id": "noisy--unknown-viewport",
+      "title": "Noisy",
+      "name": "Unknown viewport",
+      "type": "story",
+      "importPath": "./noisy.stories.js",
+      "exportName": "Unknownviewport"
+    },
+    "noisy--external-request": {
+      "id": "noisy--external-request",
+      "title": "Noisy",
+      "name": "External request",
+      "type": "story",
+      "importPath": "./noisy.stories.js",
+      "exportName": "Externalrequest"
     }
   }
 }

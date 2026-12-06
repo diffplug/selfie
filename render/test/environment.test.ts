@@ -54,8 +54,23 @@ describe("a project's recipe", () => {
     [{ networkQuietMs: -1 }, /networkQuietMs must be/],
     [{ screenshot: { scale: "big" } }, /screenshot.scale must be/],
     [{ screenshot: { nope: true } }, /no setting "screenshot.nope"/],
+    [{ timezoneId: "Berlin" }, /timezoneId must be/],
+    [{ timezoneId: "+01:00" }, /timezoneId must be/],
+    [{ locale: "not a locale" }, /locale must be/],
+    [{ locale: "de_DE" }, /locale must be/],
+    [{ locale: "DE-de" }, /locale must be/],
   ])("refuses %j", (recipe, message) => {
     expect(() => defineEnvironment({ recipe: recipe as never })).toThrow(message);
+  });
+
+  test.each([
+    { timezoneId: "Europe/Berlin" },
+    { timezoneId: "Asia/Kolkata" },
+    { timezoneId: "UTC" },
+    { locale: "de-DE" },
+    { locale: "sr-Latn-RS" },
+  ])("accepts %j", (recipe) => {
+    expect(() => defineEnvironment({ recipe })).not.toThrow();
   });
 });
 
@@ -172,5 +187,36 @@ describe("validation", () => {
     ["a zero scale", { scale: 0 }],
   ] as const)("refuses %s", (_label, overrides) => {
     expect(() => defineEnvironment(overrides as never)).toThrow(EnvironmentError);
+  });
+
+  test("refuses a platform with a variant, which Docker never reports an image as", () => {
+    expect(() => container(DEFAULT_IMAGE, "linux/arm64/v8")).toThrow(/Expected os\/arch with no variant/);
+  });
+
+  test.each([
+    [{ colorScheme: "dark" }, /no setting "colorScheme"/],
+    [{ viewPort: { width: 400, height: 300 } }, /no setting "viewPort"/],
+    [{ viewport: { widht: 400 } }, /no setting "viewport.widht"/],
+    [{ runner: { kind: "container", image: DEFAULT_IMAGE, platfrom: "linux/amd64" } }, /no setting "runner.platfrom"/],
+    [{ runner: { kind: "native", image: DEFAULT_IMAGE } }, /no setting "runner.image"/],
+    [{ viewport: "400x300" }, /environment's viewport must be an object/],
+    [{ viewport: null }, /environment's viewport must be an object/],
+    [{ runner: "native" }, /environment's runner must be an object/],
+    [{ recipe: "dark" }, /The recipe must be an object/],
+    [{ recipe: { screenshot: false } }, /recipe's screenshot must be an object/],
+    [{ browserFlags: "--disable-lcd-text" }, /Browser flags must be a list/],
+    [{ scale: null }, /Scale must be/],
+    // A list holding one string reads as that string to a regex, so each of these is checked as a string first.
+    [{ runner: { kind: "container", image: [DEFAULT_IMAGE], platform: "linux/arm64" } }, /must be pinned/],
+    [{ runner: { kind: "container", image: DEFAULT_IMAGE, platform: ["linux/arm64"] } }, /Invalid container platform/],
+    [{ runner: { kind: "native", os: 1, osRelease: "1", arch: "arm64" } }, /native runner must record/],
+    [{ runner: { kind: "native", os: "linux", osRelease: ["6.1"], arch: "arm64" } }, /native runner must record/],
+    [{ browserFlags: [["--disable-lcd-text"]] }, /Invalid browser flag/],
+    [{ browserFlags: [null] }, /Invalid browser flag/],
+    ["container", /The environment must be an object/],
+    [[], /The environment must be an object/],
+    [null, /The environment must be an object/],
+  ])("refuses %j as overrides", (overrides, message) => {
+    expect(() => defineEnvironment(overrides as never)).toThrow(message);
   });
 });

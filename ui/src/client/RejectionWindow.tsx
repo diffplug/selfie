@@ -51,16 +51,14 @@ export interface RejectionWindowProps {
   readonly notes: readonly Note[];
   /** There's a next change to go to. */
   readonly movesOn: boolean;
-  /** True once the note is kept, which empties the box for another. */
-  readonly onSave: (text: string) => Promise<boolean>;
+  /** Done once the page has the note, which empties the box for another. */
+  readonly onSave: (text: string) => Promise<void>;
   /** Done with this story, which has at least one note. */
   readonly onNext: () => void;
   /** Rejecting nothing after all, with no note written. */
   readonly onCancel: () => void;
   readonly writing?: RefObject<HTMLTextAreaElement | null>;
 }
-
-const isMod = (event: KeyboardEvent) => event.metaKey || event.ctrlKey;
 
 export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
   const [text, setText] = useState("");
@@ -76,17 +74,16 @@ export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCance
     if (saving || empty) return;
     setSaving(true);
     const from = box.current?.getBoundingClientRect();
-    if (await onSave(text)) {
-      if (from !== undefined) flyToShelf(from, text);
-      setText("");
-    }
+    await onSave(text);
+    if (from !== undefined) flyToShelf(from, text);
+    setText("");
     setSaving(false);
   };
   // What leaves the window: never with a note unsaved, so nothing written is lost.
   const leave = noted ? onNext : onCancel;
   // The page's, so they work wherever its focus is, as on an image just drawn on.
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && isMod(event)) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       if (!event.shiftKey) void save();
       else if (empty && noted) onNext();

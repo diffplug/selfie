@@ -229,7 +229,7 @@ export interface DecisionTarget {
 
 /**
  * What a person says is wrong with an image, for an agent to act on: on a story, on one image of it, and maybe a box
- * of that. It's pending until a batch rendered after it shows the story with another image (`isActedOn`).
+ * of that. It's pending until a batch rendered after it shows the story with another image than it had (`isActedOn`).
  */
 export interface Note {
   readonly id: number;
@@ -238,6 +238,10 @@ export interface Note {
   readonly batchId: string;
   /** The image it's about, or null for a story with no image, such as one that failed. */
   readonly imageHash: string | null;
+  /** The story's image on that batch, which may not be the one the note is about, or null if it had none. */
+  readonly renderedHash: string | null;
+  /** Whether the story was gone from that batch, so a note there on its golden is on its removal. */
+  readonly removed: boolean;
   /** Null for all of the image. */
   readonly box: BoundingBox | null;
   readonly text: string;
@@ -245,7 +249,7 @@ export interface Note {
   readonly at: number;
 }
 
-export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "box" | "text">;
+export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "renderedHash" | "removed" | "box" | "text">;
 
 /** A largest value `keep` takes, which is far more than every note a person writes in a sitting. */
 export const MAX_KEPT_CHARACTERS = 1_000_000;

@@ -1,10 +1,10 @@
-// The page that signs the writer in through GitHub, with no script. Its own module, so its stories
-// render it without the rest of the Worker.
+// The page that signs the writer in through GitHub, and the one that sends anyone else on, with no script.
+// Their own module, so the sign-in page's stories render it without the rest of the Worker.
 import { html, raw } from "hono/html";
 
 /**
- * The sign-in page's styles, in the review page's Primer colors for day and night, written out here: the page's
- * policy lets it load nothing, so its styles, its mark, and GitHub's are all in the document.
+ * These pages' styles, in the review page's Primer colors for day and night, written out here: their
+ * policy lets them load nothing, so their styles, their mark, and GitHub's are all in the document.
  */
 const STYLE = raw(`<style>
   :root {
@@ -92,6 +92,23 @@ export const signInPage = (next: string, failed: boolean, code: string | null) =
           <button>${GITHUB}Sign in with GitHub</button>
         </form>
         <p class="about"><a href="https://selfie.dev">selfie.dev</a></p>
+      </main>
+    </body>
+  </html>`;
+
+/** What someone who isn't the writer gets after signing in: on to `to` at once, with a link there for a browser that won't refresh. */
+export const sentOnPage = (to: string) => html`<!doctype html>
+  <html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="refresh" content="0; url=${to}" />
+    <title>Selfie</title>
+    ${STYLE}
+    <body>
+      <main>
+        ${MARK}
+        <h1>Selfie's cloud isn't open to everyone yet</h1>
+        <p class="about"><a href="${to}">Join the list at selfie.dev</a></p>
       </main>
     </body>
   </html>`;

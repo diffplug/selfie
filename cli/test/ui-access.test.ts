@@ -1,8 +1,12 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { MAX_KEPT_CHARACTERS } from "selfie-ui/api";
+import { createReviewApi, type ReviewSource } from "selfie-ui/app";
+import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { beforeEach, describe, expect, test } from "vitest";
-import { PORT, HOST, ORIGIN, UNKNOWN_HASH, UNKNOWN_BATCH, h, app, review, get, change, viewOf } from "./ui-support.ts";
+import { unsizedBody } from "./support.ts";
+import { PORT, HOST, ORIGIN, PAGE_HEADERS, UNKNOWN_HASH, UNKNOWN_BATCH, h, app, review, get, change, viewOf } from "./ui-support.ts";
 
 describe("who may ask", () => {
   test("refuses any Host but its own loopback address and port, on every route", async () => {
@@ -105,6 +109,30 @@ describe("who may ask", () => {
   });
 });
 
+describe("a body that doesn't say its length", () => {
+  // What each route that reads a body takes at most, and what it says of more.
+  const routes: readonly (readonly [method: string, route: string, most: number, status: number, code: string])[] = [
+    ["POST", "/api/renders", SYNC_LIMITS.jsonBytes, 413, "body-too-large"],
+    ["POST", `/api/batches/${UNKNOWN_BATCH}/decisions`, SYNC_LIMITS.jsonBytes, 413, "body-too-large"],
+    ["PUT", "/api/kept/selfie:notes:", 6 * MAX_KEPT_CHARACTERS + 64, 400, "bad-request"],
+    ["POST", "/api/derived/read", SYNC_LIMITS.hashesBytes, 413, "body-too-large"],
+    ["PUT", `/api/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, SYNC_LIMITS.derivedBytes, 413, "derived-too-large"],
+  ];
+
+  test("is read no further than its route takes, and refused", async () => {
+    for (const [method, route, most, status, code] of routes) {
+      const named = `${method} ${route}`;
+      const sent = unsizedBody(2 * most + 1024 * 1024);
+      const response = await app.request(route, { method, headers: PAGE_HEADERS, ...sent.init });
+      expect(response.status, named).toBe(status);
+      expect(await response.json(), named).toMatchObject({ error: { code } });
+      // Refused for passing the most, with a piece or two on their way when it did.
+      expect(sent.read(), named).toBeGreaterThan(most);
+      expect(sent.read(), named).toBeLessThanOrEqual(most + 64 * 1024);
+    }
+  });
+});
+
 describe("pages", () => {
   test("any page is the client's one document, and an unknown API route isn't", async () => {
     for (const url of ["/", `/batches/${UNKNOWN_BATCH}`, `/batches/${UNKNOWN_BATCH}/stories/a%20story%2Fone`]) {
@@ -125,6 +153,19 @@ describe("pages", () => {
     expect((await get("/assets/missing.js")).status).toBe(404);
     for (const url of ["/assets/../../secret.txt", "/assets/..%2f..%2fsecret.txt", "/assets/%2e%2e/%2e%2e/secret.txt", "/..%2fsecret.txt"]) {
       expect(await (await get(url)).text(), url).not.toContain("not for serving");
+    }
+  });
+});
+
+describe("an error of the server's own", () => {
+  test("is a 500 that says nothing of it, whatever its code", async () => {
+    for (const code of ["ENOENT", "constructor", "toString", "__proto__"]) {
+      const source = { storiesView: async () => Promise.reject(Object.assign(new Error("a secret"), { code })) };
+      const response = await createReviewApi(source as unknown as ReviewSource).request("/stories");
+      expect(response.status, code).toBe(500);
+      const text = await response.text();
+      expect(JSON.parse(text), code).toMatchObject({ error: { code: "internal" } });
+      expect(text, code).not.toContain("a secret");
     }
   });
 });

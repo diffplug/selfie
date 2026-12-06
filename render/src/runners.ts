@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { type ContainerRunner, currentNativeRunner, type RenderEnvironment } from "./environment.ts";
 import { RenderError } from "./storybook.ts";
-import type { WorkerEvent, WorkerJob, WorkerRuntime, WorkerStoryResult } from "./worker/protocol.ts";
+import { MAX_TIMER_MS, type WorkerEvent, type WorkerJob, type WorkerRuntime, type WorkerStoryResult } from "./worker/protocol.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 // `worker.ts` from source, and `worker.js` as published: `docs/specs/cli.md` -> Package.
@@ -22,9 +22,9 @@ const DOCKER_QUERY_TIMEOUT_MS = 15_000;
 const DOCKER_PULL_TIMEOUT_MS = 15 * 60_000;
 const KILL_GRACE_MS = 5_000;
 
-function docker(args: string[], timeoutMs: number): Promise<string> {
+function docker(args: string[], timeoutMs: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile("docker", args, { timeout: timeoutMs, killSignal: "SIGKILL" }, (error, stdout, stderr) => {
+    execFile("docker", args, { timeout: timeoutMs, killSignal: "SIGKILL", signal }, (error, stdout, stderr) => {
       if (error) reject(new Error(stderr.trim() || error.message));
       else resolve(stdout);
     });
@@ -34,9 +34,11 @@ function docker(args: string[], timeoutMs: number): Promise<string> {
 /**
  * Checks a runner can run here, before anything else depends on it. A native environment
  * must have been recorded on this machine. A container needs Docker, and the image on the
- * declared platform, which is pulled once if absent and works offline after that.
+ * declared platform, which is pulled once if absent and works offline after that. An abort
+ * stops whichever Docker command is running, and the caller reports it, since what this throws
+ * by then may say anything.
  */
-export async function prepareRunner(runner: RenderEnvironment["runner"]): Promise<void> {
+export async function prepareRunner(runner: RenderEnvironment["runner"], signal?: AbortSignal): Promise<void> {
   if (runner.kind === "native") {
     const here = currentNativeRunner();
     const { os, osRelease, arch } = runner;
@@ -48,28 +50,26 @@ export async function prepareRunner(runner: RenderEnvironment["runner"]): Promis
     return;
   }
 
-  try {
-    await docker(["version", "--format", "{{.Server.Version}}"], DOCKER_QUERY_TIMEOUT_MS);
-  } catch (error) {
-    throw new RenderError(`Docker is unavailable: ${(error as Error).message}`);
-  }
+  await docker(["version", "--format", "{{.Server.Version}}"], DOCKER_QUERY_TIMEOUT_MS, signal).catch((error: Error) => {
+    throw new RenderError(`Docker is unavailable: ${error.message}`);
+  });
   // Not `image inspect --platform`: Docker 28 has no such flag, and where it exists it exits 0
   // for a platform with no content. Without it, a multi-platform digest answers for the host.
   const inspect = async () => {
     const format = "{{.Os}}/{{.Architecture}}";
-    const found = (await docker(["image", "inspect", "--format", format, runner.image], DOCKER_QUERY_TIMEOUT_MS)).trim();
+    const found = (
+      await docker(["image", "inspect", "--format", format, runner.image], DOCKER_QUERY_TIMEOUT_MS, signal)
+    ).trim();
     if (found !== runner.platform) throw new Error(`The image is for ${found}. Use the digest for ${runner.platform}.`);
   };
-  try {
-    await inspect();
-  } catch {
-    try {
-      await docker(["pull", "--platform", runner.platform, runner.image], DOCKER_PULL_TIMEOUT_MS);
+  await inspect()
+    .catch(async () => {
+      await docker(["pull", "--platform", runner.platform, runner.image], DOCKER_PULL_TIMEOUT_MS, signal);
       await inspect();
-    } catch (error) {
-      throw new RenderError(`Can't get ${runner.image} for ${runner.platform}: ${(error as Error).message}`);
-    }
-  }
+    })
+    .catch((error: Error) => {
+      throw new RenderError(`Can't get ${runner.image} for ${runner.platform}: ${error.message}`);
+    });
 }
 
 /** Everything `docker run` gets: no network, no capabilities, no host environment, one writable directory. */
@@ -161,15 +161,14 @@ export function runWorker(run: WorkerRun): Promise<WorkerOutcome> {
 
   // `rm --force` rather than `kill`, since `--rm` never removes a container that was
   // created but not yet started, which is what an early abort can leave behind.
-  const removeContainer = () =>
-    runner.kind === "container"
-      ? docker(["rm", "--force", containerName], DOCKER_QUERY_TIMEOUT_MS).catch(() => "")
-      : Promise.resolve("");
+  const removeContainer = async () => {
+    if (runner.kind === "container") await docker(["rm", "--force", containerName], DOCKER_QUERY_TIMEOUT_MS).catch(() => {});
+  };
   let stopped = false;
   const stop = () => {
     stopped = true;
     void removeContainer();
-    // SIGTERM first, so a native worker's Playwright closes its browser.
+    // SIGTERM first, so a native worker exits on its own, which closes its browser and removes its profile.
     child.kill("SIGTERM");
     setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS).unref();
   };
@@ -187,7 +186,7 @@ export function runWorker(run: WorkerRun): Promise<WorkerOutcome> {
         fatal = `worker passed its ${job.runTimeoutMs}ms run timeout`;
         stop();
       },
-      job.runTimeoutMs + 2 * KILL_GRACE_MS,
+      Math.min(MAX_TIMER_MS, job.runTimeoutMs + 2 * KILL_GRACE_MS),
     );
     run.signal?.addEventListener("abort", stop, { once: true });
     if (run.signal?.aborted) stop();
@@ -221,28 +220,25 @@ export function runWorker(run: WorkerRun): Promise<WorkerOutcome> {
     const finish = (exit: string) => {
       clearTimeout(watchdog);
       run.signal?.removeEventListener("abort", stop);
-      if (run.signal?.aborted) {
-        reject(new RenderError("Render aborted."));
-      } else if (runtime === undefined || (fatal !== undefined && results.size === 0 && !done)) {
-        reject(
+      if (run.signal?.aborted) return reject(new RenderError("Render aborted."));
+      if (runtime === undefined || (fatal !== undefined && results.size === 0 && !done)) {
+        return reject(
           new RenderError(
             `The ${runner.kind} worker didn't start: ${fatal ?? exit}${stderrTail ? `\n${stderrTail.trim()}` : ""}`,
           ),
         );
-      } else {
-        resolve({
-          runtime,
-          results,
-          crash: done ? null : `${fatal ?? exit}${stderrTail ? `: ${stderrTail.trim()}` : ""}`,
-        });
       }
+      resolve({
+        runtime,
+        results,
+        crash: done ? null : `${fatal ?? exit}${stderrTail ? `: ${stderrTail.trim()}` : ""}`,
+      });
     };
     child.once("error", (error) => finish(error.message));
-    child.once("close", (code, signal) => {
-      // Again now the client is gone, in case it created the container after the first try.
-      void (stopped ? removeContainer() : Promise.resolve("")).then(() =>
-        finish(`worker exited with ${signal ?? `code ${code}`}`),
-      );
+    child.once("close", async (code, signal) => {
+      // Again once the client is gone, in case it created the container after the first try.
+      if (stopped) await removeContainer();
+      finish(`worker exited with ${signal ?? `code ${code}`}`);
     });
   });
 }

@@ -30,14 +30,12 @@ export function parseRoute(fullPathname: string): Route {
   const [, batches, batchId, section, story, ...rest] = pathname.split("/");
   if (batches !== "batches" || batchId === undefined || batchId === "" || rest.length > 0) return { kind: "missing" };
   if (section === undefined) return { kind: "batch", batchId };
-  if (section === "stories" && story !== undefined && story !== "") {
-    try {
-      return { kind: "story", batchId, story: decodeURIComponent(story) };
-    } catch {
-      return { kind: "missing" };
-    }
+  if (section !== "stories" || story === undefined || story === "") return { kind: "missing" };
+  try {
+    return { kind: "story", batchId, story: decodeURIComponent(story) };
+  } catch {
+    return { kind: "missing" };
   }
-  return { kind: "missing" };
 }
 
 const CHANGED = "selfie:navigate";
@@ -51,10 +49,11 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-const render = () => `${window.location.pathname}${window.location.search}`;
+/** Where the page is, path and query. */
+export const here = () => `${window.location.pathname}${window.location.search}`;
 
 export function useLocation(): { readonly pathname: string; readonly search: string } {
-  const href = useSyncExternalStore(subscribe, render);
+  const href = useSyncExternalStore(subscribe, here);
   const at = href.indexOf("?");
   return at === -1 ? { pathname: href, search: "" } : { pathname: href.slice(0, at), search: href.slice(at) };
 }

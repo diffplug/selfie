@@ -1,9 +1,9 @@
 // What the page relies on: the differ's hunks account for everything, so redrawing them onto the
-// golden gives exactly what's left, with no need to compare any pixels again.
+// golden leaves exactly the others, with no need to look for hunks again.
 import type { RawImage } from "selfie-store";
-import { canApply, patchGolden } from "selfie-ui/crosscuts";
+import { canApply, patchGolden, redrawGolden } from "selfie-ui/crosscuts";
 import { describe, expect, test } from "vitest";
-import { diffImages } from "selfie-ui/differ";
+import { describeHunks, diffImages } from "selfie-ui/differ";
 
 const WIDTH = 120;
 
@@ -23,17 +23,12 @@ const blank = (count: number) => Array.from({ length: count }, (): readonly [num
 function redrawn(current: RawImage, golden: RawImage, accepted: readonly number[]) {
   const { diff } = diffImages(current, golden);
   const patch = patchGolden(diff, accepted);
-  const { width, height } = patch.diff.golden;
-  const pixels = new Uint8Array(width * height * 3);
-  for (const { from, box, toX, toY } of patch.blits) {
-    const source = from === "golden" ? golden : current;
-    for (let row = 0; row < box.height; row++) {
-      const start = ((box.y + row) * source.width + box.x) * 3;
-      pixels.set(source.pixels.subarray(start, start + box.width * 3), ((toY + row) * width + toX) * 3);
-    }
-  }
-  return { diff, patch, image: { width, height, pixels } satisfies RawImage };
+  const image = redrawGolden(current, golden, patch);
+  return { image, left: describeHunks(current, image, patch.left).diff };
 }
+
+/** Every combination of a diff's hunks, by index. */
+const combinations = (count: number) => Array.from({ length: 1 << count }, (_, mask) => Array.from({ length: count }, (_, index) => index).filter((index) => (mask >> index) & 1));
 
 /** A header that grows, a change further down, and a band below that closes up, as one real change did. */
 const golden = page([...rowsOf(0, 8), ...rowsOf(1000, 20), ...rowsOf(100, 60), ...rowsOf(200, 4), ...rowsOf(300, 60), ...blank(15), ...rowsOf(400, 40)]);
@@ -54,21 +49,46 @@ describe("redrawing hunks onto the golden", () => {
 
   test("all of them give the current image, pixel for pixel", () => {
     const hunks = diffImages(current, golden).diff.hunks.map((_, index) => index);
-    const { image, patch } = redrawn(current, golden, hunks);
-    expect(patch.diff.hunks).toEqual([]);
+    const { image, left } = redrawn(current, golden, hunks);
+    expect(left.hunks).toEqual([]);
     expect({ width: image.width, height: image.height }).toEqual({ width: current.width, height: current.height });
     expect(Buffer.compare(image.pixels, current.pixels)).toBe(0);
   });
 
-  test("any of them, in any combination, leave exactly the others to find", () => {
-    const { hunks } = diffImages(current, golden).diff;
-    for (let mask = 0; mask < 1 << hunks.length; mask++) {
-      const accepted = hunks.flatMap((_, index) => ((mask >> index) & 1 ? [index] : []));
-      const { image, patch } = redrawn(current, golden, accepted);
-      const again = diffImages(current, image).diff;
-      expect(again.hunks.map(({ current: box }) => box)).toEqual(patch.diff.hunks.map(({ current: box }) => box));
-      expect(again.hunks.map(({ golden: box }) => box)).toEqual(patch.diff.hunks.map(({ golden: box }) => box));
+  test("any of them, in any combination, leave exactly the others, as comparing again finds them", () => {
+    for (const accepted of combinations(diffImages(current, golden).diff.hunks.length)) {
+      const { image, left } = redrawn(current, golden, accepted);
+      expect(left).toEqual(diffImages(current, image).diff);
     }
+  });
+
+  test("half of a move across hunks, redrawn alone, leaves the other half a change", () => {
+    // A button that moved sideways is two hunks, one that lost it and one that gained it.
+    const button = (x: number) => {
+      const image = { width: 200, height: 60, pixels: new Uint8Array(200 * 60 * 3).fill(255) };
+      for (let y = 0; y < 20; y++) for (let across = 0; across < 30; across++) image.pixels.set([(across * 7 + y * 13) & 255, (across * 3) & 255, (y * 11) & 255], ((10 + y) * 200 + x + across) * 3);
+      return image;
+    };
+    const [moved, from] = [button(150), button(10)];
+    const { hunks } = diffImages(moved, from).diff;
+    expect(hunks.map(({ kind, changedPixels }) => ({ kind, changedPixels }))).toEqual([
+      { kind: "moved", changedPixels: 0 },
+      { kind: "moved", changedPixels: 0 },
+    ]);
+    for (const accepted of combinations(hunks.length)) {
+      const { image, left } = redrawn(moved, from, accepted);
+      expect(left).toEqual(diffImages(moved, image).diff);
+      if (accepted.length === 1) expect(left.hunks).toMatchObject([{ kind: "changed", changedPixels: 600, moved: [] }]);
+    }
+  });
+
+  test("what's left that only took rows away is marked by its seam", () => {
+    const before = page([...rowsOf(0, 40), ...rowsOf(500, 10), ...rowsOf(100, 30)]);
+    const after = page([...rowsOf(0, 40), ...rowsOf(100, 30)]);
+    after.pixels.set([1, 2, 3], (5 * WIDTH + 20) * 3);
+    const { hunks } = diffImages(after, before).diff;
+    const { left } = redrawn(after, before, [hunks.findIndex(({ current }) => current.height > 0)]);
+    expect(left.boundingBox).toEqual({ x: 0, y: 40, width: WIDTH, height: 1 });
   });
 
   test("a narrow hunk of one size goes where the golden has it, below one that grew", () => {

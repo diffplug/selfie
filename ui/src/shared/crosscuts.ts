@@ -3,9 +3,8 @@
 // one redraws its hunks onto the golden, in the browser and nowhere else, so what's left to look at is
 // smaller. Pure, so a test needs no browser.
 import { isUndecided, sha256, toHex, type RawImage } from "selfie-store";
-import type { BoundingBox, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
-import { seamOf } from "./diff-image.ts";
-import { hull, isEmptyBox } from "./hunks.ts";
+import type { BoundingBox, BoxPair, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
+import { isEmptyBox } from "./hunks.ts";
 
 /** The fewest stories a crosscut is offered in (`docs/specs/ui.rationale.md` → Why two stories). */
 export const MIN_AFFECTED = 2;
@@ -167,9 +166,9 @@ export const keysOf = ({ key }: Pick<Crosscut, "key">, joins: Joins): readonly s
 function crosscutsIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean): Crosscut[] {
   const found = new Map<string, { readonly kind: Crosscut["kind"]; readonly examples: Map<string, CrosscutExample> }>();
   for (const { row, diff, keys, near } of scans) {
-    diff.hunks.forEach((hunk, index) => {
-      const key = keys[index];
-      if (key === null || key === undefined || !wanted(key)) return;
+    keys.forEach((key, index) => {
+      if (key === null || !wanted(key)) return;
+      const hunk = diff.hunks[index]!;
       const { examples } = found.get(key) ?? found.set(key, { kind: hunk.kind, examples: new Map() }).get(key)!;
       const known = examples.get(row.story);
       examples.set(row.story, {
@@ -213,16 +212,16 @@ export interface Blit {
 export interface GoldenPatch {
   /** In order, each over the last. */
   readonly blits: readonly Blit[];
-  /** The hunks left, against the patched golden, which is `diff.golden`'s size. */
-  readonly diff: PixelDiff;
-  /** What the diff image marks that's no longer a difference, in the current image. */
-  readonly settled: readonly BoundingBox[];
+  /** The patched golden's size. */
+  readonly golden: { readonly width: number; readonly height: number };
+  /** The hunks not redrawn, against the patched golden, which are everywhere it differs from the current image. */
+  readonly left: readonly BoxPair[];
 }
 
 /**
- * The golden with these hunks redrawn from the current image. Everything outside a hunk matches, so
- * what differs afterward is exactly the other hunks, with no need to compare any pixels again, and
- * accepting every one gives the current image itself.
+ * The golden with these hunks redrawn from the current image. Everything outside a hunk matches, so what differs
+ * afterward is exactly where the other hunks are, and accepting every one gives the current image itself. What each
+ * of those is can change, since a move pairs blocks across hunks, so it takes `describeHunks` against the patched golden.
  */
 export function patchGolden(diff: PixelDiff, accepted: readonly number[]): GoldenPatch {
   const taken = new Set(accepted);
@@ -251,30 +250,22 @@ export function patchGolden(diff: PixelDiff, accepted: readonly number[]): Golde
     if (sameSize(hunk)) blits.push({ from: "current", box: hunk.current, toX: hunk.golden.x, toY: moved(hunk.golden.y) });
   }
 
-  const left = diff.hunks
-    .filter((_, index) => !taken.has(index))
-    .map((hunk) => ({
-      ...hunk,
-      golden: { ...hunk.golden, y: moved(hunk.golden.y) },
-      moved: hunk.moved.map((pair) => ({ ...pair, golden: { ...pair.golden, y: moved(pair.golden.y) } })),
-    }));
-  const first = left[0]?.current;
   return {
     blits: blits.filter(({ box }) => !isEmptyBox(box)),
-    settled: hunks.map(({ current }) => (isEmptyBox(current) ? seamOf(current, diff.current) : current)),
-    diff: {
-      current: diff.current,
-      golden: { width, height: to },
-      hunks: left,
-      changedPixels: left.reduce((sum, { changedPixels }) => sum + changedPixels, 0),
-      movedPixels: left.reduce((sum, hunk) => sum + hunk.moved.reduce((blocks, { current }) => blocks + areaOf(current), 0), 0),
-      // Only a hunk that's all spacing says how much it holds, so this leaves out any inside a changed hunk.
-      spacingPixels: left.reduce((sum, { kind, golden, current }) => (kind === "spacing" ? sum + Math.abs(areaOf(golden) - areaOf(current)) : sum), 0),
-      totalPixels: Math.max(diff.current.width * diff.current.height, width * to),
-      boundingBox: left.length === 0 ? null : left.map(({ current }) => current).reduce(hull),
-      firstChanged: first === undefined ? null : { x: first.x, y: first.y },
-      // Which hunk had the largest isn't known, and saying nothing beats overstating it.
-      maxChannelDelta: 0,
-    },
+    golden: { width, height: to },
+    left: diff.hunks.filter((_, index) => !taken.has(index)).map(({ current, golden }) => ({ current, golden: { ...golden, y: moved(golden.y) } })),
   };
+}
+
+/** The patched golden's pixels. */
+export function redrawGolden(current: RawImage, golden: RawImage, { blits, golden: { width, height } }: GoldenPatch): RawImage {
+  const pixels = new Uint8Array(width * height * 3);
+  for (const { from, box, toX, toY } of blits) {
+    const source = from === "golden" ? golden : current;
+    for (let row = 0; row < box.height; row++) {
+      const start = ((box.y + row) * source.width + box.x) * 3;
+      pixels.set(source.pixels.subarray(start, start + box.width * 3), ((toY + row) * width + toX) * 3);
+    }
+  }
+  return { width, height, pixels };
 }

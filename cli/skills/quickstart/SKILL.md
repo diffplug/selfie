@@ -66,6 +66,7 @@ Check each of these, and warn about what applies:
 - **Uncommitted changes:** `git status --porcelain`, which counts untracked files, and now includes `selfie.config.json`. Rendering still works, but every render is marked as uncommitted, so what it shows may not match the commit, and `selfie push` won't send it. Say that a folder that's always there, such as one of worktrees, belongs in `.gitignore`. List the files, and separate the config you just wrote from what was already there. Don't touch them: say what to commit or ignore.
 - **The built Storybook isn't ignored:** `git check-ignore <storybookDir>`. If it isn't, the built Storybook itself makes every render uncommitted. Say to add it to `.gitignore`.
 - **A shallow clone:** `git rev-parse --is-shallow-repository`. Approvals from before where its history stops can't be reached, so stories may ask again.
+- **Freezes made for another visual testing tool:** grep `.storybook/` and the Storybook's Vitest config for `argos`, `chromatic`, `percy`, and `loki`. A project that freezes cursors, animations, or timers only while one of those runs will flake in Selfie, which renders the plain built Storybook. Say what the freezes key on, and offer the fix in `selfie skill fix-flakes` → Freezes made for another tool, which is often an `initScript` that sets that flag and changes no project code. It's a new file and a config key, so ask before writing it.
 - **A big Storybook:** say how many stories there are, and that rendering them all takes a while. Don't guess how long from one story.
 
 ## 5. Hand it over
@@ -119,7 +120,8 @@ Say first what it asks of them, then go through these in order, and stop and say
      push:
        branches: ["**"]
    jobs:
-     selfie:
+     # Not named `selfie`, which is the commit status's context, so a check list can tell the two apart.
+     storybook:
        runs-on: ubuntu-24.04-arm
        steps:
          - uses: actions/checkout@v4

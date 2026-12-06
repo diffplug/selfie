@@ -2,17 +2,13 @@
 import { AlertFillIcon, CheckCircleFillIcon, CircleIcon } from "@primer/octicons-react";
 import { Banner, Button, Stack, Text } from "@primer/react";
 import { useEffect, type ReactNode } from "react";
-import type { ListedStory, StoriesView, StorySetup } from "../shared/api.ts";
+import type { StoriesView, StorySetup } from "../shared/api.ts";
 import type { RenderingState } from "./hooks.ts";
 import { plural } from "../shared/plural.ts";
 import { anyStoryPath, AppLink, navigate, batchPath } from "./router.tsx";
 import { Sha, shortSha } from "./words.tsx";
 
-const RECHECK_MS = 2000;
-const UNCOMMITTED_NAMED = 3;
 const MOVES_ON = "this page moves on by itself";
-
-type Mark = "done" | "warn" | "todo" | "later";
 
 /** A row of a `selfie-checklist`: its icon, which has to say in words what it means, and then what it says. */
 export function ChecklistRow({ icon, title, strong, muted = false, children }: { icon: ReactNode; title: ReactNode; strong: boolean; muted?: boolean; children?: ReactNode }) {
@@ -29,7 +25,7 @@ export function ChecklistRow({ icon, title, strong, muted = false, children }: {
   );
 }
 
-function Item({ mark, title, children }: { mark: Mark; title: ReactNode; children?: ReactNode }) {
+function Item({ mark, title, children }: { mark: "done" | "warn" | "todo" | "later"; title: ReactNode; children?: ReactNode }) {
   const icon =
     mark === "done" ? (
       <CheckCircleFillIcon className="selfie-checklist-done" aria-label="Done" />
@@ -61,11 +57,8 @@ function NoBuiltStorybook({ setup: { storybookDir, buildCommand } }: { setup: St
   );
 }
 
-/** Git shows an untracked directory as `dir/`, and a tracked file in it by its own path. */
-const isInside = (file: string, dir: string) => file === `${dir}/` || file.startsWith(`${dir}/`);
-
 function Uncommitted({ head, setup: { uncommitted, storybookDir } }: { head: string; setup: StorySetup }) {
-  const named = uncommitted.slice(0, UNCOMMITTED_NAMED);
+  const named = uncommitted.slice(0, 3);
   const others = uncommitted.length - named.length;
   return (
     <Banner
@@ -80,7 +73,8 @@ function Uncommitted({ head, setup: { uncommitted, storybookDir } }: { head: str
             </span>
           ))}
           {others > 0 && ` and ${others.toLocaleString()} more`}. A render now is marked as from uncommitted changes, since it may not show what <code>{shortSha(head)}</code> does, and it can't become a golden.
-          {uncommitted.some((file) => isInside(file, storybookDir)) && (
+          {/* Git shows an untracked directory as `dir/`, and a tracked file in it by its own path. */}
+          {uncommitted.some((file) => file.startsWith(`${storybookDir}/`)) && (
             <>
               {" "}
               Your built Storybook is one of them: add <code>{storybookDir}</code> to <code>.gitignore</code>.
@@ -122,19 +116,17 @@ function StorybookItem({ view, setup }: { view: StoriesView; setup: StorySetup |
   );
 }
 
-/** Whether a render is missing or known to be out of date, which is what's left to fan out to. */
-const needsRender = ({ render }: ListedStory) => render === null || render.fromHostedStorybook === false;
-
-const fullName = ({ title, name }: ListedStory) => [...(title === "" ? [] : title.split("/")), name].join(" / ");
-
 function RendersItem({ view, setup, renders }: { view: StoriesView; setup: StorySetup | null; renders: RenderingState }) {
   const rendered = view.stories.filter((entry) => entry.render !== null).length;
-  const rest = view.stories.filter(needsRender);
+  // A render missing or known to be out of date, which is what's left to fan out to.
+  const rest = view.stories.filter(({ render }) => render === null || render.fromHostedStorybook === false);
   const first = view.stories[0];
   const stale = view.stories.filter(({ render }) => render?.fromHostedStorybook === false).length;
   if (first === undefined || view.head === null) return <Item mark="later" title="No renders yet" />;
+  // A render can take minutes, so someone may have opened another page while it ran, and that one stays.
   const renderFirst = async () => {
-    if (await renders.render([first.story])) navigate(anyStoryPath(first.story));
+    const asked = window.location.pathname;
+    if ((await renders.render([first.story])) !== null && window.location.pathname === asked) navigate(anyStoryPath(first.story));
   };
   // The rest alone records a filtered batch, and this records a whole one.
   const renderAll = (
@@ -152,7 +144,7 @@ function RendersItem({ view, setup, renders }: { view: StoriesView; setup: Story
         {renders.can ? (
           <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
             <Button variant="primary" disabled={renders.rendering > 0} onClick={() => void renderFirst()}>
-              Render {fullName(first)}
+              Render {[...(first.title === "" ? [] : first.title.split("/")), first.name].join(" / ")}
             </Button>
             {renderAll}
             <Text className="selfie-muted">Or pick a story, and look at it running first.</Text>
@@ -189,7 +181,7 @@ export function Checklist({ view, renders, recheck }: { view: StoriesView; rende
   const waiting = setup !== null && (head === null || view.storybookUrl === null || view.stories.length === 0 || setup.builtBeforeHead || setup.uncommitted.length > 0);
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(recheck, RECHECK_MS);
+    const timer = setInterval(recheck, 2000);
     return () => clearInterval(timer);
   }, [waiting, recheck]);
   return (

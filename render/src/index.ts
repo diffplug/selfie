@@ -1,4 +1,4 @@
-export { render, type RenderOptions, type RenderProgressEvent } from "./render.ts";
+export { checkTimings, render, type RenderOptions, type RenderProgressEvent } from "./render.ts";
 export {
   defineEnvironment,
   environmentId,
@@ -13,6 +13,7 @@ export { storybookHash, renderIdentity } from "./identity.ts";
 export {
   failureOf,
   MANIFEST_FILE,
+  storyPathName,
   type Manifest,
   type ManifestStory,
   type ManifestTotals,

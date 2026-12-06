@@ -22,15 +22,6 @@ export interface R2BlobStorageConfig {
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
-const MAX_ATTEMPTS = 4;
-const BASE_DELAY_MS = 1_000;
-
-// R2 allows one write per second per key and throws error 10058 for more:
-// https://developers.cloudflare.com/r2/api/error-codes/
-// Matched on the message because the binding's errors carry no `code` in workerd,
-// although its types declare one. A test pins that, so this gets revisited if it changes.
-const KEY_RATE_LIMITED = /\(10058\)$/;
-
 /**
  * Blobs in R2, through a Worker binding. Each object is
  * `projects/<project>/<blob key>`, so projects in one bucket never share one.
@@ -59,13 +50,17 @@ export class R2BlobStorage implements BlobStorage {
         await this.#bucket.put(objectKey, bytes);
         return;
       } catch (error) {
-        if (!isKeyRateLimited(error)) throw error;
+        // R2 allows one write per second per key and throws error 10058 for more:
+        // https://developers.cloudflare.com/r2/api/error-codes/
+        // Matched on the message because the binding's errors carry no `code` in workerd,
+        // although its types declare one. A test pins that, so this gets revisited if it changes.
+        if (!(error instanceof Error && /\(10058\)$/.test(error.message))) throw error;
         // Everything callers put at a key is interchangeable, and R2 is strongly
         // consistent, so a blob here means another writer has already done this put.
         if ((await this.#bucket.head(objectKey)) !== null) return;
-        if (attempt >= MAX_ATTEMPTS) throw error;
+        if (attempt >= 4) throw error;
       }
-      const ceiling = BASE_DELAY_MS * 2 ** (attempt - 1);
+      const ceiling = 1_000 * 2 ** (attempt - 1);
       await this.#sleep(ceiling / 2 + (Math.random() * ceiling) / 2);
     }
   }
@@ -82,8 +77,4 @@ export class R2BlobStorage implements BlobStorage {
   #objectKey(key: string): string {
     return this.#prefix + key;
   }
-}
-
-function isKeyRateLimited(error: unknown): boolean {
-  return error instanceof Error && KEY_RATE_LIMITED.test(error.message);
 }

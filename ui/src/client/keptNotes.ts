@@ -6,17 +6,16 @@ import { describeNote } from "../shared/notes.ts";
 import { plural } from "../shared/plural.ts";
 import type { RequestError } from "./api.ts";
 import { BASE, isHosted } from "./base.ts";
-import { kept, useKept, useSession } from "./kept.ts";
+import { kept, useKept, useSession, useUnkept } from "./kept.ts";
 
 export interface FeedbackState {
   /** Every note this page keeps, oldest first. */
   readonly notes: readonly Note[];
-  /** Why the last change didn't happen. */
+  /** Why the last change wasn't kept, though the page has it. */
   readonly error: RequestError | null;
   readonly clearError: () => void;
-  /** True if the note was kept. */
-  readonly add: (note: NewNote) => Promise<boolean>;
-  readonly remove: (id: number) => Promise<void>;
+  readonly add: (note: NewNote) => Promise<void>;
+  readonly remove: (note: Note) => Promise<void>;
   /** What to paste into an agent for these notes, the ones this page lists as pending. */
   readonly textFor: (pending: readonly Note[]) => string;
 }
@@ -33,10 +32,44 @@ export function notesKey(base: string, { branch, gitSha }: NotesPlace): string {
   return branch !== null ? `selfie:notes:${base}:branch:${branch}` : `selfie:notes:${base}:commit:${gitSha}`;
 }
 
-function notesOf(text: string | null): readonly Note[] {
+/** A note as a page kept it, which has no `renderedHash` or `removed` if it was kept before notes held them. */
+type KeptNote = Omit<Note, "renderedHash" | "removed"> & Partial<Pick<Note, "renderedHash" | "removed">>;
+
+const nextId = (notes: readonly Note[]) => Math.max(0, ...notes.map(({ id }) => id)) + 1;
+
+/**
+ * Whether a kept note is this one, by when it was written and what it says, never its `id` alone, since a change made
+ * again on another tab's notes may number it anew and give its old number to another tab's note.
+ */
+const isNote =
+  ({ at, story, text }: Omit<Note, "id">) =>
+  (kept: Note) =>
+    kept.at === at && kept.story === story && kept.text === text;
+
+/**
+ * Adds this note to the notes kept with it, as Note `id`, or the next free one if another note has that by now. A change
+ * that isn't kept is made again on what every read brings (`./kept.ts`), so the note keeps its number unless another
+ * tab gave the same one to a note of its own, and isn't added again when the server kept it but its answer was lost.
+ */
+export const adding =
+  (note: Omit<Note, "id">, id: number) =>
+  (notes: readonly Note[]): readonly Note[] =>
+    notes.some(isNote(note)) ? notes : [...notes, { ...note, id: notes.some((kept) => kept.id === id) ? nextId(notes) : id }];
+
+/** Removes this note. */
+export const removing =
+  (note: Note) =>
+  (notes: readonly Note[]): readonly Note[] =>
+    notes.filter((kept) => !isNote(note)(kept));
+
+/**
+ * The notes kept as this text. One with no `renderedHash` reads as written on the story's own image, as most are, and
+ * one with no `removed` as written on a story that wasn't gone, so it never rejects a removal nobody rejected.
+ */
+export function notesOf(text: string | null): readonly Note[] {
   try {
     const held = JSON.parse(text ?? "[]") as unknown;
-    return Array.isArray(held) ? (held as Note[]) : [];
+    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ ...note, renderedHash: note.renderedHash === undefined ? note.imageHash : note.renderedHash, removed: note.removed ?? false })) : [];
   } catch {
     return [];
   }
@@ -66,20 +99,20 @@ export function useFeedback(place: NotesPlace | null): FeedbackState {
   const notes = useMemo(() => notesOf(text), [text]);
   const { folder } = useSession();
   const [error, setError] = useState<RequestError | null>(null);
+  // Said only while the server hasn't been seen to keep it, since a change whose answer was lost may have been kept.
+  const unkept = useUnkept(key);
 
-  const change = async (next: (notes: readonly Note[]) => readonly Note[]): Promise<boolean> => {
-    if (key === null) return false;
-    const failed = await kept.set(key, JSON.stringify(next(notesOf(kept.get(key)))));
-    setError(failed);
-    return failed === null;
+  const change = async (next: (notes: readonly Note[]) => readonly Note[]): Promise<void> => {
+    if (key === null) return;
+    setError(await kept.change(key, (now) => JSON.stringify(next(notesOf(now)))));
   };
 
   return {
     notes,
-    error,
+    error: unkept ? error : null,
     clearError: useCallback(() => setError(null), []),
-    add: (note: NewNote) => change((all) => [...all, { ...note, id: Math.max(0, ...all.map(({ id }) => id)) + 1, at: Date.now() }]),
-    remove: async (id) => void (await change((all) => all.filter((note) => note.id !== id))),
+    add: (note: NewNote) => change(adding({ ...note, at: Date.now() }, nextId(notes))),
+    remove: (note) => change(removing(note)),
     textFor: (pending) => textForAgent(pending, { folder, remote: isHosted ? window.location.origin : null }),
   };
 }

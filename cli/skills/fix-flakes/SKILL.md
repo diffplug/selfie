@@ -11,6 +11,17 @@ Fix what's wrong, and don't change how the product really works to suit a screen
 
 Always work from a built Storybook, and rebuild after every change. `selfie flakes` renders what's on disk, so without a rebuild it re-measures your old code.
 
+## Freezes made for another tool
+
+A Storybook that's been through Argos, Chromatic, Percy, or Loki usually freezes what flakes already, such as a blinking cursor, a canvas renderer, a spinner, or a timer, but only when that tool's run says so. Selfie renders the plain `storybook build`, so none of it is on, and those stories flake here. Before measuring, find the switch: grep `.storybook/`, the Storybook's Vitest config, and the stories for `argos`, `chromatic`, `percy`, `loki`, and `SNAPSHOT`, looking for a `define`, a global, or a call such as `isChromatic()`.
+
+- **It reads a global, or a compile-time constant through `typeof`:** a build that doesn't define the constant leaves it to the page, so set it with an `initScript`, and change no project code. That's a file holding `window.__ARGOS_SNAPSHOT__ = true;`, named by `"initScript"` in `selfie.config.json`.
+- **It checks something else, such as the user agent or the URL:** add `|| window.__SELFIE_RENDER__` to it.
+
+Dormouse's freezes were on only under `__ARGOS_SNAPSHOT__`, which its Vitest config alone defined, and 15 of its terminal stories caught a blinking cursor on or off.
+
+Two more differences from those tools: a play function run through Vitest runs inside React's `act()`, and one in a built Storybook doesn't ([Diagnose by symptom](#3-diagnose-by-symptom)), and a story that tool skips, such as by `chromatic: { disableSnapshot: true }`, still renders here.
+
 ## 1. Measure
 
 ```sh
@@ -26,7 +37,7 @@ It renders every story that many times, records no batch, and stores nothing, so
     "story": "pages-home--default",
     "kinds": ["pixels"],
     "distinctImages": 2,
-    "worst": { "changedPixels": 210858, "maxChannelDelta": 255, "boundingBox": { "x": 224, "y": 41, "width": 952, "height": 875 } },
+    "worst": { "changedPixels": 210858, "movedPixels": 0, "spacingPixels": 0, "maxChannelDelta": 255, "boundingBox": { "x": 224, "y": 41, "width": 952, "height": 875 } },
     "images": { "first": "....png", "other": "....png", "diff": "....png" },
     "errors": [{ "source": "play", "message": "...", "renders": 2 }]
   }]
@@ -42,7 +53,7 @@ Three renders only catch what's frequent. Measure with more before calling anyth
 Most flakes in one Storybook share a few causes, and fixing the biggest usually clears most of the list. So don't start with the first story's code.
 
 1. **Look at the pictures.** Open `first` and `other` for the worst story, side by side, and `diff`. Do this before forming a theory. Compare what's around the difference as well: a layout that shifted looks like a change to everything right of or below it.
-2. **Group the list** by `maxChannelDelta`, by the shape of `boundingBox`, and by `changedPixels`. Many stories with the same box, or the same handful of pixels, are one cause.
+2. **Group the list** by `maxChannelDelta`, by the shape of `boundingBox`, and by `changedPixels`, `movedPixels`, and `spacingPixels`. Many stories with the same box, or the same handful of pixels, are one cause. A story with only moved or spacing pixels has something that landed somewhere else, or blank space that grew or shrank, with nothing else different.
 3. **Suspect what they share**, such as a layout or a shared component, and ask what changed recently. Then fix only the biggest group, and measure again before going on.
 
 ## 3. Diagnose by symptom
@@ -53,13 +64,15 @@ Most flakes in one Storybook share a few causes, and fixing the biggest usually 
 | Huge box, delta low, a band at the top and bottom of something that scrolls | A scroll position decided before everything's size is known | Wait until every size is known before scrolling. It's a bug for real users too |
 | Huge box inside something a play function opened | The wait ended before it had content | In the play function, wait for the thing itself, such as an iframe's document having content, not a sleep |
 | A few pixels, delta 1 or 2, exactly at the corners of something | A background showing through the antialiased edge of a rounded border, around something that covers it | Remove the background, which nothing sees once the content's there. Don't square the corner |
+| A few hundred pixels of text inside something fixed in place, such as a floating window, half a pixel to one side | It's centered by `translateX(-50%)`. A full-page screenshot sometimes lays the page out once at 1px wide, where that lands it on half a pixel, and the browser keeps the text it drew there | Center it by its margins, as `left: 0; right: 0; margin-inline: auto`, which keeps it on whole pixels |
 | Text, a date, or a number differs | The current time, a random value, or an ID generated at render | A fixed value in the story's args. The renderer already fixes the page's clock, so look for a server's time or a seeded generator |
-| Something's caught part way through moving | A JavaScript animation or a timer. CSS animations are already stopped | Have the code test `window.__SELFIE_RENDER__`, which is true before story code runs. `recipe.renderGlobal` can rename it, to reach a freeze the project already has |
+| Something's caught part way through moving | A JavaScript animation or a timer. CSS animations are already stopped | Have the code test `window.__SELFIE_RENDER__`, which is true before story code runs, or reach a freeze the project already has ([Freezes made for another tool](#freezes-made-for-another-tool)) |
+| A cursor or caret differs, in a terminal or an editor | It blinks on a JavaScript timer, which the renderer's CSS freeze can't stop | Turn the blink off under `window.__SELFIE_RENDER__`, or reach a freeze the project already has |
 | `errors` with a play message like "not visible" | An assertion that only checks once, while something's still opening | Retry it: `await waitFor(() => expect(canvas.getByRole(...)).toBeVisible())`. `findBy*` retries finding it, and not what you then assert about it |
 | `play`, though the play function passes under Vitest or another runner | Selfie renders a production `storybook build`, where Storybook runs nothing inside React's `act()`. So a `useEffect`, such as one setting the first focus, or the state update from a `fireEvent`, hasn't run when the next line checks | Wait for it: `await waitFor(...)` or `findBy*`, not `getBy*` or `expect` straight after mounting or an event |
 | A play function that expects motion finds no animation | Selfie renders with `prefers-reduced-motion: reduce` by default | In that story's play, stub `matchMedia` for that query, and restore it afterward. Don't change `recipe.reducedMotion`, which starts new goldens and animates every story |
 | `timeout`: "network not quiet", in every render | A request nobody answers, or a repeating poll. The message names what was in flight | Look at that URL. The render has no network, so stub what's external, and stop any poll in a render |
-| `request` errors | A request leaving the Storybook, which is aborted | Serve it from `staticDirs`, or stub it |
+| `request` errors | A request leaving the Storybook, which is aborted, or any WebSocket, which is closed before it connects | Serve a request from `staticDirs`, or stub it. Stub a WebSocket |
 | `failed` in some renders | A real intermittent crash, or a story near its time limit | Read `errors`. Treat a crash as a bug in the component, not in the story |
 | Only fails with many stories rendering at once | The story depends on timing, and load exposes it | Same fixes. Confirm with `--concurrency 1`, then keep the fix and measure at the default |
 

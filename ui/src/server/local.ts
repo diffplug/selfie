@@ -8,22 +8,18 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { ReviewSource } from "../shared/api.ts";
 import { createReviewApi, failure, pageHeaders, sameOriginWrites } from "./app.ts";
-import { errorCodes } from "./http.ts";
+import { coded, errorCodes } from "./http.ts";
 import { keptStorybookRoutes, storybookHeaders, type StorybookFileReader } from "./storybook.ts";
 
 const LOOPBACK = "127.0.0.1";
-const IMMUTABLE_ASSET = "public, max-age=31536000, immutable";
 
-/** Where `vite build` puts the client. */
-const CLIENT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist");
+/** Both names this server answers to, since each is its own origin to a browser. */
+const loopbackOrigins = (port: number): readonly string[] => [`http://${LOOPBACK}:${port}`, `http://localhost:${port}`];
 
 /**
  * Refuses a request not addressed to this server by a loopback name, so a site that points its own
  * DNS name at 127.0.0.1 can't read anything. `port` is asked per request, since listening decides it.
  */
-/** Both names this server answers to, since each is its own origin to a browser. */
-const loopbackOrigins = (port: number): readonly string[] => [`http://${LOOPBACK}:${port}`, `http://localhost:${port}`];
-
 function loopbackHosts(port: () => number): MiddlewareHandler {
   return async (context, next) => {
     if (!loopbackOrigins(port()).includes(`http://${context.req.header("host")}`)) {
@@ -94,7 +90,7 @@ export function createLocalApp({
   app.use(loopbackHosts(port));
   app.use(sameOriginWrites((context) => `http://${context.req.header("host")}`));
   app.route("/api", createReviewApi(source));
-  app.use("/assets/*", cacheAs(IMMUTABLE_ASSET), serveStatic({ root: clientDir }));
+  app.use("/assets/*", cacheAs("public, max-age=31536000, immutable"), serveStatic({ root: clientDir }));
   // Vite names an asset by its content, so a missing one is never the page below.
   app.all("/assets/*", (context) => context.notFound());
   // The client routes for itself, so any other page is its one document.
@@ -112,7 +108,8 @@ export interface LocalServer {
 export async function serveLocal({
   source,
   port,
-  clientDir = CLIENT_DIR,
+  // Where `vite build` puts the client.
+  clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist"),
   storybookOrigin,
 }: {
   readonly source: ReviewSource;
@@ -121,9 +118,7 @@ export async function serveLocal({
   readonly storybookOrigin?: string | undefined;
 }): Promise<LocalServer> {
   if (!existsSync(path.join(clientDir, "index.html"))) {
-    throw Object.assign(new Error("The review UI isn't built yet. Run: pnpm --filter selfie-ui build"), {
-      code: "ui-not-built",
-    });
+    throw coded("ui-not-built", "The review UI isn't built yet. Run: pnpm --filter selfie-ui build");
   }
   return listen(port, (actual) => createLocalApp({ source, port: actual, clientDir, storybookOrigin }));
 }
@@ -141,12 +136,22 @@ export function serveStorybook({
   return listen(0, (actual) => createStorybookApp({ dir, port: actual, readStorybookFile, reviewOrigins }));
 }
 
-
 async function listen(requested: number, appFor: (port: () => number) => Hono): Promise<LocalServer> {
   let port = requested;
   const app = appFor(() => port);
+  // What's still being answered, which may read a store its caller closes once this server has.
+  const answering = new Set<Response | Promise<Response>>();
+  const fetch = async (request: Request, env: unknown) => {
+    const answer = app.fetch(request, env);
+    answering.add(answer);
+    try {
+      return await answer;
+    } finally {
+      answering.delete(answer);
+    }
+  };
   const server = await new Promise<ServerType>((resolve, reject) => {
-    const listening = serve({ fetch: app.fetch, hostname: LOOPBACK, port: requested }, (info) => {
+    const listening = serve({ fetch, hostname: LOOPBACK, port: requested }, (info) => {
       port = info.port;
       resolve(listening);
     });
@@ -155,12 +160,15 @@ async function listen(requested: number, appFor: (port: () => number) => Hono): 
   return {
     url: `http://${LOOPBACK}:${port}/`,
     port,
-    close: () =>
-      new Promise((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-        // A browser's idle keep-alive connection would otherwise hold this open.
-        (server as Server).closeAllConnections();
-      }),
+    close: async () => {
+      const closed = new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+      // A browser's idle keep-alive connection would otherwise hold this open, and a request whose
+      // body is still arriving would hold its answer open.
+      (server as Server).closeAllConnections();
+      // Its own failure is the request's to answer, not the close's.
+      await Promise.allSettled(answering);
+      await closed;
+    },
   };
 }
 

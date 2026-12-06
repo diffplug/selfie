@@ -1,22 +1,13 @@
 // Decoding an image in a browser, on the page or in the differ's Web Worker, so it uses nothing
 // only a page has.
 import { imageHashOf, type RawImage } from "selfie-store";
-import { RequestError } from "./request-error.ts";
+import { fetchBlob } from "./request-error.ts";
 
 /** An image's bytes, or an error saying what the server answered. The page's, `fetchImage` in `api.ts`, says it so it can be tried again. */
 export type FetchImage = (url: string) => Promise<Blob>;
 
 /** As `fetchImage` in `api.ts` fails, so whoever asked can tell whether trying again could work. */
-const fetchPlainly: FetchImage = async (url) => {
-  let response: Response;
-  try {
-    response = await fetch(url);
-  } catch {
-    throw new RequestError("unreachable", `Couldn't reach the server for ${url}.`);
-  }
-  if (!response.ok) throw new RequestError("bad-response", `The server answered ${response.status} for ${url}.`, null, response.status);
-  return response.blob();
-};
+const fetchPlainly: FetchImage = (url) => fetchBlob(url, `Couldn't reach the server for ${url}.`);
 
 export async function decoded(url: string, fetchImage: FetchImage = fetchPlainly): Promise<ImageBitmap> {
   return createImageBitmap(await fetchImage(url), { colorSpaceConversion: "none", premultiplyAlpha: "none" });

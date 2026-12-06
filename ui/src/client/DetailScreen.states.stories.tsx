@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
-import { MIXED, rendering } from "./stories/everyStory.ts";
-import { navigationIn, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
-import { approved, batchOf, crosscutFrom, note, OTHER_BATCH_ID, PULL_REQUEST, rows, viewOf, undone } from "./stories/fixtures.ts";
-import { BUTTON, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import { MIXED, rendered, rendering, view } from "./stories/everyStory.ts";
+import { batchPath, storyPath } from "./router.tsx";
+import { navigationIn, RenderedStory, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
+import { approved, BATCH_ID, batchOf, crosscutFrom, failure, feedbackOf, note, OTHER_BATCH_ID, PULL_REQUEST, rows, stateOf, viewOf, undone } from "./stories/fixtures.ts";
+import { BUTTON, NEIGHBORS, StoryPage, moveRendered, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/States", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
@@ -62,6 +63,18 @@ export const ChangedSinceBaseApprovedEarlier: Story = {
     const canvas = within(canvasElement);
     expect(canvas.getByRole("link", { name: "See it on the batch it was approved on" })).toBeVisible();
     expect(canvas.queryByRole("button", { name: /Approve/ })).toBeNull();
+  },
+};
+
+// What changed since the base is read apart from the batch, so it can fail when the batch didn't.
+export const ChangedSinceBaseNotRead: Story = {
+  args: { row: OWN, search: "?show=since-base", readErrors: { sinceBase: failure("bad-response", "The server answered 503.") } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("heading", { name: "That didn't load" })).toBeVisible();
+    await expect(canvas.getByText("The server answered 503.")).toBeVisible();
+    expect(canvas.queryByText(/Finding this story/)).toBeNull();
+    expect(canvas.queryByText("That didn't happen")).toBeNull();
   },
 };
 
@@ -125,6 +138,32 @@ export const EveryImageDecidedInTheCloud: Story = {
     expect(within(canvasElement).getByRole("link", { name: `#102 ${PULL_REQUEST.title}` })).toHaveAttribute("href", PULL_REQUEST.url);
   },
 };
+// An approval moves on to the next story once it's through, but not if someone's gone back to the list meanwhile.
+let approval: (recorded: boolean) => void = () => undefined;
+export const ApprovedAfterGoingBackToTheList: Story = {
+  args: { row: BUTTON, others: NEIGHBORS, state: { decide: () => new Promise<boolean>((resolve) => (approval = resolve)) } },
+  play: async () => {
+    const asked = window.location.href;
+    await userEvent.keyboard("a");
+    approval(true);
+    await waitFor(() => expect(window.location.pathname).toBe(storyPath(BATCH_ID, "pages-settings--account")));
+    window.history.replaceState(null, "", asked);
+    await userEvent.keyboard("a");
+    await userEvent.keyboard("u");
+    approval(true);
+    await moveRendered();
+    expect(window.location.pathname).toBe(batchPath(BATCH_ID));
+    window.history.replaceState(null, "", asked);
+  },
+};
+// Approving while the last decision is on its way approves nothing, and says so, as the buttons that are off can't.
+export const ApprovingWhileADecisionIsOnItsWay: Story = {
+  args: { row: BUTTON, state: { busy: true } },
+  play: async ({ canvasElement }) => {
+    await userEvent.keyboard("a");
+    expect(within(canvasElement).getByText("Still recording the last decision, so this wasn't approved.")).toBeVisible();
+  },
+};
 export const PlayError: Story = {
   args: { row: rows.playFailed("components-tooltip--hover") },
 };
@@ -143,10 +182,50 @@ const unrenderedStory = (canRender: boolean) => {
   const shown = canRender ? MIXED : { ...MIXED, canRender: false };
   const story = "pages-home--default";
   return (
-    <StoriesLayout view={shown} story={story} search="">
+    <StoriesLayout view={shown} stale={null} notes={[]} story={story} search="">
       <UnrenderedStory view={shown} story={story} navigation={navigationIn(shown, story, "")} renders={rendering({ can: canRender })} onWriteNote={() => undefined} />
     </StoriesLayout>
   );
 };
 export const NotRendered: Story = { args: { row: BUTTON }, render: () => unrenderedStory(true) };
 export const NotRenderedAndCantBe: Story = { args: { row: BUTTON }, render: () => unrenderedStory(false) };
+
+// The same rejection reached from every story, as that route puts the page together, where the list and the page each say so.
+const UNDECIDED = "components-button--secondary";
+const LISTED = view([rendered(BUTTON.story, { state: "changed", imageHash: BUTTON.imageHash }), rendered(UNDECIDED, { state: "changed", imageHash: BUTTON.imageHash })]);
+// The list's render is this batch, so the batch started when the list says it was rendered, and the note came after.
+const LISTED_AT = LISTED.stories[0]!.render!.renderedAt;
+const REJECTED_NOTES = [note(3, { story: BUTTON.story, imageHash: BUTTON.imageHash, text: "The label's clipped on the right.", at: LISTED_AT + 60_000 })];
+export const RejectedAmongEveryStory: Story = {
+  args: { row: BUTTON },
+  render: () => {
+    const batch = viewOf([BUTTON], { batch: { startedAt: LISTED_AT, finishedAt: LISTED_AT + 90_000 } });
+    return (
+      <StoriesLayout view={LISTED} stale={null} notes={REJECTED_NOTES} story={BUTTON.story} search="">
+        <RenderedStory
+          state={stateOf(batch)}
+          view={batch}
+          story={BUTTON.story}
+          feedback={feedbackOf(REJECTED_NOTES)}
+          navigation={navigationIn(LISTED, BUTTON.story, "")}
+          liveStories={[false, () => undefined]}
+          renders={rendering()}
+          entry={LISTED.stories[0]!}
+          rejecting={[null, () => undefined]}
+          listStale={false}
+          onDecided={() => undefined}
+          onRendered={() => undefined}
+        />
+      </StoriesLayout>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvas.getAllByRole("main").at(-1)!);
+    await expect(page.getAllByText("Rejected")[0]).toBeVisible();
+    // The list's own, which shows once it's dragged wide.
+    const listed = (story: string) => within(within(canvas.getByRole("navigation", { name: "Stories" })).getByTitle(story));
+    await expect(listed(BUTTON.story).getByText("Rejected")).toBeInTheDocument();
+    await expect(listed(UNDECIDED).getByText("Undecided")).toBeInTheDocument();
+  },
+};

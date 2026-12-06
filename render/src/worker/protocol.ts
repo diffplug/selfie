@@ -74,6 +74,10 @@ export interface WorkerStory {
   file: string;
 }
 
+/** The longest delay Node's `setTimeout` holds. A longer one fires after 1 ms. */
+export const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** Each duration in it is at most `MAX_TIMER_MS`. */
 export interface WorkerJob {
   buildDir: string;
   outDir: string;

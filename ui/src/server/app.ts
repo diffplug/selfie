@@ -5,7 +5,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
-import { boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { boundedBody, boundedJson, coded, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { SYNC_LIMITS } from "../shared/sync-api.ts";
 import { isKeptKey, MAX_DERIVED_PAIRS, MAX_KEPT_CHARACTERS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type DecisionTarget, type DerivedReadAnswer, type ReviewSource } from "../shared/api.ts";
 
@@ -33,14 +33,12 @@ const ERROR_STATUS: Readonly<Record<string, ContentfulStatusCode>> = {
   "read-only": 403,
   "batch-not-finished": 409,
   "derived-too-large": 413,
+  "body-too-large": 413,
 };
 
 class BadRequest extends Error {
   readonly code = "bad-request";
 }
-
-/** An error whose code says its status, through `ERROR_STATUS`. */
-const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
 
 function derivedTag(tag: unknown): string {
   if (typeof tag !== "string" || !isDerivedTag(tag)) throw new BadRequest("tag must name a kind of derived blob, such as diff-1.");
@@ -78,12 +76,11 @@ export function sameOriginWrites(allowedOrigin: (context: Context) => string): M
   const origin = sameOrigin(allowedOrigin);
   return (context, next) =>
     origin(context, async () => {
-      if (context.req.method !== "GET" && context.req.method !== "HEAD") {
-        const contentType = context.req.header("content-type")?.split(";")[0]?.trim();
-        if (context.req.header(REQUEST_HEADER) !== REQUEST_HEADER_VALUE || contentType !== "application/json") {
-          context.res = context.json(failure("bad-request-kind", "A change must come from the review page."), 403);
-          return;
-        }
+      const { method } = context.req;
+      const contentType = context.req.header("content-type")?.split(";")[0]?.trim();
+      if (method !== "GET" && method !== "HEAD" && (context.req.header(REQUEST_HEADER) !== REQUEST_HEADER_VALUE || contentType !== "application/json")) {
+        context.res = context.json(failure("bad-request-kind", "A change must come from the review page."), 403);
+        return;
       }
       await next();
     });
@@ -100,42 +97,13 @@ export function sameOrigin(allowedOrigin: (context: Context) => string): Middlew
   };
 }
 
-async function jsonBody(context: Context): Promise<Record<string, unknown>> {
-  const body: unknown = await context.req.json().catch(() => null);
+/** A JSON object of at most `most` bytes, read no further than that. */
+async function jsonBody(context: Context, most: number): Promise<Record<string, unknown>> {
+  const body = await boundedJson(context, most, () => coded("body-too-large", `This server takes request bodies of at most ${most} bytes.`));
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     throw new BadRequest("The request body must be a JSON object.");
   }
   return body as Record<string, unknown>;
-}
-
-function decisionTargets(value: unknown): DecisionTarget[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_DECISION_TARGETS) {
-    throw new BadRequest("renders must list the images to decide on.");
-  }
-  return value.map((target: unknown) => {
-    const { story, imageHash } = (target ?? {}) as Record<string, unknown>;
-    if (typeof story !== "string" || story === "" || (imageHash !== null && (typeof imageHash !== "string" || !isImageHash(imageHash)))) {
-      throw new BadRequest("Each render needs a story, and an image hash or null.");
-    }
-    return { story, imageHash };
-  });
-}
-
-function derivedPairs(value: unknown): ImagePair[] {
-  if (!Array.isArray(value) || value.length > MAX_DERIVED_PAIRS) throw new BadRequest(`pairs must be a list of at most ${MAX_DERIVED_PAIRS}.`);
-  return value.map((pair: unknown) => {
-    const { current, golden } = (pair ?? {}) as Record<string, unknown>;
-    if (typeof current !== "string" || !isImageHash(current) || typeof golden !== "string" || !isImageHash(golden)) {
-      throw new BadRequest("Each pair needs a current and a golden image hash.");
-    }
-    return { current, golden };
-  });
-}
-
-function keptValue(value: unknown): string | null {
-  if (value === null) return null;
-  if (typeof value !== "string" || value.length > MAX_KEPT_CHARACTERS) throw new BadRequest(`value must be text of at most ${MAX_KEPT_CHARACTERS} characters, or null.`);
-  return value;
 }
 
 export { failure };
@@ -150,8 +118,8 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
 
   api.onError((error, context) => {
     const code = (error as { code?: unknown }).code;
-    const status = typeof code === "string" ? ERROR_STATUS[code] : undefined;
-    if (status !== undefined) return context.json(failure(code as string, error.message), status);
+    // Its own keys only, since an error's code can be anything, such as `constructor`.
+    if (typeof code === "string" && Object.hasOwn(ERROR_STATUS, code)) return context.json(failure(code, error.message), ERROR_STATUS[code]!);
     // `errorCodes` logs it, under the code the person sees.
     return context.json(INTERNAL_ERROR, 500);
   });
@@ -161,7 +129,7 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.get("/stories", async (context) => context.json(await (await sourceOf(context)).storiesView()));
   api.get("/reviews", async (context) => context.json({ reviews: await (await sourceOf(context)).reviews() }));
   api.post("/renders", async (context) => {
-    const { stories } = await jsonBody(context);
+    const { stories } = await jsonBody(context, SYNC_LIMITS.jsonBytes);
     if (!Array.isArray(stories) || stories.length === 0 || stories.length > MAX_DECISION_TARGETS || !stories.every((story) => typeof story === "string" && story !== "")) {
       throw new BadRequest("stories must list the stories to render.");
     }
@@ -178,29 +146,36 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.get("/batches/:batchId/since-base", async (context) => context.json(await (await sourceOf(context)).sinceBase(context.req.param("batchId"))));
 
   api.post("/batches/:batchId/decisions", async (context) => {
-    const { decision, renders } = await jsonBody(context);
+    const { decision, renders } = await jsonBody(context, SYNC_LIMITS.jsonBytes);
     if (decision !== "approved" && decision !== "undone") {
       throw new BadRequest('decision must be "approved" or "undone".');
     }
-    return context.json(await (await sourceOf(context)).decide(context.req.param("batchId"), decision, decisionTargets(renders)));
+    const source = await sourceOf(context);
+    if (!Array.isArray(renders) || renders.length === 0 || renders.length > MAX_DECISION_TARGETS) {
+      throw new BadRequest("renders must list the images to decide on.");
+    }
+    const targets = renders.map((target: unknown): DecisionTarget => {
+      const { story, imageHash } = (target ?? {}) as Record<string, unknown>;
+      if (typeof story !== "string" || story === "" || (imageHash !== null && (typeof imageHash !== "string" || !isImageHash(imageHash)))) {
+        throw new BadRequest("Each render needs a story, and an image hash or null.");
+      }
+      return { story, imageHash };
+    });
+    return context.json(await source.decide(context.req.param("batchId"), decision, targets));
   });
 
   api.get("/session", async (context) => context.json(await (await sourceOf(context)).session()));
   api.put("/kept/:key", async (context) => {
     const key = context.req.param("key");
     if (!isKeptKey(key)) throw new BadRequest("That isn't a key this page keeps.");
+    const badValue = () => new BadRequest(`value must be text of at most ${MAX_KEPT_CHARACTERS} characters, or null.`);
     // Room for the longest value even with every character escaped, read no further than that.
-    const tooLarge = () => new BadRequest(`value must be text of at most ${MAX_KEPT_CHARACTERS} characters, or null.`);
-    const text = new TextDecoder().decode(await boundedBody(context, MAX_KEPT_CHARACTERS * 6 + 64, tooLarge));
-    const body = (() => {
-      try {
-        return JSON.parse(text) as unknown;
-      } catch {
-        return null;
-      }
-    })();
+    const body = await boundedJson(context, MAX_KEPT_CHARACTERS * 6 + 64, badValue);
     if (typeof body !== "object" || body === null || !("value" in body)) throw new BadRequest("The request body must be { value }.");
-    await (await sourceOf(context)).keep(key, keptValue(body.value));
+    const source = await sourceOf(context);
+    const { value } = body;
+    if (value !== null && (typeof value !== "string" || value.length > MAX_KEPT_CHARACTERS)) throw badValue();
+    await source.keep(key, value);
     return context.json({ kept: true });
   });
 
@@ -213,8 +188,15 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
 
   // A POST only to carry a list, and it changes nothing. A page asks for a batch's records at once.
   api.post("/derived/read", async (context) => {
-    const { tag, pairs } = await jsonBody(context);
-    const asked = derivedPairs(pairs);
+    const { tag, pairs } = await jsonBody(context, SYNC_LIMITS.hashesBytes);
+    if (!Array.isArray(pairs) || pairs.length > MAX_DERIVED_PAIRS) throw new BadRequest(`pairs must be a list of at most ${MAX_DERIVED_PAIRS}.`);
+    const asked = pairs.map((pair: unknown): ImagePair => {
+      const { current, golden } = (pair ?? {}) as Record<string, unknown>;
+      if (typeof current !== "string" || !isImageHash(current) || typeof golden !== "string" || !isImageHash(golden)) {
+        throw new BadRequest("Each pair needs a current and a golden image hash.");
+      }
+      return { current, golden };
+    });
     const found = await (await sourceOf(context)).derived(derivedTag(tag), asked);
     const decoder = new TextDecoder();
     const held = asked.flatMap((pair, at) => {

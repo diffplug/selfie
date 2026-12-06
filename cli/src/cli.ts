@@ -103,13 +103,6 @@ interface Context {
 
 const printJson = (context: Context, document: unknown) => context.stdout(`${JSON.stringify(document, null, 2)}\n`);
 
-/** Until the signal says to stop. */
-const stopped = (signal: AbortSignal | undefined) =>
-  new Promise<void>((resolve) => {
-    if (signal?.aborted) resolve();
-    signal?.addEventListener("abort", () => resolve(), { once: true });
-  });
-
 const parse = <Options extends NonNullable<ParseArgsConfig["options"]>>(args: string[], options: Options) => {
   try {
     return parseArgs({ args, options, allowPositionals: true, strict: true });
@@ -126,12 +119,6 @@ function positiveInteger(flag: string, value: string): number {
 
 function noPositionals(command: string, positionals: readonly string[]): void {
   if (positionals.length > 0) throw new SelfieError("usage", `${command} takes no arguments, got "${positionals[0]}".`);
-}
-
-function onePositional(positionals: readonly string[], what: string): string {
-  const [first, ...rest] = positionals;
-  if (first === undefined || rest.length > 0) throw new SelfieError("usage", `Expected exactly one ${what}.`);
-  return first;
 }
 
 async function withProject(context: Context, work: (project: Project) => Promise<number>): Promise<number> {
@@ -181,8 +168,7 @@ async function serveReview(
   options: {
     readonly port: number;
     readonly native: boolean | undefined;
-    /** Which page to say to open. */
-    readonly path: string;
+    /** Which batch's page to say to open, or else every story's. */
     readonly batchId: string | null;
     /** Run the config's `buildCommand` on the way up, and open a browser. */
     readonly forStories?: { readonly build: boolean; readonly open: boolean };
@@ -204,8 +190,9 @@ async function serveReview(
         storybook: {
           dir,
           url,
+          // Closing the servers waits for the page's request, which waits for this, so the store outlives it.
           renderStories: async (stories, onProgress) =>
-            (await renderBatch(project, { native, stories, render: context.render, log: (line) => context.stderr(`${line}\n`), onProgress })).batch.id,
+            (await renderBatch(project, { native, stories, render: context.render, signal: context.signal, log: (line) => context.stderr(`${line}\n`), onProgress })).batch.id,
         },
       }),
     port: options.port,
@@ -214,11 +201,15 @@ async function serveReview(
     readStorybookFile: (build, file) => project.storybooks.readGzippedFile(build, file),
   });
   try {
-    const url = `${servers.review.url}${options.path}`;
+    const url = `${servers.review.url}${options.batchId === null ? "" : `batches/${options.batchId}`}`;
     printJson(context, { url, port: servers.review.port, batchId: options.batchId, storybookUrl: servers.storybook.url });
     context.stderr(`Serving ${url} until this is stopped.\n`);
     if (forStories?.open === true) context.openBrowser?.(url);
-    await stopped(context.signal);
+    // Until the signal says to stop.
+    await new Promise<void>((resolve) => {
+      if (context.signal?.aborted) resolve();
+      context.signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
   } finally {
     await servers.close();
   }
@@ -234,7 +225,6 @@ function openEveryStory(args: string[], context: Context): Promise<number> {
     serveReview(context, project, {
       port,
       native: values.native,
-      path: "",
       batchId: null,
       forStories: { build: values["no-build"] !== true, open: values["no-open"] !== true },
     }),
@@ -294,18 +284,13 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       const { values, positionals } = parse(args, { ...BUILD_OPTIONS, baseline: { type: "string" } });
       const [batch, ...extra] = positionals;
       if (extra.length > 0) throw new SelfieError("usage", "Expected at most one batch ID. A baseline goes in --baseline.");
-      if (batch !== undefined) {
-        const given = Object.keys(BUILD_OPTIONS).filter((flag) => values[flag as keyof typeof BUILD_OPTIONS] !== undefined);
-        if (given.length > 0) {
-          throw new SelfieError("usage", `${batch} is already recorded, so --${given.join(", --")} can't apply. Call selfie render first.`);
-        }
+      const given = Object.keys(BUILD_OPTIONS).filter((flag) => values[flag as keyof typeof BUILD_OPTIONS] !== undefined);
+      if (batch !== undefined && given.length > 0) {
+        throw new SelfieError("usage", `${batch} is already recorded, so --${given.join(", --")} can't apply. Call selfie render first.`);
       }
       return withProject(context, async (project) => {
-        const baseline = values.baseline;
-        const result = await review(
-          project,
-          batch === undefined ? { ...batchOptionsFrom(values, context), baseline } : { batch, baseline },
-        );
+        const { baseline } = values;
+        const result = await review(project, batch === undefined ? { ...batchOptionsFrom(values, context), baseline } : { batch, baseline });
         printTimings(context, result.timings);
         const document = buildReviewDocument(result);
         printJson(context, document);
@@ -329,7 +314,8 @@ async function dispatch(command: string | undefined, args: string[], context: Co
         story: { type: "string", multiple: true },
         actor: { type: "string" },
       });
-      const batchId = onePositional(positionals, "batch ID");
+      const [batchId, ...extra] = positionals;
+      if (batchId === undefined || extra.length > 0) throw new SelfieError("usage", "Expected exactly one batch ID.");
       if (Boolean(values.all) === Boolean(values.story?.length)) {
         throw new SelfieError("usage", "Say which renders: either --all, or one or more --story patterns.");
       }
@@ -384,20 +370,12 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       const port = portFrom(values.port);
       return withProject(context, async (project) => {
         if (batchId !== undefined) await compareAsReviewed(project, batchId);
-        return serveReview(context, project, { port, native: values.native, path: batchId === undefined ? "" : `batches/${batchId}`, batchId: batchId ?? null });
+        return serveReview(context, project, { port, native: values.native, batchId: batchId ?? null });
       });
     }
     default:
-      throw new SelfieError(
-        "usage",
-        `Unknown command "${command}". See selfie --help.`,
-      );
+      throw new SelfieError("usage", `Unknown command "${command}". See selfie --help.`);
   }
-}
-
-/** A code for whatever went wrong: its own, if it has one, or else its name. */
-function errorCode(error: Error): string {
-  return "code" in error && typeof error.code === "string" ? error.code : error.name;
 }
 
 /** Runs one command to its exit code. Whatever goes wrong still prints one JSON document. */
@@ -411,11 +389,14 @@ export async function runCli(argv: readonly string[], context: Context): Promise
     if (command === undefined || command.startsWith("-")) return await openEveryStory([...argv], context);
     return await dispatch(command, args, context);
   } catch (error) {
-    const { message } = error as Error;
+    const failure = error as Error & { readonly code?: unknown };
+    const { message } = failure;
     // A remote's error carries the code it logged it under, which is how its log finds it.
     const id = error instanceof Error && "id" in error && typeof error.id === "string" ? error.id : null;
     context.stderr(id === null ? `selfie: ${message}\n` : `selfie: ${message}\nError code: ${id}\n`);
-    printJson(context, { error: { code: errorCode(error as Error), message, ...(id === null ? {} : { id }) } });
+    // Its own code, if it has one, or else its name.
+    const code = "code" in failure && typeof failure.code === "string" ? failure.code : failure.name;
+    printJson(context, { error: { code, message, ...(id === null ? {} : { id }) } });
     return EXIT_COULD_NOT_RUN;
   }
 }

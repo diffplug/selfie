@@ -18,8 +18,6 @@ export interface SinceBase {
   readonly comparison: Comparison;
 }
 
-const MAX_DESCRIPTION = 140;
-
 /**
  * Red if someone has to change the code, yellow if someone has to look, and green if neither. Given its base, what waits
  * for approval is told apart: what the branch changed, and what it inherited, where the base has the very same image.
@@ -27,21 +25,21 @@ const MAX_DESCRIPTION = 140;
 export function commitStatusOf(comparison: Comparison, base?: SinceBase): CommitStatus {
   const { failed, undecided, counts } = summarizeBatch(comparison);
   if (failed.length > 0) return { state: "failure", description: `${plural(failed.length, "story", "stories")} failed` };
-  if (undecided.length > 0) {
-    if (base === undefined) return { state: "pending", description: `${byState(undecided)}, waiting for approval` };
-    const differs = new Set(base.comparison.renders.map(({ story }) => story));
-    const own = undecided.filter(({ story }) => differs.has(story));
-    const inherited = undecided.length - own.length;
-    const description = (branch: string) =>
-      own.length === 0
-        ? `Changes nothing from ${branch}; ${inherited} inherited ${inherited === 1 ? "change waits" : "changes wait"} for approval`
-        : inherited === 0
-          ? `${byState(own)} by this branch, waiting for approval`
-          : `${byState(own)} by this branch, and ${inherited} inherited from ${branch}, waiting for approval`;
-    const named = description(base.branch);
-    return { state: "pending", description: named.length <= MAX_DESCRIPTION ? named : description("the default branch") };
+  if (undecided.length === 0) {
+    return { state: "success", description: counts.stories === 1 ? "1 story matches what's approved" : `${plural(counts.stories, "story", "stories")} match what's approved` };
   }
-  return { state: "success", description: counts.stories === 1 ? "1 story matches what's approved" : `${plural(counts.stories, "story", "stories")} match what's approved` };
+  if (base === undefined) return { state: "pending", description: `${byState(undecided)}, waiting for approval` };
+  const differs = new Set(base.comparison.renders.map(({ story }) => story));
+  const own = undecided.filter(({ story }) => differs.has(story));
+  const inherited = undecided.length - own.length;
+  const description = (branch: string) =>
+    own.length === 0
+      ? `Changes nothing from ${branch}; ${inherited} inherited ${inherited === 1 ? "change waits" : "changes wait"} for approval`
+      : inherited === 0
+        ? `${byState(own)} by this branch, waiting for approval`
+        : `${byState(own)} by this branch, and ${inherited} inherited from ${branch}, waiting for approval`;
+  const named = description(base.branch);
+  return { state: "pending", description: named.length <= 140 ? named : description("the default branch") };
 }
 
 /** "21 changed, 11 added", leaving out a state with none. */

@@ -1,20 +1,18 @@
 // The differ, run in this browser in a Web Worker: a pair's record, and its highlight drawn from the
 // mask by `paintDiff`, from the very images on screen. No diff image comes from a server.
-import type { BoundingBox } from "../shared/api.ts";
+import type { GoldenPatch } from "../shared/crosscuts.ts";
 import type { DiffRecord } from "../shared/derived.ts";
 import { imageUrl, RequestError } from "./api.ts";
-import type { DifferFailure, DifferMessage, DifferReply, DifferRequest, Wanted } from "./differ.worker.ts";
+import type { DifferFailure, DifferMessage, DifferReply, DifferRequest, Highlighted, Wanted } from "./differ.worker.ts";
 import { useFetched } from "./hooks.ts";
 import { Known } from "./known.ts";
 
 /** Each holds one compressed diff image, and this is plenty for what's on screen, what's next, and going back a little. */
 const HIGHLIGHTS_KEPT = 16;
 
-type Answer = Exclude<DifferReply, DifferFailure>;
-
 let worker: Worker | null = null;
 let asked = 0;
-const waiting = new Map<number, { readonly resolve: (reply: Answer) => void; readonly reject: (error: Error) => void }>();
+const waiting = new Map<number, { readonly resolve: (reply: Exclude<DifferReply, DifferFailure>) => void; readonly reject: (error: Error) => void }>();
 /** What's been asked for ahead of anyone seeing it, by what it is, so it can be hurried once someone does, and back. */
 const aheadIds = new Map<string, number>();
 const aheadKeys = new Map<number, string>();
@@ -26,9 +24,6 @@ const forgetAhead = (id: number) => {
   aheadIds.delete(key);
 };
 
-/** As the Web Worker's failure was: a `RequestError` whenever an image didn't come, and for good otherwise, as when this browser decodes an image as other pixels. */
-const failure = ({ error, request }: DifferFailure): Error => (request === undefined ? new Error(error) : new RequestError(request.code, error, null, request.status));
-
 function differ(): Worker {
   if (worker !== null) return worker;
   const started = new Worker(new URL("./differ.worker.ts", import.meta.url), { type: "module" });
@@ -36,7 +31,9 @@ function differ(): Worker {
     const waiter = waiting.get(data.id);
     waiting.delete(data.id);
     forgetAhead(data.id);
-    if ("error" in data) waiter?.reject(failure(data));
+    // As the Web Worker's failure was: a `RequestError` whenever an image didn't come, and for good otherwise, as when
+    // this browser decodes an image as other pixels.
+    if ("error" in data) waiter?.reject(data.request === undefined ? new Error(data.error) : new RequestError(data.request.code, data.error, null, data.request.status));
     else waiter?.resolve(data);
   });
   // Only for one that couldn't load, since it answers every failure itself. The next ask starts another.
@@ -54,9 +51,9 @@ function differ(): Worker {
 /** Absolute, since the worker's own URL is under `/assets/`. */
 const fetched = (hash: string): DifferRequest["current"] => ({ url: new URL(imageUrl(hash), location.href).href, hash });
 
-const keyOf = (current: string, golden: string, wanted: Wanted) => `${current}/${golden}:${wanted.kind === "record" ? "record" : JSON.stringify(wanted.settled)}`;
+const keyOf = (current: string, golden: string, wanted: Wanted) => `${current}/${golden}:${wanted.kind === "record" ? "record" : JSON.stringify(wanted.patch)}`;
 
-type AnswerTo<Kind extends Wanted["kind"]> = Kind extends "record" ? { readonly record: DiffRecord } : { readonly highlight: Blob };
+type AnswerTo<Kind extends Wanted["kind"]> = Kind extends "record" ? { readonly record: DiffRecord } : Highlighted;
 
 function ask<W extends Wanted>(current: string, golden: string, wanted: W, ahead: boolean): Promise<AnswerTo<W["kind"]>> {
   const id = ++asked;
@@ -73,7 +70,7 @@ function ask<W extends Wanted>(current: string, golden: string, wanted: W, ahead
 }
 
 /** Someone's looking at what was asked for ahead, so it goes with what's on screen. */
-export function hurry(current: string, golden: string, wanted: Wanted = { kind: "highlight", settled: [] }): void {
+export function hurry(current: string, golden: string, wanted: Wanted = { kind: "highlight", patch: null }): void {
   const id = aheadIds.get(keyOf(current, golden, wanted));
   if (id === undefined) return;
   forgetAhead(id);
@@ -88,17 +85,17 @@ export const computedRecord = async (current: string, golden: string, { ahead = 
   (await ask(current, golden, { kind: "record" }, ahead)).record;
 
 /**
- * The diff image of two stored images, with what's settled drawn as what didn't change. `ahead` is for a story
- * nobody's looking at yet, which is drawn only once nothing on screen is waiting.
+ * The diff image of two stored images, against the golden with a patch redrawn onto it if there is one, and the diff
+ * it draws. `ahead` is for a story nobody's looking at yet, which is drawn only once nothing on screen is waiting.
  */
-export const highlightOf = async (current: string, golden: string, { settled = [], ahead = false }: { readonly settled?: readonly BoundingBox[]; readonly ahead?: boolean } = {}): Promise<Blob> =>
-  (await ask(current, golden, { kind: "highlight", settled }, ahead)).highlight;
+export const highlightOf = (current: string, golden: string, { patch = null, ahead = false }: { readonly patch?: GoldenPatch | null; readonly ahead?: boolean } = {}): Promise<Highlighted> =>
+  ask(current, golden, { kind: "highlight", patch }, ahead);
 
 const knownHighlights = new Known<string>(HIGHLIGHTS_KEPT, (url) => URL.revokeObjectURL(url));
 
 const highlightUrl = (current: string, golden: string, ahead: boolean) => {
   if (!ahead) hurry(current, golden);
-  return knownHighlights.of(`${current}/${golden}`, async () => URL.createObjectURL(await highlightOf(current, golden, { ahead })));
+  return knownHighlights.of(`${current}/${golden}`, async () => URL.createObjectURL((await highlightOf(current, golden, { ahead })).highlight));
 };
 
 /** Has the story after this one's highlight drawn before someone gets to it, once what's on screen is. */

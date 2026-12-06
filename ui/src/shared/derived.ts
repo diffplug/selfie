@@ -7,7 +7,7 @@
 // `derived/<current>/<golden>/<tag>` in the local store, and the same under the project in R2. A
 // server checks the hashes, the tag's shape, and its size, and never parses it.
 import type { RawImage } from "selfie-store";
-import type { PixelDiff } from "./api.ts";
+import type { BoundingBox, PixelDiff } from "./api.ts";
 import { hunkKeysOf } from "./crosscuts.ts";
 import { diffImages } from "./differ/diff.ts";
 
@@ -38,23 +38,28 @@ export async function recordOf(current: RawImage, golden: RawImage, diff: PixelD
 export const recordText = (record: DiffRecord): string => JSON.stringify(record);
 
 type Fields = Record<string, unknown>;
+type Size = PixelDiff["current"];
 const isObject = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
 const isWhole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const isSize = (value: unknown): value is Fields => isObject(value) && isWhole(value.width) && isWhole(value.height);
+const isSize = (value: unknown): value is Size => isObject(value) && isWhole(value.width) && isWhole(value.height);
 const isPoint = (value: unknown): value is Fields => isObject(value) && isWhole(value.x) && isWhole(value.y);
-const isBox = (value: unknown) => isSize(value) && isPoint(value);
-const isBoxPair = (value: unknown): value is Fields => isObject(value) && isBox(value.current) && isBox(value.golden);
+const isBox = (value: unknown): value is BoundingBox => isSize(value) && isPoint(value);
+const isBoxIn = (value: unknown, size: Size) => isBox(value) && value.x + value.width <= size.width && value.y + value.height <= size.height;
 const KINDS: readonly unknown[] = ["changed", "moved", "spacing"];
-const isHunk = (value: unknown) => isBoxPair(value) && KINDS.includes(value.kind) && isWhole(value.changedPixels) && Array.isArray(value.moved) && value.moved.every(isBoxPair);
-const isDiff = (value: unknown): value is PixelDiff =>
-  isObject(value) &&
-  isSize(value.current) &&
-  isSize(value.golden) &&
-  Array.isArray(value.hunks) &&
-  value.hunks.every(isHunk) &&
-  [value.changedPixels, value.movedPixels, value.spacingPixels, value.totalPixels, value.maxChannelDelta].every(isWhole) &&
-  (value.boundingBox === null || isBox(value.boundingBox)) &&
-  (value.firstChanged === null || isPoint(value.firstChanged));
+/** Each hunk's boxes, and its moves', within the images, since redrawing a golden copies pixels by them. */
+const isDiff = (value: unknown): value is PixelDiff => {
+  if (!isObject(value) || !isSize(value.current) || !isSize(value.golden)) return false;
+  const { current, golden } = value;
+  const isBoxPair = (pair: unknown): pair is Fields => isObject(pair) && isBoxIn(pair.current, current) && isBoxIn(pair.golden, golden);
+  const isHunk = (hunk: unknown) => isBoxPair(hunk) && KINDS.includes(hunk.kind) && isWhole(hunk.changedPixels) && Array.isArray(hunk.moved) && hunk.moved.every(isBoxPair);
+  return (
+    Array.isArray(value.hunks) &&
+    value.hunks.every(isHunk) &&
+    [value.changedPixels, value.movedPixels, value.spacingPixels, value.totalPixels, value.maxChannelDelta].every(isWhole) &&
+    (value.boundingBox === null || isBox(value.boundingBox)) &&
+    (value.firstChanged === null || isPoint(value.firstChanged))
+  );
+};
 
 /**
  * A kept record, or null for anything this code doesn't understand, which the reader then computes

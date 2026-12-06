@@ -38,14 +38,17 @@ export function localReviewSource(
   // `selfie render` isn't held to this: each render has a directory of its own.
   let progress: RenderProgress | null = null;
 
-  /** Hashing a whole built Storybook is too slow for every read of a page, and any change to it changes a file's time or size. */
+  /**
+   * Hashing a whole built Storybook is too slow for every read of a page, and any change to it,
+   * a file's permissions included, changes a file's status time or size.
+   */
   let knownStorybook: { readonly stamp: string; readonly hash: Promise<string | null> } | null = null;
   const hostedStorybook = async (dir: string): Promise<string | null> => {
     const files = (await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile());
     const stats = await Promise.all(files.map(async (entry) => {
       const file = path.join(entry.parentPath, entry.name);
-      const { mtimeMs, size } = await stat(file).catch(() => ({ mtimeMs: 0, size: 0 }));
-      return `${file}:${mtimeMs}:${size}`;
+      const { ctimeMs, size } = await stat(file).catch(() => ({ ctimeMs: 0, size: 0 }));
+      return `${file}:${ctimeMs}:${size}`;
     }));
     const stamp = stats.sort().join();
     if (knownStorybook?.stamp !== stamp) knownStorybook = { stamp, hash: storybookHash(dir) };
@@ -64,18 +67,16 @@ export function localReviewSource(
     return kept === null ? null : new URL(keptStorybookPath(kept), storybook!.url).href;
   };
 
-  /** The very build that rendered a batch, if that's kept, or else the directory as it stands. */
-  const storybookFor = async (batchId: string): Promise<StorybookLink | null> => {
-    const kept = await keptStorybookUrl(batchId);
-    if (kept !== null) return { url: kept, exactStorybook: true };
-    return storybook !== undefined && isBuiltStorybook(storybook.dir) ? { url: storybook.url, exactStorybook: false } : null;
-  };
-
   const { toRows, viewOf, approvedSinceView, sinceBaseView } = batchViews({
     batches,
     storybooks: project.storybooks,
     keptStorybookUrl,
-    storybookFor,
+    /** The very build that rendered a batch, if that's kept, or else the directory as it stands. */
+    storybookFor: async (batchId): Promise<StorybookLink | null> => {
+      const kept = await keptStorybookUrl(batchId);
+      if (kept !== null) return { url: kept, exactStorybook: true };
+      return storybook !== undefined && isBuiltStorybook(storybook.dir) ? { url: storybook.url, exactStorybook: false } : null;
+    },
     hunkMergeDistance: () => resolveHunkMergeDistance(repo),
   });
 
@@ -85,12 +86,6 @@ export function localReviewSource(
     if (branch !== null) return (await batches.newestFinished(branch))?.id ?? null;
     const settings = await resolveRenderSettings(repo, { native });
     return (await batchesAtHead(project, settings.environmentId)).batches.find(({ finishedAt }) => finishedAt !== null)?.id ?? null;
-  };
-
-  const requireActor = async (consequence: string) => {
-    const actor = await gitUserEmail(repo);
-    if (actor === null) throw new SelfieError("no-actor", `Git doesn't say who you are, so ${consequence}. Set git config user.email.`);
-    return actor;
   };
 
   return {
@@ -213,7 +208,8 @@ export function localReviewSource(
     sinceBase: async (batchId) => sinceBaseView(await sinceBaseOf(project, batchId)),
 
     async decide(batchId: string, decision: DecisionKind, targets: readonly DecisionTarget[]) {
-      const actor = await requireActor("no decision was recorded");
+      const actor = await gitUserEmail(repo);
+      if (actor === null) throw new SelfieError("no-actor", "Git doesn't say who you are, so no decision was recorded. Set git config user.email.");
       const { comparison } = await decide(project, { batchId, decision, actor, stories: { targets } });
       return viewOf(comparison, actor);
     },

@@ -1,9 +1,9 @@
 // What Git says of a repository, against real history, in repositories shaped for each case.
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { ancestorsOf, defaultBranchOf, dirtyPaths, headSha, openRepo } from "../src/git.ts";
+import { ancestorsOf, defaultBranchOf, dirtyPaths, headSha, openRepo, resolveCommit } from "../src/git.ts";
 import { commit, createRepo, git } from "./support.ts";
 
 let scratch: string;
@@ -110,6 +110,39 @@ describe("ancestorsOf", () => {
   });
 });
 
+describe("openRepo", () => {
+  test("finds the repository from a subdirectory, with a Git older than 2.31", async () => {
+    const repo = await createRepo(scratch);
+    const subdirectory = path.join(repo, "sub");
+    await mkdir(subdirectory);
+    // Git 2.30's rev-parse knows no `--path-format`, and echoes it, as it echoes any option it doesn't know.
+    const bin = path.join(scratch, "bin");
+    await mkdir(bin);
+    await writeFile(
+      path.join(bin, "git"),
+      '#!/bin/sh\nfor a; do shift; case "$a" in --path-format=*) a=--unknown-before-2.31;; esac; set -- "$@" "$a"; done\nPATH="${PATH#*:}" exec git "$@"\n',
+    );
+    await chmod(path.join(bin, "git"), 0o755);
+    const original = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${original}`;
+    try {
+      const opened = await openRepo(subdirectory);
+      expect(opened.root).toBe(await realpath(repo));
+      expect(opened.commonDir).toBe(await realpath(path.join(repo, ".git")));
+    } finally {
+      process.env.PATH = original;
+    }
+  });
+});
+
+describe("resolveCommit", () => {
+  test("is the commit a name means, and nothing for what Git answers with that isn't one", async () => {
+    const repo = await openRepo(await createRepo(scratch));
+    expect(await resolveCommit(repo, "HEAD")).toBe(await headSha(repo));
+    expect(await resolveCommit(repo, "^HEAD")).toBeNull();
+  });
+});
+
 test("a repository with no commits has no HEAD", async () => {
   const repo = path.join(scratch, "empty");
   git(scratch, "init", "--quiet", "--initial-branch=main", repo);
@@ -136,5 +169,14 @@ describe("dirtyPaths", () => {
     await mkdir(path.join(repo, "storybook-static"));
     await writeFile(path.join(repo, "storybook-static", "index.json"), "{}");
     expect(await dirtyPaths(await openRepo(repo))).toEqual([]);
+  });
+
+  test("are real paths, for a rename and for a name Git would quote", async () => {
+    const repo = await createRepo(scratch);
+    const { writeFile } = await import("node:fs/promises");
+    git(repo, "mv", "file.txt", "moved.txt");
+    await writeFile(path.join(repo, "with space.txt"), "new\n");
+    await writeFile(path.join(repo, "café.txt"), "new\n");
+    expect((await dirtyPaths(await openRepo(repo))).sort()).toEqual(["café.txt", "file.txt", "moved.txt", "with space.txt"]);
   });
 });

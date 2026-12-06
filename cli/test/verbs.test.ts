@@ -262,7 +262,7 @@ describe("selfie review --baseline", () => {
     });
   });
 
-  test.each(["nothing-by-this-name", "--end-of-options", "00000000-0000-4000-8000-000000000000"])("exits 2 for %s, before rendering anything", async (baseline) => {
+  test.each(["nothing-by-this-name", "--end-of-options", "^HEAD", "00000000-0000-4000-8000-000000000000"])("exits 2 for %s, before rendering anything", async (baseline) => {
     const unrendered = await reviewBuild(`--baseline=${baseline}`);
     expect(unrendered.code).toBe(2);
     expect(unrendered.json.error.code).toBe("unknown-baseline");

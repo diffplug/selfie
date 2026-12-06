@@ -2,6 +2,7 @@
 import { isGitSha } from "selfie-store";
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
+import path from "node:path";
 import { SelfieError } from "./errors.ts";
 
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -55,7 +56,7 @@ export interface Repo {
 }
 
 export async function openRepo(cwd: string): Promise<Repo> {
-  const [root, commonDir] = (await ask(cwd, ["rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir"]))?.split("\n") ?? [];
+  const [root, commonDir] = (await ask(cwd, ["rev-parse", "--show-toplevel", "--git-common-dir"]))?.split("\n") ?? [];
   if (!root || !commonDir) {
     throw new SelfieError(
       "not-a-repository",
@@ -64,16 +65,14 @@ export async function openRepo(cwd: string): Promise<Repo> {
   }
   return {
     root,
-    commonDir: await realpath(commonDir),
+    // Git may answer relative to `cwd`: `--path-format=absolute` would stop it, but needs Git 2.31.
+    commonDir: await realpath(path.resolve(cwd, commonDir)),
     origin: await ask(root, ["remote", "get-url", "origin"]),
   };
 }
 
 /** HEAD's full SHA, or null if the repository has no commits yet. */
-export async function headSha(repo: Repo): Promise<string | null> {
-  const sha = await ask(repo.root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
-  return sha !== null && isGitSha(sha) ? sha : null;
-}
+export const headSha = (repo: Repo): Promise<string | null> => resolveCommit(repo, "HEAD");
 
 /** The branch HEAD is on, even with no commits yet, or null if it's detached. */
 export const currentBranch = (repo: Repo): Promise<string | null> => ask(repo.root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
@@ -87,12 +86,13 @@ export async function headMovedAt(repo: Repo): Promise<number | null> {
 
 /** Modified, staged, and untracked paths across the whole working tree. Ignored files don't count. */
 export async function dirtyPaths(repo: Repo): Promise<string[]> {
-  const { code, stdout, stderr } = await git(repo.root, ["--no-optional-locks", "status", "--porcelain"]);
+  // `-z` gives each path as it is, unquoted, and with no renames a rename is its two paths, each an entry of its own.
+  const { code, stdout, stderr } = await git(repo.root, ["--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"]);
   if (code !== 0) throw new SelfieError("git-failed", `git status failed: ${stderr.trim()}`);
   return stdout
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => line.slice(3));
+    .split("\0")
+    .filter((entry) => entry !== "")
+    .map((entry) => entry.slice(3));
 }
 
 /** Who `git config` says this is. */
@@ -100,28 +100,12 @@ export async function gitUserEmail(repo: Repo): Promise<string | null> {
   return (await ask(repo.root, ["config", "user.email"])) || null;
 }
 
-/** The commit a name means here, or null. */
+/** The commit a name means here, or null. Git answers `^<ref>` with a negated SHA, which names no commit. */
 export async function resolveCommit(repo: Repo, ref: string): Promise<string | null> {
   if (ref.startsWith("-")) return null;
-  return ask(repo.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const sha = await ask(repo.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return sha !== null && isGitSha(sha) ? sha : null;
 }
-
-/** One process however many names it tries, since this is asked often. */
-async function defaultBranchRef(repo: Repo): Promise<string | null> {
-  const listed = await ask(repo.root, ["for-each-ref", "--format=%(objecttype) %(refname) %(symref)", ORIGIN_HEAD, ...DEFAULT_BRANCH_CANDIDATES]);
-  const commits = new Map(
-    (listed ?? "")
-      .split("\n")
-      .map((line) => line.split(" "))
-      .filter(([type]) => type === "commit")
-      .map(([, ref, target]) => [ref!, target ?? ""]),
-  );
-  const remoteHead = commits.get(ORIGIN_HEAD);
-  return remoteHead || (DEFAULT_BRANCH_CANDIDATES.find((ref) => commits.has(ref)) ?? null);
-}
-
-/** As a batch names the branch it was on, so `refs/remotes/origin/main` is `main`, which is what HEAD there is called. */
-const branchNameOf = (ref: string | null) => ref?.replace(/^refs\/(?:remotes\/[^/]+|heads)\//, "") ?? null;
 
 /** Each commit this one reaches with what came right before it, for a server with no Git to ask. Nothing if this clone doesn't have it. */
 export async function commitGraph(repo: Repo, sha: string): Promise<readonly { readonly sha: string; readonly parents: readonly string[] }[]> {
@@ -140,9 +124,19 @@ export async function ancestorsOf(repo: Repo, sha: string): Promise<readonly str
 
 /** The default branch, by name, and where a commit left it. Each is null if Git can't say. */
 export async function defaultBranchOf(repo: Repo, sha: string): Promise<{ readonly defaultBranch: string | null; readonly mergeBase: string | null }> {
-  const ref = await defaultBranchRef(repo);
+  // One process however many names it tries, since this is asked often.
+  const listed = await ask(repo.root, ["for-each-ref", "--format=%(objecttype) %(refname) %(symref)", ORIGIN_HEAD, ...DEFAULT_BRANCH_CANDIDATES]);
+  const commits = new Map(
+    (listed ?? "")
+      .split("\n")
+      .map((line) => line.split(" "))
+      .filter(([type]) => type === "commit")
+      .map(([, ref, target]) => [ref!, target ?? ""]),
+  );
+  const ref = commits.get(ORIGIN_HEAD) || (DEFAULT_BRANCH_CANDIDATES.find((candidate) => commits.has(candidate)) ?? null);
   return {
-    defaultBranch: branchNameOf(ref),
+    // As a batch names the branch it was on, so `refs/remotes/origin/main` is `main`, which is what HEAD there is called.
+    defaultBranch: ref?.replace(/^refs\/(?:remotes\/[^/]+|heads)\//, "") ?? null,
     mergeBase: ref === null ? null : await ask(repo.root, ["merge-base", sha, ref]),
   };
 }
