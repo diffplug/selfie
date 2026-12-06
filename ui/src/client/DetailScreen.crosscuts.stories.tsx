@@ -76,3 +76,17 @@ export const GoldenOnRecord: Story = {
     await expect(within(canvasElement).getByRole("button", { name: "Show with crosscuts" })).toBeVisible();
   },
 };
+/** The hunks left are another list than the ones on record, so a hunk selected in one isn't selected in the other. */
+export const SelectionForgottenWithTheCrosscuts: Story = {
+  args: { row: SEVERAL, hunks: [0] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await drawn(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Show the golden on record" }));
+    await press("p", "x")();
+    await expect(canvas.getByText(/, 1 selected/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Show with crosscuts" }));
+    await expect(canvas.getByRole("region", { name: "Hunks" })).toBeVisible();
+    await expect(canvas.queryByText(/, \d selected/)).toBeNull();
+  },
+};

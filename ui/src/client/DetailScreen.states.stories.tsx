@@ -199,7 +199,7 @@ export const RejectedAmongEveryStory: Story = {
           liveStories={[false, () => undefined]}
           renders={rendering()}
           entry={LISTED.stories[0]!}
-          startNote={false}
+          rejecting={[null, () => undefined]}
           onDecided={() => undefined}
           onRendered={() => undefined}
         />

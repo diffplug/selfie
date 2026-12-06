@@ -211,6 +211,7 @@ Source of truth: `ui/src/client/`.
 - **Must offer Approve and Reject on an image that takes a decision here and isn't approved, and Undo approval on one that is.** Approving goes on to the next, and undoing stays, since that image is likely to be looked at again. One undone reads as "Approval undone", which is undecided, with who undid it. Rejecting is in [`docs/specs/feedback.md`](feedback.md) → Rejecting, and needs nobody signed in.
 
 - **Must offer the images side by side and stacked whenever a story has more than one to look at**, as an added story does with a note on an older image. Stacked, switching layers costs no scroll, and the zoom starts at actual size: the image's width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display.
+- **Must flip, with `f`, between the story's current image, or with none its golden, and that one's other image among those shown: its golden, or else the image its newest note is on**, so an unchanged story, whose golden is its current image, flips to the image when noted.
 - **Must show a story's only image alone, under its state, and offer only zoom** (rationale), which includes an unchanged story's, whose render and reference are one image: nothing side by side or stacked, no choice of layer, and no word of them. Fit, which is its width as side by side, comes first among the zooms. It has no caption unless the story failed, since then it isn't that story's render.
 - **Must fit an image's width side by side, and scroll all of them as one**, so a tall page's images stay level.
 - **Must also offer zoom at 1×, 2×, 4×, and 8×, where 1× is one image pixel to one device pixel** (rationale), following the display's `devicePixelRatio`.
@@ -218,7 +219,7 @@ Source of truth: `ui/src/client/`.
 - **Must center a change on stacking the images and on every zoom:** the hunk being looked at if there is one, or else the bounding box if it fits, or else the first changed pixel, since a large box's center may hold no change at all (rationale).
 - **Must list a changed render's hunks, however few, grouped by `hunkMergeDistance`, in reading order, each with its number, kind, how much it holds, and where it is on each side.** One hunk gets no special case (rationale).
 - **Must outline each hunk on every image, in that image's own coordinates, numbered as in the list, in its kind's color from the diff image**, side by side and stacked, and let the outlines be turned off.
-- **Must let someone select any set of hunks, from the list, from an outline, or with a key, and keep that only while they stay on the story.** Clicking a stacked hunk's outline selects it, and side by side only its number does, since clicking an image there stacks it.
+- **Must let someone select any set of hunks, from the list, from an outline, or with a key, and keep that only while they stay on the story and it lists the same hunks.** A list changes when a patched golden arrives or is shown or not, or a new note changes what the image is compared with, and a selection in one list means nothing in another. Clicking a stacked hunk's outline selects it, and side by side only its number does, since clicking an image there stacks it.
 - **Must keep the hunk being looked at still when flipping between images**, since it can be somewhere else in the other one (rationale).
 - **Must link a render to its story in the very built Storybook that rendered its batch, if that's kept, or else the directory `selfie ui` hosts, and then say it may not match** (`BatchView.storybook`). A removed story has no link.
 - **Must offer the live stories, closed and loading nothing until opened, and stay open or closed from story to story**: the kept built Storybook of the batch behind its reference, beside the batch's own, in frames (`docs/specs/access.md` → Local review server), each at the size its own image rendered at, which is the story's own (`BatchView.storyViewports`, `RenderRow.goldenViewport`) or else its batch's (`RenderBatch.viewport`), and scaled to fit, each saying why if it has none (rationale).
@@ -279,7 +280,7 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 | `?` | A render | Lists these |
 
 - **Must show each key on screen beside what it does.**
-- **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s`, `f`, `d`, `c`, `w`, `n`, `p`, and `x`, and with none `z` and `m` too. With one image, `z` starts from fit.
+- **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s` and `f`, with no diff `d`, with no hunks `c`, `n`, `p`, and `x`, with no image when noted `w`, and with no image at all `z` and `m` too. With one image, `z` starts from fit.
 - **Must ignore a key while someone is typing, a dialog is open, or a modifier is held, and ignore a held key's repeats**, so holding `a` can't approve one image after another unseen (rationale). A focused checkbox isn't typing.
 - **Must say so when `a` approves nothing because the last decision is still on its way**, as the buttons say by being off.
 

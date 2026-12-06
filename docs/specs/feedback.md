@@ -46,6 +46,7 @@ Reject, or `r`, on a story's page opens the rejection window: notes on the image
 - **Must save a note and empty the box for another with Save note and add another, or ⌘↵**, and show it going to the shelf.
 - **Must offer one way out, greyed out while anything's written, so nothing written is lost: Cancel, or Esc, with no note on the story's image, which rejects nothing, or once there is one, Go to next change, or ⇧⌘↵**, which goes on to the next story if this one takes a decision, as approving does, and otherwise closes.
 - **Must open the window when a box is drawn**, and keep the box for the next note saved.
+- **Must open the window once for each time someone asks**, by Reject, `r`, a drawn box, or rejecting a story with no render, and never by itself: not on another story, not while a story is found, not on coming back to a story it was left open on, and not on a new render of the same one, or on going to it from every story's offer of the newest.
 - **Must read a story as rejected while a note is on its very image, and that image isn't approved**, on every page of a batch and of every story: the Rejected label and filter, and out of Needs a decision and the way to the undecided. Approving the image ends it, and so does a new image, which the note isn't on.
 - **Never store a rejection as a decision**, so it never turns a commit red, blocks a review, or reaches another store (`docs/specs/renders.rationale.md` → A rejection isn't a decision).
 

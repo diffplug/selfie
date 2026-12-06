@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
-import { note, rows } from "./stories/fixtures.ts";
+import type { RenderRow } from "../shared/api.ts";
+import { DetailScreen } from "./DetailScreen.tsx";
+import { BatchFrame } from "./stories/BatchFrame.tsx";
+import { feedbackOf, note, rows, stateOf, viewOf } from "./stories/fixtures.ts";
 import { HASHES } from "./stories/images.generated.ts";
 import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, moveRendered, press, stackedImagesLoaded, writeIn } from "./stories/storyPage.tsx";
 
@@ -18,6 +22,18 @@ export const NewStoryComparedWithItsNote: Story = {
 export const NewStoryComparedWithItsNoteStacked: Story = {
   args: { row: SINCE_NOTED, notes: [note(1, { story: BUTTON.story, imageHash: BUTTON.goldenHash })] },
   play: press("f", "f"),
+};
+/** The second round on an added story: once a note is on its current image, there's no older one to compare it with, and so no hunks. */
+export const NoteSavedOnTheSelectedHunksOfANewStory: Story = {
+  args: { row: SINCE_NOTED, notes: [note(1, { story: BUTTON.story, imageHash: BUTTON.goldenHash })] },
+  play: async ({ canvasElement }) => {
+    await press("x", "r")();
+    const rejecting = await rejectionWindow(canvasElement);
+    writeIn(rejecting, "Still too quiet.");
+    await userEvent.click(within(rejecting).getByRole("button", { name: /^Save note/ }));
+    await expect(await within(rejecting).findByRole("list", { name: "Notes on this story" })).toBeVisible();
+    await expect(within(canvasElement).queryByRole("region", { name: "Hunks" })).toBeNull();
+  },
 };
 export const NewStoryWithANoteOnItself: Story = {
   args: { row: SINCE_NOTED, notes: [note(1, { story: BUTTON.story, imageHash: BUTTON.imageHash })] },
@@ -107,6 +123,70 @@ export const DrawingABoxWithOnePointer: Story = {
     await expect(Math.round(drawn.width)).toBeGreaterThan(290);
   },
 };
+const UNCHANGED = { ...BUTTON, story: "components-button--secondary", state: "unchanged" as const, goldenHash: BUTTON.imageHash };
+/** Moves on to an unchanged story, whose row is read only once it's asked for, so the page is finding it for a moment, and back. */
+function OnToAnUnchangedStory() {
+  const view = viewOf([BUTTON]);
+  const [story, setStory] = useState(BUTTON.story);
+  const [unchanged, setUnchanged] = useState<readonly RenderRow[] | null>(null);
+  const state = stateOf(view, { unchanged, loadUnchanged: () => setUnchanged([UNCHANGED]) });
+  return (
+    <>
+      <button type="button" onClick={() => setStory(story === BUTTON.story ? UNCHANGED.story : BUTTON.story)}>
+        Go to the other story
+      </button>
+      <BatchFrame view={view} state={state} story={story}>
+        {(navigation) => navigation !== null && <DetailScreen state={state} view={view} story={story} search="" feedback={feedbackOf()} navigation={navigation} />}
+      </BatchFrame>
+    </>
+  );
+}
+/** Left with its rejection window open, which neither the next story nor coming back opens again. */
+export const RejectingOneStoryAsksNothingOfTheNext: Story = {
+  args: { row: BUTTON },
+  render: () => <OnToAnUnchangedStory />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /^Reject/ }));
+    await rejectionWindow(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Go to the other story" }));
+    await canvas.findByRole("heading", { name: UNCHANGED.story });
+    await moveRendered();
+    await expect(canvas.queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Go to the other story" }));
+    await canvas.findByRole("heading", { name: BUTTON.story });
+    await moveRendered();
+    await expect(canvas.queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
+  },
+};
+/** A story someone asked to reject before it had an image, as every story's page shows it once it's rendered, and again under a new batch. */
+function RejectedBeforeItRendered() {
+  const view = viewOf([BUTTON]);
+  const [batch, setBatch] = useState(0);
+  const rejecting = useState<string | null>(BUTTON.story);
+  return (
+    <>
+      <button type="button" onClick={() => setBatch(batch + 1)}>
+        Render again
+      </button>
+      <BatchFrame view={view} state={stateOf(view)} story={BUTTON.story}>
+        {(navigation) => navigation !== null && <DetailScreen key={batch} state={stateOf(view)} view={view} story={BUTTON.story} search="" feedback={feedbackOf()} navigation={navigation} rejecting={rejecting} />}
+      </BatchFrame>
+    </>
+  );
+}
+export const RejectingFromBeforeItRenderedOpensOnce: Story = {
+  args: { row: BUTTON },
+  render: () => <RejectedBeforeItRendered />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(within(await rejectionWindow(canvasElement)).getByRole("textbox")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(canvas.getByRole("button", { name: "Render again" }));
+    await moveRendered();
+    await expect(canvas.queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
+  },
+};
 /** A button an agent has since changed, and a note on the image from before that. */
 const FIXED = rows.changed("components-button--primary");
 const ON_THE_OLD_IMAGE = note(21, { story: FIXED.story, imageHash: HASHES.fresh, box: { x: 32, y: 360, width: 160, height: 36 }, text: "Make this green." });
@@ -126,5 +206,44 @@ export const SelectedHunksMeanNothingOnTheImageWhenNoted: Story = {
     await press("x", "w")();
     await stackedImagesLoaded(canvasElement);
     await expect(canvasElement.querySelector(".selfie-stack .selfie-hunk")).toBeNull();
+  },
+};
+/** Rejected on an older image, and since rendered as what's approved: the golden is the current image, so the noted one is all there is to flip to. */
+const APPROVED_SINCE = { ...FIXED, state: "unchanged" as const, goldenHash: FIXED.imageHash };
+const showing = (canvasElement: HTMLElement) => within(canvasElement).getByText(/Showing/).textContent;
+export const UnchangedFlipsToTheImageWhenNoted: Story = {
+  args: { row: APPROVED_SINCE, notes: [ON_THE_OLD_IMAGE] },
+  play: async ({ canvasElement }) => {
+    await press("f")();
+    await stackedImagesLoaded(canvasElement);
+    await expect(showing(canvasElement)).toContain(" flips current and when noted.");
+    await press("f")();
+    await expect(showing(canvasElement)).toContain("Showing when noted");
+    await press("f")();
+    await expect(showing(canvasElement)).toContain("Showing current");
+  },
+};
+export const UnchangedWithANoteShortcuts: Story = {
+  args: { row: APPROVED_SINCE, notes: [ON_THE_OLD_IMAGE] },
+  play: async ({ canvasElement }) => {
+    await press("?")();
+    // A dialog is outside the canvas.
+    const shortcuts = within(await within(canvasElement.ownerDocument.body).findByRole("dialog", { name: "Keyboard shortcuts" }));
+    for (const words of [/flip between/, "Show the image a note was written on"]) await expect(shortcuts.queryByText(words)).not.toBeNull();
+    for (const words of ["Show the diff", /^Center on/, "Next hunk", "Previous hunk", /^Select the hunk/]) await expect(shortcuts.queryByText(words)).toBeNull();
+  },
+};
+/** A story that's gone, with a note on an image from before its golden: there's no current image, so it's the golden that flips. */
+export const RemovedFlipsBetweenTheGoldenAndWhenNoted: Story = {
+  args: { row: rows.removed("components-legacy--old"), notes: [note(31, { story: "components-legacy--old", imageHash: HASHES.fresh })] },
+  play: async ({ canvasElement }) => {
+    await press("f")();
+    await stackedImagesLoaded(canvasElement);
+    await expect(showing(canvasElement)).toContain(" flips golden and when noted.");
+    await expect(showing(canvasElement)).toContain("Showing golden");
+    await press("f")();
+    await expect(showing(canvasElement)).toContain("Showing when noted");
+    await press("f")();
+    await expect(showing(canvasElement)).toContain("Showing golden");
   },
 };
