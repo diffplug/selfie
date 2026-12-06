@@ -132,7 +132,7 @@ What a page keeps between visits: its notes (`docs/specs/feedback.md`), which cr
 ## Which batch
 
 - **Must link [every story](#screens) to the newest finished batch at HEAD in the project's environment, as the batch to review.** A batch still recording, or crashed, is listed on its commit's other batches and can't be opened (`docs/specs/renders.md` → Crashes and retries).
-- **Must say when a newer batch exists at the viewed batch's commit, on a batch's own screens.** On [every story](#screens), an older batch is what's newest for that story.
+- **Must say when a newer batch exists at the viewed batch's commit, on a batch's own screens.** On [every story](#screens), a story's page says instead when its render isn't that story's newest.
 
 ## Screens
 
@@ -141,7 +141,7 @@ Source of truth: `ui/src/client/`.
 | Path | Screen |
 |---|---|
 | `/` | Every story, and where this commit stands |
-| `/stories/:story` | One story, whichever batch its newest render is from |
+| `/stories/:story` | One story, from whichever batch its newest render was from when the page opened it |
 | `/batches/:id` | The batch |
 | `/batches/:id/stories/:story` | One render, in the filter from the query |
 
@@ -246,6 +246,7 @@ Source of truth: `ui/src/client/`.
 - **Must say when a render is from uncommitted changes, or known to be from another built Storybook than the one hosted**, since a render is whichever is newest, not whichever is reliable.
 - **Must leave out a story the hosted built Storybook no longer has**, and with no built Storybook at all, list only what's been rendered, and say so.
 - **Must move next and previous through every story**, not through that story's batch. Decisions go to the batch that rendered the image.
+- **Must keep the render a story's page opened on until someone moves to another story, renders it again, or takes the offer of the story's newest, and say when it isn't the story's newest**, as `docs/specs/feedback.md` → A new batch says of a batch, while the list moves on by itself. A story with no render takes the first to come, since there's no image to change.
 
 **Rejecting** and the shelf are in `docs/specs/feedback.md`, with what they add to these screens.
 

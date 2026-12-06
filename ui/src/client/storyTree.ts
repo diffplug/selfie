@@ -111,3 +111,18 @@ export function differingStories(
 export function inTreeOrder(stories: readonly ListedStory[]): readonly ListedStory[] {
   return storiesIn({ children: buildStoryTree(stories) });
 }
+
+/** The batch a story's page shows, or null for a story it has no render of. */
+export interface ShownBatch {
+  readonly story: string;
+  readonly batchId: string | null;
+}
+
+/**
+ * Which batch a story's page shows, given the one it showed and the story's newest. It keeps the one it opened on
+ * until someone moves to another story, so a newer render can't change an image under them. With no render, there's
+ * no image to change, so it takes the first one to come. Unchanged, it's `shown` itself, so a page can hold it.
+ */
+export function shownBatch(shown: ShownBatch, story: string, newest: string | null): ShownBatch {
+  return shown.story === story && (shown.batchId !== null || newest === null) ? shown : { story, batchId: newest };
+}

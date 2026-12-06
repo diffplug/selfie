@@ -208,7 +208,7 @@ export function useFetched<T>(key: string | null, load: (signal: AbortSignal) =>
  * Every story of the hosted Storybook, as the server last described them. Read again whenever the
  * page regains focus, or something new is recorded, since an agent records from outside this page.
  */
-export function useStories(latestBatchId: string | null): { readonly view: StoriesView | null; readonly error: RequestError | null; readonly reload: () => void; readonly recheck: () => void } {
+export function useStories(latestBatchId: string | null): { readonly view: StoriesView | null; readonly error: RequestError | null; readonly reload: () => Promise<void>; readonly recheck: () => void } {
   const [view, setView] = useState<StoriesView | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
   const reading = useRef<AbortController | null>(null);
@@ -216,7 +216,7 @@ export function useStories(latestBatchId: string | null): { readonly view: Stori
     reading.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
-    fetchStories(controller.signal).then(
+    return fetchStories(controller.signal).then(
       (next) => {
         // Most reads find nothing new, and that shouldn't redraw a list someone is reading.
         setView((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
@@ -231,10 +231,10 @@ export function useStories(latestBatchId: string | null): { readonly view: Stori
   }, []);
   /** For a timer: nothing's waiting on it, so it lets a read finish, and rests while nobody's looking. */
   const recheck = useCallback(() => {
-    if (!document.hidden && reading.current === null) reload();
+    if (!document.hidden && reading.current === null) void reload();
   }, [reload]);
   useEffect(() => {
-    reload();
+    void reload();
     window.addEventListener("focus", reload);
     return () => {
       window.removeEventListener("focus", reload);
@@ -246,7 +246,7 @@ export function useStories(latestBatchId: string | null): { readonly view: Stori
   useEffect(() => {
     const known = lastBatch.current;
     lastBatch.current = latestBatchId;
-    if (known !== latestBatchId) reload();
+    if (known !== latestBatchId) void reload();
   }, [latestBatchId, reload]);
   return { view, error, reload, recheck };
 }
@@ -257,12 +257,12 @@ export interface RenderingState {
   readonly rendering: number;
   readonly error: RequestError | null;
   readonly clearError: () => void;
-  /** Says whether it worked. If it didn't, `error` says why. */
-  readonly render: (stories: readonly string[]) => Promise<boolean>;
+  /** The batch it recorded, once every story has been read again so the list has it, or null if it didn't work, which `error` says why. */
+  readonly render: (stories: readonly string[]) => Promise<string | null>;
 }
 
 /** Asks the server to render stories, and reads every story again once it has. */
-export function useRender(can: boolean, onRendered: () => void): RenderingState {
+export function useRender(can: boolean, onRendered: () => Promise<void>): RenderingState {
   const [rendering, setRendering] = useState(0);
   const [error, setError] = useState<RequestError | null>(null);
   return {
@@ -274,12 +274,12 @@ export function useRender(can: boolean, onRendered: () => void): RenderingState 
       setRendering(stories.length);
       setError(null);
       try {
-        await postRender(stories);
-        onRendered();
-        return true;
+        const { batchId } = await postRender(stories);
+        await onRendered();
+        return batchId;
       } catch (failed) {
         setError(asRequestError(failed));
-        return false;
+        return null;
       } finally {
         setRendering(0);
       }

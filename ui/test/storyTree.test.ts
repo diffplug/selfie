@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ListedStory } from "../src/shared/api.ts";
 import { navigationThrough } from "../src/client/filter.ts";
-import { buildStoryTree, differingStories, inTreeOrder, initiallyClosed, nameFromId, isSection, openedAround, storiesIn, visibleRows, type StoryFolder } from "../src/client/storyTree.ts";
+import { buildStoryTree, differingStories, inTreeOrder, initiallyClosed, nameFromId, isSection, openedAround, shownBatch, storiesIn, visibleRows, type StoryFolder } from "../src/client/storyTree.ts";
 
 const story = (title: string, name: string): ListedStory => ({ story: `${title}--${name}`.toLowerCase(), title, name, render: null });
 const labels = (nodes: ReturnType<typeof visibleRows>) => nodes.map((row) => `${" ".repeat(row.depth)}${row.kind === "folder" ? row.name : row.entry.name}`);
@@ -86,5 +86,28 @@ describe("next and previous", () => {
 
   test("still have neighbors for a story a decision just took out of the filter", () => {
     expect(through([rows[0]!, rows[2]!], "b")).toMatchObject({ previous: "/a", next: "/c" });
+  });
+});
+
+describe("a story's page", () => {
+  const opened = { story: "a", batchId: "first" };
+
+  test("keeps the batch it opened on when a newer one renders the story", () => {
+    expect(shownBatch(opened, "a", "second")).toBe(opened);
+  });
+
+  test("keeps the batch it opened on when nothing at HEAD has rendered the story", () => {
+    expect(shownBatch(opened, "a", null)).toBe(opened);
+  });
+
+  test("takes another story's newest when someone moves to it", () => {
+    expect(shownBatch(opened, "b", "second")).toEqual({ story: "b", batchId: "second" });
+    expect(shownBatch(opened, "b", null)).toEqual({ story: "b", batchId: null });
+  });
+
+  test("takes the first render to come of a story it had none of", () => {
+    const unrendered = { story: "a", batchId: null };
+    expect(shownBatch(unrendered, "a", null)).toBe(unrendered);
+    expect(shownBatch(unrendered, "a", "first")).toEqual(opened);
   });
 });

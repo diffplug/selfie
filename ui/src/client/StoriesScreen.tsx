@@ -1,6 +1,6 @@
 // Every story of the hosted Storybook, each with its newest render at HEAD, whichever batch that was.
 // A story's page is its batch's, so looking at one here and in that batch's review is the same screen.
-import { Banner, Button, Heading, RelativeTime, Stack, Text, VisuallyHidden } from "@primer/react";
+import { Banner, Button, Heading, Link, RelativeTime, Stack, Text, VisuallyHidden } from "@primer/react";
 import { useMemo, useState, type ReactNode } from "react";
 import type { ListedStory, Note, RenderProgress, StoriesView } from "../shared/api.ts";
 import { isActedOn } from "../shared/notes.ts";
@@ -18,7 +18,7 @@ import { plural } from "../shared/plural.ts";
 import { ActionFailedBanner } from "./ActionFailure.tsx";
 import { anyStoryPath, navigate, storiesPath } from "./router.tsx";
 import { matchingStories, StoryNavLayout } from "./StoryNav.tsx";
-import { inTreeOrder } from "./storyTree.ts";
+import { inTreeOrder, shownBatch, type ShownBatch } from "./storyTree.ts";
 import { Checklist } from "./Checklist.tsx";
 import { LiveReviews } from "./Reviews.tsx";
 import { isHosted } from "./base.ts";
@@ -127,6 +127,7 @@ function RenderedStory({
   entry,
   startNote,
   onDecided,
+  onRendered,
 }: {
   batchId: string;
   story: string;
@@ -137,9 +138,17 @@ function RenderedStory({
   entry: ListedStory;
   startNote: boolean;
   onDecided: () => void;
+  onRendered: (batchId: string) => void;
 }) {
   const state = useBatch(batchId);
+  const renderAgain = async () => {
+    const rendered = await renders.render([story]);
+    if (rendered !== null) onRendered(rendered);
+  };
   if (state.view === null) return state.loadError !== null ? <LoadFailure error={state.loadError} /> : <Loading label="Reading this story" />;
+  const { startedAt, dirty } = state.view.batch;
+  // Only the list knows which build rendered an image, and only of the story's newest, so not of one a newer render has replaced.
+  const elsewhere = entry.render?.batchId === batchId && entry.render.fromHostedStorybook === false;
   const deciding: BatchState = {
     ...state,
     decide: async (...args) => {
@@ -152,15 +161,13 @@ function RenderedStory({
     <Stack gap="condensed">
       {renders.can && (
         <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
-          <Button disabled={renders.rendering > 0} onClick={() => void renders.render([story])}>
+          <Button disabled={renders.rendering > 0} onClick={() => void renderAgain()}>
             Render again
           </Button>
-          {entry.render !== null && (
-            <Text className="selfie-muted">
-              Rendered <RelativeTime date={new Date(entry.render.renderedAt)} />.{entry.render.dirty && " It has uncommitted changes in it."}
-              {entry.render.fromHostedStorybook === false && " This image is from another built Storybook than the one being hosted."}
-            </Text>
-          )}
+          <Text className="selfie-muted">
+            Rendered <RelativeTime date={new Date(startedAt)} />.{dirty && " It has uncommitted changes in it."}
+            {elsewhere && " This image is from another built Storybook than the one being hosted."}
+          </Text>
         </Stack>
       )}
       <DetailScreen state={deciding} view={state.view} story={story} search="" feedback={feedback} navigation={navigation} liveStories={liveStories} startNote={startNote} />
@@ -244,21 +251,43 @@ function OneStory({
   if (noteOn !== null && noteOn !== story) setNoteOn(null);
   const navigation = useMemo(() => navigationIn(view, story, search), [view, story, search]);
   const entry = view.stories.find((candidate) => candidate.story === story);
+  const newest = entry?.render?.batchId ?? null;
+  const [shown, setShown] = useState<ShownBatch>({ story, batchId: newest });
+  const held = shownBatch(shown, story, newest);
+  if (held !== shown) setShown(held);
+  // Only onto the story it's for, since someone may have moved on while it rendered.
+  const show = (batchId: string | null) => setShown((current) => (current.story === story ? { story, batchId } : current));
   if (entry === undefined) return <Banner variant="warning" title="This Storybook has no such story" description="Pick one from the list." />;
-  if (entry.render === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setNoteOn(story)} />;
+  if (held.batchId === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setNoteOn(story)} />;
   return (
-    <RenderedStory
-      key={entry.render.batchId}
-      batchId={entry.render.batchId}
-      story={story}
-      feedback={feedback}
-      navigation={navigation}
-      liveStories={liveStories}
-      renders={renders}
-      entry={entry}
-      startNote={noteOn === story}
-      onDecided={onDecided}
-    />
+    <>
+      {held.batchId !== newest && (
+        <div className="selfie-newer-batch">
+          <Banner
+            variant="info"
+            title="This isn't what's newest for this story"
+            description={
+              <Link as="button" className="selfie-inline-link" onClick={() => show(newest)}>
+                Go to the newest
+              </Link>
+            }
+          />
+        </div>
+      )}
+      <RenderedStory
+        key={held.batchId}
+        batchId={held.batchId}
+        story={story}
+        feedback={feedback}
+        navigation={navigation}
+        liveStories={liveStories}
+        renders={renders}
+        entry={entry}
+        startNote={noteOn === story}
+        onDecided={onDecided}
+        onRendered={show}
+      />
+    </>
   );
 }
 
