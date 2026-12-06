@@ -90,8 +90,8 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
   const nextCookie = https ? "__Host-selfie-next" : "selfie-next";
   const secure = https ? "; Secure" : "";
 
-  /** A write the adapter takes: from this origin, with its CSRF token, as JSON. */
-  async function write(request: Request, path: string, body: unknown): Promise<{ response: Response; csrf: Response }> {
+  /** A write the adapter takes: from this origin, with its CSRF token, as JSON. Both answers set cookies the browser keeps. */
+  async function write(request: Request, path: string, body: unknown): Promise<[csrf: Response, response: Response]> {
     const csrf = await auth(new Request(`${origin}/api/auth/csrf`, { headers: forwarded(request) }));
     if (!csrf.ok) throw new Error(`The adapter's CSRF token answered ${csrf.status}`);
     const { csrf: token } = (await csrf.json()) as { csrf: string };
@@ -102,15 +102,11 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
     headers.set("content-type", "application/json");
     const response = await auth(new Request(`${origin}/api/auth${path}`, { method: "POST", headers, body: JSON.stringify(body) }));
     if (!response.ok) throw new Error(`The adapter's ${path} answered ${response.status}`);
-    return { response, csrf };
+    return [csrf, response];
   }
 
   /** What ends this browser's session, if it has one. */
-  async function signOutCookies(request: Request): Promise<Response[]> {
-    if (!hasSession(request)) return [];
-    const { response, csrf } = await write(request, "/sign-out", {});
-    return [csrf, response];
-  }
+  const signOutCookies = async (request: Request): Promise<Response[]> => (hasSession(request) ? write(request, "/sign-out", {}) : []);
 
   /** The session's verified email, or nothing for an account GitHub gave none, or a session that's gone. */
   async function emailOf(request: Request): Promise<string | null> {
@@ -133,7 +129,7 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
 
   return {
     async begin(request, next) {
-      const { response, csrf } = await write(request, "/sign-in/social", { provider: "github" });
+      const [csrf, response] = await write(request, "/sign-in/social", { provider: "github" });
       const { url } = (await response.json()) as { url: string };
       if (new URL(url).origin !== "https://github.com") throw new Error("The adapter sent sign-in somewhere other than GitHub");
       return redirect(url, [csrf, response], [`${nextCookie}=${encodeURIComponent(localPath(next, origin))}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${secure}`]);

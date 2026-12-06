@@ -43,17 +43,17 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
 
   // So that a status needn't sign anything twice in the hour.
   const tokens = new Map<string, { readonly token: string; readonly until: number }>();
-  const tokenFor = async ({ owner, name }: Repository, signal?: AbortSignal): Promise<string> => {
+  const tokenFor = async ({ owner, name }: Repository, signal: AbortSignal | null = null): Promise<string> => {
     const key = `${owner}/${name}`;
     const held = tokens.get(key);
     if (held !== undefined && held.until > Date.now()) return held.token;
     const now = Math.floor(Date.now() / 1000);
     // A little in the past, since GitHub's clock may be behind this one.
     const jwt = await sign({ iat: now - 30, exp: now + 300, iss: appId }, privateKey, "RS256");
-    const installation = await ask(`/repos/${owner}/${name}/installation`, jwt, { signal: signal ?? null });
+    const installation = await ask(`/repos/${owner}/${name}/installation`, jwt, { signal });
     if (!installation.ok) throw new Error(`The GitHub App isn't installed on ${key}: ${installation.status}`);
     const { id } = (await installation.json()) as { id: number };
-    const created = await ask(`/app/installations/${id}/access_tokens`, jwt, { method: "POST", signal: signal ?? null });
+    const created = await ask(`/app/installations/${id}/access_tokens`, jwt, { method: "POST", signal });
     if (!created.ok) throw new Error(`GitHub wouldn't give a token for ${key}: ${created.status}`);
     const { token } = (await created.json()) as { token: string };
     tokens.set(key, { token, until: Date.now() + TOKEN_KEPT_MS });
