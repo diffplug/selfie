@@ -259,7 +259,7 @@ describe("selfie review --baseline", () => {
     });
   });
 
-  test.each(["nothing-by-this-name", "--end-of-options"])("exits 2 for %s", async (baseline) => {
+  test.each(["nothing-by-this-name", "--end-of-options", "^HEAD"])("exits 2 for %s", async (baseline) => {
     const { json } = await record();
     const refused = await h.cli("review", json.batchId, `--baseline=${baseline}`);
     expect(refused.code).toBe(2);
