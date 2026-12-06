@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- An environment in `selfie.config.json` whose image, platform, native runner field, or browser flag isn't a string is refused with `bad-config`. A list holding one string, such as `"platform": ["linux/arm64"]`, was taken as that string but gave the environment a different ID, and a browser flag that was a list stopped the command with a `TypeError`.
 - In the cloud, a push of a built Storybook with more than about 1,000 files, or of a batch with more than about 1,000 changed pairs, succeeds. The cloud asked blob storage about each file and each pair in one request, past what a Worker may make, so such a push failed every time. A table says which files are here, and `selfie push` asks for the records the cloud wants a page at a time.
 - Two runs of `selfie ui` on one worktree, such as yours and an agent's, keep both of two notes written at once. One server's note was lost, though its page said it was kept.
 

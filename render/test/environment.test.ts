@@ -206,6 +206,13 @@ describe("validation", () => {
     [{ recipe: { screenshot: false } }, /recipe's screenshot must be an object/],
     [{ browserFlags: "--disable-lcd-text" }, /Browser flags must be a list/],
     [{ scale: null }, /Scale must be/],
+    // A list holding one string reads as that string to a regex, so each of these is checked as a string first.
+    [{ runner: { kind: "container", image: [DEFAULT_IMAGE], platform: "linux/arm64" } }, /must be pinned/],
+    [{ runner: { kind: "container", image: DEFAULT_IMAGE, platform: ["linux/arm64"] } }, /Invalid container platform/],
+    [{ runner: { kind: "native", os: 1, osRelease: "1", arch: "arm64" } }, /native runner must record/],
+    [{ runner: { kind: "native", os: "linux", osRelease: ["6.1"], arch: "arm64" } }, /native runner must record/],
+    [{ browserFlags: [["--disable-lcd-text"]] }, /Invalid browser flag/],
+    [{ browserFlags: [null] }, /Invalid browser flag/],
     ["container", /The environment must be an object/],
     [[], /The environment must be an object/],
     [null, /The environment must be an object/],
