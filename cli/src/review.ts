@@ -30,7 +30,6 @@ import {
   type RawImage,
   type RenderBatch,
   type BuiltStorybookFile,
-  type StoryFilter,
 } from "selfie-store";
 import { resolveRenderSettings, resolveHunkMergeDistance, type RenderSettings } from "./config.ts";
 import { diffToPng, keptRecord, type PixelDiff } from "./diff.ts";
@@ -261,12 +260,6 @@ async function exportImages(project: Project, batchDir: string, comparison: Comp
   return { differences, failures };
 }
 
-/** What a render says about a filter, as a fact for the batch. */
-function storyFilterOf(patterns: readonly string[] | undefined, stories: readonly string[]): StoryFilter | null {
-  if (patterns === undefined) return null;
-  return { patterns, unmatched: filterStories(stories.map((id) => ({ id })), patterns).unmatched };
-}
-
 /** What a review's later steps read, whether it rendered or found an earlier render. */
 interface Recording {
   readonly reusedFromBatch: string | null;
@@ -306,12 +299,11 @@ async function replay(
   const { renders } = await project.batches.compareFromHistory(batchId, [], { includeUnchanged: true });
   if (renders.some(({ imageHash }) => imageHash === null)) return null;
   const stories = renders.map((render) => ({ id: render.story, render }));
-  const chosen = patterns === undefined ? stories : filterStories(stories, patterns).stories;
-  const storyIds = chosen.map(({ id }) => id);
+  const { stories: chosen, unmatched } = patterns === undefined ? { stories, unmatched: [] } : filterStories(stories, patterns);
   return {
     reusedFromBatch: batchId,
-    storyIds,
-    warnings: (storyFilterOf(patterns, storyIds)?.unmatched ?? []).map(unmatchedPatternWarning),
+    storyIds: chosen.map(({ id }) => id),
+    warnings: unmatched.map(unmatchedPatternWarning),
     records: async () => {
       const viewports = await project.batches.storyViewportsOf(batchId);
       return chosen.map(({ render: { story, imageHash, failure } }) => ({ story, imageHash: imageHash!, viewport: viewports[story], ...(failure === null ? {} : { failure }) }));
@@ -345,7 +337,6 @@ export function renderInput(
 async function renderFresh(
   project: Project,
   renderDir: string,
-  render: typeof realRender,
   { identity, settings, options, log }: {
     readonly identity: string | null;
     readonly settings: RenderSettings;
@@ -353,7 +344,7 @@ async function renderFresh(
     readonly log: (line: string) => void;
   },
 ): Promise<Recording> {
-  const manifest = await render(renderInput({ outDir: renderDir, log }, settings, options));
+  const manifest = await (options.render ?? realRender)(renderInput({ outDir: renderDir, log }, settings, options));
   let stored: readonly RecordedRender[] = [];
   return {
     reusedFromBatch: null,
@@ -367,7 +358,7 @@ async function renderFresh(
         return;
       }
       // A built Storybook that changed while it rendered has no identity that describes these images.
-      const after = await renderIdentity({ storybookDir: settings.storybookDir, environment: settings.environment, initScript: settings.initScript, settleMs: settings.settleMs });
+      const after = await renderIdentity(settings);
       const whyNot = after === identity ? whyNotReusable(manifest, stored) : "the built Storybook changed while it rendered";
       await project.renderKeys.remember(identity, whyNot === null ? batch.id : null);
       if (whyNot !== null) log(`This render won't be reused: ${whyNot}.`);
@@ -387,7 +378,6 @@ export interface RenderBatchResult {
 async function renderAndRecord(project: Project, options: RenderBatchOptions, { reuse }: { reuse: boolean }): Promise<RenderBatchResult> {
   const { repo } = project;
   const log = options.log ?? (() => {});
-  const render = options.render ?? realRender;
   const started = Date.now();
   const renderDir = renderDirectory(project, randomUUID());
   try {
@@ -407,9 +397,9 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
     // 3. Render, unless asked to reuse and this exact built Storybook already rendered.
     const renderStarted = Date.now();
     const buildBefore = await storybookHash(storybookDir);
-    const identity = await renderIdentity({ storybookDir, environment: settings.environment, initScript: settings.initScript, settleMs: settings.settleMs });
+    const identity = await renderIdentity(settings);
     const replayed = identity !== null && reuse ? await replay(project, identity, options.stories, log) : null;
-    const recording = replayed ?? (await renderFresh(project, renderDir, render, { identity, settings, options, log }));
+    const recording = replayed ?? (await renderFresh(project, renderDir, { identity, settings, options, log }));
     const rendered = Date.now();
     assertStoriesRendered(recording.storyIds.length, storybookDir, options.stories);
 
@@ -426,7 +416,7 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
     const facts = {
       dirty: dirty.length > 0,
       branch: await currentBranch(repo),
-      storyFilter: storyFilterOf(options.stories, recording.storyIds),
+      storyFilter: options.stories === undefined ? null : { patterns: options.stories, unmatched: filterStories(recording.storyIds.map((id) => ({ id })), options.stories).unmatched },
     };
     let batch = reusedFromBatch === null ? undefined : (await batches.batchesAt(gitSha, settings.environmentId)).find(
       (candidate) =>
@@ -489,8 +479,9 @@ export function renderBatch(project: Project, options: RenderBatchOptions): Prom
   return renderAndRecord(project, options, { reuse: false });
 }
 
-/** What `--baseline` means: a batch by its ID, or else a commit by anything Git calls one. */
-async function resolveGiven(project: Project, given: string): Promise<GivenBaseline> {
+/** What `--baseline` means, if given: a batch by its ID, or else a commit by anything Git calls one. */
+async function resolveGiven(project: Project, given: string | undefined): Promise<GivenBaseline | null> {
+  if (given === undefined) return null;
   if (isBatchId(given)) return { batch: given };
   const sha = await resolveCommit(project.repo, given);
   if (sha === null) throw new SelfieError("unknown-baseline", `"${given}" is neither a batch ID nor a commit here.`);
@@ -533,7 +524,7 @@ export interface StoryDiff {
 export async function diffStory(project: Project, options: { readonly batch: string; readonly story: string; readonly baseline?: string | undefined }): Promise<StoryDiff> {
   const { story } = options;
   const batch = await requireBatch(project, options.batch);
-  const given = options.baseline === undefined ? null : await resolveGiven(project, options.baseline);
+  const given = await resolveGiven(project, options.baseline);
   const { renders } = await compareWith(project, batch, given, { includeUnchanged: true });
   const render = renders.find((candidate) => candidate.story === story);
   if (render?.state !== "changed") {
@@ -567,7 +558,7 @@ export async function review(project: Project, options: ReviewOptions): Promise<
           timings: { renderMs: 0, storeMs: 0, totalMs: 0 },
         }));
   const { batch } = recorded;
-  const given = options.baseline === undefined ? null : await resolveGiven(project, options.baseline);
+  const given = await resolveGiven(project, options.baseline);
 
   // 6. Compare.
   const comparing = Date.now();
