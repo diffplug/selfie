@@ -255,7 +255,7 @@ export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "renderedHa
 export const MAX_KEPT_CHARACTERS = 1_000_000;
 
 /** The longest key `keep` takes, which holds a project's scope and a branch's name with room to spare. */
-export const MAX_KEPT_KEY_CHARACTERS = 1_000;
+const MAX_KEPT_KEY_CHARACTERS = 1_000;
 
 /** Whether a key is one `keep` takes: one of the page's own, under `selfie:`. */
 export const isKeptKey = (key: string) => key.startsWith("selfie:") && key.length <= MAX_KEPT_KEY_CHARACTERS;

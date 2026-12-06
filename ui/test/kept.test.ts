@@ -52,7 +52,8 @@ function localServer(held: Record<string, string> = {}) {
         try {
           server.reads.push(url);
           const known = new URL(url, "http://localhost").searchParams.get("version");
-          return answer(server.sessionFails, { folder: "widgets", scope: SCOPE, latestBatchId: null, version: version(), kept: known === String(version()) ? null : { ...server.held } });
+          const current = version();
+          return answer(server.sessionFails, { folder: "widgets", scope: SCOPE, latestBatchId: null, version: current, kept: known === String(current) ? null : { ...server.held } });
         } finally {
           reads++;
         }

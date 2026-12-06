@@ -58,6 +58,9 @@ export function selfieHome(env: NodeJS.ProcessEnv): string {
   return path.resolve(env.SELFIE_HOME || path.join(homedir(), ".config", "selfie"));
 }
 
+/** Where a worktree's pages kept things before `localStorageDirectory`, which `selfie ui` moves into it (`docs/specs/ui.md` -> Kept). */
+export const oldKeptFile = (directory: string, root: string): string => path.join(directory, "kept", `${shortHash(root, 32)}.json`);
+
 /** What every review page on this machine keeps, for every project (`docs/specs/ui.md` -> Kept). */
 export const localStorageDirectory = (home: string): string => path.join(home, "local-storage");
 

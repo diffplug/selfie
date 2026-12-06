@@ -89,7 +89,7 @@ const browser: Backend = {
 let session: Session = { folder: isHosted ? BASE.slice(1) : "", scope: isHosted ? BASE : "", latestBatchId: null };
 let values = new Map<string, string>();
 // What the server held at the last read, and its version, which the next read sends, so it's sent again only once it changes.
-let held: { readonly version: number; readonly values: Readonly<Record<string, string>> } | null = null;
+let lastRead: { readonly version: number; readonly values: Readonly<Record<string, string>> } | null = null;
 // Whether the page has a server to keep things, which a story in Storybook hasn't, so it keeps them in memory.
 let started = false;
 // Whether a read of the server has worked. Until one has, a change isn't sent, since a key's value is sent whole and
@@ -106,11 +106,11 @@ const sending = new Map<string, Promise<void>>();
 
 async function read(): Promise<void> {
   const before = writes;
-  const next = await fetchSession(held?.version ?? null);
+  const next = await fetchSession(lastRead?.version ?? null);
   if (writes !== before || pending > 0) return;
   seen = true;
-  if (next.kept !== null) held = { version: next.version, values: next.kept };
-  const now = new Map(Object.entries(held!.values));
+  if (next.kept !== null) lastRead = { version: next.version, values: next.kept };
+  const now = new Map(Object.entries(lastRead!.values));
   for (const key of unkept.keys()) {
     const held = now.get(key) ?? null;
     const value = replay(key, held);

@@ -2,7 +2,7 @@
 // keeps `localStorage` for an origin. Each run of `selfie ui` is on a port of its own, and a browser keeps storage by
 // origin, so the local server keeps it for the page. Every server reads and writes the same files, by compare-and-swap,
 // never a lock. See docs/specs/ui.md -> Kept.
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { link, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SelfieError } from "./errors.ts";
@@ -15,9 +15,11 @@ const STALE_TEMPORARY_MS = 10 * 60 * 1000;
 
 const VERSION = /^(\d+)\.json$/;
 
-export interface Kept {
-  /** The store's version, and every key and value it holds, or null for them when that's the version `known`. */
-  read(known?: number): Promise<{ readonly version: number; readonly values: Readonly<Record<string, string>> | null }>;
+interface Kept {
+  /** The store's version, and every key and value it holds. */
+  read(): Promise<{ readonly version: number; readonly values: Readonly<Record<string, string>> }>;
+  /** The same, but null for what it holds when that's the version `known`. */
+  readSince(known: number): Promise<{ readonly version: number; readonly values: Readonly<Record<string, string>> | null }>;
   /** Null forgets the key. Refuses with `storage-refused` a value that would take the store past its quota. */
   write(key: string, value: string | null): Promise<void>;
 }
@@ -75,13 +77,13 @@ const storedCharacters = (values: ReadonlyMap<string, string>) => [...values].re
  */
 async function sweep(directory: string, written: number): Promise<void> {
   const names = await readdir(directory).catch(() => []);
-  await Promise.all(
+  await Promise.allSettled(
     names.map(async (name) => {
       const file = path.join(directory, name);
       const version = VERSION.exec(name)?.[1];
       const stale = version !== undefined ? Number(version) < written - 1 : name.endsWith(".tmp") && Date.now() - (await stat(file)).mtimeMs > STALE_TEMPORARY_MS;
       if (stale) await rm(file, { force: true });
-    }).map((removing) => removing.catch(() => undefined)),
+    }),
   );
 }
 
@@ -90,7 +92,8 @@ export function keptIn(directory: string): Kept {
   async function swap(key: string, value: string | null): Promise<number | null> {
     for (;;) {
       const { version, values } = await newest(directory);
-      if ((values.get(key) ?? null) === value) return null;
+      const before = values.get(key) ?? null;
+      if (before === value) return null;
       if (value === null) values.delete(key);
       else values.set(key, value);
       if (value !== null && storedCharacters(values) > MAX_STORED_CHARACTERS) {
@@ -109,17 +112,20 @@ export function keptIn(directory: string): Kept {
         await rm(temporary, { force: true }).catch(() => undefined);
       }
       // A write that stalled between its read and its link can take a number a sweep freed after newer versions were
-      // written, which no read will see, so it's kept only if the newest version has it.
-      if (((await newest(directory)).values.get(key) ?? null) === value) return version + 1;
+      // written, which no read will see. It's lost only if the newest still has the key as this write found it, since
+      // this write's value, or another's of the key since, means it was seen, so a later write is never written over.
+      if ((await versions(directory))[0] === version + 1 || ((await newest(directory)).values.get(key) ?? null) !== before) return version + 1;
     }
   }
 
+  async function read() {
+    const { version, values } = await newest(directory);
+    return { version, values: Object.fromEntries(values) };
+  }
+
   return {
-    async read(known) {
-      if (known !== undefined && ((await versions(directory))[0] ?? 0) === known) return { version: known, values: null };
-      const { version, values } = await newest(directory);
-      return { version, values: Object.fromEntries(values) };
-    },
+    read,
+    readSince: async (known) => (((await versions(directory))[0] ?? 0) === known ? { version: known, values: null } : read()),
 
     async write(key, value) {
       // Only this person's, since it holds what they wrote about private repositories.
@@ -131,17 +137,16 @@ export function keptIn(directory: string): Kept {
 }
 
 /**
- * Moves what a worktree's pages kept before this store, in `kept/<hash of its folder>.json` in the project's directory,
- * into the store, its notes under `notesKey`, and deletes the file. A key the store already has stays as it is.
+ * Moves what a worktree's pages kept before this store, in `file`, into the store, its notes under the key `notesKey`
+ * gives, and deletes the file. A key the store already has stays as it is.
  */
-export async function moveFolderFile(kept: Kept, { directory, root, notesKey }: { readonly directory: string; readonly root: string; readonly notesKey: string }): Promise<void> {
-  const file = path.join(directory, "kept", `${createHash("sha256").update(root).digest("hex").slice(0, 32)}.json`);
+export async function moveFolderFile(kept: Kept, file: string, notesKey: () => Promise<string>): Promise<void> {
   const text = await readFile(file, "utf8").catch(() => null);
   if (text === null) return;
-  const { values } = await kept.read();
+  const [{ values }, notes] = await Promise.all([kept.read(), notesKey()]);
   for (const [key, value] of parse(text) ?? []) {
-    const to = key === "selfie:notes:" ? notesKey : key;
-    if (!Object.hasOwn(values!, to)) await kept.write(to, value);
+    const to = key === "selfie:notes:" ? notes : key;
+    if (!Object.hasOwn(values, to)) await kept.write(to, value);
   }
   await rm(file, { force: true });
   await rm(`${file}.lock`, { recursive: true, force: true });

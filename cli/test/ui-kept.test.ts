@@ -9,7 +9,7 @@ import { createLocalApp } from "selfie-ui/local";
 import { notesKey } from "selfie-ui/notes";
 import { describe, expect, test, vi } from "vitest";
 import { keptIn } from "../src/kept.ts";
-import { localStorageDirectory } from "../src/paths.ts";
+import { localStorageDirectory, oldKeptFile } from "../src/paths.ts";
 import { openProject } from "../src/project.ts";
 import { localReviewSource, moveOldKept } from "../src/ui.ts";
 import { git } from "./support.ts";
@@ -18,7 +18,7 @@ import { clientDir, get, h, HOST, PAGE_HEADERS, project, put, review, PORT } fro
 // Passes every call through, unless a test says otherwise, so a test can put writes between two steps of a read.
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
-  return { ...real, readFile: vi.fn(real.readFile) };
+  return { ...real, readFile: vi.fn(real.readFile), link: vi.fn(real.link) };
 });
 
 interface Session {
@@ -30,8 +30,9 @@ interface Session {
 }
 const session = async (version?: number) => (await (await get(version === undefined ? "/api/session" : `/api/session?version=${version}`)).json()) as Session;
 const keep = (key: string, value: unknown) => put(`/api/kept/${encodeURIComponent(key)}`, JSON.stringify({ value }));
-const store = () => keptIn(localStorageDirectory(h.home));
-const versionsIn = async (directory: string) => (await readdir(directory)).filter((name) => name.endsWith(".json")).sort();
+const directory = () => localStorageDirectory(h.home);
+const store = () => keptIn(directory());
+const versions = async () => (await readdir(directory())).filter((name) => name.endsWith(".json")).sort();
 
 describe("a page's session", () => {
   test("names only the folder, its project's scope, and the newest batch recorded on its branch", async () => {
@@ -116,7 +117,7 @@ describe("two worktrees of one repository", () => {
 describe("the store", () => {
   test("reads as nothing kept before anything is", async () => {
     expect(await store().read()).toEqual({ version: 0, values: {} });
-    expect(await store().read(0)).toEqual({ version: 0, values: null });
+    expect(await store().readSince(0)).toEqual({ version: 0, values: null });
   });
 
   test("loses no key to several servers writing at once, round after round", async () => {
@@ -124,23 +125,22 @@ describe("the store", () => {
     for (let round = 0; round < 10; round++) {
       await Promise.all(servers.map((server, at) => server.write(`selfie:${round}-${at}`, String(round))));
     }
-    expect(Object.keys((await store().read()).values!)).toHaveLength(40);
+    expect(Object.keys((await store().read()).values)).toHaveLength(40);
   });
 
   test("loses no key to processes writing at once", async () => {
     const module = pathToFileURL(path.join(import.meta.dirname, "../src/kept.ts")).href;
-    const directory = localStorageDirectory(h.home);
     const writer = (name: string) =>
       promisify(execFile)(process.execPath, [
         "--input-type=module",
         "--disable-warning=ExperimentalWarning",
         "-e",
         `const { keptIn } = await import(${JSON.stringify(module)});
-         const kept = keptIn(${JSON.stringify(directory)});
+         const kept = keptIn(${JSON.stringify(directory())});
          for (let round = 0; round < 20; round++) await Promise.all([0, 1].map((at) => kept.write("selfie:${name}-" + round + "-" + at, "1")));`,
       ]);
     await Promise.all(["a", "b", "c"].map(writer));
-    expect(Object.keys((await store().read()).values!)).toHaveLength(120);
+    expect(Object.keys((await store().read()).values)).toHaveLength(120);
   });
 
   test("ends a key with one of two writes of it at once, whole, and loses neither writer's other key", async () => {
@@ -151,13 +151,12 @@ describe("the store", () => {
         store().write("selfie:same", two).then(() => store().write(`selfie:two-${round}`, "1")),
       ]);
       const { values } = await store().read();
-      expect([one, two]).toContain(values!["selfie:same"]);
-      expect(Object.keys(values!)).toHaveLength(1 + 2 * (round + 1));
+      expect([one, two]).toContain(values["selfie:same"]);
+      expect(Object.keys(values)).toHaveLength(1 + 2 * (round + 1));
     }
   });
 
   test("reads the newest version whole when the one it listed is removed before it's opened", async () => {
-    const directory = localStorageDirectory(h.home);
     await store().write("selfie:a", "1");
     // Two writes, and their sweep of version 1, land between listing the versions and opening the newest.
     const { readFile: real } = await vi.importActual<typeof fs>("node:fs/promises");
@@ -167,7 +166,7 @@ describe("the store", () => {
       return real(...args);
     });
     expect(await store().read()).toEqual({ version: 3, values: { "selfie:a": "3" } });
-    expect(await versionsIn(directory)).toEqual(["2.json", "3.json"]);
+    expect(await versions()).toEqual(["2.json", "3.json"]);
   });
 
   test("keeps a write that stalled after its read while newer versions were written and the one after its read swept", async () => {
@@ -179,25 +178,33 @@ describe("the store", () => {
       return read;
     });
     await store().write("selfie:stalled", "1");
-    expect(Object.keys((await store().read()).values!).sort()).toEqual(["selfie:2", "selfie:3", "selfie:4", "selfie:a", "selfie:stalled"]);
+    expect(Object.keys((await store().read()).values).sort()).toEqual(["selfie:2", "selfie:3", "selfie:4", "selfie:a", "selfie:stalled"]);
+  });
+
+  test("never writes over a later write of the same key made between its link and its check", async () => {
+    const { link: real } = await vi.importActual<typeof fs>("node:fs/promises");
+    vi.mocked(fs.link).mockImplementationOnce(async (...args) => {
+      await real(...args);
+      await store().write("selfie:same", "later");
+    });
+    await store().write("selfie:same", "earlier");
+    expect(await store().read()).toEqual({ version: 2, values: { "selfie:same": "later" } });
   });
 
   test("keeps the two newest versions, and sweeps a temporary file left by a server that died", async () => {
-    const directory = localStorageDirectory(h.home);
     for (const at of [1, 2, 3, 4]) await store().write("selfie:a", String(at));
-    expect(await versionsIn(directory)).toEqual(["3.json", "4.json"]);
-    await writeFile(path.join(directory, "died.tmp"), "{");
+    expect(await versions()).toEqual(["3.json", "4.json"]);
+    await writeFile(path.join(directory(), "died.tmp"), "{");
     const died = new Date(Date.now() - 60 * 60 * 1000);
-    await utimes(path.join(directory, "died.tmp"), died, died);
-    await writeFile(path.join(directory, "writing.tmp"), "{");
+    await utimes(path.join(directory(), "died.tmp"), died, died);
+    await writeFile(path.join(directory(), "writing.tmp"), "{");
     await store().write("selfie:a", "5");
-    expect((await readdir(directory)).sort()).toEqual(["4.json", "5.json", "writing.tmp"]);
+    expect((await readdir(directory())).sort()).toEqual(["4.json", "5.json", "writing.tmp"]);
   });
 
   test("skips a version that isn't an object of text to the one before, and writes past it", async () => {
-    const directory = localStorageDirectory(h.home);
     await store().write("selfie:a", "1");
-    await writeFile(path.join(directory, "2.json"), '{"selfie:a":');
+    await writeFile(path.join(directory(), "2.json"), '{"selfie:a":');
     expect(await store().read()).toEqual({ version: 2, values: { "selfie:a": "1" } });
     await store().write("selfie:b", "2");
     expect(await store().read()).toEqual({ version: 3, values: { "selfie:a": "1", "selfie:b": "2" } });
@@ -205,14 +212,8 @@ describe("the store", () => {
 });
 
 describe("what a worktree's pages kept before the store", () => {
-  /** Where they kept it: a file in the project's directory named for the worktree's folder. */
-  const oldFile = async () => {
-    const { createHash } = await import("node:crypto");
-    return path.join(project.directory, "kept", `${createHash("sha256").update(project.repo.root).digest("hex").slice(0, 32)}.json`);
-  };
-
   test("moves into the store, its notes under the worktree's branch, never over a key the store has, and is deleted", async () => {
-    const file = await oldFile();
+    const file = oldKeptFile(project.directory, project.repo.root);
     await mkdir(`${file}.lock`, { recursive: true });
     await writeFile(file, JSON.stringify({ "selfie:notes:": "[1]", "selfie:notes-open": "1", "selfie:accepted-deltas:b": '["k"]' }));
     await store().write("selfie:notes-open", "already");
