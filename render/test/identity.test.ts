@@ -126,6 +126,12 @@ describe("what else decides pixels", () => {
     expect(await script("")).not.toBe(await identity());
   });
 
+  test("how long it settles", async () => {
+    const settle = (settleMs: number) => renderIdentity({ storybookDir: build, environment, settleMs });
+    expect(await settle(100)).toBe(await settle(100));
+    expect(await settle(100)).not.toBe(await settle(200));
+  });
+
   test("the renderer's own code, by one byte of the worker", async () => {
     // Real copies of the source, each a renderer of its own, since it hashes wherever it lives.
     const src = fileURLToPath(new URL("../src", import.meta.url));
