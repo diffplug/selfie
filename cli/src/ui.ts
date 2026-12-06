@@ -67,18 +67,16 @@ export function localReviewSource(
     return kept === null ? null : new URL(keptStorybookPath(kept), storybook!.url).href;
   };
 
-  /** The very build that rendered a batch, if that's kept, or else the directory as it stands. */
-  const storybookFor = async (batchId: string): Promise<StorybookLink | null> => {
-    const kept = await keptStorybookUrl(batchId);
-    if (kept !== null) return { url: kept, exactStorybook: true };
-    return storybook !== undefined && isBuiltStorybook(storybook.dir) ? { url: storybook.url, exactStorybook: false } : null;
-  };
-
   const { toRows, viewOf, approvedSinceView, sinceBaseView } = batchViews({
     batches,
     storybooks: project.storybooks,
     keptStorybookUrl,
-    storybookFor,
+    /** The very build that rendered a batch, if that's kept, or else the directory as it stands. */
+    storybookFor: async (batchId): Promise<StorybookLink | null> => {
+      const kept = await keptStorybookUrl(batchId);
+      if (kept !== null) return { url: kept, exactStorybook: true };
+      return storybook !== undefined && isBuiltStorybook(storybook.dir) ? { url: storybook.url, exactStorybook: false } : null;
+    },
     hunkMergeDistance: () => resolveHunkMergeDistance(repo),
   });
 
@@ -88,12 +86,6 @@ export function localReviewSource(
     if (branch !== null) return (await batches.newestFinished(branch))?.id ?? null;
     const settings = await resolveRenderSettings(repo, { native });
     return (await batchesAtHead(project, settings.environmentId)).batches.find(({ finishedAt }) => finishedAt !== null)?.id ?? null;
-  };
-
-  const requireActor = async (consequence: string) => {
-    const actor = await gitUserEmail(repo);
-    if (actor === null) throw new SelfieError("no-actor", `Git doesn't say who you are, so ${consequence}. Set git config user.email.`);
-    return actor;
   };
 
   return {
@@ -216,7 +208,8 @@ export function localReviewSource(
     sinceBase: async (batchId) => sinceBaseView(await sinceBaseOf(project, batchId)),
 
     async decide(batchId: string, decision: DecisionKind, targets: readonly DecisionTarget[]) {
-      const actor = await requireActor("no decision was recorded");
+      const actor = await gitUserEmail(repo);
+      if (actor === null) throw new SelfieError("no-actor", "Git doesn't say who you are, so no decision was recorded. Set git config user.email.");
       const { comparison } = await decide(project, { batchId, decision, actor, stories: { targets } });
       return viewOf(comparison, actor);
     },

@@ -51,20 +51,6 @@ function rewrite(specifier: string, file: string): string {
 // `from "x"`, `import "x"`, and `import("x")`, which is every form the sources use.
 const SPECIFIER = /\b(from\s*|import\s*\(\s*|import\s+)(["'])([^"']+)\2/g;
 
-const publishable = (source: string, file: string) =>
-  stripTypeScriptTypes(source, { mode: "strip" }).replace(SPECIFIER, (_, lead: string, quote: string, specifier: string) => lead + quote + rewrite(specifier, file) + quote);
-
-/** Each package's own dependencies, but no other workspace package's, and of `ui/`'s, only the ones the CLI runs. */
-function dependencies(): Record<string, string> {
-  const found: Record<string, string> = {};
-  for (const [dir, manifest] of Object.entries(manifests)) {
-    for (const [name, range] of Object.entries(manifest.dependencies ?? {})) {
-      if (!range.startsWith("workspace:") && (dir !== "ui" || UI_DEPENDENCIES.includes(name))) found[name] = range;
-    }
-  }
-  return found;
-}
-
 await stat(path.join(ROOT, "ui/dist/index.html")).catch(() => {
   throw new Error("Build the review UI first: pnpm build:ui");
 });
@@ -77,7 +63,8 @@ for (const dir of SOURCES) {
     const file = path.relative(ROOT, path.join(entry.parentPath, entry.name));
     const target = path.join(OUT, toJs(file));
     await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, publishable(await readFile(path.join(ROOT, file), "utf8"), file));
+    const source = stripTypeScriptTypes(await readFile(path.join(ROOT, file), "utf8"), { mode: "strip" });
+    await writeFile(target, source.replace(SPECIFIER, (_, lead: string, quote: string, specifier: string) => lead + quote + rewrite(specifier, file) + quote));
     files += 1;
   }
 }
@@ -85,6 +72,13 @@ for (const item of COPIED) await cp(path.join(ROOT, item), path.join(OUT, item),
 // The container runs the worker as an ES module, by the package.json it mounts beside `src/`.
 await writeJson(path.join(OUT, "render/package.json"), { type: "module" });
 
+/** Each package's own dependencies, but no other workspace package's, and of `ui/`'s, only the ones the CLI runs. */
+const dependencies: Record<string, string> = {};
+for (const [dir, manifest] of Object.entries(manifests)) {
+  for (const [name, range] of Object.entries(manifest.dependencies ?? {})) {
+    if (!range.startsWith("workspace:") && (dir !== "ui" || UI_DEPENDENCIES.includes(name))) dependencies[name] = range;
+  }
+}
 await writeJson(path.join(OUT, "package.json"), {
   name: NAME,
   version,
@@ -95,7 +89,7 @@ await writeJson(path.join(OUT, "package.json"), {
   type: "module",
   bin: Object.fromEntries(Object.entries(manifests.cli!.bin ?? {}).map(([name, file]) => [name, toJs(path.join("cli", file))])),
   engines: { node: ">=24.7.0" },
-  dependencies: dependencies(),
+  dependencies,
 });
 await writeFile(
   path.join(OUT, "README.md"),

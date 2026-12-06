@@ -1,6 +1,7 @@
 // Moving a batch, its images, and decisions between this store and another, through
 // the routes in `selfie-ui/sync`. Every step is safe to send again, so a push or pull that dies is
 // finished by running it again. See `docs/specs/sync.md`.
+import { setTimeout as sleep } from "node:timers/promises";
 import tls from "node:tls";
 import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type NeededPairsPage, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
@@ -70,12 +71,12 @@ function postQuantumFetch(): Fetch {
 }
 
 /**
- * The remote that's set, or null. Only from a flag or the environment, and never from a checkout's
+ * The remote that's set. Only from a flag or the environment, and never from a checkout's
  * config, which could otherwise send someone's token to any server.
  */
-export function resolveRemote(flag: string | undefined, env: NodeJS.ProcessEnv, fetchWith?: Fetch): Remote | null {
+export function requireRemote(flag: string | undefined, env: NodeJS.ProcessEnv, fetchWith?: Fetch): Remote {
   const given = flag ?? env.SELFIE_REMOTE;
-  if (given === undefined || given === "") return null;
+  if (given === undefined || given === "") throw new SelfieError("no-remote", "Say which server with --remote or SELFIE_REMOTE.");
   let url: URL;
   try {
     url = new URL(given);
@@ -91,15 +92,6 @@ export function resolveRemote(flag: string | undefined, env: NodeJS.ProcessEnv, 
   return { url: given.replace(/\/+$/, ""), token: env.SELFIE_TOKEN || null, fetch: transport };
 }
 
-export function requireRemote(flag: string | undefined, env: NodeJS.ProcessEnv, fetchWith?: Fetch): Remote {
-  const remote = resolveRemote(flag, env, fetchWith);
-  if (remote === null) throw new SelfieError("no-remote", "Say which server with --remote or SELFIE_REMOTE.");
-  return remote;
-}
-
-/** How long to wait before each new try of what a server may yet answer. Every step of a push or pull is safe to send again. */
-const RETRY_DELAYS_MS = [1_000, 4_000];
-
 /** JSON's value, or undefined for what isn't JSON, since a proxy or a captive portal can answer anything at all. */
 function jsonOf(bytes: Uint8Array): unknown {
   try {
@@ -114,8 +106,11 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
   const headers = new Headers(init.headers);
   if (remote.token !== null) headers.set("authorization", `Bearer ${remote.token}`);
   const url = `${remote.url}/api${route}`;
-  for (const delay of [...(remote.retryDelaysMs ?? RETRY_DELAYS_MS), null]) {
-    const retry = async () => void (await new Promise((resolve) => setTimeout(resolve, delay!)));
+  // How long to wait before each new try of what a server may yet answer. Every step of a push or pull is safe to send again.
+  const delays = remote.retryDelaysMs ?? [1_000, 4_000];
+  for (let tries = 0; ; tries += 1) {
+    // Undefined on the last try, which answers whatever happens.
+    const delay = delays[tries];
     let response: Response;
     let bytes: Uint8Array;
     try {
@@ -125,8 +120,8 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
     } catch (error) {
       // Already said why, which another try won't change.
       if (error instanceof RemoteError) throw error;
-      if (delay !== null) {
-        await retry();
+      if (delay !== undefined) {
+        await sleep(delay);
         continue;
       }
       // Node's fetch says only "fetch failed", and why in its cause.
@@ -134,8 +129,8 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
       throw new RemoteError("remote-unreachable", `Can't reach ${remote.url}: ${cause?.message || cause?.code || (error as Error).message}`);
     }
     if (response.ok) return bytes;
-    if (delay !== null && (response.status >= 500 || response.status === 429)) {
-      await retry();
+    if (delay !== undefined && (response.status >= 500 || response.status === 429)) {
+      await sleep(delay);
       continue;
     }
     const location = response.headers.get("location");
@@ -147,7 +142,6 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
     if (typeof error?.code !== "string" || typeof error.message !== "string") throw new RemoteError("remote-failed", `${remote.url} answered ${response.status}.`);
     throw new RemoteError(error.code, error.message, typeof error.id === "string" ? error.id : null);
   }
-  throw new RemoteError("remote-failed", `${remote.url} didn't answer.`);
 }
 
 const askJson = async <T>(remote: Remote, route: string, method = "GET", body?: unknown): Promise<T> => {
@@ -215,22 +209,6 @@ async function fetchImage(project: Project, remote: Remote, route: string, hash:
   await notThatImage(project.store.putImage(await ask(remote, `${route}/images/${hash}`), hash), `The remote's copy of image ${hash} isn't that image`);
 }
 
-/** What the remote lacks of a batch it's holding, and the batch's renders. Says how many images went. */
-async function uploadBatch(project: Project, remote: Remote, route: string, batchId: string, finishedAt: number | null, held: readonly RecordedRender[]): Promise<number> {
-  const missing = await askMissing(remote, `${route}/images/missing`, hashesIn(held));
-  await mapConcurrently(missing, IMAGES_AT_ONCE, async (hash) => {
-    // The last check an image gets, since the cloud doesn't decode what it's sent.
-    const bytes = await notThatImage(project.store.getCheckedImage(hash), `This store's copy of image ${hash} isn't that image, so it can't be pushed`);
-    if (bytes === null) throw new SelfieError("missing-image", `This store has lost image ${hash}, which batch ${batchId} holds.`);
-    await ask(remote, `${route}/images/${hash}`, { method: "PUT", body: bytes as Uint8Array<ArrayBuffer> });
-  });
-  for (const group of chunks(held, SYNC_LIMITS.renders)) {
-    await askJson(remote, `${route}/batches/${batchId}/renders`, "POST", { renders: group });
-  }
-  await askJson(remote, `${route}/batches/${batchId}/finish`, "POST", { count: held.length, finishedAt });
-  return missing.length;
-}
-
 /** What a server with no Git needs to know what this commit's history reaches. */
 async function uploadCommits(project: Project, remote: Remote, route: string, gitSha: string): Promise<void> {
   for (const group of chunks(await commitGraph(project.repo, gitSha), SYNC_LIMITS.commits)) {
@@ -238,49 +216,24 @@ async function uploadCommits(project: Project, remote: Remote, route: string, gi
   }
 }
 
-/** A batch's kept built Storybook, sending only the files the remote lacks. Says whether there was one to send. */
-async function uploadStorybook(project: Project, remote: Remote, route: string, batchId: string): Promise<boolean> {
-  const { storybooks } = project;
-  const build = await storybooks.storybookOfBatch(batchId);
-  if (build === null) return false;
-  const { kept } = await askJson<{ kept: boolean }>(remote, `${route}/storybooks/${build}`);
-  if (!kept) {
-    const files = (await storybooks.filesOf(build)) ?? [];
-    const pathOf = new Map(files.map(({ path, fileHash }) => [fileHash, path]));
-    const missing = await askMissing(remote, `${route}/storybooks/files/missing`, [...pathOf.keys()]);
-    await mapConcurrently(missing, IMAGES_AT_ONCE, async (fileHash) => {
-      const gzipped = await storybooks.readGzippedFile(build, pathOf.get(fileHash)!);
-      if (gzipped === null) throw new SelfieError("missing-image", `This store has lost a file of built Storybook ${build}.`);
-      await ask(remote, `${route}/storybooks/files/${fileHash}`, { method: "PUT", headers: { "content-encoding": "gzip" }, body: gzipped as Uint8Array<ArrayBuffer> });
-    });
-    await askJson(remote, `${route}/storybooks/${build}`, "PUT", { files });
-  }
-  await askJson(remote, `${route}/batches/${batchId}/storybook`, "POST", { build });
-  return true;
-}
-
-/** The pairs the remote has no record of, from every page. A remote too old to keep records has no such route, which is nothing to send. */
-async function recordsNeeded(remote: Remote, route: string, batchId: string): Promise<readonly ImagePair[]> {
-  const pairs: ImagePair[] = [];
-  try {
-    for (let after: string | null = ""; after !== null; ) {
-      const page: NeededPairsPage = await askJson<NeededPairsPage>(remote, `${route}/batches/${batchId}/derived/needed?tag=${DIFF_TAG}&after=${after}`);
-      pairs.push(...page.pairs);
-      // A remote older than this CLI answers with every pair at once, and no next.
-      after = page.next ?? null;
-    }
-  } catch (error) {
-    if (error instanceof RemoteError && error.code === "not-found") return [];
-    throw error;
-  }
-  return pairs;
-}
-
 /**
  * Sends each pair's record the remote wants, reusing one this store keeps, and otherwise working it out,
  * fetching what it's compared with, since a server can't decode an image. Says how many went.
  */
 async function uploadRecords(project: Project, remote: Remote, route: string, batchId: string): Promise<number> {
+  // The pairs the remote has no record of, from every page. A remote too old to keep records has no such route, which is nothing to send.
+  const needed: ImagePair[] = [];
+  try {
+    for (let after: string | null = ""; after !== null; ) {
+      const page: NeededPairsPage = await askJson<NeededPairsPage>(remote, `${route}/batches/${batchId}/derived/needed?tag=${DIFF_TAG}&after=${after}`);
+      needed.push(...page.pairs);
+      // A remote older than this CLI answers with every pair at once, and no next.
+      after = page.next ?? null;
+    }
+  } catch (error) {
+    if (error instanceof RemoteError && error.code === "not-found") return 0;
+    throw error;
+  }
   const { store } = project;
   const pixelsOf = async (hash: string) => {
     const held = await store.getPixels(hash);
@@ -288,7 +241,7 @@ async function uploadRecords(project: Project, remote: Remote, route: string, ba
     await fetchImage(project, remote, route, hash);
     return store.getPixels(hash);
   };
-  const sent = await mapConcurrently(await recordsNeeded(remote, route, batchId), IMAGES_AT_ONCE, async (pair) => {
+  const sent = await mapConcurrently(needed, IMAGES_AT_ONCE, async (pair) => {
     const { current, golden } = pair;
     const { bytes } = await keptRecord(project.derived, pair, async () => {
       const [currentImage, goldenImage] = await Promise.all([pixelsOf(current), pixelsOf(golden)]);
@@ -305,13 +258,14 @@ async function uploadRecords(project: Project, remote: Remote, route: string, ba
 
 /** Sends a batch, by the order in `docs/specs/sync.md` -> Pushing and pulling. */
 export async function push(project: Project, remote: Remote, { batch: given, native }: { readonly batch: string | undefined; readonly native: boolean | undefined }): Promise<PushResult> {
-  const { batches } = project;
+  const { batches, storybooks } = project;
   const { environmentId } = await resolveRenderSettings(project.repo, { native });
   // The newest that can go, since one from a dirty tree would only be refused.
   const newest = (await batchesAtHead(project, environmentId)).batches.find(({ status, dirty }) => status !== "recording" && !dirty);
   const batchId = given ?? newest?.id;
   if (batchId === undefined) throw new SelfieError("unknown-batch", "No finished batch from a clean tree at HEAD to push. Run selfie render first.");
   const { batch, renders: held } = await allOfBatch(batches, batchId);
+  const hashes = hashesIn(held);
   const route = await projectRoute(project, remote);
   const access = await askJson<ProjectAccess>(remote, route);
 
@@ -319,14 +273,46 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
   const { id: _, status: __, finishedAt, failedCount: ___, ...facts } = batch;
   const { status } = await askJson<{ status: string }>(remote, `${route}/batches/${batchId}`, "PUT", facts satisfies SentBatch);
   await uploadCommits(project, remote, route, batch.gitSha);
-  const storybook = await uploadStorybook(project, remote, route, batchId);
-  const total = hashesIn(held).length;
-  const sent = status === "recording" ? await uploadBatch(project, remote, route, batchId, finishedAt, held) : 0;
+
+  // Its kept built Storybook, if it was kept here, sending only the files the remote lacks.
+  const build = await storybooks.storybookOfBatch(batchId);
+  if (build !== null) {
+    const { kept } = await askJson<{ kept: boolean }>(remote, `${route}/storybooks/${build}`);
+    if (!kept) {
+      const files = (await storybooks.filesOf(build)) ?? [];
+      const pathOf = new Map(files.map(({ path, fileHash }) => [fileHash, path]));
+      const missing = await askMissing(remote, `${route}/storybooks/files/missing`, [...pathOf.keys()]);
+      await mapConcurrently(missing, IMAGES_AT_ONCE, async (fileHash) => {
+        const gzipped = await storybooks.readGzippedFile(build, pathOf.get(fileHash)!);
+        if (gzipped === null) throw new SelfieError("missing-image", `This store has lost a file of built Storybook ${build}.`);
+        await ask(remote, `${route}/storybooks/files/${fileHash}`, { method: "PUT", headers: { "content-encoding": "gzip" }, body: gzipped as Uint8Array<ArrayBuffer> });
+      });
+      await askJson(remote, `${route}/storybooks/${build}`, "PUT", { files });
+    }
+    await askJson(remote, `${route}/batches/${batchId}/storybook`, "POST", { build });
+  }
+
+  // What the remote lacks of a batch it's holding, and the batch's renders.
+  let sent = 0;
+  if (status === "recording") {
+    const missing = await askMissing(remote, `${route}/images/missing`, hashes);
+    await mapConcurrently(missing, IMAGES_AT_ONCE, async (hash) => {
+      // The last check an image gets, since the cloud doesn't decode what it's sent.
+      const bytes = await notThatImage(project.store.getCheckedImage(hash), `This store's copy of image ${hash} isn't that image, so it can't be pushed`);
+      if (bytes === null) throw new SelfieError("missing-image", `This store has lost image ${hash}, which batch ${batchId} holds.`);
+      await ask(remote, `${route}/images/${hash}`, { method: "PUT", body: bytes as Uint8Array<ArrayBuffer> });
+    });
+    for (const group of chunks(held, SYNC_LIMITS.renders)) {
+      await askJson(remote, `${route}/batches/${batchId}/renders`, "POST", { renders: group });
+    }
+    await askJson(remote, `${route}/batches/${batchId}/finish`, "POST", { count: held.length, finishedAt });
+    sent = missing.length;
+  }
 
   let decisions: number | null = null;
   if (access.decide) {
     // Only on what the remote now holds: this batch's images, and a story being gone.
-    const images = new Set(hashesIn(held));
+    const images = new Set(hashes);
     const reached = decisionsThatCount(await batches.decisionsAt(batch.environment, await ancestorsOf(project.repo, batch.gitSha)));
     const decided = reached.filter(({ imageHash }) => imageHash === null || images.has(imageHash)).map(({ actor: _, ...decision }): SentDecision => decision);
     for (const group of chunks(decided, SYNC_LIMITS.decisions)) {
@@ -336,7 +322,7 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
   }
 
   await askJson(remote, `${route}/batches/${batchId}/status`, "POST", {});
-  return { batchId, images: { sent, alreadyThere: total - sent }, decisions, storybook, diffs: await uploadRecords(project, remote, route, batchId) };
+  return { batchId, images: { sent, alreadyThere: hashes.length - sent }, decisions, storybook: build !== null, diffs: await uploadRecords(project, remote, route, batchId) };
 }
 
 /** The default branch's batch a pull took, for this store to tell a branch apart from. */
