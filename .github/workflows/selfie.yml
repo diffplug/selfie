@@ -3,7 +3,8 @@ on:
   push:
     branches: ["**"]
 jobs:
-  selfie:
+  # Not named `selfie`, which is the commit status's context, so a check list can tell the two apart.
+  storybook:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -15,6 +16,7 @@ jobs:
           node-version: 26
       - run: npm install --global pnpm@10.30.1 && pnpm install --frozen-lockfile
       - uses: ./.github/actions/selfie
+        id: selfie
         with:
           upload-token: ${{ secrets.SELFIE_UPLOAD_TOKEN }}
       # The render above built the Storybook, so the npm package is checked against it on every push.
@@ -24,6 +26,15 @@ jobs:
         with:
           node-version: 24
       - run: cli/scripts/check-npm-package.sh "$RUNNER_TEMP/package"
+      # Here a failed story fails the job too, so CI goes red on it without waiting for the status,
+      # which stays yellow until a person approves.
+      - name: Fail if a story failed
+        if: steps.selfie.outputs.failed-count != '0'
+        env:
+          FAILED: ${{ steps.selfie.outputs.failed-count }}
+        run: |
+          echo "::error::Stories that failed to render: $FAILED. The selfie status links to them."
+          exit 1
   # The unit, contract, and workerd tests, which otherwise run only when a release is tagged.
   test:
     runs-on: ubuntu-24.04-arm

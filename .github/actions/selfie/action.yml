@@ -7,6 +7,10 @@ inputs:
   remote:
     description: The Selfie service.
     default: https://app.selfie.dev
+outputs:
+  failed-count:
+    description: How many stories failed, which the status says too. The action passes with failed stories, so a workflow that wants its job to fail on one can check this.
+    value: ${{ steps.render.outputs.failed-count }}
 runs:
   using: composite
   steps:
@@ -18,9 +22,12 @@ runs:
         # Not installed globally, since a repository may pin another pnpm for its own build.
         (cd "$selfie_root" && npx --yes pnpm@10.30.1 install --frozen-lockfile --filter "selfie-cli..." --ignore-scripts)
     - name: Build the Storybook and render every story
+      id: render
       shell: bash
       # Exits 0 once a batch is recorded, even with failed stories, which the status says.
-      run: node "$SELFIE_ROOT/cli/src/main.ts" render --build
+      run: |
+        node "$SELFIE_ROOT/cli/src/main.ts" render --build | tee "$RUNNER_TEMP/selfie-render.json"
+        echo "failed-count=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).failedCount' "$RUNNER_TEMP/selfie-render.json")" >> "$GITHUB_OUTPUT"
     - name: Push the batch
       shell: bash
       env:
