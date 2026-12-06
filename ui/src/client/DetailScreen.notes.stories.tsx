@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fireEvent, userEvent, within } from "storybook/test";
 import { note, rows } from "./stories/fixtures.ts";
 import { HASHES } from "./stories/images.generated.ts";
-import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, press, stackedImagesLoaded, writeIn } from "./stories/storyPage.tsx";
+import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, moveRendered, press, stackedImagesLoaded, writeIn } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/Notes", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
@@ -68,6 +68,32 @@ export const DrawingABox: Story = {
     ]);
     await rejectionWindow(canvasElement);
     await expect(canvasElement.querySelector(".selfie-note-box[data-drawing]")).not.toBeNull();
+  },
+};
+/** A second finger put down while a box is drawn neither starts it again nor finishes it. */
+export const DrawingABoxWithOnePointer: Story = {
+  args: { row: BUTTON },
+  play: async ({ canvasElement }) => {
+    await press("f")();
+    await stackedImagesLoaded(canvasElement);
+    const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
+    const { left, top } = stack.getBoundingClientRect();
+    // 1 is the mouse, which the browser lets an element capture. 7 is a made-up finger it would refuse, so it only
+    // comes second, where nothing captures it.
+    const [first, second] = [{ pointerId: 1, button: 0 }, { pointerId: 7, button: 0 }];
+    await fireEvent.pointerDown(stack, { ...first, clientX: left + 100, clientY: top + 60 });
+    await fireEvent.pointerMove(stack, { ...first, clientX: left + 300, clientY: top + 120 });
+    await moveRendered();
+    await fireEvent.pointerDown(stack, { ...second, clientX: left + 500, clientY: top + 300 });
+    await fireEvent.pointerUp(stack, second);
+    await expect(within(canvasElement).queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
+    await fireEvent.pointerMove(stack, { ...first, clientX: left + 400, clientY: top + 160 });
+    // A lift decides by the box as last rendered.
+    await moveRendered();
+    await fireEvent.pointerUp(stack, first);
+    await rejectionWindow(canvasElement);
+    const drawn = canvasElement.querySelector<HTMLElement>(".selfie-note-box[data-drawing]")!.getBoundingClientRect();
+    await expect(Math.round(drawn.width)).toBeGreaterThan(290);
   },
 };
 /** A button an agent has since changed, and a note on the image from before that. */

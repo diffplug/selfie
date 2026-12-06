@@ -8,7 +8,7 @@ import { Keys } from "./Keys.tsx";
 import { useHotkeys } from "./hooks.ts";
 import { RejectionWindow } from "./RejectionWindow.tsx";
 import { note } from "./stories/fixtures.ts";
-import { BUTTON, StoryPage, writeIn } from "./stories/storyPage.tsx";
+import { BUTTON, StoryPage, moveRendered, writeIn } from "./stories/storyPage.tsx";
 
 interface Args {
   /** The first story's notes when Reject was pressed. */
@@ -154,6 +154,34 @@ export const Dragged: Story = {
       { keys: "[/MouseLeft]", target: title, coords: { clientX: x - 120, clientY: y + 100 } },
     ]);
     await expect(window.getBoundingClientRect().top).toBeGreaterThan(top + 80);
+  },
+};
+
+/** A second finger put down while it's dragged doesn't take it over, and lifting that finger doesn't drop it. */
+export const DraggedByOnePointer: Story = {
+  play: async ({ canvasElement }) => {
+    const window = within(canvasElement).getByRole("dialog", { name: /^Rejecting/ });
+    const title = window.querySelector<HTMLElement>(".selfie-rejection-window-title")!;
+    const { left, top } = title.getBoundingClientRect();
+    const [x, y] = [left + 40, top + 12];
+    // 1 is the mouse, which the browser lets an element capture. 7 is a made-up finger it would refuse, so it only
+    // comes second, where nothing captures it.
+    const [first, second] = [{ pointerId: 1, button: 0 }, { pointerId: 7, button: 0 }];
+    await fireEvent.pointerDown(title, { ...first, clientX: x, clientY: y });
+    await fireEvent.pointerMove(title, { ...first, clientX: x - 120, clientY: y + 100 });
+    await moveRendered();
+    const { left: draggedLeft, top: draggedTop } = window.getBoundingClientRect();
+    await fireEvent.pointerDown(title, { ...second, clientX: x + 200, clientY: y + 20 });
+    await fireEvent.pointerMove(title, { ...second, clientX: x + 300, clientY: y + 300 });
+    // So a takeover would show before it's checked for.
+    await moveRendered();
+    await fireEvent.pointerUp(title, second);
+    await expect(window.getBoundingClientRect().left).toBe(draggedLeft);
+    await expect(window.getBoundingClientRect().top).toBe(draggedTop);
+    await fireEvent.pointerMove(title, { ...first, clientX: x - 120, clientY: y + 160 });
+    await moveRendered();
+    await fireEvent.pointerUp(title, first);
+    await expect(window.getBoundingClientRect().top).toBe(draggedTop + 60);
   },
 };
 
