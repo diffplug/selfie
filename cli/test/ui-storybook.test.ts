@@ -627,5 +627,16 @@ describe("the hosted Storybook", () => {
       h.onRender = () => writeFileSync(path.join(dir, "index.json"), '{"changed":true}');
       expect((await linkOf(await reviewedBuild()))?.exactStorybook).toBe(false);
     });
+
+    test("not a built Storybook that couldn't be kept, and the review says why", async () => {
+      await built();
+      // A file where the kept files' directory goes, so keeping any of them fails.
+      await mkdir(path.join(project.directory, "blobs"), { recursive: true });
+      await writeFile(path.join(project.directory, "blobs", "built-storybook-files-gzip"), "");
+      const { json, stderr } = await h.cli("review");
+      expect(await project.batches.getBatch(json.batchId)).not.toBeNull();
+      expect(stderr).toContain("This batch's Storybook wasn't kept:");
+      expect(await project.storybooks.storybookOfBatch(json.batchId)).toBeNull();
+    });
   });
 });

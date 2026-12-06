@@ -117,7 +117,7 @@ Source of truth: `render/src/manifest.ts`, and `storyError` in `render/src/worke
 
 Source of truth: `render/src/identity.ts`; tests in `render/test/identity.test.ts`.
 
-`storybookHash(storybookDir, onFile?)` returns a SHA256 of a built Storybook alone, or null if it's missing or holds a symlink, for naming the built Storybook that rendered a batch. `onFile` sees the bytes it hashes. `renderIdentity({ storybookDir, environment, initScript })` returns one string that changes whenever a render of that built Storybook could change, for `docs/specs/cli.md` → Recording only if necessary to recognize it by. It lives beside `render`, so a new render option that can change pixels sits next to what it has to update.
+`storybookHash(storybookDir, onFile?)` returns a SHA256 of a built Storybook alone, or null if it's missing, loses a file while it's read, or holds a symlink, for naming the built Storybook that rendered a batch. `onFile` sees the bytes it hashes. **Must reject, never give null, when `onFile` rejects or the build can't be read for another reason.** `renderIdentity({ storybookDir, environment, initScript })` returns one string that changes whenever a render of that built Storybook could change, for `docs/specs/cli.md` → Recording only if necessary to recognize it by. It lives beside `render`, so a new render option that can change pixels sits next to what it has to update.
 
 - **Must depend on all of these, so that any one changing changes the identity:**
 
