@@ -120,4 +120,4 @@ test("one SIGTERM stops a command that never looks at it, such as a pull from a 
     server.closeAllConnections();
     server.close();
   }
-}, 20_000);
+});

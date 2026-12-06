@@ -7,7 +7,7 @@
 
 ## Commands
 
-Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's tests are in `cli/test/binary.test.ts`. `selfie --help` lists every flag.
+Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`, and `cli/src/main.ts` for signals; the real binary's tests are in `cli/test/binary.test.ts`. `selfie --help` lists every flag.
 
 | Command | Does |
 |---|---|
