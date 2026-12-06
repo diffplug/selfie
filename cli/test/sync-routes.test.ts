@@ -110,6 +110,46 @@ describe("who may ask", () => {
     expect((await send("POST", "/decisions/reached", "ci", { environment: ENV, commits: [SHA] })).status).toBe(403);
   });
 
+  test("every route answers who's asking before what they asked, so a request that means nothing gets no 400 from a project its caller can't use", async () => {
+    // Each with nothing right about it but its project: no batch, hash, tag, or page, and a body that isn't JSON.
+    const routes: readonly (readonly [method: string, route: string, needs: "view" | "upload" | "decide"])[] = [
+      ["POST", "/images/missing", "upload"],
+      ["PUT", "/images/nope", "upload"],
+      ["GET", "/images/nope", "view"],
+      ["PUT", "/batches/nope", "upload"],
+      ["POST", "/batches/nope/renders", "upload"],
+      ["POST", "/batches/nope/finish", "upload"],
+      ["POST", "/batches/nope/status", "upload"],
+      ["POST", "/decisions", "decide"],
+      ["POST", "/commits", "upload"],
+      ["POST", "/storybooks/files/missing", "upload"],
+      ["PUT", "/storybooks/files/nope", "upload"],
+      ["GET", "/storybooks/nope", "upload"],
+      ["PUT", "/storybooks/nope", "upload"],
+      ["POST", "/batches/nope/storybook", "upload"],
+      ["GET", "/batches/nope/derived/needed", "upload"],
+      ["GET", "/batches/nope/derived/needed?tag=BAD", "upload"],
+      ["PUT", "/derived/nope/nope/Diff_1", "upload"],
+      ["POST", "/decisions/reached", "view"],
+      ["POST", "/batches/base", "view"],
+      ["GET", "/batches/nope/renders?after=x", "view"],
+    ];
+    const ask = (project: string, method: string, route: string, token: string) =>
+      app.request(`/projects/${project}${route}`, { method, headers: { authorization: `Bearer ${token}` }, ...(method === "GET" ? {} : { body: "not json" }) });
+    const noSuchProject = await (await app.request("/projects/99", { headers: { authorization: "Bearer writer" } })).json();
+    for (const [method, route, needs] of routes) {
+      const named = `${method} ${route}`;
+      for (const response of [await ask("42", method, route, "nobody"), await ask("99", method, route, "writer")]) {
+        expect(response.status, named).toBe(404);
+        expect(await response.json(), named).toEqual(noSuchProject);
+      }
+      const lacking = await ask("42", method, route, needs === "view" ? "ci" : "reader");
+      expect(lacking.status, named).toBe(403);
+      expect(await lacking.json(), named).toMatchObject({ error: { code: "not-allowed" } });
+      expect((await ask("42", method, route, "writer")).status, named).toBe(400);
+    }
+  });
+
   test("a token from a cookie doesn't count", async () => {
     const response = await app.request("/projects/42/images/missing", { method: "POST", headers: { cookie: "token=writer", "content-type": "application/json" }, body: JSON.stringify({ hashes: [] }) });
     expect(response.status).toBe(403);

@@ -166,27 +166,21 @@ export function createSyncApi(host: SyncHost): Hono {
 
   const tokenOf = (context: Context) => context.req.header("authorization")?.match(/^Bearer (.+)$/)?.[1] ?? null;
 
-  /** The project, if this token can do anything there, or else nobody learns it exists. */
-  const projectOf = async (context: Context): Promise<SyncProject> => {
-    const project = await host.open(context.req.param("project") ?? "", tokenOf(context));
-    if (project === null) throw notFound();
-    const { view, upload, decider } = project.access;
-    if (!view && !upload && decider === null) throw notFound();
-    return project;
-  };
-  const refuseUnless = (allowed: boolean) => {
-    if (!allowed) throw new Refusal(403, "not-allowed", "You can't do this in this project.");
-  };
-  const viewable = async (context: Context) => {
-    const project = await projectOf(context);
-    refuseUnless(project.access.view);
-    return project;
-  };
-  const uploadable = async (context: Context) => {
-    const project = await projectOf(context);
-    refuseUnless(project.access.upload);
-    return project;
-  };
+  /**
+   * A route of a project, which reads nothing of the request before the token may do what it needs there.
+   * Nobody learns the project exists unless the token can do something in it.
+   */
+  const needing =
+    (need: "any" | "view" | "upload" | "decide", route: (context: Context, project: SyncProject) => Promise<Response>) =>
+    async (context: Context): Promise<Response> => {
+      const project = await host.open(context.req.param("project") ?? "", tokenOf(context));
+      if (project === null) throw notFound();
+      const { view, upload, decider } = project.access;
+      const may = { any: view || upload || decider !== null, view, upload, decide: decider !== null };
+      if (!may.any) throw notFound();
+      if (!may[need]) throw new Refusal(403, "not-allowed", "You can't do this in this project.");
+      return route(context, project);
+    };
 
   const tooLarge = (kind: keyof typeof NOUNS, most: number, as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${NOUNS[kind]} of at most ${most} bytes${as}.`);
   const readLimited = (context: Context, kind: keyof typeof NOUNS = "file", most = maxImageBytes) => boundedBody(context, most, () => tooLarge(kind, most));
@@ -208,19 +202,14 @@ export function createSyncApi(host: SyncHost): Hono {
     return context.json({ project });
   });
 
-  api.get("/projects/:project", async (context) => {
-    const { view, upload, decider } = (await projectOf(context)).access;
-    return context.json({ view, upload, decide: decider !== null } satisfies ProjectAccess);
-  });
+  api.get("/projects/:project", needing("any", async (context, { access: { view, upload, decider } }) => context.json({ view, upload, decide: decider !== null } satisfies ProjectAccess)));
 
-  api.post("/projects/:project/images/missing", async (context) => {
-    const { store } = await uploadable(context);
+  api.post("/projects/:project/images/missing", needing("upload", async (context, { store }) => {
     const hashes = listOf((await bodyOf(context)).hashes, SYNC_LIMITS.hashes, "hashes").map(readHash);
     return context.json({ missing: await store.missingImages(hashes) });
-  });
+  }));
 
-  api.put("/projects/:project/images/:hash", async (context) => {
-    const { store } = await uploadable(context);
+  api.put("/projects/:project/images/:hash", needing("upload", async (context, { store }) => {
     const hash = readHash(context.req.param("hash"));
     const bytes = await readLimited(context, "image");
     try {
@@ -230,17 +219,15 @@ export function createSyncApi(host: SyncHost): Hono {
       throw error;
     }
     return context.json({ hash });
-  });
+  }));
 
-  api.get("/projects/:project/images/:hash", async (context) => {
-    const { store } = await viewable(context);
+  api.get("/projects/:project/images/:hash", needing("view", async (context, { store }) => {
     const bytes = await store.getImage(readHash(context.req.param("hash")));
     if (bytes === null) throw new Refusal(404, "unknown-image", "This project doesn't hold that image.");
     return imageResponse(context, bytes);
-  });
+  }));
 
-  api.put("/projects/:project/batches/:id", async (context) => {
-    const project = await uploadable(context);
+  api.put("/projects/:project/batches/:id", needing("upload", async (context, project) => {
     const { batches } = project;
     const id = readBatchId(context.req.param("id"));
     const received = receivedBatch(id, await bodyOf(context), now());
@@ -252,60 +239,52 @@ export function createSyncApi(host: SyncHost): Hono {
     // A resend keeps the time it was first given, which its clock may since have passed.
     const { status } = await batches.receiveBatch(existing === null ? received : { ...received, startedAt: existing.startedAt });
     return context.json({ status });
-  });
+  }));
 
-  api.post("/projects/:project/batches/:id/renders", async (context) => {
-    const { batches } = await uploadable(context);
+  api.post("/projects/:project/batches/:id/renders", needing("upload", async (context, { batches }) => {
     const items = listOf((await bodyOf(context)).renders, SYNC_LIMITS.renders, "renders").map(recordedRender);
     await batches.recordRenders(readBatchId(context.req.param("id")), items);
     return context.json({ recorded: items.length });
-  });
+  }));
 
-  api.post("/projects/:project/batches/:id/finish", async (context) => {
-    const { batches } = await uploadable(context);
+  api.post("/projects/:project/batches/:id/finish", needing("upload", async (context, { batches }) => {
     const { count, finishedAt } = await bodyOf(context);
     const { status } = await batches.finishBatch(readBatchId(context.req.param("id")), readWhole(count, "count"), Math.min(readWhole(finishedAt, "finishedAt"), now()));
     return context.json({ status });
-  });
+  }));
 
   // The last word of a push, once its decisions are there too.
-  api.post("/projects/:project/batches/:id/status", async (context) => {
-    const project = await uploadable(context);
+  api.post("/projects/:project/batches/:id/status", needing("upload", async (context, project) => {
     const id = readBatchId(context.req.param("id"));
     const batch = await project.batches.getBatch(id);
     if (batch === null) throw new Refusal(404, "unknown-batch", `No batch ${id} in this project.`);
     if (project.commitChanged !== undefined) await afterResponse(context, project.commitChanged(batch.gitSha, batch.environment));
     return context.json({ asked: true });
-  });
+  }));
 
-  api.post("/projects/:project/decisions", async (context) => {
-    const { batches, access } = await projectOf(context);
-    refuseUnless(access.decider !== null);
+  api.post("/projects/:project/decisions", needing("decide", async (context, { batches, access }) => {
     const { environment, decisions } = await bodyOf(context);
     const at = now();
     const received = listOf(decisions, SYNC_LIMITS.decisions, "decisions").map((decision) => receivedDecision(decision, access.decider!, at));
     await batches.mergeDecisions(readText(environment, "environment"), received);
     return context.json({ merged: received.length });
-  });
+  }));
 
-  api.post("/projects/:project/commits", async (context) => {
-    const { batches } = await uploadable(context);
+  api.post("/projects/:project/commits", needing("upload", async (context, { batches }) => {
     const commits = listOf((await bodyOf(context)).commits, SYNC_LIMITS.commits, "commits").map((value) => {
       const { sha, parents } = asRecord(value);
       return { sha: readSha(sha, "sha"), parents: listOf(parents, 64, "parents").map((parent) => readSha(parent, "A parent")) };
     });
     await batches.recordCommits(commits);
     return context.json({ recorded: commits.length });
-  });
+  }));
 
-  api.post("/projects/:project/storybooks/files/missing", async (context) => {
-    const { storybooks } = await uploadable(context);
+  api.post("/projects/:project/storybooks/files/missing", needing("upload", async (context, { storybooks }) => {
     const hashes = listOf((await bodyOf(context)).hashes, SYNC_LIMITS.hashes, "hashes").map(readHash);
     return context.json({ missing: await storybooks.missingFiles(hashes) });
-  });
+  }));
 
-  api.put("/projects/:project/storybooks/files/:hash", async (context) => {
-    const { storybooks } = await uploadable(context);
+  api.put("/projects/:project/storybooks/files/:hash", needing("upload", async (context, { storybooks }) => {
     const hash = readHash(context.req.param("hash"));
     if (context.req.header("content-encoding")?.trim().toLowerCase() !== "gzip") throw badRequest("A built Storybook's file is sent gzipped, with Content-Encoding: gzip.");
     const gzipped = await readLimited(context);
@@ -317,15 +296,11 @@ export function createSyncApi(host: SyncHost): Hono {
     });
     if (kept !== hash) throw badRequest(`Those bytes hash to ${kept}, not ${hash}.`);
     return context.json({ hash });
-  });
+  }));
 
-  api.get("/projects/:project/storybooks/:build", async (context) => {
-    const { storybooks } = await uploadable(context);
-    return context.json({ kept: await storybooks.has(readHash(context.req.param("build"))) });
-  });
+  api.get("/projects/:project/storybooks/:build", needing("upload", async (context, { storybooks }) => context.json({ kept: await storybooks.has(readHash(context.req.param("build"))) })));
 
-  api.put("/projects/:project/storybooks/:build", async (context) => {
-    const { storybooks } = await uploadable(context);
+  api.put("/projects/:project/storybooks/:build", needing("upload", async (context, { storybooks }) => {
     const build = readHash(context.req.param("build"));
     const files = listOf((await bodyOf(context)).files, 100_000, "files").map((value) => {
       const { path, fileHash } = asRecord(value);
@@ -336,19 +311,17 @@ export function createSyncApi(host: SyncHost): Hono {
     if (missing.length > 0) throw new Refusal(409, "missing-files", `${missing.length} of this built Storybook's files aren't here yet.`);
     await storybooks.putStorybook(build, files);
     return context.json({ build });
-  });
+  }));
 
-  api.post("/projects/:project/batches/:id/storybook", async (context) => {
-    const { storybooks } = await uploadable(context);
+  api.post("/projects/:project/batches/:id/storybook", needing("upload", async (context, { storybooks }) => {
     const build = readHash((await bodyOf(context)).build);
     await storybooks.recordBatchStorybook(readBatchId(context.req.param("id")), build);
     return context.json({ build });
-  });
+  }));
 
   // The changed pairs a batch's pages show, which this server can't compare for itself, that it holds nothing of under this tag.
-  api.get("/projects/:project/batches/:id/derived/needed", async (context) => {
+  api.get("/projects/:project/batches/:id/derived/needed", needing("upload", async (context, { batches, derived, defaultBranch }) => {
     const tag = readTag(context.req.query("tag"));
-    const { batches, derived, defaultBranch } = await uploadable(context);
     const batchId = readBatchId(context.req.param("id"));
     const { base, current, renders } = await batches.approvedSinceReached(batchId, defaultBranch);
     // And each against its base's image, which is what a page shows of what the branch changed.
@@ -357,41 +330,37 @@ export function createSyncApi(host: SyncHost): Hono {
     const pairs = [...unique.values()].flatMap(({ state, imageHash, goldenHash }) => (state === "changed" && imageHash !== null && goldenHash !== null ? [{ current: imageHash, golden: goldenHash }] : []));
     const isHeld = await derived.hasEach(pairs, tag);
     return context.json({ pairs: pairs.filter((_, i) => !isHeld[i]) });
-  });
+  }));
 
   // Kept as it's sent, and never read here: whoever reads it checks it, and works it out again if it can't use it.
-  api.put("/projects/:project/derived/:current/:golden/:tag", async (context) => {
-    const { derived } = await uploadable(context);
+  api.put("/projects/:project/derived/:current/:golden/:tag", needing("upload", async (context, { derived }) => {
     const { current, golden, tag } = context.req.param();
     const pair = { current: readHash(current), golden: readHash(golden) };
     await derived.put(pair, readTag(tag), await readLimited(context, "derived", SYNC_LIMITS.derivedBytes));
     return context.json({ stored: true });
-  });
+  }));
 
   // What a local store needs to read a commit as this one does. Not by the graph, since that commit may not have been pushed yet.
-  api.post("/projects/:project/decisions/reached", async (context) => {
-    const { batches } = await viewable(context);
+  api.post("/projects/:project/decisions/reached", needing("view", async (context, { batches }) => {
     const { environment, commits } = await bodyOf(context);
     const shas = listOf(commits, SYNC_LIMITS.shas, "commits").map((sha) => readSha(sha, "A commit"));
     return context.json({ decisions: decisionsThatCount(await batches.decisionsAt(readText(environment, "environment"), shas)) });
-  });
+  }));
 
   // A commit's base, for a store that doesn't render the default branch. By the commits it's sent, as `decisions/reached` is.
-  api.post("/projects/:project/batches/base", async (context) => {
-    const { batches } = await viewable(context);
+  api.post("/projects/:project/batches/base", needing("view", async (context, { batches }) => {
     const { environment, branch, gitSha, commits } = await bodyOf(context);
     const shas = listOf(commits, SYNC_LIMITS.shas, "commits").map((sha) => readSha(sha, "A commit"));
     const batch = await batches.baseAmong(readText(branch, "branch"), { environment: readText(environment, "environment"), gitSha: readSha(gitSha, "gitSha") }, shas);
     return context.json({ batch } satisfies BaseAnswer);
-  });
+  }));
 
   // A page of what a finished batch holds, for another store to take, as a push sends it.
-  api.get("/projects/:project/batches/:id/renders", async (context) => {
-    const { batches } = await viewable(context);
+  api.get("/projects/:project/batches/:id/renders", needing("view", async (context, { batches }) => {
     const after = context.req.query("after") ?? "";
     if (!/^\d{0,19}$/.test(after)) throw badRequest("after must be where the last page ended.");
     return context.json((await batches.readBatch(readBatchId(context.req.param("id")), after, SYNC_LIMITS.renders)) satisfies RendersPage);
-  });
+  }));
 
   api.all("*", (context) => context.json(failure("not-found", "No such route."), 404));
 
