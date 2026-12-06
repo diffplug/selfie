@@ -18,12 +18,9 @@ export function buildReviewDocument({ comparison, given, hunkMergeDistance, dirt
     const against = given === null ? "" : ` --baseline ${baselineName(given)}`;
     next.push(`For a picture of what changed in a story, highlighted on its current image: selfie diff ${batch.id} <story>${against}`);
   }
-  if (given !== null) {
-    next.push(`This compared with ${baselineName(given)} for this review alone. selfie approve still decides on what differs from what history has approved.`);
-  } else {
-    if (shown.counts.undecided > 0) next.push(`Look at the images, then: selfie approve ${batch.id} --all, or with --story <pattern>.`);
-    if (shown.failed.length > 0) next.push("Stories that failed to render have no image to approve. Fix them and review again.");
-  }
+  if (given !== null) next.push(`This compared with ${baselineName(given)} for this review alone. selfie approve still decides on what differs from what history has approved.`);
+  if (given === null && shown.counts.undecided > 0) next.push(`Look at the images, then: selfie approve ${batch.id} --all, or with --story <pattern>.`);
+  if (given === null && shown.failed.length > 0) next.push("Stories that failed to render have no image to approve. Fix them and review again.");
   return {
     // 2 took out each difference's `diff`, a diff image's path, which `selfie diff` paints on demand.
     schemaVersion: 2,
