@@ -179,13 +179,15 @@ export const NotRendered: Story = { args: { row: BUTTON }, render: () => unrende
 export const NotRenderedAndCantBe: Story = { args: { row: BUTTON }, render: () => unrenderedStory(false) };
 
 // The same rejection reached from every story, as that route puts the page together, where the list and the page each say so.
-const REJECTED_NOTES = [note(3, { story: BUTTON.story, imageHash: BUTTON.imageHash, text: "The label's clipped on the right." })];
 const UNDECIDED = "components-button--secondary";
 const LISTED = view([rendered(BUTTON.story, { state: "changed", imageHash: BUTTON.imageHash }), rendered(UNDECIDED, { state: "changed", imageHash: BUTTON.imageHash })]);
+// The list's render is this batch, so the batch started when the list says it was rendered, and the note came after.
+const LISTED_AT = LISTED.stories[0]!.render!.renderedAt;
+const REJECTED_NOTES = [note(3, { story: BUTTON.story, imageHash: BUTTON.imageHash, text: "The label's clipped on the right.", at: LISTED_AT + 60_000 })];
 export const RejectedAmongEveryStory: Story = {
   args: { row: BUTTON },
   render: () => {
-    const batch = viewOf([BUTTON]);
+    const batch = viewOf([BUTTON], { batch: { startedAt: LISTED_AT, finishedAt: LISTED_AT + 90_000 } });
     return (
       <StoriesLayout view={LISTED} notes={REJECTED_NOTES} story={BUTTON.story} search="">
         <RenderedStory
