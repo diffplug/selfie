@@ -229,5 +229,6 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none; }
+  /* Important, since a rule this general otherwise loses to each class that sets a transition. */
+  * { transition: none !important; }
 }
