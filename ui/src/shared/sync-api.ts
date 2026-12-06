@@ -46,6 +46,8 @@ export interface BaseAnswer {
 
 /** A page of a finished batch's renders, and where the next starts, or null after the last. */
 export interface RendersPage {
+  /** The batch itself, on every page, so a store that knows only its ID can take it. */
+  readonly batch: RenderBatch;
   readonly renders: readonly RecordedRender[];
   readonly next: string | null;
 }

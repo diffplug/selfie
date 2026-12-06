@@ -100,10 +100,10 @@ export function differingStories(
   return rows
     .filter(({ story }) => !hidden.has(story))
     .sort((a, b) => at(a.story) - at(b.story) || a.story.localeCompare(b.story))
-    .map(({ story, state, decision }) => ({
+    .map(({ story, state, decision, imageHash }) => ({
       story,
       ...(names.get(story) ?? nameFromId(story)),
-      render: { batchId: batch.id, state, decision, renderedAt: batch.startedAt, dirty: false, fromHostedStorybook: null },
+      render: { batchId: batch.id, state, decision, imageHash, renderedAt: batch.startedAt, dirty: false, fromHostedStorybook: null },
     }));
 }
 

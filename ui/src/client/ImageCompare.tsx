@@ -2,22 +2,21 @@
 // all three layers stay stacked and loaded, so switching costs no scroll and no flash. How someone
 // is looking stays the same from story to story, since this stays mounted across them.
 import { Button, SegmentedControl, Stack, Text } from "@primer/react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactEventHandler, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactEventHandler, type ReactNode } from "react";
 import type { BoundingBox, Note, PixelDiff, RenderRow } from "../shared/api.ts";
-import { comparedImage, isOpenNote, newestNotedImage } from "../shared/notes.ts";
+import { comparedImage, newestNotedImage } from "../shared/notes.ts";
 import { hull, type HunkGroup } from "../shared/hunks.ts";
 import { ErrorText } from "./ActionFailure.tsx";
 import { imageUrl } from "./api.ts";
 import type { PatchedImages } from "./crosscuts.ts";
 import { useHighlight, type Highlight } from "./differ.ts";
-import { isHosted } from "./base.ts";
 import { useDevicePixelRatio, useHotkeys, type FeedbackState, type HunkSelection } from "./hooks.ts";
 import { Keys } from "./Keys.tsx";
-import { NotesPanel } from "./NotesPanel.tsx";
-import { plural } from "../shared/plural.ts";
+import { RejectionWindow } from "./RejectionWindow.tsx";
 import { HunkList } from "./HunkList.tsx";
 import { stepped } from "./selection.ts";
 import { useDrawnBox } from "./useDrawnBox.ts";
+import { NoteChip, useIsPointedAt } from "./hoveredNote.tsx";
 
 /** `"size"` is the size the page really was. A number is how many device pixels show one image pixel. */
 const ZOOMS = ["size", 1, 2, 4, 8] as const;
@@ -28,9 +27,6 @@ const zoomWords = (zoom: ZoomOption) => (zoom === "fit" ? "Fit" : zoom === "size
 type Layer = "current" | "golden" | "diff" | "noted";
 
 export const LAYER_WORDS: Readonly<Record<Layer, string>> = { current: "Current", golden: "Golden", diff: "Diff", noted: "When noted" };
-
-/** How each image is spoken of when a note is on it. */
-const LAYER_IMAGE_WORDS: Readonly<Record<Layer, string>> = { current: "the current image", golden: "the golden", diff: "the current image", noted: "the image when noted" };
 
 interface Source {
   readonly name: Layer;
@@ -115,18 +111,29 @@ export const placed = ({ x, y, width, height }: BoundingBox, size: Size) => ({
   height: share(height, size.height),
 });
 
-/** What's being said about this image. They're never in the way of clicking or drawing on it. */
+/** A box drawn around what these notes are about, or with none, a frame around the whole image, with their chips. */
+function NoteBox({ ids, style }: { readonly ids: readonly number[]; readonly style?: CSSProperties }) {
+  return (
+    <div className="selfie-note-box" data-whole={style === undefined || undefined} data-hovered={useIsPointedAt(ids) || undefined} style={style}>
+      <span className="selfie-note-chips">
+        {ids.map((id) => (
+          <NoteChip key={id} id={id} />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * What's being said about this image: each note's box, and one frame around all of it for the notes on the whole
+ * image. They're never in the way of clicking or drawing on it, but for their chips, which point at the note.
+ */
 function NoteBoxes({ notes, drawn, size }: { notes: readonly Note[]; drawn: BoundingBox | null; size: Size }) {
+  const whole = notes.filter(({ box }) => box === null).map(({ id }) => id);
   return (
     <div className="selfie-outlines" aria-hidden="true">
-      {notes.map(
-        ({ id, box }) =>
-          box !== null && (
-            <div key={id} className="selfie-note-box" style={placed(box, size)}>
-              <span className="selfie-note-chip">Note {id}</span>
-            </div>
-          ),
-      )}
+      {whole.length > 0 && <NoteBox ids={whole} />}
+      {notes.map(({ id, box }) => box !== null && <NoteBox key={id} ids={[id]} style={placed(box, size)} />)}
       {drawn !== null && <div className="selfie-note-box" data-drawing style={placed(drawn, size)} />}
     </div>
   );
@@ -176,15 +183,20 @@ interface ImageCompareProps {
   readonly selection: HunkSelection;
   readonly batchId: string;
   readonly feedback: FeedbackState;
-  /** Puts someone in the note box from the start, having just asked to write one. */
+  /** Opens the rejection window from the start, someone having just asked to write a note. */
   readonly startNote?: boolean;
+  /** Changes each time the page's Reject is pressed, which opens the rejection window as `r` does. */
+  readonly rejectAsked?: number;
+  /** There's a next change to go to once this story's rejected. */
+  readonly movesOn: boolean;
+  /** Done rejecting this story, with at least one note, which a page may move on from. */
+  readonly onRejected?: () => void;
 }
 
-export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, startNote = false }: ImageCompareProps) {
+export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, startNote = false, rejectAsked = 0, movesOn, onRejected }: ImageCompareProps) {
   const { story, imageHash, goldenHash } = row;
   const allNotes = feedback.view?.notes ?? [];
   const storyNotes = allNotes.filter((note) => note.story === story);
-  const openNotes = storyNotes.filter(isOpenNote);
   const notedImage = newestNotedImage(allNotes, story);
   const compared = comparedImage(row, notedImage);
   const highlight = useHighlight(diff === null ? null : imageHash, compared?.hash ?? null);
@@ -218,8 +230,19 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   const [outlined, setOutlined] = useState(true);
   const { selected, focused, toggle, setSelected, setFocused } = selection;
   const writing = useRef<HTMLTextAreaElement>(null);
+  // The story the rejection window is open on, which closes on leaving it.
+  const [rejectingStory, setRejectingStory] = useState<string | null>(null);
+  const rejecting = rejectingStory === story;
+  const reject = () => {
+    setRejectingStory(story);
+    writing.current?.focus();
+  };
   useEffect(() => {
-    if (startNote) writing.current?.focus();
+    if (rejectAsked > 0) reject();
+    // Only a new press, and not a new story, asks again.
+  }, [rejectAsked]);
+  useEffect(() => {
+    if (startNote) reject();
   }, [startNote]);
   const [sizes, setSizes] = useState<Readonly<Record<string, Size>>>({});
   const viewport = useRef<HTMLDivElement>(null);
@@ -233,7 +256,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     };
 
   const shownSize = shown === undefined ? undefined : sizes[shown.sized];
-  const { drawn, clear: clearDrawn, handlers: drawing } = useDrawnBox({ story, cssPixels, size: shownSize, onDrawn: () => writing.current?.focus() });
+  const { drawn, clear: clearDrawn, handlers: drawing } = useDrawnBox({ story, cssPixels, size: shownSize, onDrawn: reject });
   // Every image, since flipping between different heights moves what scrolling can reach, so
   // otherwise where this lands depends on which one loaded first.
   const allSized = sources.every(({ sized }) => sizes[sized] !== undefined);
@@ -297,7 +320,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     size !== undefined && (
       <>
         {outlined && <HunkOutlines groups={groups} layer={hunkLayer(on)} size={size} selection={selection} />}
-        <NoteBoxes notes={sourceOn(on)?.boxable === false ? [] : openNotes.filter(({ imageHash: noted }) => noted === hashOn(on))} drawn={mode === "flip" ? drawn : null} size={size} />
+        <NoteBoxes notes={sourceOn(on)?.boxable === false ? [] : storyNotes.filter(({ imageHash: noted }) => noted === hashOn(on))} drawn={mode === "flip" ? drawn : null} size={size} />
       </>
     );
 
@@ -305,8 +328,8 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   const drawnBox = boxable ? drawn : null;
   const selectedBoxes = boxable ? [...selected].flatMap((index) => boxOn(groups[index]!, hunkLayer(layer)) ?? []) : [];
   const noteBox = drawnBox ?? (selectedBoxes.length === 0 ? null : selectedBoxes.reduce(hull));
-  const imageWords = hashOn(layer) === null ? "this story" : LAYER_IMAGE_WORDS[layer];
-  const noteTarget = drawnBox !== null ? `on the box you drew on ${imageWords}` : selectedBoxes.length > 0 ? `on ${plural(selectedBoxes.length, "selected hunk")} of ${imageWords}` : `on all of ${imageWords}`;
+  // The notes this story's rejected with: on its very image, as `rejectedStories` has it.
+  const rejectedWith = storyNotes.filter(({ imageHash: noted }) => noted === imageHash);
 
   const addNote = async (text: string) => {
     const saved = await feedback.add({ story, batchId, imageHash: hashOn(layer), box: noteBox, text });
@@ -315,6 +338,10 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
       setSelected(new Set());
     }
     return saved;
+  };
+  const stopRejecting = () => {
+    setRejectingStory(null);
+    clearDrawn();
   };
 
   const hasDiffLayer = sources.some(({ name }) => name === "diff");
@@ -339,7 +366,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
       pickZoom(zoomOptions[(zoomOptions.indexOf(oneImage ? zoomShown : zoom) + 1) % zoomOptions.length]!);
     },
     c: center,
-    m: () => writing.current?.focus(),
+    r: reject,
     w: () => {
       if (!hasNotedLayer) return;
       setMode("flip");
@@ -365,18 +392,18 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   return (
     <Stack as="section" aria-label="Images" gap="condensed" ref={section}>
       {groups.length > 0 && <HunkList groups={groups} selection={selection} onGo={goToHunk} outlined={outlined} onOutlined={setOutlined} />}
-      {!isHosted && (
-        <NotesPanel
-          notes={storyNotes}
-          batchId={batchId}
-          currentImage={imageHash}
-          target={noteTarget}
-          onAdd={addNote}
-          onRemove={(id) => void feedback.remove(id)}
-          onAnswer={(id, text) => feedback.answer(id, text, batchId)}
-          onResolve={(id) => void feedback.resolve(id)}
+      {rejecting && (
+        <RejectionWindow
+          story={story}
+          notes={rejectedWith}
+          movesOn={movesOn}
           writing={writing}
-          drawsOn={oneImage ? "a zoomed image" : "a stacked image"}
+          onSave={addNote}
+          onNext={() => {
+            stopRejecting();
+            onRejected?.();
+          }}
+          onCancel={stopRejecting}
         />
       )}
       <Stack direction="horizontal" wrap="wrap" align="end" gap="normal">
@@ -484,7 +511,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
         </div>
       ) : (
         <div className="selfie-viewport" ref={viewport} tabIndex={0} role="group" aria-label={`${shownWords} image, ${zoomWords(zoom).toLowerCase()}. Scroll to pan.`}>
-          <div className="selfie-stack" {...(isHosted || !boxable ? {} : drawing)} style={shownSize === undefined ? undefined : { width: shownSize.width * cssPixels, height: shownSize.height * cssPixels }}>
+          <div className="selfie-stack" {...(boxable ? drawing : {})} style={shownSize === undefined ? undefined : { width: shownSize.width * cssPixels, height: shownSize.height * cssPixels }}>
             {sources.map(({ name, src, sized, pending }) => {
               const size = sizes[sized];
               return (

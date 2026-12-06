@@ -56,8 +56,7 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | `sinceBase(batchId)` | Its base, and its rows of what's changed since that, approved or not (`docs/specs/renders.md` → Changed since a base) |
 | `decide(batchId, decision, targets)` | The new `BatchView` |
 | `feedback()`, `addNote(note)`, `removeNote(id)` | This session's notes (`docs/specs/feedback.md`) |
-| `answerNote(id, text, batchId)`, `resolveNote(id)` | This session's notes after a person's answer, or closing one |
-| `sendNotes(via)` | The notes after sending every draft, to a waiting agent or to be copied, and the text to paste into an agent |
+| `sendNotes(via, ids)` | The notes, after handing those the page lists as pending to a waiting agent, and the text to paste into an agent for a copy |
 | `image(hash)` | Stored bytes, or null |
 | `derived(tag, pairs)` | Each pair's derived blob under that tag, as kept, in order, or null for one not held (`docs/specs/store.md` → Derived blobs) |
 | `keepDerived(pair, tag, bytes)` | Keeps what a page worked out of a pair under that tag, as sent, on someone's own machine, and refuses with `read-only` in the cloud |
@@ -85,8 +84,6 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | `GET /api/feedback` | `feedback` |
 | `POST /api/notes` | `{ story, batchId, imageHash, box, text }` |
 | `DELETE /api/notes/:id` | `removeNote` |
-| `POST /api/notes/:id/answers` | `{ text, batchId }` |
-| `POST /api/notes/:id/resolve` | `resolveNote` |
 | `POST /api/notes/send` | `{ via }`, where `via` is `agent` or `copy` |
 | `GET /api/images/:hash` | The stored file, with its media type |
 | `POST /api/derived/read` | `{ tag, pairs }`, at most `MAX_DERIVED_PAIRS`, 200, each `{ current, golden }`, answers `{ held }`: each pair held under that tag, in the order asked, with its `text` as it was kept, for `readRecord` (`docs/specs/system.md` → A pair's record). `fetchDerived` in `ui/src/client/api.ts` sends as many as a list takes |
@@ -166,9 +163,10 @@ Source of truth: `ui/src/client/`.
 - **Must say when what needs a decision wasn't changed by this commit's history, but inherited from its base**, where nobody approved it, with how much was changed since the base, and that approving it here counts for the base's branch once merged (rationale).
 - **Must keep each row's decision since the base as the batch's own row for that image last said**, so a decision shows at once, with no read but the one every action answers with.
 
-**Bulk decisions:** approve or reject all, or all the current filter shows.
+**Bulk approval:** approve all, or all the current filter shows. Nothing undoes approvals in bulk but `selfie unapprove`.
 
-- **Must confirm every bulk decision in a dialog, with the count, how many are changed and added, how many are already decided, and which stories.** Focus starts on Cancel.
+- **Never approve a rejected story in bulk, or by accepting a crosscut**, since it waits on the agent (`docs/specs/feedback.md` → Rejecting).
+- **Must confirm every bulk approval in a dialog, with the count, how many are changed and added, how many are already approved, and which stories.** Focus starts on Cancel. Accepting a crosscut is the exception: it's already a decision on what it covers.
 - **Must hold the rows in the dialog from when it opens, and send those**, so what it listed is what's sent, whatever a filter or a read does meanwhile.
 
 **Repeated changes:** a crosscut is one change repeated across stories (`docs/specs/glossary.md`). Source of truth: `ui/src/shared/crosscuts.ts`, `ui/src/client/crosscuts.ts`, `ui/src/client/CrosscutOffers.tsx`.
@@ -184,16 +182,18 @@ Source of truth: `ui/src/client/`.
 - **Must grow a crosscut, and never merge two:** once all are hashed, a straggler, which is a hunk whose pixels no other story has, joins the first crosscut of its size whose own pixels it's within a level of in every channel, on both sides (rationale). Crosscuts are tried most stories first, counting every story whatever's decided, so what a hunk joins doesn't change as images are approved. Only a hunk of at most `MAX_FIT_AREA` pixels, both sides together, is fitted, each story's images are decoded once for all of its hunks being fitted, and a crosscut's own pixels are held only while fitting.
 - **Must say which stories only fit a crosscut**, by how many beside its count, and on each as it's gone through, and list them after the stories that are exactly its pixels.
 - **Must try a story again when the server or the connection refused it**, which is a 429, a 5xx, or no answer, whether to reading its record or to an image the differ or fitting fetched: twice more, after half a second and then two. **Must say how many changed stories it still couldn't look at, with a way to look again**, so what's offered never reads as all there is (rationale). Looking again keeps whatever it found.
-- **Must offer each crosscut at least 2 undecided changed stories have** (rationale), most stories first, once all of them have been looked through, each with how many stories and a crop of it before and after. An image with a decision isn't affected.
+- **Must offer each crosscut at least 2 undecided changed stories have** (rationale), most stories first, once all of them have been looked through, each with how many stories and a crop of it before and after, with nothing drawn over the crop, so an outline never covers a hairline's change. An image with a decision isn't affected.
 - **Must let someone go through a crosscut's stories before accepting it**, one crosscut at a time, starting with the first and moving on once it's accepted: previous and next through its stories, wrapping around, naming each with a link to it, and showing that story's crop and all of its image on each side as it is on record, with the crosscut outlined where that story has it (rationale).
-- **Must move on by itself, to the first undecided story in the `undecided` filter, once an accept leaves no crosscut offered**, as approving a story moves on to the next, and never when the approval it confirmed didn't go through (rationale). **Must then say on the batch's page that every crosscut is accepted, with the same way to the stories left as Differences has**, which starts from the first undecided story in the list's order, where next and previous go from.
+- **Must move on by itself, to the first undecided story in the `undecided` filter, once an accept leaves no crosscut offered**, as approving a story moves on to the next, and never when the approval it made didn't go through (rationale). **Must then say on the batch's page that every crosscut is accepted, with the same way to the stories left as Differences has**, which starts from the first undecided story in the list's order, where next and previous go from.
 - **Must say on an undecided story's own page when its change is in an offered crosscut**, with how many other stories have it, and a way to go through that crosscut on the batch's page.
-- **Must say what's accepted, and let each be undone**, which brings its hunks back, the ones that joined it too, and takes back no approval. Accepting holds the key of every hunk it covers, so a story's page redraws the ones that joined it too, wherever it's opened.
-- **Must approve an image once every one of its hunks is an accepted crosscut, and only an undecided one**, so a rejection is never overturned, and confirm that as any [bulk decision](#screens) is, with accepting nothing if it's cancelled. A crosscut that finishes no image needs no confirming, since it decides nothing.
+- **Must say what's accepted, and let each be undone**, which brings its hunks back, the ones that joined it too, and undoes no approval. Accepting holds the key of every hunk it covers, so a story's page redraws the ones that joined it too, wherever it's opened.
+- **Must approve an image once every one of its hunks is an accepted crosscut, and only one not approved**, as part of accepting, without asking again, since pressing accept is the decision.
 - **Must redraw only on a batch's own pages.** One render's golden and diff are drawn from a pair's images, the diff by the browser's differ with what's accepted drawn as unchanged, with its pixel stats, hunk list, and outlines all from the hunks left, and it says that it's redrawn, that the golden on record hasn't changed, and offers that golden instead (rationale).
 - **Must keep what's on the golden to a note on all of it while it's redrawn**, since a box on it is in pixels the golden on record doesn't have in that place. Its existing boxes aren't shown then.
 
 **One render** shows its state and decision, pixel stats, and images.
+
+- **Must offer Approve and Reject on an image that takes a decision here and isn't approved, and Undo approval on one that is.** Approving goes on to the next, and undoing stays, since that image is likely to be looked at again. One undone reads as "Approval undone", which is undecided, with who undid it. Rejecting is in [`docs/specs/feedback.md`](feedback.md) → Rejecting, and needs nobody signed in.
 
 - **Must offer the images side by side and stacked whenever a story has more than one to look at**, as an added story does with a note on an older image. Stacked, switching layers costs no scroll, and the zoom starts at actual size: the image's width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display.
 - **Must show a story's only image alone, under its state, and offer only zoom** (rationale), which includes an unchanged story's, whose render and reference are one image: nothing side by side or stacked, no choice of layer, and no word of them. Fit, which is its width as side by side, comes first among the zooms. It has no caption unless the story failed, since then it isn't that story's render.
@@ -226,7 +226,7 @@ Source of truth: `ui/src/client/`.
 - **Must keep the list beside `/` and each `/stories/:story`, on the left, as Storybook's sidebar is** (rationale), with what `/` says, or that story, on the right. A filter stays in the query from page to page, and may be cleared in one click.
 - **Must nest by a story's title, keep the built Storybook's order, and use its names**: a top-level section, then a component, then each story, with Storybook's own icons and colors, so a person finds what they know from it (rationale). Only the sections start open. Moving to a story opens the way to it, and a filter opens everything.
 - **Must mark each story in the list with its state, in words for a screen reader and on hover, and with any caveat**, and give a story's decision and when it was rendered on its page.
-- **Must list a story nothing has rendered, show it running at the project's environment's size, and offer to render it**, since it's still a real story to look at, and only rendering it says what size it declares. A note is written on an image, so starting one renders the story first, and then opens the note box. With no way to render here, it says what command does.
+- **Must list a story nothing has rendered, show it running at the project's environment's size, and offer to render it**, since it's still a real story to look at, and only rendering it says what size it declares. A note is on an image, so rejecting renders the story first, and then opens the rejection window. With no way to render here, it says what command does.
 - **Must offer to render again whatever story is on screen, and every story with no render or one known to be from another built Storybook, as Render the rest**, which is how a change fans out to the rest of a Storybook, **and always to render all of them**. Asking for every story records a whole batch, not a filtered one, which can say what's been removed (rationale).
 - **Must render only from the hosted Storybook as it stands, and one at a time**, refusing a second with `render-busy`. It never builds, since a page must not be able to run a shell.
 - **Must say while it renders how long that's taken, from when it was asked for, and once there's an estimate, how many stories of how many are finished and about how long is left**, as in `12 of 568 stories, 0:14 elapsed, about 3:40 left`. The page reads the progress about once a second while rendering, and the time moves by itself between reads.
@@ -238,7 +238,7 @@ Source of truth: `ui/src/client/`.
 - **Must leave out a story the hosted built Storybook no longer has**, and with no built Storybook at all, list only what's been rendered, and say so.
 - **Must move next and previous through every story**, not through that story's batch. Decisions go to the batch that rendered the image.
 
-**Notes** are in `docs/specs/feedback.md`, with what they add to these screens.
+**Rejecting** and the shelf are in `docs/specs/feedback.md`, with what they add to these screens.
 
 **Empty and failed:** an unfinished batch, an unknown batch, an unknown page, nothing matching a filter, nothing differing, and the server gone each have their own words and a way on.
 
@@ -250,12 +250,12 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 |---|---|---|
 | `j`, `k` | The batch, a render | Next and previous, in the current filter |
 | `/` | The batch | Search |
-| `a`, `r` | A render | Approve or reject, then go to the next |
+| `a` | A render | Approve, then go to the next |
 | `s`, `f`, `d` | A render | Side by side, stacked then flip, diff |
 | `z`, `c` | A render | Next zoom, center on the hunk being looked at or else the change |
 | `l` | A render | Open or close the live stories |
-| `m` | A render | Write a note |
-| `c`, `m` | A story with no render | Render it, or render it to write a note on it |
+| `r` | A render | Reject, then go to the next once it's saved |
+| `c`, `r` | A story with no render | Render it, or render it to reject it |
 | `w` | A render | Show the image a note was written on, or go back |
 | `n`, `p` | A render | Next and previous hunk |
 | `x` | A render | Select the hunk being looked at, or the first |
@@ -309,9 +309,9 @@ Also its own guard in place of `loopbackHosts`, keeping `sameOriginWrites` and `
 ### Not built
 
 - Picking up a render's progress on a page opened or reloaded while it runs. `GET /api/renders/progress` would answer it, but only the page that asked shows a banner, as with the render's outcome.
-- Approving or rejecting a selection. Those are still on a whole image, until there are decisions on hunks (`docs/specs/renders.md` → Future). A note can be on one.
+- Approving a selection. That's still on a whole image, until there are decisions on hunks (`docs/specs/renders.md` → Future). A note can be on one.
 - Selecting one hunk out of a group. Lowering `hunkMergeDistance` separates them.
-- A way to clear a decision. One can be replaced, and a batch can be reviewed again, but `RenderBatches.decide` has no way to remove one.
+- A way to clear a decision. One can be replaced, and an approval undone, but `RenderBatches.decide` has no way to remove one.
 - Finding batches at other commits. `/batches/:id` opens any of them, and `selfie ui <batch>` prints that URL, but nothing lists them: `render_batches` has no index that would serve it without a scan.
 - Keeping how someone's looking at the images when the next story's render is from another batch, since each batch's page is its own, and it reads that batch again. The live stories do stay as they were.
 - Sorting the list by size of change.

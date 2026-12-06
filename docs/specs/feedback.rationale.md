@@ -10,17 +10,15 @@
 
 **Why notes don't decide anything.** A decision is a claim about whether an image is right, and a note is a request. Keeping them apart means what blocks has nothing new to reason about, and a person can write "make this bigger" on an image they'd still approve.
 
-**Why being sent is on the message.** The first design had one state on a note. A person answering a note that had already been read would have made the note a draft again, so it could have been deleted with its whole conversation, and it would have disappeared from what the agent could read. It also couldn't say which notes a waiting agent has already received.
+**Why nothing records a note being handed over.** Notes used to be drafts until sent, with an agent's replies and a person's answers after, and resolved by the person. Each state was something for the person to keep track of, when what they want to know is whether the image is right yet. A new image answers that, so a note is pending until one replaces the image it's on, and handing notes over twice costs nothing but reading them again.
+
+**Why only a new image closes a note.** It's the same reason moved stories need a decision: the agent is the one claiming it's fixed, so it can't also be the one saying so. A new image is the change itself, and a person who still sees what's wrong writes another note.
 
 ## Waiting for feedback
 
 **Why a heartbeat in the store, and not a socket.** The command and the UI's server are separate processes, and either may start first or not at all. The store is what they already share, and a row that goes stale needs no cleanup when a process dies.
 
 **Why a timeout and a signal each have an exit code.** Some agents can't leave a command running for hours, so they need to tell "nothing yet, ask again" from "something went wrong". A signal means someone wants it to stop, so a loop that asks again on a timeout mustn't ask again on that.
-
-## Answers
-
-**Why only a person closes a note.** It's the same reason moved stories need a decision: the agent is the one claiming it's fixed, so it can't also be the one saying so.
 
 ## A new batch
 
@@ -30,4 +28,8 @@
 
 **Why a banner, and not switching.** A person reading an image shouldn't have it change under them because an agent finished. Whether someone actively waiting would rather it switched is an open question for using it.
 
-**Why say when nothing moved.** An agent can sincerely believe it fixed something, when its change didn't reach the story. `imageChanged` tells the agent before it replies, and the note tells the person.
+**Why a note on an image that didn't change stays pending.** An agent can sincerely believe it fixed something, when its change didn't reach the story. Its note still being on the shelf says so.
+
+## In the cloud
+
+**Hashes, not links.** An agent acting on a rejection has the repository and `selfie`, and a link to an image works only in a browser signed in to a private repository, which an agent's fetch isn't. A batch and a hash name the image exactly, `selfie pull <batch>` brings it, and `selfie review <batch>` gives it as a file, beside the image it's compared with.

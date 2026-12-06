@@ -31,7 +31,7 @@ export function imageInsertStatement(hash: string): SqlStatement {
 }
 
 /** The schema `initStoreSchema` sets up. A store at any other version is refused until it's recreated. */
-export const STORE_SCHEMA_VERSION = 1;
+export const STORE_SCHEMA_VERSION = 2;
 
 const CREATE_STORE_TABLES = [CREATE_IMAGES_TABLE, ...CREATE_BATCH_TABLES, ...CREATE_BUILT_STORYBOOK_TABLES];
 /** Every table `initStoreSchema` creates, by name. */

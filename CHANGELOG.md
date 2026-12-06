@@ -8,10 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- `selfie pull <batch>` takes a batch the remote holds, such as one CI rendered, with its images, and then pulls its commit, so `selfie review <batch>` shows what CI saw. Notes copied from the cloud name their batch for this.
 - `selfie diff <batch> <story>` paints what changed in one story, highlighted on its current image, writes it as a PNG beside the images `selfie review` exports, and prints its path and pixel diff. `--baseline` compares as `selfie review --baseline` does ([#118](https://github.com/diffplug/selfie/pull/118)).
 
 ### Changed
 
+- **Breaking:** rejecting isn't a decision any more. Reject, or `r`, on a story's page opens a window along the top for notes on what's wrong, for your agent: save each with ⌘↵, then go to the next change with ⇧⌘↵, or cancel with Esc. Notes wait in "Notes to send to agent" at the bottom right of every screen, which hands them over with Send to agent or Copy all; in the cloud, they're kept in your browser. A rejected story reads as Rejected, has its own filter, and is never approved in bulk or by a crosscut. `r` replaces `m`. `selfie reject` is gone, and so is the `rejected` blocker: a commit's status is red only when a story fails. `summarizeBatch` has no `unapproved`, which is now the same as `undecided`.
+- **Breaking:** notes have no states. A note is pending until a batch rendered after it shows its story with another image, so nothing is a draft, sent, replied to, or resolved. `selfie reply` is gone, `selfie notes` has no `--all` and prints the pending notes, and `selfie agent-await-feedback` wakes when Send to agent is pressed and prints the notes it handed over.
+- **Breaking:** to undo an approval, `selfie unapprove <batch>`, or Undo approval on the story's page: the image reads as undecided, and its decision says `undone` and who undid it. The store's schema is version 2, with `decisions.undone`, so every store, local and in the cloud, must be reset ([OPERATIONS.md](OPERATIONS.md#resetting-a-project-store)).
 - **Breaking:** `selfie` needs Node 24.7.0 or later, not 24.0.0, for the post-quantum key exchange below.
 - `selfie push` and `selfie pull` reach an https remote only under the post-quantum key exchange `X25519MLKEM768`, so a token never goes under X25519 alone. On a Node that can't do it they fail with `node-not-post-quantum`, and against a server or a proxy that won't, with `remote-not-post-quantum`.
 - **Breaking for agents:** `selfie review` no longer paints a diff image for every changed story. Its document is `schemaVersion: 2`, and `differences[].diff` is gone. `current`, `golden`, `pixelDiff`, and `hunkGroups` are as they were. An agent that opened `diff` should run `selfie diff <batch> <story>` and open the `diff` path it prints, and `next` says so whenever anything changed.

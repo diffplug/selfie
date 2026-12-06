@@ -11,7 +11,10 @@ export {
 } from "./image-file.ts";
 export { encodePam, type RawImage } from "./pam.ts";
 export {
+  isApproved,
   isDecidable,
+  isUndecided,
+  takesDecision,
   isGitSha,
   isBatchId,
   assertViewport,

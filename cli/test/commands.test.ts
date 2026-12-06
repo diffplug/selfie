@@ -98,10 +98,9 @@ describe("a first review, with nothing approved", () => {
     expect(second.json.next).toEqual([]);
   });
 
-  test("the next step is to look, and approve or reject", async () => {
+  test("the next step is to look, and approve", async () => {
     const { json } = await review();
     expect(json.next.join(" ")).toContain(`selfie approve ${json.batchId}`);
-    expect(json.next.join(" ")).toContain("selfie reject");
   });
 });
 
@@ -470,17 +469,24 @@ describe("decisions", () => {
     expect((await h.cli("review", json.batchId)).code).toBe(0);
   });
 
-  test("a rejection blocks, until an approval replaces it", async () => {
+  test("taking back an approval blocks, until an approval replaces it", async () => {
     const { json } = await review();
-    const rejected = await h.cli("reject", json.batchId, "--all", "--actor", "agent-7");
-    expect(rejected.code).toBe(0);
-    expect(rejected.json).toMatchObject({ decision: "rejected", actor: "agent-7" });
+    const nothing = await h.cli("unapprove", json.batchId, "--all");
+    expect(nothing.json.decided).toEqual([]);
+    expect(nothing.json.skipped.map(({ story }: any) => story)).toEqual(["a--one", "a--two", "b--three"]);
+
+    await h.cli("approve", json.batchId, "--story", "a--*");
+    const taken = await h.cli("unapprove", json.batchId, "--all", "--actor", "agent-7");
+    expect(taken.code).toBe(0);
+    expect(taken.json).toMatchObject({ decision: "undone", actor: "agent-7" });
+    expect(taken.json.decided.map(({ story }: any) => story)).toEqual(["a--one", "a--two"]);
+    expect(taken.json.skipped).toEqual([{ story: "b--three", state: "changed" }]);
 
     const next = await review();
     expect(next.code).toBe(1);
-    expect(next.json.blockers[0]).toEqual({ story: "a--one", reason: "rejected", detail: "agent-7" });
-    expect(next.json.differences[0].decision).toMatchObject({ decision: "rejected", actor: "agent-7" });
-    expect(next.json.counts.undecided).toBe(0);
+    expect(next.json.blockers[0]).toEqual({ story: "a--one", reason: "changed-unapproved", detail: null });
+    expect(next.json.differences[0].decision).toMatchObject({ decision: "undone", actor: "agent-7" });
+    expect(next.json.counts.undecided).toBe(3);
 
     await h.cli("approve", next.json.batchId, "--all");
     expect((await h.cli("review", next.json.batchId)).code).toBe(0);

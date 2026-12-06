@@ -12,9 +12,8 @@ import { resolveRenderSettings, resolveHunkMergeDistance } from "./config.ts";
 import { decide } from "./decisions.ts";
 import { SelfieError } from "./errors.ts";
 import { currentBranch, dirtyPaths, gitUserEmail, headMovedAt, headSha } from "./git.ts";
-import { isOpenNote } from "selfie-ui/notes";
 import { advanceRenderProgress } from "selfie-ui/render-progress";
-import { sentNotes, textForAgent } from "./notes.ts";
+import { textForAgent } from "./notes.ts";
 import { approvedSinceOf, sinceBaseOf, batchesAtHead, compareAsReviewed, reachableCommits, requireBatch, type Project } from "./project.ts";
 
 /** Records a batch from a hosted Storybook, of just these stories, or of every one, and says which batch. */
@@ -71,12 +70,10 @@ export function localReviewSource(
     hunkMergeDistance: () => resolveHunkMergeDistance(repo),
   });
 
-  const feedback = async (): Promise<FeedbackView> => ({
-    folder: path.basename(repo.root),
-    notes: await project.notes.list(),
-    agentWaiting: await project.notes.isWaiting(),
-    latestBatchId: await project.notes.latestBatch(),
-  });
+  const feedback = async (): Promise<FeedbackView> => {
+    const [notes, agentWaiting, latestBatchId] = await Promise.all([project.notes.list(), project.notes.isWaiting(), project.notes.latestBatch()]);
+    return { folder: path.basename(repo.root), notes, agentWaiting, latestBatchId };
+  };
 
   const requireActor = async (consequence: string) => {
     const actor = await gitUserEmail(repo);
@@ -94,30 +91,17 @@ export function localReviewSource(
     },
 
     async removeNote(id: number) {
-      await project.notes.removeDraft(id);
+      await project.notes.remove(id);
       return feedback();
     },
 
-    async answerNote(id: number, text: string, batchId: string) {
-      await requireBatch(project, batchId);
-      await project.notes.answer(id, text, await requireActor("this answer wasn't saved"), batchId);
-      return feedback();
-    },
-
-    async resolveNote(id: number) {
-      await project.notes.resolve(id);
-      return feedback();
-    },
-
-    async sendNotes(via) {
-      if (via === "agent" && !(await project.notes.isWaiting())) {
+    async sendNotes(via, ids) {
+      if (via === "agent" && !(await project.notes.handOver(ids))) {
         throw new SelfieError("no-agent-waiting", "The agent stopped waiting, so nothing was sent. Copy these for an agent instead.");
       }
-      await project.notes.send();
-      // The person has what's been sent in hand now, so nobody is waiting for it.
-      if (via === "copy") await project.notes.markDelivered();
       const view = await feedback();
-      return { feedback: view, text: textForAgent(sentNotes(view.notes).filter(isOpenNote), view.folder) };
+      // A waiting agent reads its own, with their pictures.
+      return { feedback: view, text: via === "agent" ? "" : textForAgent(view.notes.filter(({ id }) => ids.includes(id)), view.folder) };
     },
 
     batchView: async (batchId) => viewOf(await compareAsReviewed(project, batchId), await gitUserEmail(repo)),
@@ -166,6 +150,7 @@ export function localReviewSource(
                 batchId: batch.id,
                 state: row.state,
                 decision: row.decision,
+                imageHash: row.imageHash,
                 renderedAt: batch.startedAt,
                 dirty: batch.dirty,
                 fromHostedStorybook: hosted === null || build === null ? null : build === hosted,

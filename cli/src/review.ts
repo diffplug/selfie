@@ -653,22 +653,3 @@ export async function review(project: Project, options: ReviewOptions): Promise<
     },
   };
 }
-
-/**
- * An agent's answer to a note, on the newest batch if it doesn't say. Says whether the note's image is
- * still what the batch has, so a claimed fix that moved nothing shows at once.
- */
-export async function replyToNote(project: Project, id: number, text: string, givenBatch: string | undefined): Promise<{ readonly note: number; readonly batchId: string | null; readonly imageChanged: boolean | null }> {
-  const { notes } = project;
-  const batchId = givenBatch ?? (await notes.latestBatch());
-  if (givenBatch !== undefined) {
-    await requireBatch(project, givenBatch);
-    await notes.rememberBatch(givenBatch);
-  }
-  await notes.reply(id, text, batchId);
-  const note = (await notes.list()).find((candidate) => candidate.id === id)!;
-  if (batchId === null || note.imageHash === null) return { note: id, batchId, imageChanged: null };
-  const { renders: compared } = await compareAsReviewed(project, batchId, { includeUnchanged: true });
-  const now = compared.find(({ story }) => story === note.story)?.imageHash ?? null;
-  return { note: id, batchId, imageChanged: now !== note.imageHash };
-}

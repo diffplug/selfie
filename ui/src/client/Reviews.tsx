@@ -16,7 +16,7 @@ import { Sha } from "./words.tsx";
 const ICONS: Record<CommitState, ReactNode> = {
   success: <CheckCircleFillIcon className="selfie-checklist-done" aria-label="Matches what's approved" />,
   pending: <DotFillIcon className="selfie-checklist-warn" aria-label="Waiting for approval" />,
-  failure: <XCircleFillIcon className="selfie-checklist-fail" aria-label="Failed or rejected" />,
+  failure: <XCircleFillIcon className="selfie-checklist-fail" aria-label="Failed" />,
 };
 const NOT_RENDERED = <CircleIcon className="selfie-muted" aria-label="Not rendered" />;
 

@@ -81,7 +81,7 @@ Then report, briefly:
   1. In the browser, pick a story and press `c` to render it.
   2. To set what later renders compare with: **Render all**, **Review the newest batch**, **Approve all**. Any branch will do.
   3. Then change a component, commit, restart `selfie`, and **Render all**. The tree shows only what changed since what was approved.
-  4. A coding agent does the same from a terminal: `selfie review` prints JSON naming each changed story's `current` and `golden` images, `selfie diff <batch> <story>` paints what changed in one of them and prints the picture's path, and then `selfie approve` or `selfie reject`.
+  4. A coding agent does the same from a terminal: `selfie review` prints JSON naming each changed story's `current` and `golden` images, `selfie diff <batch> <story>` paints what changed in one of them and prints the picture's path, and then `selfie approve`.
 
 If `selfie flakes` reported anything, mention `selfie skill fix-flakes`. Say that a story whose play function throws reads as failed, and can't be approved until it's fixed, so a project with some will show them on its first full render.
 
@@ -89,7 +89,7 @@ Approvals made here stay here until they're pushed, so someone who goes on to st
 
 ## 6. Offer commit statuses
 
-Selfie can give every pushed commit a `selfie` status on GitHub, linked to its renders and its Storybook: red if a story failed or a change was rejected, yellow if something's undecided, green if it all matches what's approved. Offer this at the end, and do it only if the person says yes, since it commits a workflow and needs them to act on GitHub.
+Selfie can give every pushed commit a `selfie` status on GitHub, linked to its renders and its Storybook: red if a story failed, yellow if something's undecided, green if it all matches what's approved. Offer this at the end, and do it only if the person says yes, since it commits a workflow and needs them to act on GitHub.
 
 Say first what it asks of them, then go through these in order, and stop and say so if one fails.
 

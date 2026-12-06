@@ -8,10 +8,9 @@ import { SelfieError } from "./errors.ts";
 import { gitUserEmail, resolveCommit } from "./git.ts";
 import { selfieHome } from "./paths.ts";
 import { compareAsReviewed, openProject, type Project } from "./project.ts";
-import { diffStory, renderBatch, review, replyToNote, runBuild } from "./review.ts";
-import { StoreSchemaError, summarizeBatch } from "selfie-store";
-import { pull, push, requireRemote, type Fetch } from "./sync.ts";
-import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "selfie-ui/notes";
+import { diffStory, renderBatch, review, runBuild } from "./review.ts";
+import { isBatchId, StoreSchemaError, summarizeBatch } from "selfie-store";
+import { pull, pullBatch, push, requireRemote, type Fetch } from "./sync.ts";
 import { awaitFeedback, notesForAgent } from "./notes.ts";
 
 const EXIT_OK = 0;
@@ -57,9 +56,10 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       way every time.
 
   approve <batch> (--all | --story <pattern>...) [--actor <who>]
-  reject <batch> (--all | --story <pattern>...) [--actor <who>]
-      Decides on what a batch changed, added, or removed. An approval counts from the batch's commit,
-      for that commit and whatever comes after it, without rendering again. Works on a dirty tree.
+  unapprove <batch> (--all | --story <pattern>...) [--actor <who>]
+      Approves what a batch changed, added, or removed, or undoes what's approved there. An
+      approval counts from the batch's commit, for that commit and whatever comes after it, without
+      rendering again. Works on a dirty tree. To say what's wrong with an image, write a note.
 
   ui [<batch>] [--port <n>] [--native]
       Serves the review UI on loopback until stopped, and prints its URL. Opens at this batch, or
@@ -67,18 +67,14 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       the page. Opens no browser by itself. Hosts the built Storybook on a port of its own, so a
       story's page links to the real thing.
 
-  notes [--all]
-      Prints the open notes a person has sent to an agent from this folder's review UI, each with
-      a picture of what it's about, and with --all the resolved ones too. Never their drafts. Each
-      worktree's folder has its own notes.
-
-  reply <note> <text> [--batch <batch>]
-      Answers a note, on the newest batch recorded from this folder if --batch doesn't say. Prints
-      whether the note's image changed in that batch. Only a person closes a note.
+  notes
+      Prints the notes a person wrote in this folder's review UI that are still to act on, each
+      with a picture of what it's about. A note is done once a batch rendered after it has a
+      different image for its story. Each worktree's folder has its own notes.
 
   agent-await-feedback [--timeout <seconds>]
-      Blocks until a person sends notes from this folder's review UI, and prints them as notes
-      does, with what's new marked. While it runs, the UI says an agent is waiting. Exits 0 with
+      Blocks until a person presses Send to agent in this folder's review UI, and prints the notes
+      it handed over, as notes does. While it runs, the UI says an agent is waiting. Exits 0 with
       notes, 3 if --timeout passed first so it's worth asking again, 130 if stopped by a signal, or
       2 if another agent is already waiting here.
 
@@ -87,11 +83,12 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       built Storybook, and decisions if the token may decide. Needs its commit on GitHub. Safe to
       run again.
 
-  pull [<commit>] [--remote <url>] [--native]
+  pull [<commit> | <batch>] [--remote <url>] [--native]
       Takes the decisions a commit reaches from the remote, by default HEAD's, and the images they
       name, so a review here reads that commit as the remote does. Takes that commit's base too,
       the newest batch of the default branch it reaches that CI pushed, so a branch here can be told
-      apart from it. Safe to run again.
+      apart from it. Given a batch ID, takes that batch and its images, such as one CI rendered, and
+      then does all that for its commit, so selfie review <batch> shows its images. Safe to run again.
 
 Local data lives under ~/.config/selfie/<git-origin-slugified>/, or $SELFIE_HOME instead of
 ~/.config/selfie. A project configures Selfie in selfie.config.json at its Git top level, and
@@ -340,7 +337,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       });
     }
     case "approve":
-    case "reject": {
+    case "unapprove": {
       const { values, positionals } = parse(args, {
         all: { type: "boolean" },
         story: { type: "string", multiple: true },
@@ -353,7 +350,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       return withProject(context, async (project) => {
         const actor = values.actor ?? (await gitUserEmail(project.repo));
         if (actor === null) throw new SelfieError("usage", "No actor: set git config user.email, or pass --actor.");
-        const decision = command === "approve" ? "approved" : "rejected";
+        const decision = command === "approve" ? "approved" : "undone";
         const result = await decide(project, { batchId, decision, actor, stories: values.story ?? "all" });
         printJson(context, {
           batchId,
@@ -380,9 +377,14 @@ async function dispatch(command: string | undefined, args: string[], context: Co
     case "pull": {
       const { values, positionals } = parse(args, { remote: { type: "string" }, native: { type: "boolean" } });
       const [commit, ...extra] = positionals;
-      if (extra.length > 0) throw new SelfieError("usage", "Expected at most one commit.");
+      if (extra.length > 0) throw new SelfieError("usage", "Expected at most one commit or batch ID.");
       const remote = requireRemote(values.remote, context.env, context.fetch);
       return withProject(context, async (project) => {
+        // A batch ID is a UUID, which no commit is named.
+        if (commit !== undefined && isBatchId(commit)) {
+          printJson(context, await pullBatch(project, remote, commit));
+          return EXIT_OK;
+        }
         const sha = commit === undefined ? undefined : await resolveCommit(project.repo, commit);
         if (sha === null) throw new SelfieError("usage", `"${commit}" isn't a commit here.`);
         printJson(context, await pull(project, remote, { commit: sha, native: values.native }));
@@ -390,22 +392,10 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       });
     }
     case "notes": {
-      const { values, positionals } = parse(args, { all: { type: "boolean" } });
+      const { positionals } = parse(args, {});
       noPositionals(command, positionals);
       return withProject(context, async (project) => {
-        printJson(context, await notesForAgent(project, { all: values.all ?? false }));
-        return EXIT_OK;
-      });
-    }
-    case "reply": {
-      const { values, positionals } = parse(args, { batch: { type: "string" } });
-      const [note, text, ...extra] = positionals;
-      const id = Number(note);
-      if (!isNoteId(id) || !isNoteText(text) || extra.length > 0) {
-        throw new SelfieError("usage", `Expected a note number and what to say, in at most ${MAX_NOTE_CHARACTERS} characters: selfie reply 12 "Made it bigger".`);
-      }
-      return withProject(context, async (project) => {
-        printJson(context, await replyToNote(project, id, text, values.batch));
+        printJson(context, await notesForAgent(project));
         return EXIT_OK;
       });
     }

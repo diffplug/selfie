@@ -141,6 +141,8 @@ export interface StoryRenderInfo {
   readonly batchId: string;
   readonly state: RenderRow["state"];
   readonly decision: RenderRow["decision"];
+  /** Its image, or null for a story that failed. */
+  readonly imageHash: string | null;
   readonly renderedAt: number;
   /** Recorded with uncommitted changes, so it can't become a golden. */
   readonly dirty: boolean;
@@ -225,34 +227,27 @@ export interface DecisionTarget {
   readonly imageHash: string | null;
 }
 
-/** `draft` is still the person's, `sent` is the agent's to act on, and `replied` and `resolved` are the person's to look at, or done. */
-export type NoteState = "draft" | "sent" | "replied" | "resolved";
-
-/** One thing said about a note, which is a draft until it's sent. */
-export interface NoteMessage {
-  readonly id: number;
-  readonly sender: "person" | "agent";
-  readonly author: string;
-  readonly text: string;
-  readonly batchId: string | null;
-  readonly at: number;
-  readonly sent: boolean;
-}
-
-/** Where something a person wants to talk about is: on a story, on an image, and maybe a box of it. */
+/**
+ * What a person says is wrong with an image, for an agent to act on: on a story, on one image of it, and maybe a box
+ * of that. It's pending until a batch rendered after it shows the story with another image (`isActedOn`).
+ */
 export interface Note {
   readonly id: number;
   readonly story: string;
+  /** The batch it was written on. */
   readonly batchId: string;
   /** The image it's about, or null for a story with no image, such as one that failed. */
   readonly imageHash: string | null;
   /** Null for all of the image. */
   readonly box: BoundingBox | null;
-  readonly state: NoteState;
-  readonly messages: readonly NoteMessage[];
+  readonly text: string;
+  /** Who wrote it, according to Git, or empty if nothing says. */
+  readonly author: string;
+  /** When it was written, which says which batches came after it. */
+  readonly at: number;
 }
 
-export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "box"> & { readonly text: string };
+export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "box" | "text">;
 
 /** One session's notes, which is one local folder's. */
 export interface FeedbackView {
@@ -304,10 +299,8 @@ export interface ReviewSource {
   feedback(): Promise<FeedbackView>;
   addNote(note: NewNote): Promise<FeedbackView>;
   removeNote(id: number): Promise<FeedbackView>;
-  answerNote(id: number, text: string, batchId: string): Promise<FeedbackView>;
-  resolveNote(id: number): Promise<FeedbackView>;
-  /** Sends every draft, and answers with all that's been sent, as text to paste into an agent. */
-  sendNotes(via: SendVia): Promise<{ readonly feedback: FeedbackView; readonly text: string }>;
+  /** Hands these notes, the ones the page lists as pending, to a waiting agent, or only gives them as text to paste into one. */
+  sendNotes(via: SendVia, ids: readonly number[]): Promise<{ readonly feedback: FeedbackView; readonly text: string }>;
   /** The stored bytes, or null if this store doesn't hold it. */
   image(hash: string): Promise<Uint8Array | null>;
   /** What's kept under this tag of each pair, as it was sent, in order, or null for one not held. It never works one out. */

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { isHosted } from "./base.ts";
-import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, FeedbackView, StoriesView, NewNote, BatchView, SendVia, RenderProgress, RenderRow } from "../shared/api.ts";
-import { deleteNote, fetchApprovedSince, fetchSinceBase, fetchFeedback, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postAnswer, postRender, postDecision, postNote, postResolve, postSendNotes, RequestError } from "./api.ts";
+import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, FeedbackView, StoriesView, NewNote, Note, BatchView, SendVia, RenderProgress, RenderRow } from "../shared/api.ts";
+import { deleteNote, fetchApprovedSince, fetchSinceBase, fetchFeedback, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postRender, postDecision, postNote, postSendNotes, RequestError } from "./api.ts";
+import { useBrowserFeedback } from "./browserNotes.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { toggled } from "./selection.ts";
 
@@ -119,7 +120,19 @@ export function useBatch(batchId: string): BatchState {
   };
 }
 
-/** Calls these for single-key presses, unless someone is typing or a dialog has the keyboard. */
+// How many things on the page hold its keys now, as a note being written does, so no key leaves it unsaved.
+let holding = 0;
+
+/** Turns off every page's single-key presses while `hold` is true. */
+export function useHoldHotkeys(hold: boolean): void {
+  useEffect(() => {
+    if (!hold) return;
+    holding++;
+    return () => void holding--;
+  }, [hold]);
+}
+
+/** Calls these for single-key presses, unless someone is typing, a dialog has the keyboard, or something holds them. */
 export function useHotkeys(keys: Readonly<Record<string, () => void>>): void {
   const current = useRef(keys);
   current.current = keys;
@@ -127,7 +140,7 @@ export function useHotkeys(keys: Readonly<Record<string, () => void>>): void {
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Never a held key, which would approve one image after another with nobody looking.
-      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.repeat) return;
+      if (holding > 0 || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.repeat) return;
       const target = event.target as Element | null;
       // A checkbox takes no typing, and keeping the keys after clicking one is the point of having them.
       if (target?.closest("input:not([type=checkbox]), textarea, select, [contenteditable], [role=dialog], [role=alertdialog]")) return;
@@ -149,18 +162,20 @@ export interface FeedbackState {
   /** True if the note was saved. */
   readonly add: (note: NewNote) => Promise<boolean>;
   readonly remove: (id: number) => Promise<void>;
-  /** True if the answer was saved. */
-  readonly answer: (id: number, text: string, batchId: string) => Promise<boolean>;
-  readonly resolve: (id: number) => Promise<void>;
-  /** The text to paste into an agent, or null if the request failed. */
-  readonly send: (via: SendVia) => Promise<string | null>;
+  /**
+   * Hands these notes, the ones this page lists as pending, to a waiting agent, or only gives them as text to paste into
+   * one, or null if the request failed.
+   */
+  readonly send: (via: SendVia, pending: readonly Note[]) => Promise<string | null>;
 }
 
 /** How often to look for what an agent or another tab did, since nothing tells this page. */
 const FEEDBACK_READ_MS = 2_000;
 
-/** One folder's notes, as the server last described them. */
-export function useFeedback(): FeedbackState {
+/** One folder's notes, as the server last described them, or in the cloud, this browser's. A page is one or the other for its life. */
+export const useFeedback: () => FeedbackState = isHosted ? useBrowserFeedback : useServerFeedback;
+
+function useServerFeedback(): FeedbackState {
   const [view, setView] = useState<FeedbackView | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
   // At most one read is on its way, and an action's answer aborts it, so a slow read can't undo it.
@@ -169,8 +184,6 @@ export function useFeedback(): FeedbackState {
   const apply = useCallback((next: FeedbackView) => setView((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next)), []);
 
   useEffect(() => {
-    // Notes stay on a person's own machine, so there's nothing to ask for.
-    if (isHosted) return;
     const read = () => {
       reading.current?.abort();
       const controller = new AbortController();
@@ -207,9 +220,7 @@ export function useFeedback(): FeedbackState {
     clearError: useCallback(() => setError(null), []),
     add: async (note) => (await act(() => postNote(note), (next) => next)) !== null,
     remove: async (id) => void (await act(() => deleteNote(id), (next) => next)),
-    answer: async (id, text, batchId) => (await act(() => postAnswer(id, text, batchId), (next) => next)) !== null,
-    resolve: async (id) => void (await act(() => postResolve(id), (next) => next)),
-    send: async (via) => (await act(() => postSendNotes(via), ({ feedback }) => feedback))?.text ?? null,
+    send: async (via, pending) => (await act(() => postSendNotes(via, pending.map(({ id }) => id)), ({ feedback }) => feedback))?.text ?? null,
   };
 }
 

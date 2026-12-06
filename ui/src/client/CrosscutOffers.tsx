@@ -2,16 +2,15 @@
 import { Banner, Button, Details, Heading, ProgressBar, Stack, Text, useDetails } from "@primer/react";
 import { ScrollableRegion } from "@primer/react/experimental";
 import { useEffect, useState, type ReactNode } from "react";
-import type { RenderRow } from "../shared/api.ts";
 import type { Crosscut, CrosscutExample, CrosscutSide } from "../shared/crosscuts.ts";
 import { describeBox, isEmptyBox } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 import { imageUrl } from "./api.ts";
-import { BulkDialog } from "./BulkDialog.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
 import { showQuery, targetsOf } from "./filter.ts";
 import type { BatchState } from "./hooks.ts";
 import { Pane, placed, share } from "./ImageCompare.tsx";
+import { useRejected } from "./rejected.ts";
 import { ReviewUndecided, type Undecided } from "./ReviewUndecided.tsx";
 import { AppLink, navigate, storyPath } from "./router.tsx";
 import { stepped } from "./selection.ts";
@@ -42,7 +41,10 @@ function scaleOf({ golden, current }: CrosscutExample): number {
   return fit < 1 ? fit : Math.floor(fit);
 }
 
-/** As shares of what's shown, so a crop too wide for the page can narrow with it. */
+/**
+ * As shares of what's shown, so a crop too wide for the page can narrow with it. Nothing is drawn over it, since an
+ * outline would cover a hairline's change, which is all there is to see.
+ */
 function Crop({ label, side, scale }: { label: string; side: CrosscutSide; scale: number }) {
   const { image, hash } = side;
   const box = firstBox(side);
@@ -67,7 +69,6 @@ function Crop({ label, side, scale }: { label: string; side: CrosscutSide; scale
               imageRendering: scale > 1 ? "pixelated" : "auto",
             }}
           />
-          <div className="selfie-crosscut-box" style={placed({ ...box, x: box.x - region.x, y: box.y - region.y }, region)} />
         </div>
       )}
     </figure>
@@ -174,7 +175,7 @@ function AcceptedCrosscuts({ crosscuts }: { crosscuts: CrosscutState }) {
     <Details {...getDetailsProps()} className="selfie-details">
       <summary>{plural(crosscuts.taken.length, "crosscut")} accepted in this browser</summary>
       <Text as="p" className="selfie-muted selfie-small">
-        Undoing one brings its hunks back. Any approval it led to stays, and rejecting that image is how to take one back.
+        Undoing one brings its hunks back. Any approval it led to stays, and is undone on that story's own page.
       </Text>
       <ul className="selfie-attention">
         {crosscuts.taken.map((crosscut) => (
@@ -190,13 +191,13 @@ function AcceptedCrosscuts({ crosscuts }: { crosscuts: CrosscutState }) {
 }
 
 export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { crosscuts: CrosscutState; state: BatchState; batchId: string; undecided: Undecided }) {
-  const [pending, setPending] = useState<{ readonly crosscut: Crosscut; readonly rows: readonly RenderRow[] } | null>(null);
   // Set once an accept has gone through, and cleared once what it left is known.
   const [movingOn, setMovingOn] = useState(false);
   const { progress, missed, offers, taken } = crosscuts;
   // One's always open, so accepting one moves on to the next to look at.
   const open = offers.find(({ key }) => key === crosscuts.lookingThrough) ?? offers[0];
   const reviewHref = undecided.href;
+  const rejected = useRejected();
 
   // Once the last one is accepted, what's left is a story at a time, as approving one moves on to the next.
   useEffect(() => {
@@ -215,22 +216,12 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
   }
   if (offers.length === 0 && taken.length === 0 && missed === 0) return null;
 
-  const pick = (crosscut: Crosscut) => {
-    const rows = crosscuts.finishes(crosscut);
-    if (rows.length > 0) {
-      setPending({ crosscut, rows });
-      return;
-    }
+  // Accepting is the decision, so it approves what it leaves nothing different in without asking again.
+  const accept = async (crosscut: Crosscut) => {
+    // A rejected image waits on the agent, so a crosscut never approves it.
+    const rows = crosscuts.finishes(crosscut).filter(({ story }) => !rejected.has(story));
     crosscuts.accept(crosscut);
-    setMovingOn(true);
-  };
-
-  const confirm = async (confirmed: boolean) => {
-    const chosen = pending;
-    setPending(null);
-    if (!confirmed || chosen === null) return;
-    crosscuts.accept(chosen.crosscut);
-    if (await state.decide("approved", targetsOf(chosen.rows))) setMovingOn(true);
+    if (rows.length === 0 || (await state.decide("approved", targetsOf(rows)))) setMovingOn(true);
   };
 
   return (
@@ -255,7 +246,7 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
             <ul className="selfie-attention">
               {offers.map((crosscut) => (
                 <CrosscutRow key={crosscut.key} crosscut={crosscut} more={crosscut === open ? <CrosscutExamples crosscut={crosscut} batchId={batchId} /> : <ClosedCrosscut crosscut={crosscut} onOpen={() => crosscuts.lookThrough(crosscut.key)} />}>
-                  <Button disabled={state.busy} onClick={() => pick(crosscut)}>
+                  <Button disabled={state.busy} onClick={() => void accept(crosscut)}>
                     Accept this crosscut to all affected snapshots
                   </Button>
                 </CrosscutRow>
@@ -271,19 +262,6 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
         </Stack>
       )}
       {taken.length > 0 && <AcceptedCrosscuts crosscuts={crosscuts} />}
-      {pending !== null && (
-        <BulkDialog
-          decision="approved"
-          rows={pending.rows}
-          why={
-            <>
-              Accepting this crosscut leaves nothing different in these images, which approves them.
-              {pending.crosscut.examples.length > pending.rows.length && ` The other ${plural(pending.crosscut.examples.length - pending.rows.length, "snapshot")} will just show less.`}
-            </>
-          }
-          onClose={(confirmed) => void confirm(confirmed)}
-        />
-      )}
     </Stack>
   );
 }

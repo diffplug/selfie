@@ -13,14 +13,14 @@ import { describePixels } from "./words.tsx";
 
 
 /** The tree shows what the page's Show says, and its own search does the text. Next and previous go through just that. */
-export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unchanged" | "approvedSince" | "sinceBase">, search: string, story: string | null) {
+export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unchanged" | "approvedSince" | "sinceBase">, search: string, story: string | null, rejected: ReadonlySet<string>) {
   const rows = view?.rows;
   const renames = useMemo(() => findRenames(rows ?? []), [rows]);
   const { show, text } = parseFilter(search);
   const source = rowsFor(show, rows ?? [], read) ?? NO_ROWS;
   const diffs = useRowDiffs(source);
   const diffOf = diffOfFor(show, diffs);
-  const shownRows = useMemo(() => applyFilter(source, { ...NO_FILTER, show }, diffOf), [source, show, diffOf]);
+  const shownRows = useMemo(() => applyFilter(source, { ...NO_FILTER, show }, { diffOf, rejected }), [source, show, diffOf, rejected]);
   const stories = useMemo(() => (view === null ? [] : differingStories({ ...view, rows: shownRows }, renames)), [view, shownRows, renames]);
   const rowOf = useMemo(() => new Map(source.map((row) => [row.story, row])), [source]);
   const navigation = useMemo(() => {

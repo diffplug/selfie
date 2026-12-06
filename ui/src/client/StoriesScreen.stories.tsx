@@ -87,7 +87,7 @@ export const InTheCloud = inTheCloud({
     { pullRequest: pull(102, "Review selfie.dev and the sign-in page as stories", "site-stories", SITE), batch: batchOf(SITE, "pending", "7 added by this branch, and 124 inherited from main, waiting for approval") },
     {
       pullRequest: pull(99, "Draw a hunk's outline thicker where it's small, so a one-pixel change can be found at a glance in a big image", "hunk-outline", HUNKS_NEWER, { draft: true }),
-      batch: batchOf(HUNKS, "failure", "1 story failed, 2 changes rejected"),
+      batch: batchOf(HUNKS, "failure", "1 story failed"),
     },
     { pullRequest: pull(97, "Say what a delta is in the glossary", "docs", HUNKS), batch: null },
     { pullRequest: pull(96, "Bump Primer", "main", HUNKS, { fromFork: true }), batch: null },

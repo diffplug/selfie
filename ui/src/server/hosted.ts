@@ -6,6 +6,7 @@ import {
   newestRenders,
   staleDecisionMessage,
   summarizeBatch,
+  takesDecision,
   type BuiltStorybooks,
   type Comparison,
   type DecisionKind,
@@ -125,12 +126,13 @@ export function hostedReviewSource(
     sinceBase: async (batchId) => views.sinceBaseView(await batches.sinceBaseReached(batchId, project.defaultBranch)),
     async decide(batchId: string, decision: DecisionKind, targets: readonly DecisionTarget[]) {
       const who = await actor();
-      if (who === null) throw refusal("not-signed-in", "Sign in to approve or reject.");
+      if (who === null) throw refusal("not-signed-in", "Sign in to approve.");
       const before = await batches.compareReached(batchId);
-      const { stale } = exactRows(summarizeBatch(before).inFilter, targets);
+      const { rows, stale } = exactRows(summarizeBatch(before).inFilter, targets);
       if (stale > 0) throw refusal("stale-decision", staleDecisionMessage(stale));
       const { batch } = before;
-      await batches.decide({ environment: batch.environment, decision, actor: who, renders: targets, on: { batchId, gitSha: batch.gitSha } });
+      const renders = rows.filter((render) => takesDecision(decision, render));
+      await batches.decide({ environment: batch.environment, decision, actor: who, renders, on: { batchId, gitSha: batch.gitSha } });
       const after = await batches.compareReached(batchId);
       await decided(after);
       return views.viewOf(after, who);
@@ -149,7 +151,7 @@ export function hostedReviewSource(
           story,
           title,
           name,
-          render: render === undefined ? null : { batchId: batch.id, state: render.row.state as RenderState, decision: render.row.decision, renderedAt: batch.startedAt, dirty: batch.dirty, fromHostedStorybook: kept === null ? null : true },
+          render: render === undefined ? null : { batchId: batch.id, state: render.row.state as RenderState, decision: render.row.decision, imageHash: render.row.imageHash, renderedAt: batch.startedAt, dirty: batch.dirty, fromHostedStorybook: kept === null ? null : true },
         };
       });
       return {
@@ -186,8 +188,6 @@ export function hostedReviewSource(
     feedback,
     addNote: async () => notHere(),
     removeNote: async () => notHere(),
-    answerNote: async () => notHere(),
-    resolveNote: async () => notHere(),
     sendNotes: async () => notHere(),
     image: (hash) => store.getImage(hash),
     derived: (tag, pairs) => derived.getEach(pairs, tag),

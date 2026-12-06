@@ -229,16 +229,17 @@ describe("what an approval means", () => {
     expect(whole.states).toEqual({});
   });
 
-  test("a rejection leaves what's approved alone, and blocks", async () => {
+  test("taking back an approval leaves the one before it alone, and blocks", async () => {
     const first = await review();
     await h.cli("approve", first.batchId, "--all");
     await commit(h.repo, "changes one");
     h.stories = [{ id: "a--one", color: BLUE }, { id: "a--two" }];
     const second = await review();
-    await h.cli("reject", second.batchId, "--all");
+    await h.cli("approve", second.batchId, "--all");
+    await h.cli("unapprove", second.batchId, "--all");
     const reviewed = await h.cli("review", second.batchId);
     expect(reviewed.code).toBe(1);
-    expect(reviewed.json.blockers).toMatchObject([{ story: "a--one", reason: "rejected" }]);
+    expect(reviewed.json.blockers).toMatchObject([{ story: "a--one", reason: "changed-unapproved" }]);
 
     await commit(h.repo, "still that");
     const third = await review();

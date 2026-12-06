@@ -442,19 +442,119 @@ code {
   margin: 0;
 }
 
-.selfie-feedback {
+/* Docked at the foot of the page, as a mail draft is, so it's there on every screen without moving what's on it. */
+.selfie-shelf {
+  position: fixed;
+  right: var(--base-size-16);
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  width: min(30rem, calc(100vw - 2 * var(--base-size-16)));
+  max-height: 60vh;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-bottom: none;
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+  background: var(--bgColor-default);
+  box-shadow: var(--shadow-floating-medium);
+}
+
+/* Room for it, so the foot of a page can still be scrolled into view. */
+.selfie-page:has(.selfie-shelf) {
+  padding-bottom: var(--base-size-48);
+}
+
+.selfie-shelf-title {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  width: 100%;
+  padding: var(--base-size-8) var(--base-size-12);
+  border: none;
+  border-radius: inherit;
+  /* Dark, as a toast is, so it stands out on any page without a color of its own. */
+  background: var(--bgColor-emphasis);
+  color: var(--fgColor-onEmphasis);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.selfie-shelf-title:hover {
+  background: color-mix(in srgb, var(--bgColor-emphasis) 85%, #fff);
+}
+
+.selfie-shelf-title .selfie-shelf-count {
+  background: var(--fgColor-onEmphasis);
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.selfie-shelf-title .selfie-shelf-waiting {
+  font-size: var(--text-body-size-small);
+  opacity: 0.85;
+}
+
+.selfie-shelf-body {
   display: flex;
   flex-direction: column;
   gap: var(--base-size-8);
-  margin-bottom: var(--base-size-16);
-  padding: var(--base-size-8) var(--base-size-12);
-  border: var(--borderWidth-thin) solid var(--borderColor-accent-muted);
-  border-radius: var(--borderRadius-small);
-  background: var(--bgColor-accent-muted);
+  padding: var(--base-size-8) var(--base-size-12) var(--base-size-12);
+  overflow-y: auto;
 }
 
-.selfie-feedback-list,
-.selfie-notes-list {
+.selfie-rejection-window {
+  position: fixed;
+  top: var(--base-size-16);
+  left: 50%;
+  z-index: 20;
+  width: min(40rem, calc(100vw - 2 * var(--base-size-16)));
+  transform: translateX(-50%);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-default);
+  box-shadow: var(--shadow-floating-large);
+}
+
+/* Dropped somewhere, so its left and top are its own. */
+.selfie-rejection-window[data-moved] {
+  transform: none;
+}
+
+.selfie-rejection-window-title {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+  padding: var(--base-size-8) var(--base-size-12);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+  background: var(--bgColor-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.selfie-rejection-window-title:active {
+  cursor: grabbing;
+}
+
+.selfie-rejection-window-story {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selfie-rejection-window-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-8);
+  padding: var(--base-size-8) var(--base-size-12) var(--base-size-12);
+}
+
+.selfie-shelf-stories,
+.selfie-shelf-notes,
+.selfie-feedback-list {
   display: flex;
   flex-direction: column;
   gap: var(--base-size-4);
@@ -463,15 +563,115 @@ code {
   list-style: none;
 }
 
+.selfie-shelf-stories {
+  gap: var(--base-size-12);
+}
+
+.selfie-shelf-notes {
+  margin-top: var(--base-size-4);
+}
+
+.selfie-shelf-notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--base-size-8);
+  cursor: pointer;
+}
+
+.selfie-shelf-notes .selfie-note-tag {
+  margin-top: 2px;
+}
+
+/* The story on screen, whose notes are drawn there: a darker band from edge to edge of the shelf. */
+.selfie-shelf-stories > li[data-here] {
+  margin: calc(-1 * var(--base-size-8)) calc(-1 * var(--base-size-12));
+  padding: var(--base-size-8) var(--base-size-12);
+  background: var(--bgColor-muted);
+}
+
+/* Pointed at here, or by its chip on the image. */
+.selfie-shelf-notes li[data-hovered],
+.selfie-feedback-list li[data-hovered] {
+  margin: calc(-1 * var(--base-size-4));
+  padding: var(--base-size-4);
+  border-radius: var(--borderRadius-medium);
+  background: color-mix(in srgb, var(--selfie-note) 10%, transparent);
+}
+
+.selfie-shelf-delete {
+  margin-left: auto;
+}
+
+.selfie-shelf-note-text {
+  display: -webkit-box;
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* Says what to do with what was just copied, and fades, since it's only said once. */
+.selfie-shelf-copied {
+  animation: selfie-fade-out 4s ease-in forwards;
+}
+
+@keyframes selfie-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Said plainly instead, until it goes. */
+@media (prefers-reduced-motion: reduce) {
+  .selfie-shelf-copied {
+    animation: none;
+  }
+}
+
+/* A note just saved, on its way to the shelf. */
+.selfie-note-flying {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  padding: var(--base-size-8);
+  overflow: hidden;
+  border: var(--borderWidth-thin) solid var(--borderColor-accent-emphasis);
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-default);
+  box-shadow: var(--shadow-floating-medium);
+  font-size: var(--text-body-size-medium);
+  pointer-events: none;
+  transform-origin: center;
+  white-space: pre-wrap;
+}
+
+/* Keyed on the count, so it plays each time a note lands. */
+.selfie-shelf-count {
+  animation: selfie-shelf-landed 300ms ease-out 450ms;
+}
+
+@keyframes selfie-shelf-landed {
+  50% {
+    transform: scale(1.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selfie-shelf-count {
+    animation: none;
+  }
+}
+
 .selfie-feedback-list li {
   display: flex;
   align-items: center;
   gap: var(--base-size-8);
   min-width: 0;
-}
-
-.selfie-feedback-list a {
-  flex-shrink: 0;
 }
 
 .selfie-note-preview {
@@ -487,54 +687,81 @@ code {
   font-size: var(--text-caption-size, 12px);
 }
 
-.selfie-notes {
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-8);
-}
-
-.selfie-notes-list li {
-  padding: var(--base-size-4) var(--base-size-8);
-  border-left: var(--borderWidth-thick) solid var(--selfie-note);
-}
-
-.selfie-note-number {
-  font-weight: var(--base-text-weight-semibold);
-}
-
-.selfie-note-text {
-  margin: var(--base-size-4) 0 0;
-  white-space: pre-wrap;
-}
-
-.selfie-note-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-4);
-}
-
 .selfie-stack {
   cursor: crosshair;
   touch-action: none;
   user-select: none;
 }
 
+/*
+ * Purple and white dashes, so a note's box shows on any image, purple or white. Drawn on its border, just outside what
+ * it's about, so it covers none of it, and they march around it while it's pointed at.
+ */
 .selfie-note-box {
+  --dash: 12px;
+  --edge: 3px;
+  --dashes: var(--selfie-note) 50%, #fff 50%;
   position: absolute;
   box-sizing: content-box;
-  margin: -3px 0 0 -3px;
-  border: 3px solid var(--selfie-note);
+  margin: calc(-1 * var(--edge)) 0 0 calc(-1 * var(--edge));
+  border: var(--edge) solid transparent;
+  background:
+    linear-gradient(90deg, var(--dashes)) 0 0 / var(--dash) var(--edge) repeat-x,
+    linear-gradient(90deg, var(--dashes)) 0 100% / var(--dash) var(--edge) repeat-x,
+    linear-gradient(0deg, var(--dashes)) 0 0 / var(--edge) var(--dash) repeat-y,
+    linear-gradient(0deg, var(--dashes)) 100% 0 / var(--edge) var(--dash) repeat-y;
+  background-origin: border-box;
+}
+
+/* Around all of the image, inside its edge, so nothing clips it. */
+.selfie-note-box[data-whole] {
+  inset: 0;
+  box-sizing: border-box;
+  margin: 0;
 }
 
 .selfie-note-box[data-drawing] {
-  border-style: dashed;
-  background: color-mix(in srgb, var(--selfie-note) 10%, transparent);
+  background-color: color-mix(in srgb, var(--selfie-note) 10%, transparent);
 }
 
-.selfie-note-chip {
+.selfie-note-box[data-hovered] {
+  animation: selfie-marching 400ms linear infinite;
+}
+
+@keyframes selfie-marching {
+  to {
+    background-position:
+      var(--dash) 0,
+      calc(-1 * var(--dash)) 100%,
+      0 calc(-1 * var(--dash)),
+      100% var(--dash);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selfie-note-box[data-hovered] {
+    animation: none;
+    --edge: 5px;
+  }
+}
+
+/* Just below a box, or inside the top corner of the frame around the whole image. */
+.selfie-note-chips {
   position: absolute;
   top: calc(100% + 2px);
-  left: -3px;
+  left: calc(-1 * var(--edge));
+  display: flex;
+  gap: var(--base-size-4);
+}
+
+.selfie-note-box[data-whole] .selfie-note-chips {
+  top: var(--base-size-4);
+  left: var(--base-size-4);
+}
+
+/* A note's name wherever it's listed, which looks as its chip on the image does. */
+.selfie-note-tag,
+.selfie-note-chip {
   padding: 0 var(--base-size-4);
   border-radius: var(--borderRadius-small);
   background: var(--selfie-note);
@@ -544,19 +771,15 @@ code {
   white-space: nowrap;
 }
 
-.selfie-notes-list li[data-state="resolved"] {
-  border-left-color: var(--borderColor-default);
-  color: var(--fgColor-muted);
-}
-
-.selfie-note-unmoved {
-  margin: var(--base-size-4) 0 0;
-  color: var(--fgColor-attention);
+.selfie-note-tag {
+  flex-shrink: 0;
   font-weight: var(--base-text-weight-semibold);
 }
 
-.selfie-notes-list .selfie-note-form {
-  margin-top: var(--base-size-4);
+.selfie-note-chip {
+  /* So it shows on a purple image too. */
+  box-shadow: 0 0 0 1px #fff;
+  pointer-events: auto;
 }
 
 .selfie-newer-batch {
@@ -821,9 +1044,3 @@ code {
   max-width: none;
 }
 
-.selfie-crosscut-box {
-  position: absolute;
-  box-sizing: border-box;
-  border: var(--borderWidth-thin) solid var(--borderColor-accent-emphasis);
-  pointer-events: none;
-}

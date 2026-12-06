@@ -8,7 +8,7 @@ import { resolveRenderSettings } from "./config.ts";
 import { SelfieError } from "./errors.ts";
 import { DIFF_TAG } from "selfie-ui/derived";
 import { keptRecord } from "./diff.ts";
-import { ancestorsOf, commitGraph, defaultBranchOf, headSha } from "./git.ts";
+import { ancestorsOf, commitGraph, defaultBranchOf, headSha, resolveCommit } from "./git.ts";
 import { normalizeOrigin } from "./paths.ts";
 import { batchesAtHead, type Project } from "./project.ts";
 
@@ -142,7 +142,7 @@ async function projectRoute(project: Project, remote: Remote): Promise<string> {
   return `/projects/${id}`;
 }
 
-async function allOfBatch(batches: RenderBatches, batchId: string): Promise<{ readonly batch: RenderBatch; readonly renders: readonly RecordedRender[] }> {
+export async function allOfBatch(batches: RenderBatches, batchId: string): Promise<{ readonly batch: RenderBatch; readonly renders: readonly RecordedRender[] }> {
   const first = await batches.readBatch(batchId);
   const renders = [...first.renders];
   for (let next = first.next; next !== null; ) {
@@ -317,7 +317,17 @@ export interface PulledBase {
   readonly images: { readonly received: number; readonly alreadyHere: number };
 }
 
+/** A batch a pull took by its ID, which is what the remote recorded, wherever it rendered. */
+export interface PulledBatch {
+  readonly batchId: string;
+  readonly gitSha: string;
+  readonly environment: string;
+  readonly images: { readonly received: number; readonly alreadyHere: number };
+}
+
 export interface PullResult {
+  /** The batch asked for by its ID, if one was. Its commit is what the rest is about. */
+  readonly batch?: PulledBatch;
   /** Whose history was asked about, or null with no commits here. */
   readonly sha: string | null;
   readonly environment: string;
@@ -333,11 +343,28 @@ export interface PullResult {
  * commit's base, so a branch here can be told apart from the default branch that nobody renders here.
  */
 export async function pull(project: Project, remote: Remote, { commit, native }: { readonly commit: string | undefined; readonly native: boolean | undefined }): Promise<PullResult> {
-  const { batches, store, repo } = project;
-  const { environmentId: environment } = await resolveRenderSettings(repo, { native });
-  const sha = commit ?? (await headSha(repo));
+  const { environmentId: environment } = await resolveRenderSettings(project.repo, { native });
+  const sha = commit ?? (await headSha(project.repo));
   if (sha === null) return { sha, environment, images: { received: 0, alreadyHere: 0 }, decisions: 0, base: null };
+  return pullAt(project, remote, await projectRoute(project, remote), { sha, environment });
+}
+
+/**
+ * Takes one batch the remote holds, by its ID, such as one CI rendered, then pulls its commit as `pull` does, in
+ * its environment, so a review of it here reads it as the remote does. Only the batch, if this clone lacks its commit.
+ */
+export async function pullBatch(project: Project, remote: Remote, batchId: string): Promise<PullResult> {
   const route = await projectRoute(project, remote);
+  const { batch, images } = await takeBatch(project, remote, route, batchId);
+  const taken = { batchId, gitSha: batch.gitSha, environment: batch.environment, images };
+  if ((await resolveCommit(project.repo, batch.gitSha)) === null) {
+    return { batch: taken, sha: batch.gitSha, environment: batch.environment, images: { received: 0, alreadyHere: 0 }, decisions: 0, base: null };
+  }
+  return { batch: taken, ...(await pullAt(project, remote, route, { sha: batch.gitSha, environment: batch.environment })) };
+}
+
+async function pullAt(project: Project, remote: Remote, route: string, { sha, environment }: { readonly sha: string; readonly environment: string }): Promise<PullResult> {
+  const { batches, store, repo } = project;
   const commits = await ancestorsOf(repo, sha);
   const { decisions } = await askJson<{ decisions: readonly PlacedDecision[] }>(remote, `${route}/decisions/reached`, "POST", { environment, commits });
   const hashes = hashesIn(decisions);
@@ -353,32 +380,42 @@ export async function pull(project: Project, remote: Remote, { commit, native }:
  * find it here, recorded under its own ID as the remote received it. Nothing is fetched if it's already here.
  */
 async function pullBase(project: Project, remote: Remote, route: string, { environment, sha, commits }: { readonly environment: string; readonly sha: string; readonly commits: readonly string[] }): Promise<PulledBase | null> {
-  const { batches, store, repo } = project;
-  const { defaultBranch } = await defaultBranchOf(repo, sha);
+  const { defaultBranch } = await defaultBranchOf(project.repo, sha);
   if (defaultBranch === null) return null;
   const { batch } = await askJson<BaseAnswer>(remote, `${route}/batches/base`, "POST", { environment, branch: defaultBranch, gitSha: sha, commits } satisfies BaseRequest);
   if (batch === null) return null;
-  const { id, gitSha, status: _, finishedAt, failedCount: __, ...facts } = batch;
-  if (!isBatchId(id) || finishedAt === null || facts.dirty || facts.branch !== defaultBranch || facts.environment !== environment || gitSha === sha || !commits.includes(gitSha)) {
+  const { id, gitSha, finishedAt } = batch;
+  if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !commits.includes(gitSha)) {
     throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the base asked for.`);
   }
+  return { batchId: id, gitSha, images: (await takeBatch(project, remote, route, id)).images };
+}
 
+/** A finished batch the remote holds, recorded here under its own ID as the remote received it. Nothing is fetched if it's already here. */
+async function takeBatch(project: Project, remote: Remote, route: string, id: string): Promise<{ readonly batch: RenderBatch; readonly images: PulledBatch["images"] }> {
+  const { batches, store } = project;
   const here = await batches.getBatch(id);
   if (here !== null && here.status !== "recording") {
-    return { batchId: id, gitSha, images: { received: 0, alreadyHere: hashesIn((await allOfBatch(batches, id)).renders).length } };
+    return { batch: here, images: { received: 0, alreadyHere: hashesIn((await allOfBatch(batches, id)).renders).length } };
   }
   const renders: RecordedRender[] = [];
+  let batch: RenderBatch | null = null;
   for (let after: string | null = ""; after !== null; ) {
     const page: RendersPage = await askJson<RendersPage>(remote, `${route}/batches/${id}/renders?after=${after}`);
+    // A remote older than this CLI sends no batch with its renders.
+    batch = page.batch ?? null;
     renders.push(...page.renders);
     after = page.next;
   }
+  if (batch === null) throw new RemoteError("remote-failed", `${remote.url} didn't say what batch ${id} is, so it's older than this CLI, which can't take a batch from it.`);
+  if (batch.id !== id || batch.finishedAt === null) throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the one asked for.`);
   // Images first, so one that isn't what its hash names leaves no batch here.
   const hashes = hashesIn(renders);
   const missing = await store.missingImages(hashes);
   await mapConcurrently(missing, IMAGES_AT_ONCE, (hash) => fetchImage(project, remote, route, hash));
-  await batches.receiveBatch({ id, gitSha, ...facts });
+  const { id: _, status: __, finishedAt, failedCount: ___, ...facts } = batch;
+  await batches.receiveBatch({ id, ...facts });
   await batches.recordRenders(id, renders);
   await batches.finishBatch(id, renders.length, finishedAt);
-  return { batchId: id, gitSha, images: { received: missing.length, alreadyHere: hashes.length - missing.length } };
+  return { batch, images: { received: missing.length, alreadyHere: hashes.length - missing.length } };
 }

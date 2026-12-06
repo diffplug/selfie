@@ -54,7 +54,8 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
   commit_key INTEGER NOT NULL REFERENCES commits(key),
   story_key INTEGER NOT NULL REFERENCES stories(key),
   image_key INTEGER NOT NULL,
-  rejected INTEGER NOT NULL CHECK (rejected IN (0, 1)),
+  -- 1 undoes an approval, which is kept so it reaches every store that has the approval.
+  undone INTEGER NOT NULL CHECK (undone IN (0, 1)),
   decided_at INTEGER NOT NULL,
   actor_key INTEGER NOT NULL REFERENCES actors(key),
   batch_uuid BLOB NOT NULL CHECK (length(batch_uuid) = 16),
@@ -123,10 +124,10 @@ const DECISION_ON_RENDER = `LEFT JOIN decisions d INDEXED BY decisions_by_image 
   AND d.image_key = rs.image_key
   AND NOT EXISTS (SELECT 1 FROM decisions n INDEXED BY decisions_by_image
     WHERE n.environment_key = d.environment_key AND n.story_key = d.story_key AND n.image_key = d.image_key
-      AND (n.decided_at, n.rejected, n.batch_uuid, n.commit_key) > (d.decided_at, d.rejected, d.batch_uuid, d.commit_key))
+      AND (n.decided_at, n.undone, n.batch_uuid, n.commit_key) > (d.decided_at, d.undone, d.batch_uuid, d.commit_key))
 LEFT JOIN actors a ON a.key = d.actor_key`;
 
-const DECISION_WORD = "CASE d.rejected WHEN 1 THEN 'rejected' WHEN 0 THEN 'approved' END";
+const DECISION_WORD = "CASE d.undone WHEN 1 THEN 'undone' WHEN 0 THEN 'approved' END";
 
 /** A comparison's statements, of the batch named by ?1 against the one whose key `baselineKey` reads, with any condition `and` adds. */
 const againstBatch = (baselineKey: string, and = "") => ({
@@ -306,9 +307,9 @@ ON CONFLICT(batch_key, story_key) DO UPDATE SET
 RETURNING 1 AS written`;
 
 // A decision with no image is on a story being gone, which is held as an image key of 0.
-const UPSERT_DECISION = `WITH ${jsonRows("?2", ["story", "image_hash", "image_prefix", "sha", "rejected", "decided_at", "actor", "batch_id"])}
-INSERT INTO decisions(environment_key, commit_key, story_key, image_key, rejected, decided_at, actor_key, batch_uuid)
-SELECT ${environmentKey("?1")}, c.key, s.key, COALESCE(${resolvedHashKey("images", "v.image_hash", "v.image_prefix")}, 0), v.rejected, v.decided_at, a.key, ${uuidBytes("v.batch_id")}
+const UPSERT_DECISION = `WITH ${jsonRows("?2", ["story", "image_hash", "image_prefix", "sha", "undone", "decided_at", "actor", "batch_id"])}
+INSERT INTO decisions(environment_key, commit_key, story_key, image_key, undone, decided_at, actor_key, batch_uuid)
+SELECT ${environmentKey("?1")}, c.key, s.key, COALESCE(${resolvedHashKey("images", "v.image_hash", "v.image_prefix")}, 0), v.undone, v.decided_at, a.key, ${uuidBytes("v.batch_id")}
 FROM v
 CROSS JOIN commits c ON c.sha_bytes = unhex(v.sha)
 CROSS JOIN stories s ON s.id = v.story
@@ -316,10 +317,10 @@ CROSS JOIN actors a ON a.name = v.actor
 LEFT JOIN images candidate ON candidate.key = v.image_prefix
 WHERE true
 ON CONFLICT(environment_key, commit_key, story_key, image_key) DO UPDATE SET
-  rejected = excluded.rejected, decided_at = excluded.decided_at, actor_key = excluded.actor_key, batch_uuid = excluded.batch_uuid`;
+  undone = excluded.undone, decided_at = excluded.decided_at, actor_key = excluded.actor_key, batch_uuid = excluded.batch_uuid`;
 // The batch is last, so that two stores told the same two decisions in either order keep the same one.
 const MERGE_DECISION = `${UPSERT_DECISION}
-WHERE (excluded.decided_at, excluded.rejected, excluded.batch_uuid) > (decisions.decided_at, decisions.rejected, decisions.batch_uuid)`;
+WHERE (excluded.decided_at, excluded.undone, excluded.batch_uuid) > (decisions.decided_at, decisions.undone, decisions.batch_uuid)`;
 
 const NAME_COLUMNS = { environments: "id", stories: "id", commits: "sha_bytes", actors: "name" } as const;
 
@@ -394,7 +395,8 @@ export interface RenderBatch {
   readonly branch: string | null;
 }
 
-export type DecisionKind = "approved" | "rejected";
+/** An approval, or an undo of one, which reads as no approval but says who undid it. */
+export type DecisionKind = "approved" | "undone";
 
 export interface Decision {
   readonly decision: DecisionKind;
@@ -407,6 +409,15 @@ export type RenderState = "unchanged" | "changed" | "added" | "removed" | "faile
 
 /** Whether a render in this state can take a decision: on its image, or on a story being gone. */
 export const isDecidable = (state: RenderState): boolean => state === "changed" || state === "added" || state === "removed";
+
+/** Whether a render's image is approved here. One whose approval was undone isn't. */
+export const isApproved = ({ decision }: { readonly decision: Decision | null }): boolean => decision?.decision === "approved";
+
+/** Whether a render still waits for someone: it takes a decision, and isn't approved. */
+export const isUndecided = (render: ComparedRender): boolean => isDecidable(render.state) && !isApproved(render);
+
+/** Whether a render takes this decision. Taking back what isn't approved would only say it's still undecided. */
+export const takesDecision = (decision: DecisionKind, render: ComparedRender): boolean => isDecidable(render.state) && (decision === "approved" || isApproved(render));
 
 export interface ComparedRender {
   readonly story: string;
@@ -883,7 +894,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
         sql: upsert,
         params: [environment, JSON.stringify(group.map(({ story, imageHash, gitSha, decision, at, actor, batchId }) => [
           story, imageHash, imageHash === null ? null : truncateHexHash(imageHash),
-          gitSha, decision === "rejected" ? 1 : 0, at, actor, batchId,
+          gitSha, decision === "undone" ? 1 : 0, at, actor, batchId,
         ]))],
         idempotent: true,
       })),
@@ -912,7 +923,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /**
    * Takes decisions from another store. For one name, hash, and commit the latest wins, and at the
-   * same moment a rejection does, so two stores reach one verdict whichever order they hear
+   * same moment an undo does, so two stores reach one verdict whichever order they hear
    * in. Who made it travels with it, and isn't compared, so sending a decision back to where
    * it came from can't change whose it is. Each must name an image this store holds.
    */

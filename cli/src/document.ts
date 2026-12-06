@@ -21,7 +21,7 @@ function nextSteps({ comparison, given, differences }: ReviewResult, checked: Ba
     return steps;
   }
   if (checked.counts.undecided > 0) {
-    steps.push(`Look at the images, then: selfie approve ${batchId} --all, or with --story <pattern>, or selfie reject.`);
+    steps.push(`Look at the images, then: selfie approve ${batchId} --all, or with --story <pattern>.`);
   }
   if (checked.failed.length > 0) steps.push("Stories that failed to render have no image to approve. Fix them and review again.");
   return steps;

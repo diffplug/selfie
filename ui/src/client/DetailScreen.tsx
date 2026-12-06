@@ -1,10 +1,10 @@
 // One render: its images, its numbers, and its decision, with the keyboard doing most of the work.
-import { CheckIcon, XIcon } from "@primer/octicons-react";
+import { CheckIcon, UndoIcon, XIcon } from "@primer/octicons-react";
 import { Banner, Button, Dialog, Heading, RelativeTime, Stack, Text, LinkButton } from "@primer/react";
 import { AriaStatus } from "@primer/react/experimental";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { findRenames } from "../shared/renames.ts";
-import { isDecidable } from "selfie-store";
+import { isApproved, isDecidable, isUndecided } from "selfie-store";
 import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
 import { imageUrl } from "./api.ts";
 import { useRecord } from "./records.ts";
@@ -30,14 +30,13 @@ const SHORTCUTS: readonly (readonly [string, string, number])[] = [
   ["j", "Next story", 0],
   ["k", "Previous story", 0],
   ["a", "Approve, then go to the next", 0],
-  ["r", "Reject, then go to the next", 0],
+  ["r", "Reject: write notes on what's wrong, for your agent", 1],
   ["s", "Side by side", 2],
   ["f", "Stacked at the current zoom, then flip between current and what it's compared with", 2],
   ["d", "Show the diff", 2],
   ["z", "Next zoom: actual size, 1×, 2×, 4×, 8×", 1],
   ["c", "Center on the hunk being looked at, or else the change", 2],
   ["l", "Open or close the live stories", 0],
-  ["m", "Write a note for your agent", 1],
   ["w", "Show the image a note was written on", 2],
   ["n", "Next hunk", 2],
   ["p", "Previous hunk", 2],
@@ -220,6 +219,8 @@ export function DetailScreen({
   const { previous, next, nextStory, list: listHref, position } = navigation;
 
   const [helpOpen, setHelpOpen] = useState(false);
+  // How many times Reject was pressed, which the images below take as asking for a rejection.
+  const [rejectAsked, setRejectAsked] = useState(0);
   const [message, setMessage] = useState("");
   // Here, so that it stays as it is from story to story, like how someone's looking at the images.
   const ownLiveOpen = useState(false);
@@ -245,7 +246,7 @@ export function DetailScreen({
   const patched = usePatchedGolden(row, ownDecidable ? accepted : NOTHING_ACCEPTED);
   const offers = crosscuts?.offers ?? NO_OFFERS;
   const offered = useMemo(
-    () => (ownDecidable && row.decision === null ? offers.filter(({ examples }) => examples.some((example) => example.story === row.story)) : NO_OFFERS),
+    () => (ownDecidable && isUndecided(row) ? offers.filter(({ examples }) => examples.some((example) => example.story === row.story)) : NO_OFFERS),
     [ownDecidable, row, offers],
   );
   const lookThrough = (key: string) => {
@@ -277,7 +278,7 @@ export function DetailScreen({
   const decide = async (decision: DecisionKind) => {
     if (row === null || state.busy) return;
     if (!mayDecide) {
-      setMessage("Sign in to approve or reject.");
+      setMessage("Sign in to approve.");
       return;
     }
     if (!decidable) {
@@ -286,8 +287,9 @@ export function DetailScreen({
     }
     const recorded = await state.decide(decision, targetsOf([decisionRow!]));
     if (!recorded) return;
-    const word = decision === "approved" ? "Approved" : "Rejected";
-    setMessage(next === null ? `${word} ${row.story}. That's the last one here.` : `${word} ${row.story}.`);
+    // Undoing an approval stays, since it's likely to be looked at again.
+    if (decision === "undone") return setMessage(`Undid the approval of ${row.story}.`);
+    setMessage(next === null ? `Approved ${row.story}. That's the last one here.` : `Approved ${row.story}.`);
     go(next);
   };
 
@@ -296,7 +298,6 @@ export function DetailScreen({
     j: () => go(next),
     k: () => go(previous),
     a: () => void decide("approved"),
-    r: () => void decide("rejected"),
     u: () => navigate(listHref),
     l: () => setLiveOpen(!liveOpen),
     "?": () => setHelpOpen(true),
@@ -310,6 +311,8 @@ export function DetailScreen({
   const finished = view.counts.undecided === 0 && next === null && filter.show === "undecided";
   const renamedFrom = renames.get(row.story);
 
+  // There's a next change to go to from rejecting this one.
+  const movesOn = decidable && next !== null;
   return (
     <Stack gap="condensed">
       <Stack direction="horizontal" align="center" justify="space-between" wrap="wrap" gap="condensed">
@@ -331,15 +334,25 @@ export function DetailScreen({
           </Heading>
           <StorybookLinkTo row={row} view={view} />
         </Stack>
-        {decidable && !mayDecide && <LinkButton href={signInHref()}>Sign in to approve</LinkButton>}
-        {decidable && mayDecide && (
+        {decidable && (
           <Stack direction="horizontal" gap="condensed">
-            <Button variant="primary" leadingVisual={CheckIcon} disabled={state.busy} onClick={() => void decide("approved")} trailingVisual={() => <Keys keys="a" onPrimary />}>
-              Approve
-            </Button>
-            <Button variant="danger" leadingVisual={XIcon} disabled={state.busy} onClick={() => void decide("rejected")} trailingVisual={() => <Keys keys="r" />}>
-              Reject
-            </Button>
+            {!mayDecide ? (
+              <LinkButton href={signInHref()}>Sign in to approve</LinkButton>
+            ) : isApproved(decisionRow) ? (
+              <Button leadingVisual={UndoIcon} disabled={state.busy} onClick={() => void decide("undone")}>
+                Undo approval
+              </Button>
+            ) : (
+              <Button variant="primary" leadingVisual={CheckIcon} disabled={state.busy} onClick={() => void decide("approved")} trailingVisual={() => <Keys keys="a" onPrimary />}>
+                Approve
+              </Button>
+            )}
+            {/* Rejecting stays in this browser until it's copied, so it needs nobody signed in. */}
+            {!isApproved(decisionRow) && (
+              <Button variant="danger" leadingVisual={XIcon} onClick={() => setRejectAsked((asked) => asked + 1)} trailingVisual={() => <Keys keys="r" />}>
+                Reject
+              </Button>
+            )}
           </Stack>
         )}
       </Stack>
@@ -396,7 +409,23 @@ export function DetailScreen({
       <OfferedBanner offered={offered} onLookThrough={lookThrough} />
       {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
       <LiveStories row={row} view={view} open={liveOpen} onToggle={() => setLiveOpen(!liveOpen)} />
-      <ImageCompare row={row} diff={diff} patched={applied?.images ?? null} scale={view.batch.scale} groups={groups} selection={selection} batchId={view.batch.id} feedback={feedback} startNote={startNote} />
+      <ImageCompare
+        row={row}
+        diff={diff}
+        patched={applied?.images ?? null}
+        scale={view.batch.scale}
+        groups={groups}
+        selection={selection}
+        batchId={view.batch.id}
+        feedback={feedback}
+        startNote={startNote}
+        rejectAsked={rejectAsked}
+        movesOn={movesOn}
+        onRejected={() => {
+          setMessage(movesOn ? `Rejected ${row.story}. On to the next.` : `Rejected ${row.story}.`);
+          if (decidable) go(next);
+        }}
+      />
       {helpOpen && <ShortcutsDialog images={imageCount(row, notedImage)} onClose={() => setHelpOpen(false)} />}
     </Stack>
   );

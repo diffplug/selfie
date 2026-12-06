@@ -98,9 +98,7 @@ export const postRender = (stories: readonly string[]) => post<{ readonly batchI
 export const fetchRenderProgress = (signal: AbortSignal) => request<{ readonly progress: RenderProgress | null }>("/renders/progress", { signal });
 export const fetchFeedback = (signal: AbortSignal) => request<FeedbackView>("/feedback", { signal });
 export const postNote = (note: NewNote) => post<FeedbackView>("/notes", note);
-export const postSendNotes = (via: SendVia) => post<{ readonly feedback: FeedbackView; readonly text: string }>("/notes/send", { via });
-export const postAnswer = (id: number, text: string, batchId: string) => post<FeedbackView>(`/notes/${id}/answers`, { text, batchId });
-export const postResolve = (id: number) => post<FeedbackView>(`/notes/${id}/resolve`, {});
+export const postSendNotes = (via: SendVia, ids: readonly number[]) => post<{ readonly feedback: FeedbackView; readonly text: string }>("/notes/send", { via, ids });
 export const deleteNote = (id: number) => request<FeedbackView>(`/notes/${id}`, { method: "DELETE", headers: WRITE_HEADERS });
 
 export const imageUrl = (hash: string) => `${BASE}/api/images/${hash}`;

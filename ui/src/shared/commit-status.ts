@@ -25,12 +25,8 @@ const MAX_DESCRIPTION = 140;
  * for approval is told apart: what the branch changed, and what it inherited, where the base has the very same image.
  */
 export function commitStatusOf(comparison: Comparison, base?: SinceBase): CommitStatus {
-  const { failed, unapproved, undecided, counts } = summarizeBatch(comparison);
-  const rejected = unapproved.length - undecided.length;
-  if (failed.length > 0 || rejected > 0) {
-    const parts = [failed.length > 0 ? `${plural(failed.length, "story", "stories")} failed` : null, rejected > 0 ? `${plural(rejected, "change")} rejected` : null];
-    return { state: "failure", description: parts.filter((part) => part !== null).join(", ") };
-  }
+  const { failed, undecided, counts } = summarizeBatch(comparison);
+  if (failed.length > 0) return { state: "failure", description: `${plural(failed.length, "story", "stories")} failed` };
   if (undecided.length > 0) {
     if (base === undefined) return { state: "pending", description: `${byState(undecided)}, waiting for approval` };
     const differs = new Set(base.comparison.renders.map(({ story }) => story));

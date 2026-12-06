@@ -1,7 +1,7 @@
 // A batch's description as the server would give it, for stories. Screens are all props, so this is
 // the one thing they need. The rules for blockers really live in `summarizeBatch` in `selfie-store`,
 // so these are only as faithful as a story needs.
-import { isDecidable } from "selfie-store";
+import { isUndecided, type DecisionKind } from "selfie-store";
 import { fn } from "storybook/test";
 import type {
   Attention,
@@ -28,7 +28,7 @@ export const SHA = "c2a01c2f9d8e7b6a5c4d3e2f1a0b9c8d7e6f5a4b";
 const NOW = Date.UTC(2026, 0, 15, 12);
 const STARTED = NOW - 2 * 60 * 60 * 1000;
 
-const decision = (kind: "approved" | "rejected", actor = "ned@example.com") => ({ decision: kind, actor, at: NOW - 60 * 60 * 1000 });
+const decision = (kind: DecisionKind, actor = "ned@example.com") => ({ decision: kind, actor, at: NOW - 60 * 60 * 1000 });
 
 type Extras = Partial<Pick<RenderRow, "decision">>;
 
@@ -81,7 +81,7 @@ export const rows = {
 };
 
 export const approved = (actor?: string) => ({ decision: decision("approved", actor) });
-export const rejected = (actor?: string) => ({ decision: decision("rejected", actor) });
+export const undone = (actor?: string) => ({ decision: decision("undone", actor) });
 
 export function batchOf(overrides: Partial<RenderBatch> = {}): RenderBatch {
   return {
@@ -107,20 +107,15 @@ export function viewOf(
   { batch: batchOverrides, unchanged = 512, ...overrides }: Partial<Omit<BatchView, "batch">> & { readonly batch?: Partial<RenderBatch>; readonly unchanged?: number } = {},
 ): BatchView {
   const inState = (state: RenderRow["state"]) => list.filter((row) => row.state === state);
-  const undecided = list.filter((row) => isDecidable(row.state) && row.decision === null);
-  const unapproved = list.filter((row) => isDecidable(row.state) && row.decision?.decision !== "approved");
+  const undecided = list.filter(isUndecided);
   const failed = inState("failed");
   const removed = inState("removed");
   const batch = batchOf({ failedCount: failed.length, status: failed.length > 0 ? "failed" : "complete", ...batchOverrides });
 
   const blockers: Attention[] = [
     ...failed.map(({ story, failure }) => ({ story, reason: "failed" as const, detail: failure })),
-    ...unapproved.map(({ story, state, decision: made }) =>
-      made?.decision === "rejected"
-        ? { story, reason: "rejected" as const, detail: made.actor }
-        : state === "removed"
-          ? { story, reason: "removed" as const, detail: null }
-          : { story, reason: `${state}-unapproved` as "changed-unapproved" | "added-unapproved", detail: null },
+    ...undecided.map(({ story, state }) =>
+      state === "removed" ? { story, reason: "removed" as const, detail: null } : { story, reason: `${state}-unapproved` as "changed-unapproved" | "added-unapproved", detail: null },
     ),
     ...(batch.storyFilter?.unmatched ?? []).map((pattern) => ({ story: null, reason: "pattern-unmatched" as const, detail: pattern })),
   ];
@@ -148,23 +143,19 @@ export function viewOf(
   };
 }
 
-export function note(id: number, { text = "This looks a bit quiet next to the heading.", ...overrides }: Partial<Note> & { readonly text?: string } = {}): Note {
-  const state = overrides.state ?? "draft";
+export function note(id: number, overrides: Partial<Note> = {}): Note {
   return {
     id,
     story: "components-button--primary",
     batchId: BATCH_ID,
     imageHash: null,
     box: null,
-    state,
-    messages: [{ id, sender: "person", author: "ned@example.com", text, batchId: BATCH_ID, at: id, sent: state !== "draft" }],
+    text: "This looks a bit quiet next to the heading.",
+    author: "ned@example.com",
+    // Written on the batch shown, after it was rendered, so nothing here has acted on it.
+    at: STARTED + 60_000 + id,
     ...overrides,
   };
-}
-
-/** The same note, once an agent has answered it. */
-export function replied(original: Note, text: string): Note {
-  return { ...original, state: "replied", messages: [...original.messages, { id: original.id + 1000, sender: "agent", author: "agent", text, batchId: BATCH_ID, at: 1, sent: true }] };
 }
 
 /** A folder's notes, with actions that are recorded but change nothing. */
@@ -175,8 +166,6 @@ export function feedbackOf(notes: readonly Note[] = [], overrides: Partial<Feedb
     clearError: fn(),
     add: fn(async () => true),
     remove: fn(async () => undefined),
-    answer: fn(async () => true),
-    resolve: fn(async () => undefined),
     send: fn(async () => "Feedback on the Storybook stories in the folder `selfie-hackathon`, as 1 note.\n\nNote 1, on components-button--primary:\nThis looks a bit quiet next to the heading."),
     ...overrides,
   };

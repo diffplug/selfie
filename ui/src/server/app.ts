@@ -204,8 +204,8 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
 
   api.post("/batches/:batchId/decisions", async (context) => {
     const { decision, renders } = await jsonBody(context);
-    if (decision !== "approved" && decision !== "rejected") {
-      throw new BadRequest('decision must be "approved" or "rejected".');
+    if (decision !== "approved" && decision !== "undone") {
+      throw new BadRequest('decision must be "approved" or "undone".');
     }
     return context.json(await (await sourceOf(context)).decide(context.req.param("batchId"), decision, decisionTargets(renders)));
   });
@@ -213,16 +213,11 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.get("/feedback", async (context) => context.json(await (await sourceOf(context)).feedback()));
   api.post("/notes", async (context) => context.json(await (await sourceOf(context)).addNote(newNote(await jsonBody(context)))));
   api.post("/notes/send", async (context) => {
-    const { via } = await jsonBody(context);
+    const { via, ids } = await jsonBody(context);
     if (via !== "agent" && via !== "copy") throw new BadRequest('via must be "agent" or "copy".');
-    return context.json(await (await sourceOf(context)).sendNotes(via));
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "number" && isNoteId(id))) throw new BadRequest("ids must be the ids of the notes to send.");
+    return context.json(await (await sourceOf(context)).sendNotes(via, ids));
   });
-  api.post("/notes/:id/answers", async (context) => {
-    const { text, batchId } = await jsonBody(context);
-    if (typeof batchId !== "string") throw new BadRequest("batchId must name a batch.");
-    return context.json(await (await sourceOf(context)).answerNote(noteId(context.req.param("id")), noteText(text), batchId));
-  });
-  api.post("/notes/:id/resolve", async (context) => context.json(await (await sourceOf(context)).resolveNote(noteId(context.req.param("id")))));
   api.delete("/notes/:id", async (context) => context.json(await (await sourceOf(context)).removeNote(noteId(context.req.param("id")))));
 
   api.get("/images/:hash", async (context) => {

@@ -1,9 +1,10 @@
 // Which rows a filter shows, and where next and previous go. Pure, so a test needs no browser.
-import { isDecidable } from "selfie-store";
+import { isApproved, isDecidable, isUndecided } from "selfie-store";
 import type { BatchState } from "./hooks.ts";
 import type { DecisionTarget, PixelDiff, RenderRow, SinceBaseRow } from "../shared/api.ts";
 import { isLayoutOnly } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
+import { NOTHING_REJECTED } from "./rejected.ts";
 
 export const SHOW_OPTIONS = [
   ["all", "All differences"],
@@ -42,15 +43,23 @@ export const NO_ROWS: readonly RenderRow[] = [];
  */
 export const diffOfFor = (show: Show, { diffOf }: { readonly diffOf: DiffOf }): DiffOf => (show === "layout" ? diffOf : NO_DIFFS);
 
-function inShow(row: RenderRow, show: Show, diffOf: DiffOf): boolean {
+/** What a filter needs beyond the rows: their diffs, for moved and spacing only, and which stories read as rejected. */
+export interface RowFacts {
+  readonly diffOf?: DiffOf;
+  readonly rejected?: ReadonlySet<string>;
+}
+
+function inShow(row: RenderRow, show: Show, { diffOf = NO_DIFFS, rejected = NOTHING_REJECTED }: RowFacts): boolean {
   switch (show) {
     case "all":
       return row.state !== "unchanged";
     case "undecided":
-      return isDecidable(row.state) && row.decision === null;
-    case "approved":
+      // A rejection is someone's say on it, for now, so it waits on the agent and not on them.
+      return isUndecided(row) && !rejected.has(row.story);
     case "rejected":
-      return isDecidable(row.state) && row.decision?.decision === show;
+      return rejected.has(row.story);
+    case "approved":
+      return isDecidable(row.state) && isApproved(row);
     case "approved-earlier":
     case "since-base":
       return true;
@@ -73,12 +82,12 @@ export function matchesText(story: string, text: string): boolean {
 export const positionWords = (at: number, shown: number) => (at === -1 ? `Not in this filter, which shows ${plural(shown, "other")}` : `${at + 1} of ${shown}`);
 
 /** `diffOf` is only for moved and spacing only, which shows a row once its record is had. */
-export function applyFilter(rows: readonly RenderRow[], { text, show }: RowFilter, diffOf: DiffOf = NO_DIFFS): RenderRow[] {
-  return rows.filter((row) => inShow(row, show, diffOf) && matchesText(row.story, text));
+export function applyFilter(rows: readonly RenderRow[], { text, show }: RowFilter, facts: RowFacts = {}): RenderRow[] {
+  return rows.filter((row) => inShow(row, show, facts) && matchesText(row.story, text));
 }
 
-/** What these rows have to decide on. */
-export const decidableIn = (rows: readonly RenderRow[]) => rows.filter(({ state }) => isDecidable(state));
+/** What these rows have to decide on, leaving out what's rejected, which nothing approves in bulk. */
+export const decidableIn = (rows: readonly RenderRow[], rejected: ReadonlySet<string> = NOTHING_REJECTED) => rows.filter(({ state, story }) => isDecidable(state) && !rejected.has(story));
 
 /** The rows a Show picks from: what differs, unless it asks for what's read separately, and then null until that's read. */
 export const rowsFor = (show: Show, rows: readonly RenderRow[], { unchanged, approvedSince, sinceBase }: Pick<BatchState, "unchanged" | "approvedSince" | "sinceBase">): readonly RenderRow[] | null =>

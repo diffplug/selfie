@@ -40,7 +40,7 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 | `POST /decisions` | `{ environment, decisions }`, at most 1,000, each with its `gitSha` and `batchId`, and a null `imageHash` for a removal | Decide |
 | `POST /decisions/reached` | `{ environment, commits }`, at most 1,000, answers `{ decisions }`: what counts of those made at them, each with its `gitSha` and `batchId` | View |
 | `POST /batches/base` | `{ environment, branch, gitSha, commits }`, at most 1,000 commits, answers `{ batch }`: the newest finished batch of `branch` in `environment` at any of `commits` other than `gitSha`, which it may never have heard of, or null (`docs/specs/renders.md` → Approved since a base) | View |
-| `GET /batches/:id/renders?after=` | A finished batch's renders, `{ renders, next }`, at most 1,000 to a page, each `{ story, imageHash, failure, viewport }` as it was sent; `next` is the next page's `after`, or null after the last | View |
+| `GET /batches/:id/renders?after=` | A finished batch, and its renders, `{ batch, renders, next }`, at most 1,000 to a page, each `{ story, imageHash, failure, viewport }` as it was sent; `next` is the next page's `after`, or null after the last | View |
 
 | Status | Code | When |
 |---|---|---|
@@ -83,14 +83,15 @@ Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between tw
 - **Must answer a pull with only what can change what a story reads as: each story's decisions, newest first, back through its second-newest approval**, and fetch only their images, so a long history doesn't mean fetching every image it ever approved (rationale).
 - **Must merge what's pulled**, so a later decision here stands (`docs/specs/renders.md` → Decisions).
 - **Must pull, after the decisions, the commit's base on the default branch, as this store names that branch (`docs/specs/cli.md` → Git), by the same ancestors, never at the commit itself**, so a branch can be told apart from a default branch nobody renders here (`docs/specs/renders.md` → Approved since a base) (rationale).
-- **Must record a pulled base under its own ID, with its facts, its renders, and the time it finished, as the remote received it, and fetch nothing of it if it's here already finished**, so it reads as any batch here does, and pulling it again is free. Its images come before it, so one that isn't what its hash names leaves no batch. Its built Storybook doesn't come ([Not yet](#not-yet)).
+- **Must take a batch named by its ID the same way, and then pull its commit, in its environment, as a pull of that commit would, if this clone has the commit**, so `selfie review <batch>` here reads what CI rendered as the cloud does, and exports its images. A rejection copied from the cloud names its batch for this (`docs/specs/feedback.md` → In the cloud).
+- **Must record a pulled batch under its own ID, with its facts, its renders, and the time it finished, as the remote received it, and fetch nothing of it if it's here already finished**, so it reads as any batch here does, and pulling it again is free. Its images come before it, so one that isn't what its hash names leaves no batch. Its built Storybook doesn't come ([Not yet](#not-yet)).
 
 ## Commands
 
 | Command | Prints | Exits |
 |---|---|---|
 | `selfie push [<batch>] [--remote <url>] [--native]` | `batchId`, `images: { sent, alreadyThere }`, `decisions`, null if the token can't decide, `storybook`, and `diffs`, how many pairs it sent a record of | 0 if it all went, 2 if it couldn't run |
-| `selfie pull [<commit>] [--remote <url>] [--native]` | `sha`, `environment`, `images: { received, alreadyHere }`, `decisions`, and `base: { batchId, gitSha, images: { received, alreadyHere } }`, null if there's none to take | 0 if it all came, whether or not there was anything to take, 2 if it couldn't run |
+| `selfie pull [<commit> \| <batch>] [--remote <url>] [--native]` | `sha`, `environment`, `images: { received, alreadyHere }`, `decisions`, and `base: { batchId, gitSha, images: { received, alreadyHere } }`, null if there's none to take. Given a batch, `batch: { batchId, gitSha, environment, images: { received, alreadyHere } }` too, and its commit is `sha` | 0 if it all came, whether or not there was anything to take, 2 if it couldn't run |
 
 A push defaults to the newest finished batch from a clean tree at HEAD. A pull defaults to HEAD, and the base it takes is never at the commit pulled, so a push that follows doesn't send it.
 
