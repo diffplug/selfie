@@ -353,6 +353,13 @@ test("a build directory that isn't a Storybook is refused", async () => {
   ).rejects.toThrow(/index/);
 });
 
+test.each([
+  [{ storyTimeoutMs: 2 ** 31 }, "storyTimeoutMs"],
+  [{ settleMs: 2 ** 31 }, "settleMs"],
+])("%j is refused, since no timer waits that long", async (options, named) => {
+  await expect(run(options)).rejects.toThrow(named);
+});
+
 test("a render that's already aborted clears nothing", async () => {
   const outDir = newOutDir();
   await mkdir(path.join(outDir, "stories"), { recursive: true });

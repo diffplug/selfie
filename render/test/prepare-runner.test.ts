@@ -8,17 +8,22 @@ import { MANIFEST_FILE } from "../src/manifest.ts";
 import { render } from "../src/render.ts";
 import { prepareRunner } from "../src/runners.ts";
 import { RenderError } from "../src/storybook.ts";
+import type { WorkerJob } from "../src/worker/protocol.ts";
 
 const runner = defineEnvironment().runner as ContainerRunner;
 
 // A stand-in for the Docker CLI: `local` is the platform of the image on disk (empty if absent), and
 // `pulled` is what a pull leaves there, unless there's a `stuck`, and then a pull doesn't end. Like
-// Docker 28, it has no `image inspect --platform`.
+// Docker 28, it has no `image inspect --platform`. A worker it runs keeps its job and never answers.
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE_DIR/calls"
 LOCAL=$(cat "$FAKE_DIR/local")
 case "$1 $2" in
   "version --format") echo 29.0.0 ;;
+  "run --rm")
+    cat > "$FAKE_DIR/job.part" && mv "$FAKE_DIR/job.part" "$FAKE_DIR/job"
+    exec sleep 30
+    ;;
   "pull --platform")
     [ -e "$FAKE_DIR/stuck" ] && exec sleep 30
     cat "$FAKE_DIR/pulled" > "$FAKE_DIR/local"
@@ -96,5 +101,27 @@ describe("prepareRunner with a container", () => {
     await expect(rendering).rejects.toThrow("Render aborted.");
     expect((await calls()).at(-1)).toMatch(/^pull /);
     expect((await readdir(outDir, { recursive: true })).sort()).toEqual([MANIFEST_FILE, "stories", "stories/old.png"]);
+  });
+
+  test("a run longer than a timer can hold keeps waiting, under a deadline a timer can hold", async () => {
+    await fake({ local: runner.platform });
+    const abort = new AbortController();
+    const rendering = render({
+      storybookDir: fileURLToPath(new URL("./fixtures/storybook", import.meta.url)),
+      outDir: path.join(dir, "out"),
+      storyTimeoutMs: 1_000_000_000,
+      concurrency: 1,
+      signal: abort.signal,
+      log: () => {},
+    });
+    const outcome = await Promise.race([
+      rendering.then(() => "finished", String),
+      new Promise((resolve) => setTimeout(resolve, 500, "still running")),
+    ]);
+    expect(outcome).toBe("still running");
+    const sent = () => readFile(path.join(dir, "job"), "utf8").then((json) => (JSON.parse(json) as WorkerJob).runTimeoutMs, () => undefined);
+    await expect.poll(sent, { timeout: 30_000 }).toBeLessThan(2 ** 31);
+    abort.abort();
+    await expect(rendering).rejects.toThrow("Render aborted.");
   });
 });

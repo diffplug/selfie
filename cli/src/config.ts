@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { defineEnvironment, EnvironmentError, environmentId, type EnvironmentOverrides, type RenderEnvironment } from "selfie-render";
+import { checkTimings, defineEnvironment, EnvironmentError, environmentId, type EnvironmentOverrides, type RenderEnvironment } from "selfie-render";
 import { SelfieError } from "./errors.ts";
 import type { Repo } from "./git.ts";
 import { resolveInside } from "./paths.ts";
@@ -101,9 +101,10 @@ export async function resolveRenderSettings(
   }
   const storybookDir = resolveInside(repo.root, config.storybookDir);
   if (storybookDir === null) throw new SelfieError("bad-config", `The config's storybookDir must be inside ${repo.root}.`);
-  for (const key of ["settleMs", "storyTimeoutMs"] as const) {
-    const value = config[key];
-    if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new SelfieError("bad-config", `The config's ${key} must be a whole number of milliseconds, got ${JSON.stringify(value)}.`);
+  try {
+    checkTimings(config);
+  } catch (error) {
+    throw new SelfieError("bad-config", `The config's ${(error as Error).message}`);
   }
   return {
     environment,
