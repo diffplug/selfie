@@ -110,13 +110,11 @@ function jsonOf(bytes: Uint8Array): unknown {
 /** The longest a remote may ask a request to wait before it's tried again. One asking longer fails at once, saying so. */
 const LONGEST_WAIT_MS = 30_000;
 
-/** How long an answer's `Retry-After` asks to wait, in whole seconds or until a date, or undefined if it doesn't say. */
+/** How long an answer's `Retry-After` asks to wait, or undefined if it doesn't say in whole seconds. */
 function waitAsked(response: Response): number | undefined {
+  // Never a date: docs/specs/sync.rationale.md -> Retry-After.
   const header = response.headers.get("retry-after")?.trim();
-  if (header === undefined || header === "") return undefined;
-  if (/^\d+$/.test(header)) return Number(header) * 1_000;
-  const until = Date.parse(header);
-  return Number.isNaN(until) ? undefined : Math.max(0, until - Date.now());
+  return header !== undefined && /^\d+$/.test(header) ? Number(header) * 1_000 : undefined;
 }
 
 /** A whole answer's body, read before it's taken as an answer, so one cut off partway is tried again like one that never came. */

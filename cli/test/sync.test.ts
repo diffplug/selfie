@@ -673,6 +673,16 @@ describe("a remote that fails", () => {
     expect(asked).toBe(1);
   });
 
+  test("a 429 asking to wait until a date is tried again at its own pace, as one that asked nothing", async () => {
+    let asked = 0;
+    const until = new Date(Date.now() + 300_000).toUTCString();
+    await expect(pullFrom(async () => (asked++, new Response("busy", { status: 429, headers: { "retry-after": until } })))).rejects.toMatchObject({
+      code: "remote-failed",
+      message: `${REMOTE} answered 429.`,
+    });
+    expect(asked).toBe(3);
+  });
+
   test.each([429, 503])("answering %i twice, and then not, is no failure", async (status) => {
     let refusals = 2;
     const pulled = await pullFrom(async (url, init) => (refusals-- > 0 ? new Response("busy", { status }) : toCloud(url, init)));

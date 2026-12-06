@@ -30,7 +30,7 @@ What's given up: wrong bytes under a hash stay, a browser won't notice, and a pu
 
 ## Pushing and pulling
 
-**Retry-After.** A remote, or a gateway in front of it, that answers 429 or 503 with `Retry-After` is saying when a request can pass. Tries at the CLI's own pace, 1 s and then 4 s later, landed inside that window and were refused again, so a push failed against a remote that would have taken it a few seconds later. A wait longer than 30 s is a block, not a pause, and a push sitting through it looks hung, so it fails at once and says how long, as the D1 REST adapter does (`docs/specs/store.md`).
+**Retry-After.** A remote, or a gateway in front of it, that answers 429 or 503 with `Retry-After` is saying when a request can pass. Tries at the CLI's own pace, 1 s and then 4 s later, landed inside that window and were refused again, so a push failed against a remote that would have taken it a few seconds later. A wait longer than 30 s is a block, not a pause, and a push sitting through it looks hung, so it fails at once and says how long, as the D1 REST adapter does (`docs/specs/store.md`). A `Retry-After` given as a date is taken as absent, as there: Cloudflare gives seconds, and a date read against a laptop's or runner's clock turns a skew of a minute into a block.
 
 **A remote with no route for records.** A new CLI meets an old Worker whenever CI updates first, and an old Worker answers a route it doesn't have with `not-found`. Records are a cache a browser can work out for itself, so a push that couldn't send them has still done its job. An old CLI meeting a new Worker sends no records, which is the same as a pair nobody pushed.
 
