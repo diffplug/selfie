@@ -5,11 +5,11 @@ import { availableParallelism } from "node:os";
 import path from "node:path";
 import {
   render as realRender,
+  failureOf,
   filterStories,
   storybookHash,
   renderIdentity,
   type Manifest,
-  type ManifestStory,
   type RenderOptions,
   type StoryError,
   unmatchedPatternWarning,
@@ -142,15 +142,6 @@ function assertStoriesRendered(count: number, storybookDir: string, stories: rea
   );
 }
 
-const describeErrors = (errors: readonly StoryError[]) =>
-  errors.map(({ source, message }) => `${source}: ${message}`).join("; ") || "The story failed to render.";
-
-/** Why a story that rendered still failed, if it did: its play function threw. */
-const playFailureOf = ({ errors }: ManifestStory) => {
-  const play = errors.filter(({ source }) => source === "play");
-  return play.length === 0 ? undefined : describeErrors(play);
-};
-
 /**
  * Stores a group's PNGs as written. A file the store refuses is that story's failure, not the
  * batch's: `putImages` can't say which one it was, so a refused group goes one at a time.
@@ -191,7 +182,7 @@ async function storeRender(project: Project, renderDir: string, manifest: Manife
     const files: { story: string; png: Uint8Array }[] = [];
     for (const story of group) {
       if (story.status !== "ok" || story.file === null) {
-        failures.set(story.id, describeErrors(story.errors));
+        failures.set(story.id, failureOf(story) ?? "The render has no image.");
         continue;
       }
       const checked = await regularFileInside(renderDir, story.file);
@@ -203,7 +194,7 @@ async function storeRender(project: Project, renderDir: string, manifest: Manife
     for (const story of group) {
       const imageHash = stored.hashes.get(story.id);
       const viewport = ownViewport(story, manifest.environment.viewport);
-      records.push(imageHash !== undefined ? { story: story.id, viewport, imageHash, failure: playFailureOf(story) } : { story: story.id, viewport, failure: failures.get(story.id)! });
+      records.push(imageHash !== undefined ? { story: story.id, viewport, imageHash, failure: failureOf(story) } : { story: story.id, viewport, failure: failures.get(story.id)! });
     }
   }
   return records;

@@ -2,7 +2,7 @@ import { rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RenderEnvironment } from "./environment.ts";
 import type { StoryEntry } from "./storybook.ts";
-import type { RenderRecipe, StoryError, Viewport, WorkerRuntime, WorkerStoryResult } from "./worker/protocol.ts";
+import { storyError, type RenderRecipe, type StoryError, type Viewport, type WorkerRuntime, type WorkerStoryResult } from "./worker/protocol.ts";
 
 export const MANIFEST_FILE = "manifest.json";
 export const STORIES_DIR = "stories";
@@ -66,7 +66,7 @@ export function toManifestStory(
     height: null,
     viewport: null,
     pngSha256: null,
-    errors: [{ source: "worker" as const, message: crash ?? UNREPORTED }],
+    errors: [storyError({ source: "worker", message: crash ?? UNREPORTED })],
     durationMs: 0,
   };
   return {
@@ -84,10 +84,21 @@ export function toManifestStory(
   };
 }
 
+/**
+ * Why a story counts as failed, or undefined if it doesn't: one with no image for every error it
+ * has, and one that rendered for its `play` errors alone, since an `ok` story's others are warnings
+ * (`docs/specs/cli.md` -> What blocks).
+ */
+export function failureOf({ status, errors }: Pick<ManifestStory, "status" | "errors">): string | undefined {
+  const failing = status === "failed" ? errors : errors.filter(({ source }) => source === "play");
+  if (failing.length > 0) return failing.map(({ source, message }) => `${source}: ${message}`).join("; ");
+  return status === "failed" ? "The story failed to render." : undefined;
+}
+
 export function totalsOf(stories: ManifestStory[]): ManifestTotals {
   return {
     stories: stories.length,
-    failed: stories.filter((story) => story.status === "failed").length,
+    failed: stories.filter((story) => failureOf(story) !== undefined).length,
   };
 }
 
