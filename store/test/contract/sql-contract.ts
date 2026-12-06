@@ -90,6 +90,10 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
         expect(results).toEqual([[], [], [{ n: 1 }, { n: 2 }], [{ v: "last" }]]);
       });
 
+      it("returns nothing for an empty batch", async () => {
+        expect(await sql.batch([])).toEqual([]);
+      });
+
       // Asserts nothing about the earlier statement: the interface promises no
       // atomicity, and adapters are free to differ.
       it("rejects a batch when one of its statements fails", async () => {
@@ -211,9 +215,10 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
         expect(await insert(hashOf(3, 500))).toBe(-2);
       });
 
-      it("stores images and built Storybooks without a secondary index", async () => {
+      it("stores images, built Storybooks, and their files without a secondary index", async () => {
         expect(await sql.run({ sql: "PRAGMA index_list(images)" })).toEqual([]);
         expect(await sql.run({ sql: "PRAGMA index_list(built_storybooks)" })).toEqual([]);
+        expect(await sql.run({ sql: "PRAGMA index_list(built_storybook_files)" })).toEqual([]);
       });
 
       it("sees rows written by another connection", async () => {

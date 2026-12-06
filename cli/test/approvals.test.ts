@@ -124,6 +124,36 @@ describe("on a feature branch, with nothing ever done on the default branch", ()
   });
 });
 
+describe("with no default branch Git can name", () => {
+  beforeEach(() => {
+    git(h.repo, "branch", "-m", "trunk");
+  });
+
+  test("an old branch of the same name doesn't count", async () => {
+    git(h.repo, "checkout", "-b", "feature");
+    await commit(h.repo, "the old work");
+    const first = await review();
+    await h.cli("approve", first.batchId, "--all");
+    git(h.repo, "checkout", "trunk");
+    git(h.repo, "branch", "-D", "feature");
+    git(h.repo, "checkout", "-b", "feature");
+    await commit(h.repo, "the same name, new work", "new.txt");
+    h.stories = [{ id: "a--one", color: BLUE }, { id: "a--two" }];
+    const second = await review();
+    expect(second.states).toEqual({ "a--one": "added", "a--two": "added" });
+  });
+
+  test("a commit a reset dropped doesn't count", async () => {
+    await commit(h.repo, "work that's dropped");
+    const first = await review();
+    await h.cli("approve", first.batchId, "--all");
+    git(h.repo, "reset", "--quiet", "--hard", "HEAD~1");
+    await commit(h.repo, "other work", "other.txt");
+    const second = await review();
+    expect(second.states).toEqual({ "a--one": "added", "a--two": "added" });
+  });
+});
+
 describe("across branches", () => {
   async function approvedOn(branch: string) {
     git(h.repo, "checkout", "-b", branch);

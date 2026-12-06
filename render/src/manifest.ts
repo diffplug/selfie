@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RenderEnvironment } from "./environment.ts";
@@ -49,10 +50,20 @@ export interface Manifest {
   stories: ManifestStory[];
 }
 
-/** A file name for a story ID. Story IDs come from the project's build, so `/` must not survive. */
-export function storyFileName(id: string): string {
-  return `${encodeURIComponent(id)}.png`;
+/**
+ * A name for a story in a path, whose ID comes from the project's build. No separator, no dot, a
+ * bounded length whatever the ID's, and a hash so that IDs differing only by case or by
+ * punctuation stay apart.
+ */
+export function storyPathName(id: string): string {
+  const readable = id
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .slice(0, 80)
+    .replace(/^-+|-+$/g, "");
+  return `${readable === "" ? "story" : readable}-${createHash("sha256").update(id).digest("hex").slice(0, 10)}`;
 }
+
+export const storyFileName = (id: string): string => `${storyPathName(id)}.png`;
 
 /** The manifest entry for one story, where a missing result means the worker never reported it. */
 export function toManifestStory(
