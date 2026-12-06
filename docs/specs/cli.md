@@ -304,7 +304,7 @@ Source of truth: `cli/src/paths.ts`.
 Story IDs come from a project's built Storybook, and a manifest's paths from a directory its worker can write.
 
 - **Must name a story's directory by `storyPathName`** (`docs/specs/render.md` → Manifest).
-- **Must read a render's file only if it lies under the render directory and is a regular file, not a symlink.**
+- **Must read a render's file only if it lies under the render directory and is a regular file, neither it nor any directory between them a symlink.**
 - **Must refuse a batch ID that isn't a lowercase UUID before it reaches a path.**
 
 ## Package

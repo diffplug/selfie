@@ -2,6 +2,7 @@
 import { isGitSha } from "selfie-store";
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
+import path from "node:path";
 import { SelfieError } from "./errors.ts";
 
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -55,7 +56,7 @@ export interface Repo {
 }
 
 export async function openRepo(cwd: string): Promise<Repo> {
-  const [root, commonDir] = (await ask(cwd, ["rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir"]))?.split("\n") ?? [];
+  const [root, commonDir] = (await ask(cwd, ["rev-parse", "--show-toplevel", "--git-common-dir"]))?.split("\n") ?? [];
   if (!root || !commonDir) {
     throw new SelfieError(
       "not-a-repository",
@@ -64,7 +65,8 @@ export async function openRepo(cwd: string): Promise<Repo> {
   }
   return {
     root,
-    commonDir: await realpath(commonDir),
+    // Git may answer relative to `cwd`: `--path-format=absolute` would stop it, but needs Git 2.31.
+    commonDir: await realpath(path.resolve(cwd, commonDir)),
     origin: await ask(root, ["remote", "get-url", "origin"]),
   };
 }

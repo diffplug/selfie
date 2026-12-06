@@ -1,5 +1,6 @@
 // Where local data lives, and the rules that keep untrusted names inside it.
 import { createHash } from "node:crypto";
+import type { Stats } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -76,7 +77,8 @@ export function resolveInside(root: string, relative: string): string | null {
 
 /**
  * The manifest's path for a file, or why it can't be trusted. The manifest and the directory
- * are both within reach of the worker, so the file must lie under `root` and be a regular file.
+ * are both within reach of the worker, so the file must lie under `root`, reached through no symlink, and be a
+ * regular file.
  */
 export async function regularFileInside(
   root: string,
@@ -84,8 +86,15 @@ export async function regularFileInside(
 ): Promise<{ file: string } | { refused: string }> {
   const file = resolveInside(root, relative);
   if (file === null) return { refused: `manifest path ${JSON.stringify(relative)} is outside the output directory` };
-  const stats = await lstat(file).catch(() => null);
-  if (stats === null) return { refused: `manifest path ${JSON.stringify(relative)} doesn't exist` };
-  if (!stats.isFile()) return { refused: `manifest path ${JSON.stringify(relative)} isn't a regular file` };
+  // `lstat` follows a symlink in any directory above the last name, so each name below the root is checked in turn.
+  let at = path.resolve(root);
+  let stats: Stats | null = null;
+  for (const name of path.relative(at, file).split(path.sep)) {
+    if (stats?.isSymbolicLink()) return { refused: `manifest path ${JSON.stringify(relative)} passes through a symlink` };
+    at = path.join(at, name);
+    stats = await lstat(at).catch(() => null);
+    if (stats === null) return { refused: `manifest path ${JSON.stringify(relative)} doesn't exist` };
+  }
+  if (!stats!.isFile()) return { refused: `manifest path ${JSON.stringify(relative)} isn't a regular file` };
   return { file };
 }
