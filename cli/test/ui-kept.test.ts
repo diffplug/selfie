@@ -1,4 +1,5 @@
 // What a local page keeps past a restart of its server, and the folder it's on.
+import { mkdir, utimes } from "node:fs/promises";
 import path from "node:path";
 import { createLocalApp } from "selfie-ui/local";
 import { describe, expect, test } from "vitest";
@@ -48,6 +49,21 @@ describe("the kept file", () => {
     const kept = keptIn(keptPath());
     await Promise.all(Array.from({ length: 20 }, (_, at) => kept.write(`selfie:${at}`, String(at))));
     expect(Object.keys(await kept.read())).toHaveLength(20);
+  });
+
+  test("loses no key to two servers on one folder writing at once", async () => {
+    // Each `selfie ui` on the folder makes its own.
+    const servers = [keptIn(keptPath()), keptIn(keptPath())];
+    await Promise.all(Array.from({ length: 20 }, (_, at) => servers[at % 2]!.write(`selfie:${at}`, String(at))));
+    expect(Object.keys(await servers[0]!.read())).toHaveLength(20);
+  });
+
+  test("isn't stopped for long by a server that died writing it", async () => {
+    await mkdir(`${keptPath()}.lock`);
+    const died = new Date(Date.now() - 60_000);
+    await utimes(`${keptPath()}.lock`, died, died);
+    await keptIn(keptPath()).write("selfie:a", "1");
+    expect(await keptIn(keptPath()).read()).toEqual({ "selfie:a": "1" });
   });
 
   test("reads as nothing kept when it's gone or isn't what it should be", async () => {

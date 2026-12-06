@@ -2,8 +2,12 @@
 // storage per origin, and each run of `selfie ui` is on a port of its own, so the local server keeps it for the page.
 // A file beside the store, not in it, since nothing but the page reads it. See docs/specs/ui.md -> Kept.
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+/** Far longer than a write takes, so a lock this old was left by a server that died holding it. */
+const STALE_LOCK_MS = 10_000;
 
 export interface Kept {
   read(): Promise<Readonly<Record<string, string>>>;
@@ -13,8 +17,9 @@ export interface Kept {
 
 export function keptIn(file: string): Kept {
   const folder = path.dirname(file);
-  // One write at a time, so two can't each read the file and lose the other's key.
-  let writing: Promise<unknown> = Promise.resolve();
+  // One write at a time, so two can't each read the file and lose the other's key. A lock on the disk, not in this
+  // process, since every `selfie ui` on the same folder writes this file.
+  const lock = `${file}.lock`;
 
   const read = async (): Promise<Record<string, string>> => {
     try {
@@ -29,15 +34,25 @@ export function keptIn(file: string): Kept {
 
   return {
     read,
-    write(key, value) {
-      const done = writing.then(async () => {
+    async write(key, value) {
+      // Only this person's, since it holds what they wrote about a private repository.
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      for (;;) {
+        try {
+          await mkdir(lock);
+          break;
+        } catch (failure) {
+          if ((failure as NodeJS.ErrnoException).code !== "EEXIST") throw failure;
+          const since = await stat(lock).then((held) => Date.now() - held.mtimeMs, () => 0);
+          if (since > STALE_LOCK_MS) await rm(lock, { recursive: true, force: true });
+          else await sleep(5);
+        }
+      }
+      try {
         const all = await read();
         if (value === null) delete all[key];
         else all[key] = value;
-        // Only this person's, since it holds what they wrote about a private repository.
-        await mkdir(folder, { recursive: true, mode: 0o700 });
-        // Atomic, so a crash can't leave half of it for the next read, and named for this write alone, since another
-        // `selfie ui` on the same folder may be writing too.
+        // Atomic, so a crash can't leave half of it for the next read.
         const temporary = `${file}.${randomUUID()}.tmp`;
         try {
           await writeFile(temporary, JSON.stringify(all), { mode: 0o600 });
@@ -46,9 +61,9 @@ export function keptIn(file: string): Kept {
           await rm(temporary, { force: true });
           throw failure;
         }
-      });
-      writing = done.catch(() => undefined);
-      return done;
+      } finally {
+        await rmdir(lock);
+      }
     },
   };
 }
