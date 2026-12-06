@@ -265,6 +265,7 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
   const batchId = given ?? newest?.id;
   if (batchId === undefined) throw new SelfieError("unknown-batch", "No finished batch from a clean tree at HEAD to push. Run selfie render first.");
   const { batch, renders: held } = await allOfBatch(batches, batchId);
+  const hashes = hashesIn(held);
   const route = await projectRoute(project, remote);
   const access = await askJson<ProjectAccess>(remote, route);
 
@@ -292,10 +293,9 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
   }
 
   // What the remote lacks of a batch it's holding, and the batch's renders.
-  const total = hashesIn(held).length;
   let sent = 0;
   if (status === "recording") {
-    const missing = await askMissing(remote, `${route}/images/missing`, hashesIn(held));
+    const missing = await askMissing(remote, `${route}/images/missing`, hashes);
     await mapConcurrently(missing, IMAGES_AT_ONCE, async (hash) => {
       // The last check an image gets, since the cloud doesn't decode what it's sent.
       const bytes = await notThatImage(project.store.getCheckedImage(hash), `This store's copy of image ${hash} isn't that image, so it can't be pushed`);
@@ -312,7 +312,7 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
   let decisions: number | null = null;
   if (access.decide) {
     // Only on what the remote now holds: this batch's images, and a story being gone.
-    const images = new Set(hashesIn(held));
+    const images = new Set(hashes);
     const reached = decisionsThatCount(await batches.decisionsAt(batch.environment, await ancestorsOf(project.repo, batch.gitSha)));
     const decided = reached.filter(({ imageHash }) => imageHash === null || images.has(imageHash)).map(({ actor: _, ...decision }): SentDecision => decision);
     for (const group of chunks(decided, SYNC_LIMITS.decisions)) {
@@ -322,7 +322,7 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
   }
 
   await askJson(remote, `${route}/batches/${batchId}/status`, "POST", {});
-  return { batchId, images: { sent, alreadyThere: total - sent }, decisions, storybook: build !== null, diffs: await uploadRecords(project, remote, route, batchId) };
+  return { batchId, images: { sent, alreadyThere: hashes.length - sent }, decisions, storybook: build !== null, diffs: await uploadRecords(project, remote, route, batchId) };
 }
 
 /** The default branch's batch a pull took, for this store to tell a branch apart from. */

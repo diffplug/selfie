@@ -168,8 +168,7 @@ async function serveReview(
   options: {
     readonly port: number;
     readonly native: boolean | undefined;
-    /** Which page to say to open. */
-    readonly path: string;
+    /** Which batch's page to say to open, or else every story's. */
     readonly batchId: string | null;
     /** Run the config's `buildCommand` on the way up, and open a browser. */
     readonly forStories?: { readonly build: boolean; readonly open: boolean };
@@ -206,7 +205,7 @@ async function serveReview(
     readStorybookFile: (build, file) => project.storybooks.readGzippedFile(build, file),
   });
   try {
-    const url = `${servers.review.url}${options.path}`;
+    const url = `${servers.review.url}${options.batchId === null ? "" : `batches/${options.batchId}`}`;
     printJson(context, { url, port: servers.review.port, batchId: options.batchId, storybookUrl: servers.storybook.url });
     context.stderr(`Serving ${url} until this is stopped.\n`);
     if (forStories?.open === true) context.openBrowser?.(url);
@@ -231,7 +230,6 @@ function openEveryStory(args: string[], context: Context): Promise<number> {
     serveReview(context, project, {
       port,
       native: values.native,
-      path: "",
       batchId: null,
       forStories: { build: values["no-build"] !== true, open: values["no-open"] !== true },
     }),
@@ -380,7 +378,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       const port = portFrom(values.port);
       return withProject(context, async (project) => {
         if (batchId !== undefined) await compareAsReviewed(project, batchId);
-        return serveReview(context, project, { port, native: values.native, path: batchId === undefined ? "" : `batches/${batchId}`, batchId: batchId ?? null });
+        return serveReview(context, project, { port, native: values.native, batchId: batchId ?? null });
       });
     }
     default:
