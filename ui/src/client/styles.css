@@ -637,9 +637,9 @@ code {
   -webkit-line-clamp: 3;
 }
 
-/* Says what to do with what was just copied, and fades, since it's only said once. */
+/* Says what to do with what was just copied, in full for as long as it takes to read, then goes, since it's only said once. */
 .selfie-shelf-copied {
-  animation: selfie-fade-out 4s ease-in forwards;
+  animation: selfie-fade-out 300ms var(--selfie-ease-out) 3700ms forwards;
 }
 
 @keyframes selfie-fade-out {
@@ -675,14 +675,14 @@ code {
   white-space: pre-wrap;
 }
 
-/* Keyed on the count, so it plays each time a note lands. */
+/* Keyed on the count, so it plays each time a note lands, which is `FLIGHT_MS` after it left. */
 .selfie-shelf-count {
-  animation: selfie-shelf-landed 300ms ease-out 450ms;
+  animation: selfie-shelf-landed 300ms var(--selfie-ease-out) 300ms;
 }
 
 @keyframes selfie-shelf-landed {
   50% {
-    transform: scale(1.4);
+    transform: scale(1.25);
   }
 }
 

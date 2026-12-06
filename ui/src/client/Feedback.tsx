@@ -21,7 +21,7 @@ function CopyDialog({ text, onClose }: { readonly text: string; readonly onClose
   );
 }
 
-/** How long "Copied" says so, as what to do with it fades: the length of `selfie-shelf-copied`'s fading. */
+/** How long "Copied" says so, with what to do next beside it: `selfie-shelf-copied`'s wait and its fading together. */
 const COPIED_MS = 4000;
 
 /**
@@ -93,6 +93,9 @@ function useOpen(): [boolean, (open: boolean) => void] {
 /** Where a note just saved goes, which a page shows it going to. */
 const SHELF_SELECTOR = ".selfie-shelf-title";
 
+/** How long it takes to get there, which is how long `selfie-shelf-count` waits before it says one landed. */
+const FLIGHT_MS = 300;
+
 /**
  * Shows a note leaving where it was written for the shelf, so someone sees where it went. Only a picture of it, which
  * is gone when it lands, and nothing at all for someone who asked for less motion.
@@ -118,7 +121,8 @@ function fly(from: DOMRect, text: string): void {
         { transform: "none", opacity: 1 },
         { transform: `translate(${dx}px, ${dy}px) scale(0.15)`, opacity: 0.2 },
       ],
-      { duration: 450, easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
+      // It's on screen the whole way, so it eases at both ends.
+      { duration: FLIGHT_MS, easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
     )
     .finished.finally(() => note.remove());
 }
