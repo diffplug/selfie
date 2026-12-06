@@ -360,6 +360,19 @@ export function describeBatchContract(
       expect((await batches.newestFinished())?.id).toBe(finishedOnTopic.id);
     });
 
+    it("finds the newest finished batch of every story on a branch, and a filtered one only if there's none", async () => {
+      const on = (branch: string, filtered: boolean) =>
+        batches.beginBatch({ gitSha: SHA_0, environment: "newest", scale: 1, viewport: { width: 1200, height: 900 }, dirty: false, branch, storyFilter: filtered ? { patterns: ["a"], unmatched: [] } : null });
+      const finished = async (branch: string, filtered: boolean) => (await batches.finishBatch((await on(branch, filtered)).id, 0)).id;
+      const filteredFirst = await finished("topic-whole", true);
+      expect((await batches.newestFinishedWhole("topic-whole"))?.id).toBe(filteredFirst);
+      const whole = await finished("topic-whole", false);
+      const filteredAfter = await finished("topic-whole", true);
+      expect((await batches.newestFinishedWhole("topic-whole"))?.id).toBe(whole);
+      expect((await batches.newestFinished("topic-whole"))?.id).toBe(filteredAfter);
+      expect(await batches.newestFinishedWhole("no-such-branch")).toBeNull();
+    });
+
     it("keeps a batch's scale, whole or not", async () => {
       for (const scale of [1, 1.5, 2]) {
         const batch = await batches.beginBatch({ gitSha: SHA_0, environment: "scaled", scale, viewport: { width: 1200, height: 900 }, dirty: false, });
@@ -567,6 +580,28 @@ export function describeBatchContract(
         }
         expect(accepted).toEqual([]);
         expect(await batches.getBatch(batch.id)).toMatchObject({ ...batch, branch: null, status: "complete" });
+      });
+
+      it("takes renders sent again as a finished batch holds them, and refuses any other", async () => {
+        const held: RecordedRender[] = [rendered("a", 1), { story: "b", failure: "boom" }, { ...rendered("c", 2), failure: "threw" }, { ...rendered("d", 3), viewport: { width: 320, height: 640 } }];
+        const batch = await finished("finished-sent-again", held);
+        await batches.recordRenders(batch.id, held);
+        await batches.recordRenders(batch.id, held.slice(1, 3));
+        for (const other of [
+          rendered("a", 4),
+          { story: "a", failure: "boom" },
+          { story: "b", failure: "another" },
+          rendered("c", 2),
+          { ...rendered("c", 2), failure: "another" },
+          rendered("d", 3),
+          { ...rendered("d", 3), viewport: { width: 320, height: 641 } },
+          rendered("e", 1),
+        ]) {
+          // Beside one it holds exactly, which doesn't make the other count.
+          const renders = [other.story === "a" ? held[1]! : held[0]!, other];
+          await expect(batches.recordRenders(batch.id, renders), JSON.stringify(other)).rejects.toMatchObject({ code: "batch-finished" });
+        }
+        expect((await batches.readBatch(batch.id)).renders).toEqual(held);
       });
 
       it("reads back what a batch holds, in pages", async () => {

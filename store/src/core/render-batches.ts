@@ -305,13 +305,18 @@ const jsonRows = (parameter: string, columns: readonly string[]) => `v(${columns
   FROM json_each(${parameter})
 )`;
 
-// A row with a hash the images table lacks, or a finished batch, matches nothing, so the
-// statement returns too few rows, which is how `recordRenders` knows.
+// A row with a hash the images table lacks, or one a finished batch doesn't hold exactly, matches
+// nothing, so the statement returns too few rows, which is how `recordRenders` knows. One a finished
+// batch holds exactly is written over with the same values, so a push that overlaps another of the
+// same batch finishes too.
 const RECORD_RENDERS = `WITH ${jsonRows("?2", ["story", "image_hash", "image_prefix", "failure", "viewport_width", "viewport_height"])}
 INSERT INTO renders(batch_key, story_key, image_key, failure, viewport_width, viewport_height)
 SELECT r.key, s.key, ${resolvedHashKey("images", "v.image_hash", "v.image_prefix")} AS resolved_key, v.failure, v.viewport_width, v.viewport_height
 FROM render_batches r CROSS JOIN v CROSS JOIN stories s ON s.id = v.story LEFT JOIN images candidate ON candidate.key = v.image_prefix
-WHERE r.id = ${uuidBytes("?1")} AND r.finished_at IS NULL AND (v.image_hash IS NULL OR resolved_key IS NOT NULL)
+WHERE r.id = ${uuidBytes("?1")} AND (v.image_hash IS NULL OR resolved_key IS NOT NULL) AND (r.finished_at IS NULL OR EXISTS (
+  SELECT 1 FROM renders held LEFT JOIN images i ON i.key = held.image_key
+  WHERE held.batch_key = r.key AND held.story_key = s.key AND i.hash IS unhex(v.image_hash) AND held.failure IS v.failure
+    AND held.viewport_width IS v.viewport_width AND held.viewport_height IS v.viewport_height))
 ON CONFLICT(batch_key, story_key) DO UPDATE SET
   image_key = excluded.image_key, failure = excluded.failure,
   viewport_width = excluded.viewport_width, viewport_height = excluded.viewport_height
@@ -530,7 +535,7 @@ export interface BatchPage {
 
 export type BatchErrorCode =
   | "unknown-batch"
-  /** The batch takes no more renders, since it was finished. */
+  /** The batch is finished, and holds other renders than these. */
   | "batch-finished"
   /** The batch is still `recording`, so it can't be compared. */
   | "batch-not-finished"
@@ -607,6 +612,7 @@ export class RenderBatches {
   /**
    * Adds renders to a `recording` batch. A failure can leave any of them written, so
    * after one, send them again: a name the batch already holds takes the newer result.
+   * A finished batch takes only renders exactly as it holds them, which changes nothing.
    * Each image must already be stored, by `Store.putImages`.
    */
   async recordRenders(batchId: string, renders: readonly RecordedRender[]): Promise<void> {
@@ -643,7 +649,7 @@ export class RenderBatches {
       if (written < sent) {
         const batch = await this.getBatch(batchId);
         if (batch === null) throw new BatchError("unknown-batch", `No batch ${batchId}`);
-        if (batch.status !== "recording") throw new BatchError("batch-finished", `Batch ${batchId} is finished and takes no more renders`);
+        if (batch.status !== "recording") throw new BatchError("batch-finished", `Batch ${batchId} is finished, and holds other renders than these`);
         throw new BatchError("unknown-image", `${sent - written} renders were not recorded, since their images are not stored`);
       }
     }
@@ -881,8 +887,17 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /** The newest finished batch here, as `batchesAt` orders them, on this branch if one is given, or null. */
   async newestFinished(branch?: string): Promise<RenderBatch | null> {
+    return this.#newestFinished(branch, "");
+  }
+
+  /** As `newestFinished`, but one of every story if there's one, since a filtered batch says nothing of the stories it left out. */
+  async newestFinishedWhole(branch?: string): Promise<RenderBatch | null> {
+    return this.#newestFinished(branch, "story_filter IS NOT NULL, ");
+  }
+
+  async #newestFinished(branch: string | undefined, firstBy: string): Promise<RenderBatch | null> {
     const [row] = await this.#sql.run({
-      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY started_at DESC, id DESC LIMIT 1`,
+      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY ${firstBy}started_at DESC, id DESC LIMIT 1`,
       ...(branch === undefined ? {} : { params: [branch] }),
       idempotent: true,
     });
