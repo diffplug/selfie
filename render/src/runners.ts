@@ -50,11 +50,9 @@ export async function prepareRunner(runner: RenderEnvironment["runner"], signal?
     return;
   }
 
-  try {
-    await docker(["version", "--format", "{{.Server.Version}}"], DOCKER_QUERY_TIMEOUT_MS, signal);
-  } catch (error) {
-    throw new RenderError(`Docker is unavailable: ${(error as Error).message}`);
-  }
+  await docker(["version", "--format", "{{.Server.Version}}"], DOCKER_QUERY_TIMEOUT_MS, signal).catch((error: Error) => {
+    throw new RenderError(`Docker is unavailable: ${error.message}`);
+  });
   // Not `image inspect --platform`: Docker 28 has no such flag, and where it exists it exits 0
   // for a platform with no content. Without it, a multi-platform digest answers for the host.
   const inspect = async () => {
@@ -64,16 +62,14 @@ export async function prepareRunner(runner: RenderEnvironment["runner"], signal?
     ).trim();
     if (found !== runner.platform) throw new Error(`The image is for ${found}. Use the digest for ${runner.platform}.`);
   };
-  try {
-    await inspect();
-  } catch {
-    try {
+  await inspect()
+    .catch(async () => {
       await docker(["pull", "--platform", runner.platform, runner.image], DOCKER_PULL_TIMEOUT_MS, signal);
       await inspect();
-    } catch (error) {
-      throw new RenderError(`Can't get ${runner.image} for ${runner.platform}: ${(error as Error).message}`);
-    }
-  }
+    })
+    .catch((error: Error) => {
+      throw new RenderError(`Can't get ${runner.image} for ${runner.platform}: ${error.message}`);
+    });
 }
 
 /** Everything `docker run` gets: no network, no capabilities, no host environment, one writable directory. */
@@ -225,21 +221,19 @@ export function runWorker(run: WorkerRun): Promise<WorkerOutcome> {
     const finish = (exit: string) => {
       clearTimeout(watchdog);
       run.signal?.removeEventListener("abort", stop);
-      if (run.signal?.aborted) {
-        reject(new RenderError("Render aborted."));
-      } else if (runtime === undefined || (fatal !== undefined && results.size === 0 && !done)) {
-        reject(
+      if (run.signal?.aborted) return reject(new RenderError("Render aborted."));
+      if (runtime === undefined || (fatal !== undefined && results.size === 0 && !done)) {
+        return reject(
           new RenderError(
             `The ${runner.kind} worker didn't start: ${fatal ?? exit}${stderrTail ? `\n${stderrTail.trim()}` : ""}`,
           ),
         );
-      } else {
-        resolve({
-          runtime,
-          results,
-          crash: done ? null : `${fatal ?? exit}${stderrTail ? `: ${stderrTail.trim()}` : ""}`,
-        });
       }
+      resolve({
+        runtime,
+        results,
+        crash: done ? null : `${fatal ?? exit}${stderrTail ? `: ${stderrTail.trim()}` : ""}`,
+      });
     };
     child.once("error", (error) => finish(error.message));
     child.once("close", (code, signal) => {
