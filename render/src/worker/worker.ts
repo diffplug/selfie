@@ -361,7 +361,8 @@ async function main(): Promise<void> {
   const first = await launched;
   // Only the browser knows every locale and time zone it takes, so one it refuses stops the render here
   // rather than failing every story.
-  const probe = await prepareContext(first, job, job.viewport);
+  // It opens no story, so it has nothing to record.
+  const probe = await prepareContext(first, job, files, job.viewport, () => {});
   await probe.newPage();
   await closeContext(probe);
   // A crash takes out the stories in flight, not the ones still queued.
