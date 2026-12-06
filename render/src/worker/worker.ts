@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { text } from "node:stream/consumers";
 import { chromium, type Browser, type BrowserContext, type Page, type Request, type Route } from "playwright-core";
 import {
   PLAYWRIGHT_VERSION,
@@ -19,7 +20,7 @@ import { resolveViewport, type DeclaredViewport } from "./viewport.ts";
 
 const LAUNCH_TIMEOUT_MS = 60_000;
 const CLOSE_TIMEOUT_MS = 5_000;
-const MAX_ERRORS_PER_STORY = 20;
+const MAX_ERRORS_PER_SOURCE = 20;
 
 class TimeoutError extends Error {}
 
@@ -282,8 +283,10 @@ async function renderStory(
 ): Promise<WorkerStoryResult> {
   const started = Date.now();
   const errors: StoryError[] = [];
+  // A limit for each source, since what reads these asks which sources a story had, and a page
+  // that logs without end would otherwise leave no room for a play failure or why a story failed.
   const record = (error: StoryError) => {
-    if (errors.length < MAX_ERRORS_PER_STORY)
+    if (errors.filter(({ source }) => source === error.source).length < MAX_ERRORS_PER_SOURCE)
       errors.push(storyError(error));
   };
   let viewport = job.viewport;
@@ -348,9 +351,8 @@ async function renderStory(
 }
 
 async function main(): Promise<void> {
-  let input = "";
-  for await (const chunk of process.stdin) input += chunk;
-  const job = JSON.parse(input) as WorkerJob;
+  // Decoded as one stream, since a read can end in the middle of a character.
+  const job = JSON.parse(await text(process.stdin)) as WorkerJob;
   setTimeout(() => process.exit(3), job.runTimeoutMs).unref();
 
   const launch = () =>

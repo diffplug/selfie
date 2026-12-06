@@ -170,6 +170,21 @@
         "viewport--percent-option"() {
           mountedAt(1200, 900);
         },
+        // The page has logged more console errors than a story keeps by the time each of these runs.
+        "noisy--play-fails"() {
+          root.textContent = "rendered noisily, then play failed";
+          channel.emit("playFunctionThrewException", { name: "Error", message: "this play function fails after the noise" });
+        },
+        "noisy--throws"() {
+          throw new Error("this story throws after the noise");
+        },
+        "noisy--unknown-viewport"() {
+          mountedAt(1200, 900);
+        },
+        async "noisy--external-request"() {
+          await fetch("https://example.invalid/never").catch(() => {});
+          root.textContent = "rendered noisily, after a blocked request";
+        },
         "broken--throws"() {
           throw new Error("this story always throws");
         },
@@ -208,6 +223,7 @@
           globals: { viewport: { value: "stretchy" } },
           parameters: { viewport: { options: { stretchy: { styles: { width: "100%", height: "100%" } } } } },
         },
+        "noisy--unknown-viewport": { globals: { viewport: { value: "no-such-size" } } },
       };
 
       const listeners = new Map();
@@ -219,6 +235,8 @@
 
       const id = new URLSearchParams(location.search).get("id");
       const { globals = {}, parameters = {} } = declarations[id] ?? {};
+      // Before Storybook has a story loaded, as a preview's own code might log.
+      if (id.startsWith("noisy--")) for (let line = 1; line <= 25; line++) console.error(`noise ${line}`);
       const render = {
         phase: "rendering",
         story: { parameters, storyGlobals: globals },
