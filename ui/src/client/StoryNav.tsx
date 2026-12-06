@@ -89,8 +89,6 @@ interface TreeProps {
   readonly more?: ((entry: ListedStory) => ReactNode) | undefined;
 }
 
-const ALL_OPEN = () => true;
-
 export function StorySidebar({ emptyWords, stories, story, search, hrefOf, renames, startOpen = false, more }: TreeProps & { emptyWords: string }) {
   const filter = useMemo(() => parseFilter(search), [search]);
   const filtering = filter.text !== "";
@@ -107,8 +105,20 @@ export function StorySidebar({ emptyWords, stories, story, search, hrefOf, renam
     setShownFor(story);
     setChosen(openedAround(chosen, entry));
   }
-  // A filter means looking for something, so nothing it found stays folded away.
-  const open = useMemo(() => (filtering ? ALL_OPEN : isOpen(chosen, startOpen)), [filtering, chosen, startOpen]);
+  // A filter means looking for something, so nothing it found stays folded away, but for a folder someone folded
+  // during this search, which leaves what they chose before it as it was.
+  const [chosenInSearch, setChosenInSearch] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [searchedFor, setSearchedFor] = useState(filter.text);
+  if (searchedFor !== filter.text) {
+    setSearchedFor(filter.text);
+    setChosenInSearch(new Map());
+  }
+  const open = useMemo(
+    () => (filtering ? (folder: StoryFolder) => chosenInSearch.get(folder.path) ?? true : isOpen(chosen, startOpen)),
+    [filtering, chosenInSearch, chosen, startOpen],
+  );
+  const toggle = (folder: StoryFolder, depth: number) =>
+    (filtering ? setChosenInSearch : setChosen)((previous) => new Map(previous).set(folder.path, !open(folder, depth)));
   const rows = useMemo(() => visibleRows(tree, open), [tree, open]);
   // Stays on this page, with whatever else the query says.
   const setText = (text: string) => navigate(`${window.location.pathname}${filterQuery({ ...filter, text })}`, { replace: true });
@@ -142,7 +152,7 @@ export function StorySidebar({ emptyWords, stories, story, search, hrefOf, renam
             row.kind === "story" ? (
               <StoryRow key={row.entry.story} entry={row.entry} depth={row.depth} href={hrefOf(row.entry.story, search)} current={row.entry.story === story} renamedFrom={renames?.get(row.entry.story)} more={more?.(row.entry)} />
             ) : (
-              <FolderRow key={row.path} folder={row} depth={row.depth} open={open(row, row.depth)} onToggle={() => setChosen((previous) => new Map(previous).set(row.path, !open(row, row.depth)))} />
+              <FolderRow key={row.path} folder={row} depth={row.depth} open={open(row, row.depth)} onToggle={() => toggle(row, row.depth)} />
             ),
           )}
         </ul>

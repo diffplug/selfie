@@ -51,3 +51,17 @@ export const SearchCleared: Story = {
     await expect(open).toEqual(["Components", "Pages"]);
   },
 };
+export const FoldedDuringASearch: Story = {
+  render: (args) => <FollowingTheUrl {...args} />,
+  beforeEach: SearchCleared.beforeEach,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const components = () => canvas.getByRole("button", { name: /^Components/ });
+    // Folding a folder the search opened folds it, for this search.
+    await userEvent.click(components());
+    await expect(components()).toHaveAttribute("aria-expanded", "false");
+    // Clearing the search leaves it as it was before the search, open, as a section starts.
+    await userEvent.click(canvas.getByRole("button", { name: "Clear the search" }));
+    await expect(components()).toHaveAttribute("aria-expanded", "true");
+  },
+};
