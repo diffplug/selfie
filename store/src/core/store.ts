@@ -218,11 +218,8 @@ export class Store extends ReceivingStore {
       const blobKey = imageBlobKey(hash);
       if (!(await this.blob.has(blobKey))) await this.blob.put(blobKey, await this.#fileToKeep(file, hash));
     });
-    if (missing.length > 0) {
-      const statements = missing.map(([hash]) => imageInsertStatement(hash));
-      const results = await this.sql.batch(statements);
-      results.forEach((rows, i) => keys.set(missing[i]![0], checkedKey(rows[0]?.key)));
-    }
+    const results = await this.sql.batch(missing.map(([hash]) => imageInsertStatement(hash)));
+    results.forEach((rows, i) => keys.set(missing[i]![0], checkedKey(rows[0]?.key)));
     return hashes.map((hash) => ({ hash, key: keys.get(hash)! }));
   }
 

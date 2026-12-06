@@ -103,12 +103,6 @@ describe("D1RestAdapter requests", () => {
     });
   });
 
-  it("sends no request for an empty batch, which D1 refuses", async () => {
-    const { adapter, requests } = harness([]);
-    expect(await adapter.execute([])).toEqual([]);
-    expect(requests).toEqual([]);
-  });
-
   it("treats a result with no rows array as no rows", async () => {
     const { adapter } = harness([
       Response.json({ result: [{ success: true }], errors: [], success: true }),

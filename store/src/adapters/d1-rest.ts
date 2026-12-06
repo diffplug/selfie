@@ -112,8 +112,6 @@ export class D1RestAdapter implements SqlAdapter {
   }
 
   async execute(statements: readonly SqlStatement[]): Promise<SqlRow[][]> {
-    // D1 refuses an empty batch.
-    if (statements.length === 0) return [];
     const body = JSON.stringify({
       batch: statements.map(({ sql, params = [] }) => ({ sql, params })),
     });
