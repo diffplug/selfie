@@ -1,6 +1,7 @@
 // Moving a batch, its images, and decisions between this store and another, through
 // the routes in `selfie-ui/sync`. Every step is safe to send again, so a push or pull that dies is
 // finished by running it again. See `docs/specs/sync.md`.
+import { setTimeout as sleep } from "node:timers/promises";
 import tls from "node:tls";
 import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type NeededPairsPage, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
@@ -106,8 +107,10 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
   if (remote.token !== null) headers.set("authorization", `Bearer ${remote.token}`);
   const url = `${remote.url}/api${route}`;
   // How long to wait before each new try of what a server may yet answer. Every step of a push or pull is safe to send again.
-  for (const delay of [...(remote.retryDelaysMs ?? [1_000, 4_000]), null]) {
-    const retry = async () => void (await new Promise((resolve) => setTimeout(resolve, delay!)));
+  const delays = remote.retryDelaysMs ?? [1_000, 4_000];
+  for (let tries = 0; ; tries += 1) {
+    // Undefined on the last try, which answers whatever happens.
+    const delay = delays[tries];
     let response: Response;
     let bytes: Uint8Array;
     try {
@@ -117,8 +120,8 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
     } catch (error) {
       // Already said why, which another try won't change.
       if (error instanceof RemoteError) throw error;
-      if (delay !== null) {
-        await retry();
+      if (delay !== undefined) {
+        await sleep(delay);
         continue;
       }
       // Node's fetch says only "fetch failed", and why in its cause.
@@ -126,8 +129,8 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
       throw new RemoteError("remote-unreachable", `Can't reach ${remote.url}: ${cause?.message || cause?.code || (error as Error).message}`);
     }
     if (response.ok) return bytes;
-    if (delay !== null && (response.status >= 500 || response.status === 429)) {
-      await retry();
+    if (delay !== undefined && (response.status >= 500 || response.status === 429)) {
+      await sleep(delay);
       continue;
     }
     const location = response.headers.get("location");
@@ -139,7 +142,6 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
     if (typeof error?.code !== "string" || typeof error.message !== "string") throw new RemoteError("remote-failed", `${remote.url} answered ${response.status}.`);
     throw new RemoteError(error.code, error.message, typeof error.id === "string" ? error.id : null);
   }
-  throw new RemoteError("remote-failed", `${remote.url} didn't answer.`);
 }
 
 const askJson = async <T>(remote: Remote, route: string, method = "GET", body?: unknown): Promise<T> => {
