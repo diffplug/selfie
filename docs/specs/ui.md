@@ -166,7 +166,7 @@ Source of truth: `ui/src/client/`.
 **Bulk approval:** approve all, or all the current filter shows. Nothing undoes approvals in bulk but `selfie unapprove`.
 
 - **Never approve a rejected story in bulk, or by accepting a crosscut**, since it waits on the agent (`docs/specs/feedback.md` → Rejecting).
-- **Must confirm every bulk approval in a dialog, with the count, how many are changed and added, how many are already approved, and which stories.** Focus starts on Cancel.
+- **Must confirm every bulk approval in a dialog, with the count, how many are changed and added, how many are already approved, and which stories.** Focus starts on Cancel. Accepting a crosscut is the exception: it's already a decision on what it covers.
 - **Must hold the rows in the dialog from when it opens, and send those**, so what it listed is what's sent, whatever a filter or a read does meanwhile.
 
 **Repeated changes:** a crosscut is one change repeated across stories (`docs/specs/glossary.md`). Source of truth: `ui/src/shared/crosscuts.ts`, `ui/src/client/crosscuts.ts`, `ui/src/client/CrosscutOffers.tsx`.
@@ -187,7 +187,7 @@ Source of truth: `ui/src/client/`.
 - **Must move on by itself, to the first undecided story in the `undecided` filter, once an accept leaves no crosscut offered**, as approving a story moves on to the next, and never when the approval it confirmed didn't go through (rationale). **Must then say on the batch's page that every crosscut is accepted, with the same way to the stories left as Differences has**, which starts from the first undecided story in the list's order, where next and previous go from.
 - **Must say on an undecided story's own page when its change is in an offered crosscut**, with how many other stories have it, and a way to go through that crosscut on the batch's page.
 - **Must say what's accepted, and let each be undone**, which brings its hunks back, the ones that joined it too, and undoes no approval. Accepting holds the key of every hunk it covers, so a story's page redraws the ones that joined it too, wherever it's opened.
-- **Must approve an image once every one of its hunks is an accepted crosscut, and only one not approved**, and confirm that as any [bulk approval](#screens) is, with accepting nothing if it's cancelled. A crosscut that finishes no image needs no confirming, since it decides nothing.
+- **Must approve an image once every one of its hunks is an accepted crosscut, and only one not approved**, as part of accepting, without asking again, since pressing accept is the decision.
 - **Must redraw only on a batch's own pages.** One render's golden and diff are drawn from a pair's images, the diff by the browser's differ with what's accepted drawn as unchanged, with its pixel stats, hunk list, and outlines all from the hunks left, and it says that it's redrawn, that the golden on record hasn't changed, and offers that golden instead (rationale).
 - **Must keep what's on the golden to a note on all of it while it's redrawn**, since a box on it is in pixels the golden on record doesn't have in that place. Its existing boxes aren't shown then.
 

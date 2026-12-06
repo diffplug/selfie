@@ -154,11 +154,13 @@ export const ACrosscutThatGrew: Story = {
     await expect(within(canvasElement).getByText("Not the same pixels: within a level of them in every channel")).toBeVisible();
   },
 };
-export const ConfirmAcceptingACrosscut: Story = {
+/** Accepting one that leaves nothing different in two images approves them, without asking again. */
+export const AcceptingACrosscutThatFinishesImages: Story = {
   args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: OFFERS, finishes: () => [rows.changed(AFFECTED[0]!), rows.changed(AFFECTED[1]!)] }) },
   play: async ({ canvasElement }) => {
     const [first] = within(canvasElement).getAllByRole("button", { name: "Accept this crosscut to all affected snapshots" });
     await userEvent.click(first!);
+    await expect(within(document.body).queryByRole("dialog")).toBeNull();
   },
 };
 export const AcceptedCrosscuts: Story = {

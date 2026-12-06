@@ -7,7 +7,6 @@ import type { Crosscut, CrosscutExample, CrosscutSide } from "../shared/crosscut
 import { describeBox, isEmptyBox } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 import { imageUrl } from "./api.ts";
-import { BulkDialog } from "./BulkDialog.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
 import { showQuery, targetsOf } from "./filter.ts";
 import type { BatchState } from "./hooks.ts";
@@ -193,7 +192,6 @@ function AcceptedCrosscuts({ crosscuts }: { crosscuts: CrosscutState }) {
 }
 
 export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { crosscuts: CrosscutState; state: BatchState; batchId: string; undecided: Undecided }) {
-  const [pending, setPending] = useState<{ readonly crosscut: Crosscut; readonly rows: readonly RenderRow[] } | null>(null);
   // Set once an accept has gone through, and cleared once what it left is known.
   const [movingOn, setMovingOn] = useState(false);
   const { progress, missed, offers, taken } = crosscuts;
@@ -219,23 +217,12 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
   }
   if (offers.length === 0 && taken.length === 0 && missed === 0) return null;
 
-  const pick = (crosscut: Crosscut) => {
+  // Accepting is the decision, so it approves what it leaves nothing different in without asking again.
+  const accept = async (crosscut: Crosscut) => {
     // A rejected image waits on the agent, so a crosscut never approves it.
     const rows = crosscuts.finishes(crosscut).filter(({ story }) => !rejected.has(story));
-    if (rows.length > 0) {
-      setPending({ crosscut, rows });
-      return;
-    }
     crosscuts.accept(crosscut);
-    setMovingOn(true);
-  };
-
-  const confirm = async (confirmed: boolean) => {
-    const chosen = pending;
-    setPending(null);
-    if (!confirmed || chosen === null) return;
-    crosscuts.accept(chosen.crosscut);
-    if (await state.decide("approved", targetsOf(chosen.rows))) setMovingOn(true);
+    if (rows.length === 0 || (await state.decide("approved", targetsOf(rows)))) setMovingOn(true);
   };
 
   return (
@@ -260,7 +247,7 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
             <ul className="selfie-attention">
               {offers.map((crosscut) => (
                 <CrosscutRow key={crosscut.key} crosscut={crosscut} more={crosscut === open ? <CrosscutExamples crosscut={crosscut} batchId={batchId} /> : <ClosedCrosscut crosscut={crosscut} onOpen={() => crosscuts.lookThrough(crosscut.key)} />}>
-                  <Button disabled={state.busy} onClick={() => pick(crosscut)}>
+                  <Button disabled={state.busy} onClick={() => void accept(crosscut)}>
                     Accept this crosscut to all affected snapshots
                   </Button>
                 </CrosscutRow>
@@ -276,18 +263,6 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
         </Stack>
       )}
       {taken.length > 0 && <AcceptedCrosscuts crosscuts={crosscuts} />}
-      {pending !== null && (
-        <BulkDialog
-          rows={pending.rows}
-          why={
-            <>
-              Accepting this crosscut leaves nothing different in these images, which approves them.
-              {pending.crosscut.examples.length > pending.rows.length && ` The other ${plural(pending.crosscut.examples.length - pending.rows.length, "snapshot")} will just show less.`}
-            </>
-          }
-          onClose={(confirmed) => void confirm(confirmed)}
-        />
-      )}
     </Stack>
   );
 }
