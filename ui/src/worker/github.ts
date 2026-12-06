@@ -31,15 +31,12 @@ interface GitHubPull {
   readonly head: { readonly ref: string; readonly sha: string; readonly repo: { readonly full_name: string } | null };
 }
 
-const API = "https://api.github.com";
-/** One context per commit, so a new status replaces the last. */
-const STATUS_CONTEXT = "selfie";
 // They last an hour, so there's room for a request that started just before this ran out.
 const TOKEN_KEPT_MS = 50 * 60 * 1000;
 
 export function githubApp({ appId, privateKey }: { readonly appId: string; readonly privateKey: string }): GitHub {
   const ask = (path: string, token: string, init: RequestInit = {}) =>
-    fetch(`${API}${path}`, {
+    fetch(`https://api.github.com${path}`, {
       ...init,
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "selfie", "x-github-api-version": "2022-11-28" },
     });
@@ -74,7 +71,8 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
     async postStatus(repository, sha, { state, description }, targetUrl) {
       const response = await ask(`/repos/${repository.owner}/${repository.name}/statuses/${sha}`, await tokenFor(repository), {
         method: "POST",
-        body: JSON.stringify({ state, description: description.slice(0, 140), context: STATUS_CONTEXT, target_url: targetUrl }),
+        // One context per commit, so a new status replaces the last.
+        body: JSON.stringify({ state, description: description.slice(0, 140), context: "selfie", target_url: targetUrl }),
       });
       if (!response.ok) throw new Error(`GitHub wouldn't take a status for ${sha}: ${response.status}`);
     },
