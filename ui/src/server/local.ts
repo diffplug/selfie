@@ -139,8 +139,19 @@ export function serveStorybook({
 async function listen(requested: number, appFor: (port: () => number) => Hono): Promise<LocalServer> {
   let port = requested;
   const app = appFor(() => port);
+  // What's still being answered, which may read a store its caller closes once this server has.
+  const answering = new Set<Response | Promise<Response>>();
+  const fetch = async (request: Request, env: unknown) => {
+    const answer = app.fetch(request, env);
+    answering.add(answer);
+    try {
+      return await answer;
+    } finally {
+      answering.delete(answer);
+    }
+  };
   const server = await new Promise<ServerType>((resolve, reject) => {
-    const listening = serve({ fetch: app.fetch, hostname: LOOPBACK, port: requested }, (info) => {
+    const listening = serve({ fetch, hostname: LOOPBACK, port: requested }, (info) => {
       port = info.port;
       resolve(listening);
     });
@@ -149,12 +160,15 @@ async function listen(requested: number, appFor: (port: () => number) => Hono): 
   return {
     url: `http://${LOOPBACK}:${port}/`,
     port,
-    close: () =>
-      new Promise((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-        // A browser's idle keep-alive connection would otherwise hold this open.
-        (server as Server).closeAllConnections();
-      }),
+    close: async () => {
+      const closed = new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+      // A browser's idle keep-alive connection would otherwise hold this open, and a request whose
+      // body is still arriving would hold its answer open.
+      (server as Server).closeAllConnections();
+      // Its own failure is the request's to answer, not the close's.
+      await Promise.allSettled(answering);
+      await closed;
+    },
   };
 }
 
