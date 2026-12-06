@@ -73,9 +73,9 @@ export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCance
   const save = async () => {
     if (saving || empty) return;
     setSaving(true);
-    const from = box.current?.getBoundingClientRect();
+    const from = box.current!.getBoundingClientRect();
     await onSave(text);
-    if (from !== undefined) flyToShelf(from, text);
+    flyToShelf(from, text);
     setText("");
     setSaving(false);
   };

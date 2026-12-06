@@ -20,7 +20,7 @@ function StoryRow({ entry, depth, href, current, renamedFrom, more }: { entry: L
   const { render } = entry;
   const caveats = render === null ? "" : [render.dirty && "Uncommitted changes", render.fromHostedStorybook === false && "From another built Storybook"].filter(Boolean).join(", ");
   useEffect(() => {
-    if (current) link.current?.scrollIntoView({ block: "nearest" });
+    if (current) link.current!.scrollIntoView({ block: "nearest" });
   }, [current]);
   return (
     <li>

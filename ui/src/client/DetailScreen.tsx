@@ -260,7 +260,7 @@ export function DetailScreen({
     [ownDecidable, row, offers],
   );
   const lookThrough = (key: string) => {
-    crosscuts?.lookThrough(key);
+    crosscuts!.lookThrough(key);
     navigate(batchPath(view.batch.id));
   };
   // Here, so that it stays as it is from story to story, like how someone's looking at the images.

@@ -58,8 +58,7 @@ export function BatchLayout({
       startOpen
       emptyWords="Nothing differs."
       more={({ story: name }) => {
-        const row = rowOf.get(name);
-        if (row === undefined) return null;
+        const row = rowOf.get(name)!;
         const pixels = describePixels(diffs.diffOf(row));
         return (
           <span className="selfie-nav-col" data-size="wide" title={pixels} data-pending={diffs.pending(row) || undefined}>
