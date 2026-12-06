@@ -4,7 +4,7 @@ import { RequestError } from "../src/client/api.ts";
 import { notesKey, notesOf, textForAgent } from "../src/client/keptNotes.ts";
 import { batchLists, namesOf } from "../src/client/storyTree.ts";
 import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
-import { isActedOn, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
+import { isActedOn, isOnImageOf, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
 
 const row = (story: string, overrides: Partial<RenderRow> = {}): RenderRow => ({
   story,
@@ -155,18 +155,35 @@ describe("what's changed since a base", () => {
 
 describe("rejections", () => {
   // On the story's own image, unless it says which the story had.
-  const noteOn = (story: string, imageHash: string | null, at = 10, renderedHash = imageHash): Note => ({ id: 1, story, batchId: "b", imageHash, renderedHash, box: null, text: "Too quiet.", at });
+  const noteOn = (story: string, imageHash: string | null, at = 10, renderedHash = imageHash): Note => ({ id: 1, story, batchId: "b", imageHash, renderedHash, removed: false, box: null, text: "Too quiet.", at });
   const [A, B, C] = ["a".repeat(64), "b".repeat(64), "c".repeat(64)];
   const after = { startedAt: 20 };
 
   test("a story reads as rejected while a note is on its very image, and it isn't approved", () => {
     const notes = [noteOn("button--large", "a".repeat(64)), noteOn("button--small", "a".repeat(64)), noteOn("card--new", "c".repeat(64))];
     expect([...rejectedStories(notes, rows)]).toEqual(["button--large"]);
-    expect([...rejectedStories([noteOn("gone", null)], rows)]).toEqual(["gone"]);
+  });
+
+  test("a removed story reads as rejected while a note written on its removal is on its golden", () => {
+    // B is the removed story's golden, which its page shows as its image.
+    const onRemoval = { ...noteOn("gone", B, 10, null), removed: true };
+    expect([...rejectedStories([onRemoval], rows)]).toEqual(["gone"]);
+    // Not by a note on its golden from while it had an image, nor by one with no image, as a story that failed has.
+    expect([...rejectedStories([noteOn("gone", B, 10, A)], rows)]).toEqual([]);
+    expect([...rejectedStories([noteOn("gone", null)], rows)]).toEqual([]);
+    // Nor by one from while it failed with nothing rendered, which is on the same golden, since that page shows it too.
+    expect([...rejectedStories([noteOn("gone", B, 10, null)], rows)]).toEqual([]);
+  });
+
+  test("a note on the golden of a story that failed with nothing rendered is on its image if written while it failed, and not on its removal", () => {
+    // What the rejection window lists, since a failed story takes no decision, so never reads as rejected.
+    const failed = row("broken", { state: "failed", imageHash: null, failure: "boom" });
+    expect(isOnImageOf(noteOn("broken", B, 10, null), failed)).toBe(true);
+    expect(isOnImageOf({ ...noteOn("broken", B, 10, null), removed: true }, failed)).toBe(false);
   });
 
   test("the list of every story reads one as rejected from its newest render, as its batch does", () => {
-    const listed = (story: string, decision: RenderRow["decision"] = null) => ({ story, state: "changed" as const, decision, imageHash: A });
+    const listed = (story: string, decision: RenderRow["decision"] = null) => ({ story, state: "changed" as const, decision, imageHash: A, goldenHash: null });
     const notes = [noteOn("button--large", A), noteOn("button--small", A), noteOn("card--new", B)];
     expect([...rejectedStories(notes, [listed("button--large"), listed("button--small", approved), listed("card--new")])]).toEqual(["button--large"]);
   });
@@ -211,10 +228,11 @@ describe("rejections", () => {
     expect(isActedOn(onAnother, after, () => A)).toBe(true);
   });
 
-  test("a note kept before notes held their story's image reads as written on the story's own", () => {
-    const { renderedHash: _, ...kept } = noteOn("button", A);
+  test("a note kept before notes held their story's image reads as written on the story's own, and one kept before they held `removed` as not on a removal", () => {
+    const { renderedHash: _, removed: __, ...kept } = noteOn("button", A);
     expect(notesOf(JSON.stringify([kept]))).toEqual([noteOn("button", A)]);
     expect(notesOf(JSON.stringify([noteOn("gone", A, 10, null)]))).toEqual([noteOn("gone", A, 10, null)]);
+    expect(notesOf(JSON.stringify([{ ...noteOn("gone", A, 10, null), removed: true }]))).toEqual([{ ...noteOn("gone", A, 10, null), removed: true }]);
   });
 
   test("one rejected waits on the agent: out of what needs a decision, and of what's approved in bulk", () => {

@@ -4,7 +4,7 @@
 import { Button, SegmentedControl, Stack, Text } from "@primer/react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactEventHandler, type ReactNode, type RefObject } from "react";
 import type { BoundingBox, Note, PixelDiff, RenderRow } from "../shared/api.ts";
-import { comparedImage, newestNotedImage } from "../shared/notes.ts";
+import { comparedImage, isOnImageOf, newestNotedImage } from "../shared/notes.ts";
 import { hull, type HunkGroup } from "../shared/hunks.ts";
 import { ErrorText } from "./ActionFailure.tsx";
 import { imageUrl } from "./api.ts";
@@ -324,11 +324,11 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   const drawnBox = boxable && mode === "flip" ? drawn : null;
   const selectedBoxes = boxable ? [...selected].flatMap((index) => boxOn(groups[index]!, hunkLayer(noteOn!.name)) ?? []) : [];
   const noteBox = drawnBox ?? (selectedBoxes.length === 0 ? null : selectedBoxes.reduce(hull));
-  // The notes this story's rejected with: on its very image, as `rejectedStories` has it.
-  const rejectedWith = storyNotes.filter(({ imageHash: noted }) => noted === imageHash);
+  // The notes this story's rejected with, as `rejectedStories` has it.
+  const rejectedWith = storyNotes.filter((note) => isOnImageOf(note, row));
 
   const addNote = async (text: string) => {
-    await feedback.add({ story, batchId, imageHash: noteOn?.hash ?? null, renderedHash: imageHash, box: noteBox, text });
+    await feedback.add({ story, batchId, imageHash: noteOn?.hash ?? null, renderedHash: imageHash, removed: row.state === "removed", box: noteBox, text });
     clearDrawn();
     setSelected(new Set());
   };

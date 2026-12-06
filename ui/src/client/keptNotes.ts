@@ -32,8 +32,8 @@ export function notesKey(base: string, { branch, gitSha }: NotesPlace): string {
   return branch !== null ? `selfie:notes:${base}:branch:${branch}` : `selfie:notes:${base}:commit:${gitSha}`;
 }
 
-/** A note as a page kept it, which has no `renderedHash` if it was kept before notes held one. */
-type KeptNote = Omit<Note, "renderedHash"> & Partial<Pick<Note, "renderedHash">>;
+/** A note as a page kept it, which has no `renderedHash` or `removed` if it was kept before notes held them. */
+type KeptNote = Omit<Note, "renderedHash" | "removed"> & Partial<Pick<Note, "renderedHash" | "removed">>;
 
 const nextId = (notes: readonly Note[]) => Math.max(0, ...notes.map(({ id }) => id)) + 1;
 
@@ -62,11 +62,14 @@ export const removing =
   (notes: readonly Note[]): readonly Note[] =>
     notes.filter((kept) => !isNote(note)(kept));
 
-/** The notes kept as this text. One with no `renderedHash` reads as written on the story's own image, as most are. */
+/**
+ * The notes kept as this text. One with no `renderedHash` reads as written on the story's own image, as most are, and
+ * one with no `removed` as written on a story that wasn't gone, so it never rejects a removal nobody rejected.
+ */
 export function notesOf(text: string | null): readonly Note[] {
   try {
     const held = JSON.parse(text ?? "[]") as unknown;
-    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ renderedHash: note.imageHash, ...note })) : [];
+    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ renderedHash: note.imageHash, removed: false, ...note })) : [];
   } catch {
     return [];
   }

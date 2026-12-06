@@ -16,6 +16,8 @@
 
 **Why only a new image closes a note.** It's the same reason moved stories need a decision: the agent is the one claiming it's fixed, so it can't also be the one saying so. A new image is the change itself, and a person who still sees what's wrong writes another note. A story that's gone, or that failed with nothing rendered, is no image at all, so a change that broke the story doesn't read as having answered what was said about it.
 
+**Why a note records whether its story was gone.** A story that's gone and one that failed with nothing rendered both show their golden, so Reject on either writes the same note on it. Without `removed`, a note like "this crashes, fix it or drop it" on a failed story would reject the removal it asked for, keeping it out of Approve all.
+
 **Why a note holds the story's image as well as its own.** A note may be on the golden, or on the image an earlier note is on, which the story's own image already differs from. Judged by the image it's on, such a note would close on the first render after it, whether or not anything changed, and stay pending when an agent put the golden back.
 
 ## The shelf
