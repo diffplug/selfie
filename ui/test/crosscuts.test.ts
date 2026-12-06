@@ -240,26 +240,22 @@ describe("patchGolden", () => {
   const diff = diffOf([header, narrow, gap]);
 
   test("accepting nothing is the golden", () => {
-    const { blits, diff: left } = patchGolden(diff, []);
-    expect(left.golden).toEqual(diff.golden);
+    const { blits, golden, left } = patchGolden(diff, []);
+    expect(golden).toEqual(diff.golden);
     expect(blits).toEqual([{ from: "golden", box: box(0, 0, 100, 200), toX: 0, toY: 0 }]);
-    expect(left.hunks).toEqual(diff.hunks);
+    expect(left).toEqual(diff.hunks.map(({ current, golden }) => ({ current, golden })));
   });
 
   test("makes room for what grew, and moves what's left down with it", () => {
-    const { blits, diff: left, settled } = patchGolden(diff, [0]);
+    const { blits, golden, left } = patchGolden(diff, [0]);
     expect(blits).toEqual([
       { from: "golden", box: box(0, 0, 100, 8), toX: 0, toY: 0 },
       { from: "current", box: box(0, 8, 100, 35), toX: 0, toY: 8 },
       { from: "golden", box: box(0, 28, 100, 172), toX: 0, toY: 43 },
     ]);
-    expect(left.hunks.map(({ golden }) => golden)).toEqual([box(40, 115, 4, 4), box(0, 165, 100, 15)]);
-    expect(left.hunks.map(({ current }) => current)).toEqual([narrow.current, gap.current]);
-    expect(left.golden).toEqual({ width: 100, height: 215 });
-    expect(left.changedPixels).toBe(3);
-    expect(left.spacingPixels).toBe(1500);
-    expect(left.firstChanged).toEqual({ x: 40, y: 115 });
-    expect(settled).toEqual([header.current]);
+    expect(left.map(({ golden }) => golden)).toEqual([box(40, 115, 4, 4), box(0, 165, 100, 15)]);
+    expect(left.map(({ current }) => current)).toEqual([narrow.current, gap.current]);
+    expect(golden).toEqual({ width: 100, height: 215 });
   });
 
   test("puts a hunk of one size where the golden has it, as moved by what's above it", () => {
@@ -267,26 +263,25 @@ describe("patchGolden", () => {
     expect(blits.at(-1)).toEqual({ from: "current", box: narrow.current, toX: 40, toY: 115 });
   });
 
-  test("takes out what's gone, and marks the seam it left as settled", () => {
-    const { blits, settled, diff: left } = patchGolden(diff, [2]);
-    expect(left.golden.height).toBe(185);
+  test("takes out what's gone", () => {
+    const { blits, golden } = patchGolden(diff, [2]);
+    expect(golden.height).toBe(185);
     expect(blits).toEqual([
       { from: "golden", box: box(0, 0, 100, 150), toX: 0, toY: 0 },
       { from: "golden", box: box(0, 165, 100, 35), toX: 0, toY: 150 },
     ]);
-    expect(settled).toEqual([box(0, 165, 100, 1)]);
   });
 
-  test("gives no bounding box or first change with nothing left", () => {
-    const { diff: left } = patchGolden(diff, [0, 1, 2]);
-    expect(left).toMatchObject({ hunks: [], changedPixels: 0, movedPixels: 0, spacingPixels: 0, boundingBox: null, firstChanged: null, maxChannelDelta: 0 });
-    expect(left.golden).toEqual(left.current);
+  test("leaves nothing, at the current image's size, with every one accepted", () => {
+    const { golden, left } = patchGolden(diff, [0, 1, 2]);
+    expect(left).toEqual([]);
+    expect(golden).toEqual(diff.current);
   });
 
   test("takes on the current image's width when a hunk is the whole of two widths", () => {
     const whole = diffOf([hunk(box(0, 0, 100, 200), box(0, 0, 80, 200))], { width: 100, height: 200 }, { width: 80, height: 200 });
-    const { blits, diff: left } = patchGolden(whole, [0]);
-    expect(left.golden).toEqual({ width: 80, height: 200 });
+    const { blits, golden } = patchGolden(whole, [0]);
+    expect(golden).toEqual({ width: 80, height: 200 });
     expect(blits).toEqual([{ from: "current", box: box(0, 0, 80, 200), toX: 0, toY: 0 }]);
   });
 });

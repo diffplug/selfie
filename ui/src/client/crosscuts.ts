@@ -145,15 +145,12 @@ interface Found {
 /** What each of a story's hunks holds, for saying which are accepted. */
 export const hunkKeysOfRow = async (row: RenderRow): Promise<readonly (string | null)[]> => (isComparable(row) ? (await recordOfRow(row)).keys : []);
 
-/** The diff image with what's settled drawn as what didn't change. */
-const settledDiffImage = ({ imageHash, goldenHash }: Comparable, { settled }: GoldenPatch, ahead: boolean): Promise<Blob> => highlightOf(imageHash, goldenHash, { settled, ahead });
-
 /** Asks for the diff image first, so it's posted as soon as the patch starts, and `hurry` can find it from then on. */
-async function drawPatch(row: Comparable, patch: GoldenPatch, ahead: boolean): Promise<PatchedImages> {
-  const [diffBlob, goldenBlob] = await Promise.all([
-    settledDiffImage(row, patch, ahead),
+async function drawPatch(row: Comparable, patch: GoldenPatch, ahead: boolean): Promise<PatchedGolden> {
+  const [{ highlight, diff }, goldenBlob] = await Promise.all([
+    highlightOf(row.imageHash, row.goldenHash, { patch, ahead }),
     withImages(row, (current, golden) => {
-      const canvas = new OffscreenCanvas(patch.diff.golden.width, patch.diff.golden.height);
+      const canvas = new OffscreenCanvas(patch.golden.width, patch.golden.height);
       const context = canvas.getContext("2d")!;
       context.imageSmoothingEnabled = false;
       for (const { from, box, toX, toY } of patch.blits) {
@@ -162,7 +159,7 @@ async function drawPatch(row: Comparable, patch: GoldenPatch, ahead: boolean): P
       return canvas.convertToBlob({ type: "image/png" });
     }),
   ]);
-  return { golden: URL.createObjectURL(goldenBlob), diff: URL.createObjectURL(diffBlob) };
+  return { images: { golden: URL.createObjectURL(goldenBlob), diff: URL.createObjectURL(highlight) }, diff };
 }
 
 const patchId = (row: Comparable, hunks: readonly number[]) => `${pairOf(row)}:${hunks.join()}`;
@@ -173,8 +170,8 @@ async function patchFor(row: Comparable, accepted: ReadonlySet<string>, ahead = 
   const hunks = hunksAccepted(keys, accepted);
   if (hunks.length === 0) return null;
   const patch = patchGolden(diff, hunks);
-  if (!ahead) hurry(row.imageHash, row.goldenHash, { kind: "highlight", settled: patch.settled });
-  return knownPatches.of(patchId(row, hunks), async () => ({ images: await drawPatch(row, patch, ahead), diff: patch.diff }));
+  if (!ahead) hurry(row.imageHash, row.goldenHash, { kind: "highlight", patch });
+  return knownPatches.of(patchId(row, hunks), () => drawPatch(row, patch, ahead));
 }
 
 /** Already drawn, so moving to a story that has been shown or got ready never shows what it looked like before. */
