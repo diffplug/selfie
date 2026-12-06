@@ -294,11 +294,8 @@ async function dispatch(command: string | undefined, args: string[], context: Co
         throw new SelfieError("usage", `${batch} is already recorded, so --${given.join(", --")} can't apply. Call selfie render first.`);
       }
       return withProject(context, async (project) => {
-        const baseline = values.baseline;
-        const result = await review(
-          project,
-          batch === undefined ? { ...batchOptionsFrom(values, context), baseline } : { batch, baseline },
-        );
+        const { baseline } = values;
+        const result = await review(project, batch === undefined ? { ...batchOptionsFrom(values, context), baseline } : { batch, baseline });
         printTimings(context, result.timings);
         const document = buildReviewDocument(result);
         printJson(context, document);
@@ -382,10 +379,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       });
     }
     default:
-      throw new SelfieError(
-        "usage",
-        `Unknown command "${command}". See selfie --help.`,
-      );
+      throw new SelfieError("usage", `Unknown command "${command}". See selfie --help.`);
   }
 }
 
