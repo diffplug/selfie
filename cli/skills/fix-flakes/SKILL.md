@@ -33,7 +33,7 @@ It renders every story that many times, records no batch, and stores nothing, so
 }
 ```
 
-Worst first. `kinds` says what varied: `pixels`, `failed`, `errors` (a play, console, or page error that came and went), `timeout` and `request`. `timeout` and `request` count even when they happen every time, since waiting on the network is what makes a render unreliable.
+Worst first. `kinds` says what varied: `pixels`, `failed`, `errors` (a play, console, or page error that came and went), `timeout`, `request`, and `play`. `timeout` and `request` count even when they happen every time, since waiting on the network is what makes a render unreliable. `play` is a play function that threw in every render: not a flake, but a review blocks on it, so it's yours to fix too.
 
 Three renders only catch what's frequent. Measure with more before calling anything fixed (step 4).
 
@@ -56,6 +56,8 @@ Most flakes in one Storybook share a few causes, and fixing the biggest usually 
 | Text, a date, or a number differs | The current time, a random value, or an ID generated at render | A fixed value in the story's args. The renderer already fixes the page's clock, so look for a server's time or a seeded generator |
 | Something's caught part way through moving | A JavaScript animation or a timer. CSS animations are already stopped | Have the code test `window.__SELFIE_RENDER__`, which is true before story code runs. `recipe.renderGlobal` can rename it, to reach a freeze the project already has |
 | `errors` with a play message like "not visible" | An assertion that only checks once, while something's still opening | Retry it: `await waitFor(() => expect(canvas.getByRole(...)).toBeVisible())`. `findBy*` retries finding it, and not what you then assert about it |
+| `play`, though the play function passes under Vitest or another runner | Selfie renders a production `storybook build`, where Storybook runs nothing inside React's `act()`. So a `useEffect`, such as one setting the first focus, or the state update from a `fireEvent`, hasn't run when the next line checks | Wait for it: `await waitFor(...)` or `findBy*`, not `getBy*` or `expect` straight after mounting or an event |
+| A play function that expects motion finds no animation | Selfie renders with `prefers-reduced-motion: reduce` by default | In that story's play, stub `matchMedia` for that query, and restore it afterward. Don't change `recipe.reducedMotion`, which starts new goldens and animates every story |
 | `timeout`: "network not quiet", in every render | A request nobody answers, or a repeating poll. The message names what was in flight | Look at that URL. The render has no network, so stub what's external, and stop any poll in a render |
 | `request` errors | A request leaving the Storybook, which is aborted | Serve it from `staticDirs`, or stub it |
 | `failed` in some renders | A real intermittent crash, or a story near its time limit | Read `errors`. Treat a crash as a bug in the component, not in the story |

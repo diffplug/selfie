@@ -259,7 +259,8 @@ Source of truth: `cli/src/flakes.ts`, `cli/src/skills.ts`, `cli/skills/`; tests 
 - **Must take at least 2 renders, and 3 by default.**
 - **Must say how each render is going on stderr, at most every 10 seconds,** in the words of `describeRenderProgress` (`docs/specs/ui.md` → Screens), so stdout stays one document.
 - **Must exit 0 if nothing is reported, and 1 if anything is**, printing `{ schemaVersion, environment, renders, stories, flaky, warnings, directory }`, with `flaky` biggest pixel difference first, since what's biggest most often has one big cause.
-- **Must report a story whose images differ, or that failed in any render, or with a `timeout` or `request` error in any render, or with any other error in only some renders** (rationale).
+- **Must report a story whose images differ, or that failed in any render, or with a `timeout`, `request`, or `play` error in any render, or with any other error in only some renders** (rationale).
+- **Must name a `play` error in every render `play` in `kinds`, and one in only some `errors`**, so a steady failure isn't called a flake.
 - **Must compare by pixels**, naming the most different pair and a picture of what differs.
 
 `selfie skill` prints a guide for a coding agent, in the format of an agent skill, so it works for a project that only has the CLI. `selfie skill quickstart` sets Selfie up in a repository, and `selfie skill fix-flakes` is how to use the above. This repository links the same file from `.claude/skills/`.
