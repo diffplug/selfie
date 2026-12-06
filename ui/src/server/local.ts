@@ -13,13 +13,13 @@ import { keptStorybookRoutes, storybookHeaders, type StorybookFileReader } from 
 
 const LOOPBACK = "127.0.0.1";
 
+/** Both names this server answers to, since each is its own origin to a browser. */
+const loopbackOrigins = (port: number): readonly string[] => [`http://${LOOPBACK}:${port}`, `http://localhost:${port}`];
+
 /**
  * Refuses a request not addressed to this server by a loopback name, so a site that points its own
  * DNS name at 127.0.0.1 can't read anything. `port` is asked per request, since listening decides it.
  */
-/** Both names this server answers to, since each is its own origin to a browser. */
-const loopbackOrigins = (port: number): readonly string[] => [`http://${LOOPBACK}:${port}`, `http://localhost:${port}`];
-
 function loopbackHosts(port: () => number): MiddlewareHandler {
   return async (context, next) => {
     if (!loopbackOrigins(port()).includes(`http://${context.req.header("host")}`)) {
@@ -135,7 +135,6 @@ export function serveStorybook({
 }): Promise<LocalServer> {
   return listen(0, (actual) => createStorybookApp({ dir, port: actual, readStorybookFile, reviewOrigins }));
 }
-
 
 async function listen(requested: number, appFor: (port: () => number) => Hono): Promise<LocalServer> {
   let port = requested;
