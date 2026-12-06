@@ -55,7 +55,7 @@ Reject, or `r`, on a story's page opens the rejection window: notes on the image
 
 Every pending note, as a toast at the bottom right of every screen, titled "Notes to send to agent" with their count.
 
-- **Must show nothing of the shelf until there's at least one pending note**, so someone not using an agent never sees any of this.
+- **Must show nothing of the shelf until there's at least one pending note, or a change to the notes that couldn't be kept**, so someone not using an agent never sees any of this.
 - **Must open to list the pending notes under their stories, each linked, with the story on screen marked, and each note with what it says and a way to delete it**, which the page keeps open or not (`docs/specs/ui.md` → Kept). Choosing a note goes to its story and shows its box.
 - **Must say on the shelf, open or not, when a change to the notes couldn't be kept, and why**, since the note saved or deleted is then only on this page (`docs/specs/ui.md` → Kept).
 - **Must offer one button to hand them over, Copy all**, which gives text with every pending note, under the render batch each was written on, naming each note's image by its hash and its box by its pixels.
