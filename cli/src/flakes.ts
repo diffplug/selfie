@@ -139,8 +139,8 @@ export async function findFlakes(project: Project, options: FlakeOptions): Promi
   if (options.build === true) await runBuild(project, settings, options.signal, log);
 
   const directory = await newFlakesDirectory(project);
-  const manifests: Manifest[] = [];
   try {
+    const manifests: Manifest[] = [];
     for (let at = 0; at < options.times; at++) {
       log(`Render ${at + 1} of ${options.times}`);
       const onProgress = progressLines(log, `Render ${at + 1} of ${options.times}`);
@@ -150,29 +150,29 @@ export async function findFlakes(project: Project, options: FlakeOptions): Promi
       if (at === 0) assertStoriesRendered(manifest.stories.length, settings.storybookDir, options.stories);
       manifests.push(manifest);
     }
+
+    const ids = new Set(manifests.flatMap(({ stories }) => stories.map(({ id }) => id)));
+    const flaky: FlakyStory[] = [];
+    for (const id of ids) {
+      const rendered = manifests.flatMap(({ stories }, at) => stories.filter((story) => story.id === id).map((story) => ({ at, story })));
+      const { kinds, errors } = kindsOfErrors(rendered.map(({ story }) => story.errors));
+      const compared = await compare(id, directory, rendered);
+      if (rendered.some(({ story }) => story.status === "failed")) kinds.unshift("failed");
+      if (compared.worst !== null) kinds.unshift("pixels");
+      if (kinds.length > 0) flaky.push({ story: id, kinds, ...compared, errors });
+    }
+    flaky.sort((a, b) => differing(b.worst) - differing(a.worst) || a.story.localeCompare(b.story));
+    return {
+      environment: settings.environmentId,
+      renders: options.times,
+      stories: ids.size,
+      flaky,
+      warnings: [...new Set(manifests.flatMap(({ warnings }) => warnings))],
+      directory,
+    };
   } catch (error) {
     // No report names it, so nobody would look at it.
     await rm(directory, { recursive: true, force: true });
     throw error;
   }
-
-  const ids = new Set(manifests.flatMap(({ stories }) => stories.map(({ id }) => id)));
-  const flaky: FlakyStory[] = [];
-  for (const id of ids) {
-    const rendered = manifests.flatMap(({ stories }, at) => stories.filter((story) => story.id === id).map((story) => ({ at, story })));
-    const { kinds, errors } = kindsOfErrors(rendered.map(({ story }) => story.errors));
-    const compared = await compare(id, directory, rendered);
-    if (rendered.some(({ story }) => story.status === "failed")) kinds.unshift("failed");
-    if (compared.worst !== null) kinds.unshift("pixels");
-    if (kinds.length > 0) flaky.push({ story: id, kinds, ...compared, errors });
-  }
-  flaky.sort((a, b) => differing(b.worst) - differing(a.worst) || a.story.localeCompare(b.story));
-  return {
-    environment: settings.environmentId,
-    renders: options.times,
-    stories: ids.size,
-    flaky,
-    warnings: [...new Set(manifests.flatMap(({ warnings }) => warnings))],
-    directory,
-  };
 }

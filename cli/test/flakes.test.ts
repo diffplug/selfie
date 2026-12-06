@@ -179,13 +179,16 @@ describe("selfie flakes", () => {
     expect(other!.json.directory).not.toBe(json.directory);
   });
 
-  test("keeps a run's images for a day, and nothing of a run that failed", async () => {
+  test("keeps a run's images for a day, and nothing of a run that failed, rendering or comparing", async () => {
     renders = [[{ id: "a" }]];
     const old = (await flakes("--times", "2")).json.directory;
     const recent = (await flakes("--times", "2")).json.directory;
     const dayAgo = new Date(Date.now() - 25 * 60 * 60 * 1000);
     await utimes(old, dayAgo, dayAgo);
     renders = [[]];
+    expect((await flakes("--times", "2")).code).toBe(2);
+    let garbled = 0;
+    h.onRender = () => void (h.stories = [{ id: "a", rawPng: Buffer.from(`not a PNG ${garbled++}`) }]);
     expect((await flakes("--times", "2")).code).toBe(2);
     expect(await readdir(path.dirname(old))).toEqual([path.basename(recent)]);
   });

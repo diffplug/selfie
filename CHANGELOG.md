@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - In the cloud, a page keeps notes for each pull request, by its branch, so notes written on one never show on another's shelf or reach its agent.
 - In the cloud, each repository uploads with a token of its own, which uploads to its project alone, and the quickstart skill sets a repository's secret from `~/.config/selfie-cloud/upload-tokens/<owner>-<name>`.
 - `selfie flakes` reports a story whose play function throws in every render, with `play` in its `kinds`, and exits 1, since `selfie review` blocks on it. It used to say nothing, as if the story passed. A play error in only some renders is still `errors`.
+- `selfie flakes` reports a story whose renders differ only by something that moved or by blank space, as `selfie review` shows it changed, and ranks stories by changed, moved, and spacing pixels together. It fails with `no-stories` and exit 2 when `--story` matches no story, or there are none, as `selfie render` does. Each run renders into a directory of its own, `<project>/flakes/<uuid>/`, kept for a day, so two runs for one repository can't spoil each other's report.
 - A story whose play function throws says `failed` in the render's progress, as `selfie review` counts it, rather than `ok`, and the manifest's `totals.failed` counts it too. Error messages are stored without terminal color codes, which the review page showed as text.
 
 ## [0.2.0] - 2026-12-05
