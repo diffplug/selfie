@@ -60,8 +60,6 @@ export interface RejectionWindowProps {
   readonly writing?: RefObject<HTMLTextAreaElement | null>;
 }
 
-const isMod = (event: KeyboardEvent) => event.metaKey || event.ctrlKey;
-
 export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
@@ -85,7 +83,7 @@ export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCance
   const leave = noted ? onNext : onCancel;
   // The page's, so they work wherever its focus is, as on an image just drawn on.
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && isMod(event)) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       if (!event.shiftKey) void save();
       else if (empty && noted) onNext();
