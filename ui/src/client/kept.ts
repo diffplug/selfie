@@ -20,34 +20,62 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
+/**
+ * A change of a kept value, from what's there now to what it's to be, null for nothing. Must give the same answer for
+ * the same value, since one that isn't kept is made again on whatever is.
+ */
+export type Change = (now: string | null) => string | null;
+
 interface Backend {
   get(key: string): string | null;
-  /** Null if it was kept, or why not. Null as the value forgets the key. */
-  set(key: string, value: string | null): Promise<RequestError | null>;
+  /** Null if it was kept, or why not, and the page has it either way, for as long as the page lasts. */
+  change(key: string, change: Change): Promise<RequestError | null>;
   /** Reads what's kept before the page first draws, so nothing kept flickers in, and goes on reading it. */
   start(): Promise<void>;
 }
 
-const STORAGE_REFUSED = new RequestError("storage-refused", "This browser wouldn't keep that, so it's gone. Is storage blocked, or is this a private window?");
+// Each key's changes that weren't kept, oldest first, which the page makes again on whatever is kept, so neither what
+// another tab kept nor what this page changed is lost. A later change of the key that's kept carries them all.
+const unkept = new Map<string, readonly Change[]>();
+const holdUnkept = (key: string, change: Change) => unkept.set(key, [...(unkept.get(key) ?? []), change]);
+const replay = (key: string, now: string | null) => (unkept.get(key) ?? []).reduce((value, change) => change(value), now);
+
+const STORAGE_REFUSED = new RequestError("storage-refused", "This browser wouldn't keep that. Is storage blocked, or is this a private window?");
+
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+// What the browser's changes that weren't kept make of what it has, so the page reads the same until either changes.
+const replayed = new Map<string, { readonly stored: string | null; readonly value: string | null }>();
 
 /** In the cloud: this browser's, which says when another tab changes something. */
 const browser: Backend = {
   get(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
+    const now = stored(key);
+    if (!unkept.has(key)) return now;
+    const known = replayed.get(key);
+    if (known !== undefined && known.stored === now) return known.value;
+    const value = replay(key, now);
+    replayed.set(key, { stored: now, value });
+    return value;
   },
-  async set(key, value) {
+  async change(key, change) {
+    const value = change(browser.get(key));
     try {
       if (value === null) localStorage.removeItem(key);
       else localStorage.setItem(key, value);
+      unkept.delete(key);
     } catch {
-      return STORAGE_REFUSED;
+      holdUnkept(key, change);
     }
+    replayed.delete(key);
     changed();
-    return null;
+    return unkept.has(key) ? STORAGE_REFUSED : null;
   },
   async start() {
     window.addEventListener("storage", changed);
@@ -55,68 +83,94 @@ const browser: Backend = {
 };
 
 let session: Session = { folder: isHosted ? BASE.slice(1) : "", latestBatchId: null };
-const values = new Map<string, string>();
-// Only once the page has the server's, so a page with none, such as a story in Storybook, keeps things in memory.
-let connected = false;
+let values = new Map<string, string>();
+// Whether the page has a server to keep things, which a story in Storybook hasn't, so it keeps them in memory.
+let started = false;
+// Whether a read of the server has worked. Until one has, a change isn't sent, since a key's value is sent whole and
+// one made on nothing would replace what the server holds.
+let seen = false;
 // Each write counts as it starts and as it settles, and none may be on its way, so a read that overlaps one can't put
 // back what the server had before it.
 let writes = 0;
 let pending = 0;
-let reading = false;
+let reading: Promise<void> | null = null;
+// Each key's last change on its way to the server, settled or not, which the next change of the key waits for, so one
+// that's kept carries every change of the key before it.
+const sending = new Map<string, Promise<void>>();
 
 async function read(): Promise<void> {
   const before = writes;
-  reading = true;
-  try {
-    const next = await fetchSession();
-    if (writes !== before || pending > 0) return;
-    connected = true;
-    const same = next.folder === session.folder && next.latestBatchId === session.latestBatchId && values.size === Object.keys(next.kept).length && Object.entries(next.kept).every(([key, value]) => values.get(key) === value);
-    if (same) return;
-    values.clear();
-    for (const [key, value] of Object.entries(next.kept)) values.set(key, value);
-    session = { folder: next.folder, latestBatchId: next.latestBatchId };
-    changed();
-  } finally {
-    reading = false;
+  const next = await fetchSession();
+  if (writes !== before || pending > 0) return;
+  seen = true;
+  const now = new Map(Object.entries(next.kept));
+  for (const key of unkept.keys()) {
+    const value = replay(key, now.get(key) ?? null);
+    if (value === null) now.delete(key);
+    else now.set(key, value);
   }
+  const same = next.folder === session.folder && next.latestBatchId === session.latestBatchId && values.size === now.size && [...now].every(([key, value]) => values.get(key) === value);
+  if (same) return;
+  values = now;
+  session = { folder: next.folder, latestBatchId: next.latestBatchId };
+  changed();
 }
+
+/** The read on its way, or a new one. */
+const readOnce = () => (reading ??= read().finally(() => (reading = null)));
 
 /** On someone's own machine: the local server's, read again every so often, since another tab may have changed it. */
 const server: Backend = {
   get: (key) => values.get(key) ?? null,
-  async set(key, value) {
-    writes++;
+  async change(key, change) {
+    const unread = started && !seen ? await readOnce().then(() => null, (failure: unknown) => failure) : null;
+    const value = change(server.get(key));
     if (value === null) values.delete(key);
     else values.set(key, value);
     changed();
-    if (!connected) return null;
+    if (!started) return null;
+    if (!seen) {
+      holdUnkept(key, change);
+      return unread instanceof RequestError ? unread : new RequestError("unread", "The Selfie server hasn't been read yet, so that wasn't sent.");
+    }
+    writes++;
     pending++;
+    const sent = (sending.get(key) ?? Promise.resolve()).then(() => putKept(key, value));
+    const settled = sent.then(
+      () => undefined,
+      () => undefined,
+    );
+    sending.set(key, settled);
     try {
-      await putKept(key, value);
+      await sent;
+      // Every earlier change of the key has settled, and this one carried those that weren't kept.
+      unkept.delete(key);
       return null;
     } catch (failure) {
+      holdUnkept(key, change);
       return failure instanceof RequestError ? failure : new RequestError("unexpected", (failure as Error).message);
     } finally {
+      if (sending.get(key) === settled) sending.delete(key);
       pending--;
       writes++;
     }
   },
   async start() {
+    started = true;
     // A missed read is made up by the next, and a change says for itself if the server is gone. Nobody's looking at a
     // hidden page, and coming back to it reads at once.
     const again = () => {
-      if (!document.hidden && !reading) void read().catch(() => undefined);
+      if (!document.hidden && reading === null) void readOnce().catch(() => undefined);
     };
     setInterval(again, SESSION_READ_MS);
     window.addEventListener("focus", again);
-    await read().catch(() => undefined);
+    await readOnce().catch(() => undefined);
   },
 };
 
 const backend = isHosted ? browser : server;
 
-export const kept = { get: backend.get, set: backend.set };
+export const kept = { get: backend.get, change: backend.change };
 export const startKeeping = backend.start;
 
 /** A kept value, kept in step with whatever changes it here or in another tab, or null with no key yet. */

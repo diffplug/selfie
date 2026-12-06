@@ -38,6 +38,14 @@ export const Closed: Story = { args: { notes: SOME }, play: listOpen(false) };
 export const Open: Story = { args: { notes: SOME }, play: listOpen(true) };
 export const OnAStoryWithNotes: Story = { args: { notes: SOME, current: "components-button--primary" }, play: listOpen(true) };
 export const CouldNotReachTheServer: Story = { args: { notes: SOME, failed: true }, play: listOpen(true) };
+/** A note that wasn't kept says so on a closed shelf, which is how the shelf starts. */
+export const CouldNotReachTheServerWhileClosed: Story = {
+  args: { notes: SOME, failed: true },
+  play: async (context) => {
+    await listOpen(false)(context);
+    await expect(within(context.canvasElement).getByText(/^Can't reach the Selfie server/)).toBeVisible();
+  },
+};
 export const ANewerBatchFromThisFolder: Story = { render: () => <NewerBatchBanner latestBatchId={OTHER_BATCH_ID} batchId={BATCH_ID} story={null} /> };
 export const ANewerBatchWhileOnAStory: Story = { render: () => <NewerBatchBanner latestBatchId={OTHER_BATCH_ID} batchId={BATCH_ID} story="components-button--primary" /> };
 /** The browser's clipboard, as each story wants it to answer. */

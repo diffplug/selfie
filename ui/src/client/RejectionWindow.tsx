@@ -51,8 +51,8 @@ export interface RejectionWindowProps {
   readonly notes: readonly Note[];
   /** There's a next change to go to. */
   readonly movesOn: boolean;
-  /** True once the note is kept, which empties the box for another. */
-  readonly onSave: (text: string) => Promise<boolean>;
+  /** Done once the page has the note, which empties the box for another. */
+  readonly onSave: (text: string) => Promise<void>;
   /** Done with this story, which has at least one note. */
   readonly onNext: () => void;
   /** Rejecting nothing after all, with no note written. */
@@ -76,10 +76,9 @@ export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCance
     if (saving || empty) return;
     setSaving(true);
     const from = box.current?.getBoundingClientRect();
-    if (await onSave(text)) {
-      if (from !== undefined) flyToShelf(from, text);
-      setText("");
-    }
+    await onSave(text);
+    if (from !== undefined) flyToShelf(from, text);
+    setText("");
     setSaving(false);
   };
   // What leaves the window: never with a note unsaved, so nothing written is lost.

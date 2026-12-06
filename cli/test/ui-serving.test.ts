@@ -2,10 +2,12 @@ import { writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
-import { type StoriesView } from "selfie-ui/app";
+import { REQUEST_HEADER_VALUE, type StoriesView } from "selfie-ui/app";
 import { serveLocal, type LocalServer } from "selfie-ui/local";
 import { beforeEach, describe, expect, test } from "vitest";
 import { runCli } from "../src/cli.ts";
+import { resolveRenderSettings } from "../src/config.ts";
+import { batchesAtHead } from "../src/project.ts";
 import { localReviewSource } from "../src/ui.ts";
 import { UNKNOWN_BATCH, h, project, clientDir, review } from "./ui-support.ts";
 import { TEST_CONFIG, writeTestConfig } from "./support.ts";
@@ -29,6 +31,7 @@ describe("selfie ui", () => {
       stderr: (text) => {
         stderr += text;
       },
+      render: h.render,
       signal: stop.signal,
       uiClientDir: clientDir,
     });
@@ -213,6 +216,52 @@ describe("selfie ui", () => {
     stop.abort();
     expect(await exit).toBe(0);
     await expect(fetch(url)).rejects.toThrow();
+  });
+
+  test("stopping during a render the page asked for stops that render, and waits for it before closing the store", async () => {
+    const dir = path.join(h.repo, TEST_CONFIG.storybookDir);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "iframe.html"), "<!doctype html>");
+    await writeFile(path.join(dir, "index.json"), JSON.stringify({ entries: { a: { type: "story", id: "a" } } }));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached!: () => void;
+    const rendering = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let given: AbortSignal | undefined;
+    h.onRender = (options) => {
+      given = options.signal;
+    };
+    h.stories = [
+      {
+        id: "a",
+        beforeRendering: () => {
+          reached();
+          return released;
+        },
+      },
+    ];
+    const { stop, exit, json } = await start();
+    const { url } = json();
+    const asked = fetch(`${url}api/renders`, {
+      method: "POST",
+      headers: { origin: url.slice(0, -1), "content-type": "application/json", "x-selfie-request": REQUEST_HEADER_VALUE },
+      body: JSON.stringify({ stories: ["a"] }),
+    }).catch(() => null);
+    await rendering;
+    stop.abort();
+    expect(given?.aborted).toBe(true);
+    const early = await Promise.race([exit.then(() => "exited"), new Promise((resolve) => setTimeout(() => resolve("waiting"), 100))]);
+    expect(early).toBe("waiting");
+    release();
+    expect(await exit).toBe(0);
+    await asked;
+    // Recorded while the store was still open: the stub renders on after the signal, where a real render stops.
+    const { environmentId } = await resolveRenderSettings(project.repo, { native: undefined });
+    expect((await batchesAtHead(project, environmentId)).batches.map(({ status }) => status)).toEqual(["complete"]);
   });
 
   test("opens at a batch if it's given one, and refuses one it doesn't know", async () => {
