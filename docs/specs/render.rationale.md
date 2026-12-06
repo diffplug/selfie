@@ -63,6 +63,8 @@ Across machines at 1×, comparing image hashes: 541/541 between two GitHub arm64
 
 **`route.fulfill` instead of a server.** PNGs stayed byte-identical on 30 of 30 sample stories when the static server was replaced. It removes the server, the port, and the MIME table, and a fixed origin keeps a story that reads its location the same in both runners.
 
+**A listing, not a lookup.** A lookup answers as the host's filesystem does. A Mac's APFS finds `INDEX.JSON` for `index.json`, through Docker Desktop's bind mount into the container too, and Linux's ext4 doesn't, so a story with a wrong-case reference rendered an image on a Mac and a broken one on Linux, under the same environment ID, Storybook hash, and render identity. A lookup also follows a symlink, natively out of the build, to files the hash never saw. Listing the build once makes what's served what's hashed, on every host.
+
 **No byte cache.** Caching file bytes in the worker made no measurable difference, and needs a MIME table, since `route.fulfill` only infers a type from a path. All 541 stories at the adopted defaults, alternating:
 
 | | Batch 1 | Batch 2 | Batch 3 |

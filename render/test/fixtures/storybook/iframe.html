@@ -115,8 +115,12 @@
         async "basic--serving"() {
           const statuses = {
             "/index.json": 200,
+            "/a-directory/file.txt": 200,
             "/missing.txt": 404,
             "/a-directory": 404,
+            // Names a Mac's filesystem would find, and Linux's wouldn't.
+            "/INDEX.JSON": 404,
+            "/A-Directory/file.txt": 404,
             "/%2e%2e%2fpackage.json": 404,
             "/..%2f..%2f..%2f..%2fetc%2fpasswd": 404,
           };
