@@ -38,22 +38,29 @@ type KeptNote = Omit<Note, "renderedHash"> & Partial<Pick<Note, "renderedHash">>
 const nextId = (notes: readonly Note[]) => Math.max(0, ...notes.map(({ id }) => id)) + 1;
 
 /**
+ * Whether a kept note is this one, by when it was written and what it says, never its `id` alone, since a change made
+ * again on another tab's notes may number it anew and give its old number to another tab's note.
+ */
+const isNote =
+  ({ at, story, text }: Omit<Note, "id">) =>
+  (kept: Note) =>
+    kept.at === at && kept.story === story && kept.text === text;
+
+/**
  * Adds this note to the notes kept with it, as Note `id`, or the next free one if another note has that by now. A change
  * that isn't kept is made again on what every read brings (`./kept.ts`), so the note keeps its number unless another
- * tab gave the same one to a note of its own.
+ * tab gave the same one to a note of its own, and isn't added again when the server kept it but its answer was lost.
  */
 export const adding =
   (note: Omit<Note, "id">, id: number) =>
-  (notes: readonly Note[]): readonly Note[] => [...notes, { ...note, id: notes.some((kept) => kept.id === id) ? nextId(notes) : id }];
-
-/**
- * Removes this note, found by when it was written and what it says, never its `id` alone, since a change made again on
- * another tab's notes may number it anew and give its old number to another tab's note.
- */
-export const removing =
-  ({ at, story, text }: Note) =>
   (notes: readonly Note[]): readonly Note[] =>
-    notes.filter((kept) => !(kept.at === at && kept.story === story && kept.text === text));
+    notes.some(isNote(note)) ? notes : [...notes, { ...note, id: notes.some((kept) => kept.id === id) ? nextId(notes) : id }];
+
+/** Removes this note. */
+export const removing =
+  (note: Note) =>
+  (notes: readonly Note[]): readonly Note[] =>
+    notes.filter((kept) => !isNote(note)(kept));
 
 /** The notes kept as this text. One with no `renderedHash` reads as written on the story's own image, as most are. */
 export function notesOf(text: string | null): readonly Note[] {
