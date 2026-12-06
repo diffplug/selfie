@@ -521,6 +521,24 @@ export function describeBatchContract(
         expect((await batches.batchesAt(SHA_0, branch))[0]?.id).toBe(later.id);
       });
 
+      it("of batches that started at once, takes the newest to be the one with the greater ID, whichever arrived last", async () => {
+        const branch = "received-at-once";
+        const [root, tied, next] = ["c0".repeat(20), "c1".repeat(20), "c2".repeat(20)];
+        await batches.recordCommits([{ sha: tied, parents: [root] }, { sha: next, parents: [tied] }]);
+        const [lesser, greater] = [{ ...received(branch), branch, gitSha: tied }, { ...received(branch), branch, gitSha: tied }].sort((a, b) => (a.id < b.id ? -1 : 1)) as [ReceivedBatch, ReceivedBatch];
+        const feature = { ...received(branch), branch: "topic", gitSha: next };
+        for (const batch of [greater, lesser, feature]) {
+          await batches.receiveBatch(batch);
+          await batches.finishBatch(batch.id, 0);
+        }
+        expect((await batches.newestFinished(branch))?.id).toBe(greater.id);
+        expect((await batches.batchesAt(tied, branch))[0]?.id).toBe(greater.id);
+        expect((await batches.batchesReaching(root, branch, 2)).find(({ gitSha }) => gitSha === tied)?.id).toBe(greater.id);
+        expect((await batches.baseAmong(branch, feature, [next, tied]))?.id).toBe(greater.id);
+        expect((await batches.approvedSinceReached(feature.id, branch)).base?.id).toBe(greater.id);
+        expect((await batches.compareWithBaseReached(feature.id, branch))?.base.id).toBe(greater.id);
+      });
+
       it("says how far a batch got when it's sent again, and refuses a different one under its ID", async () => {
         const batch = await finished("received-again", undefined, 2_000);
         expect(await batches.receiveBatch(batch)).toMatchObject({ status: "complete", finishedAt: 2_000 });
