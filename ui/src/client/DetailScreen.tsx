@@ -12,7 +12,7 @@ import { prepareNext, usePatchedGolden, type CrosscutState, type PatchedGolden }
 import { prepareHighlight } from "./differ.ts";
 import { canDecide, signInHref } from "./base.ts";
 import { decisionRowOf, parseFilter, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
-import { useHotkeys, useHunkSelection, useTitle, type BatchState } from "./hooks.ts";
+import { useHotkeys, useHunkSelection, useRejecting, useTitle, type BatchState } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { imagesOf, ImageCompare } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
@@ -223,9 +223,8 @@ export function DetailScreen({
   const { previous, next, nextStory, list: listHref, position } = navigation;
 
   const [helpOpen, setHelpOpen] = useState(false);
-  // The story the rejection window is open on, which closes on leaving it. Here, since the images below come and go
-  // while a story is found, and that asks for nothing.
-  const ownRejecting = useState<string | null>(null);
+  // Here, since the images below come and go while a story is found, and that asks for nothing.
+  const ownRejecting = useRejecting(story);
   const [rejectingStory, setRejectingStory] = rejecting ?? ownRejecting;
   const writing = useRef<HTMLTextAreaElement>(null);
   const reject = () => {

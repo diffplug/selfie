@@ -8,7 +8,7 @@ import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.
 import { DetailScreen, StoryPager } from "./DetailScreen.tsx";
 import { Shelf } from "./Feedback.tsx";
 import { navigationThrough, parseFilter, type StoryNavigation } from "./filter.ts";
-import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
+import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useRejecting, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
 import { useFeedback, type FeedbackState } from "./keptNotes.ts";
 import { useSession } from "./kept.ts";
 import { Keys } from "./Keys.tsx";
@@ -240,14 +240,12 @@ function OneStory({
 }) {
   // The story the rejection window is open on. Here, so that asking on a story with no render opens it once that's
   // rendered, and a render after it's closed doesn't.
-  const rejecting = useState<string | null>(null);
-  const [rejectingStory, setRejectingStory] = rejecting;
-  // Only until someone moves to another story, so coming back to this one doesn't open it again.
-  if (rejectingStory !== null && rejectingStory !== story) setRejectingStory(null);
+  const rejecting = useRejecting(story);
+  const [, setRejecting] = rejecting;
   const navigation = useMemo(() => navigationIn(view, story, search), [view, story, search]);
   const entry = view.stories.find((candidate) => candidate.story === story);
   if (entry === undefined) return <Banner variant="warning" title="This Storybook has no such story" description="Pick one from the list." />;
-  if (entry.render === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setRejectingStory(story)} />;
+  if (entry.render === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setRejecting(story)} />;
   return (
     <RenderedStory
       key={entry.render.batchId}

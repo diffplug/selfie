@@ -113,7 +113,7 @@ export const DrawingABoxWithOnePointer: Story = {
   },
 };
 const UNCHANGED = { ...BUTTON, story: "components-button--secondary", state: "unchanged" as const, goldenHash: BUTTON.imageHash };
-/** Moves on to an unchanged story, whose row is read only once it's asked for, so the page is finding it for a moment. */
+/** Moves on to an unchanged story, whose row is read only once it's asked for, so the page is finding it for a moment, and back. */
 function OnToAnUnchangedStory() {
   const view = viewOf([BUTTON]);
   const [story, setStory] = useState(BUTTON.story);
@@ -121,8 +121,8 @@ function OnToAnUnchangedStory() {
   const state = stateOf(view, { unchanged, loadUnchanged: () => setUnchanged([UNCHANGED]) });
   return (
     <>
-      <button type="button" onClick={() => setStory(UNCHANGED.story)}>
-        Go to the unchanged story
+      <button type="button" onClick={() => setStory(story === BUTTON.story ? UNCHANGED.story : BUTTON.story)}>
+        Go to the other story
       </button>
       <BatchFrame view={view} state={state} story={story}>
         {(navigation) => navigation !== null && <DetailScreen state={state} view={view} story={story} search="" feedback={feedbackOf()} navigation={navigation} />}
@@ -130,6 +130,7 @@ function OnToAnUnchangedStory() {
     </>
   );
 }
+/** Left with its rejection window open, which neither the next story nor coming back opens again. */
 export const RejectingOneStoryAsksNothingOfTheNext: Story = {
   args: { row: BUTTON },
   render: () => <OnToAnUnchangedStory />,
@@ -137,9 +138,12 @@ export const RejectingOneStoryAsksNothingOfTheNext: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: /^Reject/ }));
     await rejectionWindow(canvasElement);
-    await userEvent.keyboard("{Escape}");
-    await userEvent.click(canvas.getByRole("button", { name: "Go to the unchanged story" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Go to the other story" }));
     await canvas.findByRole("heading", { name: UNCHANGED.story });
+    await moveRendered();
+    await expect(canvas.queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Go to the other story" }));
+    await canvas.findByRole("heading", { name: BUTTON.story });
     await moveRendered();
     await expect(canvas.queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
   },

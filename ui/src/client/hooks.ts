@@ -179,6 +179,13 @@ export function useHunkSelection(story: string, groups: readonly HunkGroup[]): H
   };
 }
 
+/** The story the rejection window is open on, which closes on leaving `story`, so coming back doesn't open it again. */
+export function useRejecting(story: string): readonly [string | null, (story: string | null) => void] {
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  if (rejecting !== null && rejecting !== story) setRejecting(null);
+  return [rejecting, setRejecting];
+}
+
 export function useTitle(title: string): void {
   useEffect(() => {
     document.title = `${title} - Selfie`;
