@@ -21,7 +21,7 @@ LOCAL=$(cat "$FAKE_DIR/local")
 case "$1 $2" in
   "version --format") echo 29.0.0 ;;
   "run --rm")
-    cat > "$FAKE_DIR/job"
+    cat > "$FAKE_DIR/job.part" && mv "$FAKE_DIR/job.part" "$FAKE_DIR/job"
     exec sleep 30
     ;;
   "pull --platform")
@@ -119,8 +119,8 @@ describe("prepareRunner with a container", () => {
       new Promise((resolve) => setTimeout(resolve, 500, "still running")),
     ]);
     expect(outcome).toBe("still running");
-    const job = JSON.parse(await readFile(path.join(dir, "job"), "utf8")) as WorkerJob;
-    expect(job.runTimeoutMs).toBeLessThan(2 ** 31);
+    const sent = () => readFile(path.join(dir, "job"), "utf8").then((json) => (JSON.parse(json) as WorkerJob).runTimeoutMs, () => undefined);
+    await expect.poll(sent, { timeout: 30_000 }).toBeLessThan(2 ** 31);
     abort.abort();
     await expect(rendering).rejects.toThrow("Render aborted.");
   });
