@@ -120,7 +120,8 @@ export function createSyncApi(host: SyncHost): Hono {
   const now = host.now ?? Date.now;
   const maxImageBytes = host.maxImageBytes ?? 64 * 1024 * 1024;
 
-  const tokenOf = (context: Context) => context.req.header("authorization")?.match(/^Bearer (.+)$/)?.[1] ?? null;
+  // As HTTP has it: the scheme's name in any case, then one or more spaces.
+  const tokenOf = (context: Context) => context.req.header("authorization")?.match(/^Bearer +(.+)$/i)?.[1] ?? null;
 
   /**
    * A route of a project, which reads nothing of the request before the token may do what it needs there.

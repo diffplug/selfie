@@ -156,6 +156,12 @@ describe("who may ask", () => {
     }
   });
 
+  test("a bearer token counts whatever the case of its scheme, and however many spaces follow it", async () => {
+    for (const authorization of ["bearer ci", "BEARER ci", "Bearer   ci"]) {
+      expect(await (await app.request("/projects/42", { headers: { authorization } })).json(), authorization).toEqual({ view: false, upload: true, decide: false });
+    }
+  });
+
   test("a token from a cookie doesn't count", async () => {
     const response = await app.request("/projects/42/images/missing", { method: "POST", headers: { cookie: "token=writer", "content-type": "application/json" }, body: JSON.stringify({ hashes: [] }) });
     expect(response.status).toBe(403);
