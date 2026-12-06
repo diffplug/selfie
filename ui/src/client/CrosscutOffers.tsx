@@ -2,7 +2,6 @@
 import { Banner, Button, Details, Heading, ProgressBar, Stack, Text, useDetails } from "@primer/react";
 import { ScrollableRegion } from "@primer/react/experimental";
 import { useEffect, useState, type ReactNode } from "react";
-import type { RenderRow } from "../shared/api.ts";
 import type { Crosscut, CrosscutExample, CrosscutSide } from "../shared/crosscuts.ts";
 import { describeBox, isEmptyBox } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
