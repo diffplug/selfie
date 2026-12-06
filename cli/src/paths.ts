@@ -1,7 +1,7 @@
 // Where local data lives, and the rules that keep untrusted names inside it.
 import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import path from "node:path";
 import { isBatchId } from "selfie-store";
 import { SelfieError } from "./errors.ts";
@@ -14,14 +14,10 @@ const shortHash = (value: string, characters: number) =>
   createHash("sha256").update(value).digest("hex").slice(0, characters);
 
 /**
- * Where a review page's things are kept for a worktree's top folder (`docs/specs/ui.md` -> Kept): temporary, and one
- * per folder, so parallel worktrees never share one. The folder is named for this user, since on Linux the temporary
- * folder is everyone's.
+ * Where a review page's things are kept for a worktree's top folder (`docs/specs/ui.md` -> Kept): in the project's
+ * directory, which is only this person's, and one file per folder, so parallel worktrees never share one.
  */
-export const keptFile = (root: string): string => {
-  const user = process.getuid?.();
-  return path.join(tmpdir(), user === undefined ? "selfie-kept" : `selfie-kept-${user}`, `${shortHash(root, 32)}.json`);
-};
+export const keptFile = (directory: string, root: string): string => path.join(directory, "kept", `${shortHash(root, 32)}.json`);
 
 /**
  * The same text for every way of spelling one remote, with no credentials or port. An SSH and

@@ -1,5 +1,4 @@
 // What a local page keeps past a restart of its server, and the folder it's on.
-import { chmod, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { createLocalApp } from "selfie-ui/local";
 import { describe, expect, test } from "vitest";
@@ -40,8 +39,9 @@ describe("a page's session", () => {
 
 describe("the kept file", () => {
   test("is one per folder", () => {
-    expect(keptFile("/a/worktree")).toBe(keptFile("/a/worktree"));
-    expect(keptFile("/a/worktree")).not.toBe(keptFile("/another/worktree"));
+    expect(keptFile(project.directory, "/a/worktree")).toBe(keptFile(project.directory, "/a/worktree"));
+    expect(keptFile(project.directory, "/a/worktree")).not.toBe(keptFile(project.directory, "/another/worktree"));
+    expect(path.dirname(keptFile(project.directory, "/a/worktree"))).toBe(path.join(project.directory, "kept"));
   });
 
   test("loses no key to writes at once", async () => {
@@ -55,12 +55,4 @@ describe("the kept file", () => {
     expect(await keptIn(path.join(h.scratch, "not-yet", "kept.json")).read()).toEqual({});
   });
 
-  test.skipIf(process.getuid === undefined)("refuses a folder others can change, since what's in it is pasted to an agent", async () => {
-    const folder = path.join(h.scratch, "shared");
-    await mkdir(folder);
-    await chmod(folder, 0o777);
-    const kept = keptIn(path.join(folder, "kept.json"));
-    await expect(kept.read()).rejects.toMatchObject({ code: "kept-not-ours" });
-    await expect(kept.write("selfie:notes:", "[1]")).rejects.toMatchObject({ code: "kept-not-ours" });
-  });
 });

@@ -23,7 +23,6 @@ export type SelfieErrorCode =
   | "not-changed"
   | "render-busy"
   | "render-failed"
-  | "kept-not-ours"
   | "usage";
 
 /** The work couldn't be done. `code` says which case this is, for a caller that isn't reading the message. */

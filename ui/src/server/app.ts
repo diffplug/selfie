@@ -27,7 +27,6 @@ const ERROR_STATUS: Readonly<Record<string, ContentfulStatusCode>> = {
   "unknown-story": 404,
   "render-busy": 409,
   "render-failed": 409,
-  "kept-not-ours": 500,
   "stale-decision": 409,
   "no-actor": 409,
   "not-signed-in": 401,

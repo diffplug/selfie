@@ -25,7 +25,7 @@ export function localReviewSource(
   {
     native,
     storybook,
-    kept = keptIn(keptFile(project.repo.root)),
+    kept = keptIn(keptFile(project.directory, project.repo.root)),
   }: {
     readonly native?: boolean | undefined;
     readonly storybook?: { readonly dir: string; readonly url: string; readonly renderStories?: RenderStories | undefined } | undefined;

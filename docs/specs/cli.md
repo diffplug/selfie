@@ -69,6 +69,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
   batches/<batch id>/stories/<name>/*.png     current and golden, from selfie review, and diff, from selfie diff
   batches/<batch id>/against/<baseline>/stories/<name>/*.png     the same, for a --baseline
   render/<uuid>/                        One render's output, deleted when recording ends
+  kept/<hash of a worktree's folder>.json     What a page of selfie ui keeps there, per docs/specs/ui.md -> Kept
 ```
 
 - **Must report a store `initStoreSchema` refuses as older, or whose CLI tables lack a column, as `old-store`, and point to the reset instructions** (`OPERATIONS.md` → Resetting a project store). **Must report one it refuses as newer as `newer-store`, and say to update Selfie.**

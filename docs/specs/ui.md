@@ -95,7 +95,6 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |
 | 409 | `render-busy`, `render-failed`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
 | 413 | `derived-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes` |
-| 500 | `kept-not-ours` | The folder for what a page keeps is another user's, or others can change it ([Kept](#kept)) |
 
 On a hosted Storybook's own origin (`docs/specs/access.md` → Local review server), `selfie-ui/storybook` serves each kept built Storybook's files at `/built-storybooks/<hash>/`, and locally the directory as it stands is at `/`.
 
@@ -124,7 +123,7 @@ Source of truth: `localReviewSource` in `cli/src/ui.ts`, `useBatch` in `ui/src/c
 What a page keeps between visits: its notes (`docs/specs/feedback.md`), which crosscuts are accepted, and whether the shelf is open. Source of truth: `ui/src/client/kept.ts` and `cli/src/kept.ts`; tests in `cli/test/ui-kept.test.ts`.
 
 - **Must keep it in this browser's `localStorage` in the cloud, shared by its tabs**, since nothing there keeps a page's things yet.
-- **Must keep it on someone's own machine in a temporary file of the local server's, one for each worktree's top folder**, at `<temporary folder>/selfie-kept-<user id>/<hash of the folder>.json`, in a folder only its owner can read or change, and refusing one that isn't, since each run of `selfie ui` is on a port of its own and a browser keeps storage by origin, and parallel worktrees mustn't share it, while a subfolder is the same as its worktree (rationale). It's never in the store.
+- **Must keep it on someone's own machine in a file of the local server's, one for each worktree's top folder**, at `kept/<hash of the folder>.json` in the project's directory (`docs/specs/cli.md` → Local data), since each run of `selfie ui` is on a port of its own and a browser keeps storage by origin, and parallel worktrees mustn't share it, while a subfolder is the same as its worktree (rationale). It's beside the store, never in it.
 - **Must read it all before a local page first draws, and again every 2 seconds while the page is showing and no read is on its way, and when the window regains focus**, so another tab's change reaches this one, and never let a read that started before a change, or while one was on its way to the server, undo it.
 - **Must write one key at a time on the server, so two writes at once both stay**, and replace the file whole, so a crash never leaves half of one.
 - **Must say so when it couldn't keep a note**, since then the note lasts only as long as the page.
