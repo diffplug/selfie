@@ -439,7 +439,10 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
             {zoom === "size" ? "at its actual size." : `with one image pixel ${zoom} device ${zoom === 1 ? "pixel" : "pixels"} wide.`}{" "}
             {canFlip && (
               <>
-                <Keys keys="f" /> flips {flipFrom.words.toLowerCase()} and {flipTo.words.toLowerCase()}.{" "}
+                {/* One text node up to the second image's name: a node boundary inside the words moves the glyphs after it by a fraction of a pixel. */}
+                <Keys keys="f" />
+                {` flips ${flipFrom.words.toLowerCase()} and `}
+                {flipTo.words.toLowerCase()}.{" "}
               </>
             )}
             {hasDiffLayer && (
