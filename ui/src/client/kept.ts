@@ -23,7 +23,8 @@ const subscribe = (listener: () => void) => {
 
 /**
  * A change of a kept value, from what's there now to what it's to be, null for nothing. Must give the same answer for
- * the same value, since one that isn't kept is made again on whatever is.
+ * the same value, and the same again when made on its own answer, since one that isn't kept is made again on whatever
+ * is, which already has it when the server kept it but its answer was lost.
  */
 export type Change = (now: string | null) => string | null;
 

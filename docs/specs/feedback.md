@@ -35,7 +35,7 @@ A note is what's wrong with an image, for an agent to act on.
 - **Must keep no record of whether a note's been handed over**, so copying it again loses nothing (rationale).
 - **Must count a note as pending until a batch rendered after it was written shows its story with another image than the one it had then** (`isActedOn`, `renderedHash`), whichever image the note is on, and not one that rendered the same image, or has no image of the story: one that didn't render it, that it's gone from, or where it failed with nothing rendered. Nothing else closes a note, so an agent's change that moved nothing leaves it pending (rationale). A page goes by the batch it shows, or on every story, each story's newest render.
 - **May delete any note.**
-- **Must find a note to delete by when it was written, its story, and what it says, never by its `id` alone, and keep a note's `id` when a change that wasn't kept is made again (`docs/specs/ui.md` → Kept), unless another note has it by then**, since another tab may have given the same `id` to a note of its own.
+- **Must find a note to delete by when it was written, its story, and what it says, never by its `id` alone, and keep a note's `id` when a change that wasn't kept is made again (`docs/specs/ui.md` → Kept), unless another note has it by then, and never add a note that's already there by those three**, since another tab may have given the same `id` to a note of its own.
 
 ## Rejecting
 

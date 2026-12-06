@@ -41,6 +41,8 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 **Why a change is made again, never held whole.** A page's notes for a place are one key, so adding a note sends the whole list. A page whose first read failed has an empty list, and sending it with one note added would replace every note the server had for that place. A list the server refused, held whole over what each read brings, would do the same to whatever another tab added in the meantime, at the next change that's kept. Made again on each read, a change that isn't kept lands on what the server has, whatever that is.
 
+**Why a change made twice is made once.** A change counts as not kept whenever its answer doesn't come, and a connection that drops after the server wrote the file, or an answer cut off, loses the answer of one that was kept. Made again on what the next read brings, it lands on a value that already has it, and adding a note there a second time would list it twice, and the next change kept would save the copy for the agent.
+
 **Why the worktree's top folder.** Each worktree is one agent working on one thing, and two of them sharing a store is the normal case here, so what a page keeps can't be the store's. It isn't the exact working directory, so that running from `cli/` finds the same file, and that's also where `selfie.config.json` lives. Separate Selfie projects in subfolders of one repository would need more, and nobody has that yet.
 
 ## Screens
