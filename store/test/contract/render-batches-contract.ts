@@ -360,6 +360,19 @@ export function describeBatchContract(
       expect((await batches.newestFinished())?.id).toBe(finishedOnTopic.id);
     });
 
+    it("finds the newest finished batch of every story on a branch, and a filtered one only if there's none", async () => {
+      const on = (branch: string, filtered: boolean) =>
+        batches.beginBatch({ gitSha: SHA_0, environment: "newest", scale: 1, viewport: { width: 1200, height: 900 }, dirty: false, branch, storyFilter: filtered ? { patterns: ["a"], unmatched: [] } : null });
+      const finished = async (branch: string, filtered: boolean) => (await batches.finishBatch((await on(branch, filtered)).id, 0)).id;
+      const filteredFirst = await finished("topic-whole", true);
+      expect((await batches.newestFinishedWhole("topic-whole"))?.id).toBe(filteredFirst);
+      const whole = await finished("topic-whole", false);
+      const filteredAfter = await finished("topic-whole", true);
+      expect((await batches.newestFinishedWhole("topic-whole"))?.id).toBe(whole);
+      expect((await batches.newestFinished("topic-whole"))?.id).toBe(filteredAfter);
+      expect(await batches.newestFinishedWhole("no-such-branch")).toBeNull();
+    });
+
     it("keeps a batch's scale, whole or not", async () => {
       for (const scale of [1, 1.5, 2]) {
         const batch = await batches.beginBatch({ gitSha: SHA_0, environment: "scaled", scale, viewport: { width: 1200, height: 900 }, dirty: false, });

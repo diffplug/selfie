@@ -16,6 +16,8 @@
 
 **Pull requests from GitHub, when the page is asked for.** CI runs on `push`, before a branch's pull request may exist, and a title changes after, so CI can't be the one to say them. The batches and their statuses are the Worker's own, from D1, and a pull request only names a branch whose batches it already has. A branch with no open pull request is left out, since otherwise every merged branch would stay on the list, and the Worker can't tell merged from abandoned without asking GitHub about each one.
 
+**Of every story first.** A filtered batch, from `selfie render --story` or a page's Render button, says nothing of the stories it left out, so a status, a row, or a page from one reads as if those were fine. `selfie push` sends the newest batch at HEAD, filtered or not, so a filtered one pushed after CI's would turn a failing commit green until the next push. The base already skips one for the same reason (`docs/specs/renders.rationale.md` → Why only a clean batch of every story). A commit or branch with only a filtered batch still shows it, which says how many stories it holds, since showing nothing would hide what was pushed.
+
 **Worked out on each look, for now.** Each row's status comes from the same rule `publish` uses, run again, which is about four D1 calls a row, and the base comparison only for a yellow one. Thirty rows keep that well inside a Worker's budget. Keeping each status as it's posted would make the list one query, and is the next step if the list grows or slows, but it's a change to the store's schema.
 
 ## Without Git or a decoder

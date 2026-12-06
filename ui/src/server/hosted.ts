@@ -140,7 +140,7 @@ export function hostedReviewSource(
       return views.viewOf(after, who);
     },
     async storiesView(): Promise<StoriesView> {
-      const batch = (await batches.newestFinished(project.defaultBranch)) ?? (await batches.newestFinished());
+      const batch = (await batches.newestFinishedWhole(project.defaultBranch)) ?? (await batches.newestFinishedWhole());
       if (batch === null) return { head: null, branch: project.defaultBranch, storybookUrl: null, viewport: { width: 1200, height: 900 }, stories: [], newestBatchId: null, canRender: false, setup: null };
       const { renders } = await batches.compareReached(batch.id, { includeUnchanged: true });
       const found = await newestRenders([batch], async () => renders);
@@ -169,7 +169,7 @@ export function hostedReviewSource(
     },
     async reviews(): Promise<ReviewsView> {
       const ofDefaultBranch = async () => {
-        const batch = await batches.newestFinished(project.defaultBranch);
+        const batch = await batches.newestFinishedWhole(project.defaultBranch);
         // The default branch's own batch is at its commit, so it's its own base.
         return reviewed(batch, batch === null ? [] : [batch]);
       };
@@ -181,7 +181,7 @@ export function hostedReviewSource(
           : await Promise.all(
               open
                 .filter((pull) => pull.fromFork || pull.branch !== project.defaultBranch)
-                .map(async (pullRequest) => ({ pullRequest, batch: pullRequest.fromFork ? null : await reviewed(await batches.newestFinished(pullRequest.branch)) })),
+                .map(async (pullRequest) => ({ pullRequest, batch: pullRequest.fromFork ? null : await reviewed(await batches.newestFinishedWhole(pullRequest.branch)) })),
             );
       return { defaultBranch: { branch: project.defaultBranch, batch: defaultBatch }, pullRequests };
     },

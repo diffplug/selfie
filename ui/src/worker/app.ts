@@ -122,7 +122,9 @@ export function createCloudApp(config: CloudConfig): Hono {
       let posted: string | null = null;
       for (let posts = 0; posts < MAX_STATUS_POSTS; posts++) {
         const atCommit = await hosted.batches.batchesAt(gitSha, environment);
-        const newest = atCommit.find(({ status }) => status !== "recording");
+        // One of every story first, since a filtered batch says nothing of the stories it left out.
+        const finished = atCommit.filter(({ status }) => status !== "recording");
+        const newest = finished.find(({ storyFilter }) => storyFilter === null) ?? finished[0];
         if (newest === undefined) return;
         // What a decision already read is only ever the first reading, never the one that checks a post.
         const status = await statusOfBatch(hosted, newest, atCommit, posted === null ? known : undefined);
