@@ -84,12 +84,13 @@ export async function headMovedAt(repo: Repo): Promise<number | null> {
 
 /** Modified, staged, and untracked paths across the whole working tree. Ignored files don't count. */
 export async function dirtyPaths(repo: Repo): Promise<string[]> {
-  const { code, stdout, stderr } = await git(repo.root, ["--no-optional-locks", "status", "--porcelain"]);
+  // `-z` gives each path as it is, unquoted, and with no renames a rename is its two paths, each an entry of its own.
+  const { code, stdout, stderr } = await git(repo.root, ["--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"]);
   if (code !== 0) throw new SelfieError("git-failed", `git status failed: ${stderr.trim()}`);
   return stdout
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => line.slice(3));
+    .split("\0")
+    .filter((entry) => entry !== "")
+    .map((entry) => entry.slice(3));
 }
 
 /** Who `git config` says this is. */

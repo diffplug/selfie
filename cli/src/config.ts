@@ -26,8 +26,11 @@ interface ProjectConfig {
 /** The file, its shape, and its required keys, which every reader refuses alike. What a key means is for whoever resolves it. */
 async function loadConfig(repo: Repo): Promise<ProjectConfig> {
   const file = path.join(repo.root, CONFIG_FILE);
-  const text = await readFile(file, "utf8").catch(() => null);
-  if (text === null) {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new SelfieError("bad-config", `Can't read ${file}: ${(error as Error).message}`);
     throw new SelfieError("no-config", `There's no ${CONFIG_FILE} at ${repo.root}. Write one that says where this project's built Storybook is and how to build it, such as ${JSON.stringify(EXAMPLE_CONFIG)}, or have a coding agent follow selfie skill quickstart.`);
   }
 

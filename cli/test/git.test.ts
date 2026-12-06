@@ -145,4 +145,13 @@ describe("dirtyPaths", () => {
     await writeFile(path.join(repo, "storybook-static", "index.json"), "{}");
     expect(await dirtyPaths(await openRepo(repo))).toEqual([]);
   });
+
+  test("are real paths, for a rename and for a name Git would quote", async () => {
+    const repo = await createRepo(scratch);
+    const { writeFile } = await import("node:fs/promises");
+    git(repo, "mv", "file.txt", "moved.txt");
+    await writeFile(path.join(repo, "with space.txt"), "new\n");
+    await writeFile(path.join(repo, "café.txt"), "new\n");
+    expect((await dirtyPaths(await openRepo(repo))).sort()).toEqual(["café.txt", "file.txt", "moved.txt", "with space.txt"]);
+  });
 });

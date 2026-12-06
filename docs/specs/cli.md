@@ -167,7 +167,7 @@ Every path is absolute, and names a file that exists until it is pruned.
 | `batchId`, `gitSha` | The batch, and what it was recorded against |
 | `reusedFromBatch` | The batch that really rendered these images, or null if this one did ([Recording only if necessary](#recording-only-if-necessary)) |
 | `dirty` | Whether the tree had changes when the batch was recorded |
-| `dirtyPaths` | Up to 20 of those changes. Empty for a named batch, since only the fact is stored |
+| `dirtyPaths` | Up to 20 of those changes, each a path from the Git top level as it is, unquoted, and a rename as both its paths. Empty for a named batch, since only the fact is stored |
 | `comparedWith` | What this review compared with: `source`, one of `approvals` or `given`, and with `given` its `sha`, or its `batch` if it's a batch |
 | `environment` | Its ID |
 | `filter` | `patterns` and `notRendered`, or null with no `--story` |
@@ -290,6 +290,7 @@ Source of truth: `cli/src/config.ts`.
 | `hunkMergeDistance` | How close changed hunks group for showing, in CSS pixels, multiplied by the batch's scale. Default 12 |
 
 - **Must refuse, with exit 2, a repository with no config, or one missing a required key**, and show what to write, and that `selfie skill quickstart` is a guide for a coding agent (rationale).
+- **Must refuse a config that's there but can't be read with `bad-config`, saying why, never `no-config`.**
 - **May let `--native` win over its `runner`.**
 - **Never take a flag or environment variable for anything about the project.** Those describe this machine or this one command, such as `--native`, `--story`, and `SELFIE_HOME`, or a server, as `--remote` does (`docs/specs/sync.md` → Commands) (rationale).
 - **Must refuse an unknown key**, so a typo can't silently render the wrong environment.
