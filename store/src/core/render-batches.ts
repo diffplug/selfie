@@ -1,8 +1,9 @@
 import { chunks, STATEMENTS_PER_REQUEST } from "./chunks.ts";
 import { missingHashes, resolvedHashKey } from "./hash-keys.ts";
 import { assertImageHash, truncateHexHash } from "./image-hash.ts";
-import type { Sql, SqlRow, SqlStatement } from "./sql.ts";
+import type { Sql, SqlParam, SqlRow, SqlStatement } from "./sql.ts";
 import { hexOrNull, uuidBytes } from "./sql-bytes.ts";
+import { filterStories } from "./stories.ts";
 
 /**
  * The tables behind `RenderBatches`, which `initStoreSchema` creates. Anything repeated across a great
@@ -120,8 +121,9 @@ const NAMED_BATCH_KEY = `(SELECT b.key FROM render_batches b
 // newest, as `newestFirst` orders them. A batch is at one commit, so the commit's key only settles rows no store tells apart.
 // The index is named since SQLite, without statistics, picks the primary key, and so reads every decision
 // in the environment for every render: `docs/specs/renders.rationale.md` -> Finding a decision by its image.
-const DECISION_ON_RENDER = `LEFT JOIN decisions d INDEXED BY decisions_by_image ON d.environment_key = r.environment_key AND d.story_key = rs.story_key
-  AND d.image_key = rs.image_key
+// A story being gone is decided at an image key of 0.
+const newestDecisionOn = (environment: string, story: string, image: string) => `LEFT JOIN decisions d INDEXED BY decisions_by_image ON d.environment_key = ${environment} AND d.story_key = ${story}
+  AND d.image_key = ${image}
   AND NOT EXISTS (SELECT 1 FROM decisions n INDEXED BY decisions_by_image
     WHERE n.environment_key = d.environment_key AND n.story_key = d.story_key AND n.image_key = d.image_key
       AND (n.decided_at, n.undone, n.batch_uuid, n.commit_key) > (d.decided_at, d.undone, d.batch_uuid, d.commit_key))
@@ -139,17 +141,18 @@ CROSS JOIN renders rs ON rs.batch_key = r.key
 LEFT JOIN renders gs ON gs.batch_key = ${baselineKey} AND gs.story_key = rs.story_key
 LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN images gi ON gi.key = gs.image_key
-${DECISION_ON_RENDER}
+${newestDecisionOn("r.environment_key", "rs.story_key", "rs.image_key")}
 LEFT JOIN stories s ON s.key = rs.story_key
 WHERE r.id = ${uuidBytes("?1")}${and} AND rs.story_key > CAST(?3 AS INTEGER)
   AND (CAST(?5 AS INTEGER) = 1 OR rs.failure IS NOT NULL
     OR rs.image_key IS NOT gs.image_key)
 ORDER BY rs.story_key
 LIMIT CAST(?4 AS INTEGER)`,
-  removedPage: `SELECT gs.story_key, s.id AS story, ${hexOrNull("gi.hash")} AS golden_hash
+  removedPage: `SELECT gs.story_key, s.id AS story, ${hexOrNull("gi.hash")} AS golden_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at
 FROM renders gs
 JOIN images gi ON gi.key = gs.image_key
 JOIN stories s ON s.key = gs.story_key
+${newestDecisionOn(BATCH_ENVIRONMENT_KEY, "gs.story_key", "0")}
 WHERE gs.batch_key = ${baselineKey}${and} AND gs.story_key > CAST(?3 AS INTEGER)
   AND NOT EXISTS (SELECT 1 FROM renders rs
     WHERE rs.batch_key = ${BATCH_KEY} AND rs.story_key = gs.story_key)
@@ -455,9 +458,21 @@ export interface SinceBase {
   /**
    * Each that differs from the base, with `goldenHash` the base's image, `goldenBatchId` the base, and the
    * decision on exactly its image as approvals have it. `approvedIn` is the batch whose approval made its image
-   * what's approved, when it reads as unchanged against approvals, and otherwise null.
+   * what's approved, when it reads as unchanged against approvals, or approved its being gone, when approvals
+   * no longer list it, and otherwise null. A story the batch's filter left out isn't among them.
    */
   readonly renders: readonly (ComparedRender & { readonly approvedIn: string | null })[];
+}
+
+/**
+ * The stories a comparison reads as removed only because the batch's filter left them out, which says nothing
+ * about whether they're gone. See `docs/specs/renders.md` -> Approvals.
+ */
+export function leftOutByFilter({ storyFilter }: RenderBatch, renders: readonly ComparedRender[]): ReadonlySet<ComparedRender> {
+  if (storyFilter === null) return new Set();
+  const removed = renders.filter(({ state }) => state === "removed").map((render) => ({ id: render.story, render }));
+  const asked = new Set(filterStories(removed, storyFilter.patterns).stories);
+  return new Set(removed.filter((story) => !asked.has(story)).map(({ render }) => render));
 }
 
 export interface Comparison {
@@ -577,8 +592,8 @@ export class RenderBatches {
   async receiveBatch(received: ReceivedBatch): Promise<RenderBatch> {
     const rows = await this.#sql.batch([...insertBatchStatements(received), { sql: SELECT_BATCH, params: [received.id], idempotent: true }]);
     const batch = toBatch(rows.at(-1)![0]!);
-    const { gitSha, environment, startedAt, dirty, scale, viewport } = received;
-    if (batch.gitSha !== gitSha || batch.environment !== environment || batch.startedAt !== startedAt || batch.dirty !== dirty || batch.scale !== scale || batch.viewport.width !== viewport.width || batch.viewport.height !== viewport.height) {
+    const held = batchFacts(batch);
+    if (batchFacts(received).some((fact, at) => fact !== held[at])) {
       throw new BatchError("batch-conflict", `Batch ${received.id} is already here, and it isn't this one`);
     }
     return batch;
@@ -789,15 +804,20 @@ ORDER BY started_at DESC, key DESC`,
   /** As `approvedSinceReached`, but with the base's images and not its approvals: what the batch changed since its base, approved or not. */
   async sinceBaseReached(batchId: string, defaultBranch: string): Promise<SinceBase> {
     // Two requests at once, rather than finding the base and then comparing with it.
-    const [found, approvals] = await Promise.all([this.compareWithBaseReached(batchId, defaultBranch), this.compareReached(batchId, { includeUnchanged: true })]);
+    const [found, [batchRows, decisionRows, firstRenders]] = await Promise.all([
+      this.compareWithBaseReached(batchId, defaultBranch),
+      this.#sql.batch([{ sql: SELECT_BATCH, params: [batchId], idempotent: true }, { sql: DECISIONS_REACHED, params: [batchId], idempotent: true }, rendersPage(batchId, START)]) as Promise<[SqlRow[], SqlRow[], SqlRow[]]>,
+    ]);
     if (found === null) return { base: null, renders: [] };
-    return { base: found.base, renders: changedSinceBase(found.comparison, approvals, found.base) };
+    const decisions = decisionRows.map(toPlacedDecision);
+    const approvals = await this.#withApprovals(batchId, batchRows, firstRenders, decisions, { includeUnchanged: true });
+    return { base: found.base, renders: changedSinceBase(found.comparison, approvals, decisions, found.base) };
   }
 
   /** As `sinceBaseReached`, for a caller with Git, who found the base and the decisions history reaches. */
   async sinceBaseFromHistory(batchId: string, base: RenderBatch, decisions: readonly PlacedDecision[]): Promise<SinceBase["renders"]> {
     const [againstBase, approvals] = await Promise.all([this.compareWithBatch(batchId, base.id), this.compareFromHistory(batchId, decisions, { includeUnchanged: true })]);
-    return changedSinceBase(againstBase, approvals, base);
+    return changedSinceBase(againstBase, approvals, decisions, base);
   }
 
   /** Every decision made at these commits. One parameter however many, so a long history is one statement. */
@@ -1040,7 +1060,7 @@ const toPlacedDecision = (row: SqlRow): PlacedDecision => ({
   gitSha: row.git_sha as string,
 });
 
-// The same order as `DECISION_ON_RENDER` and the merge rule (`docs/specs/renders.md` -> Decisions). A UUID's text sorts as its bytes do.
+// The same order as `newestDecisionOn` and the merge rule (`docs/specs/renders.md` -> Decisions). A UUID's text sorts as its bytes do.
 const descending = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
 const newestFirst = (a: PlacedDecision, b: PlacedDecision) =>
   b.at - a.at || b.decision.localeCompare(a.decision) || descending(a.batchId, b.batchId) || descending(a.gitSha, b.gitSha) || descending(a.imageHash ?? "", b.imageHash ?? "");
@@ -1141,13 +1161,20 @@ export function approvedSinceBase(current: Comparison, rendered: readonly Render
 
 /**
  * What differs from the base, each with the decision approvals have on exactly its image, whatever its state
- * against them, so a change approved earlier still says so. `approvals` must list unchanged renders too.
+ * against them, so a change approved earlier still says so. `approvals` must list unchanged renders too, and
+ * compare with `decisions`.
  */
-export function changedSinceBase(againstBase: Comparison, approvals: Comparison, base: RenderBatch): SinceBase["renders"] {
+export function changedSinceBase(againstBase: Comparison, approvals: Comparison, decisions: readonly PlacedDecision[], base: RenderBatch): SinceBase["renders"] {
+  const { batch } = againstBase;
   const approvalOf = new Map(approvals.renders.map((render) => [render.story, render]));
+  const decisionsOf = decisionsByStory(decisions);
+  const leftOut = leftOutByFilter(batch, againstBase.renders);
   return againstBase.renders.flatMap((render) => {
-    if (render.state === "unchanged") return [];
+    if (render.state === "unchanged" || leftOut.has(render)) return [];
     const approved = approvalOf.get(render.story);
+    // Approvals list nothing for a story that's gone once that's approved on another batch, which is then its newest approval.
+    const gone = approved === undefined ? newestApproval(decisionsOf, render.story, batch.id) : undefined;
+    if (gone !== undefined) return [{ ...render, goldenBatchId: base.id, decision: { decision: gone.decision, actor: gone.actor, at: gone.at }, approvedIn: gone.batchId }];
     const same = approved !== undefined && approved.imageHash === render.imageHash;
     return [
       {
@@ -1163,6 +1190,10 @@ export function changedSinceBase(againstBase: Comparison, approvals: Comparison,
 const stateOf = (imageHash: string | null, goldenHash: string | null, failure: string | null): RenderState =>
   failure !== null || imageHash === null ? "failed" : goldenHash === null ? "added" : imageHash === goldenHash ? "unchanged" : "changed";
 
+/** The decision `newestDecisionOn` joined to a row, if it found one. */
+const decisionOf = (row: SqlRow): Decision | null =>
+  row.decision === null ? null : { decision: row.decision as DecisionKind, actor: row.actor as string, at: row.decided_at as number };
+
 function toComparedRender(row: SqlRow): ComparedRender {
   const imageHash = row.image_hash as string | null;
   const goldenHash = row.golden_hash as string | null;
@@ -1174,14 +1205,7 @@ function toComparedRender(row: SqlRow): ComparedRender {
     imageHash,
     goldenHash,
     failure,
-    decision:
-      row.decision === null || state === "failed"
-        ? null
-        : {
-            decision: row.decision as DecisionKind,
-            actor: row.actor as string,
-            at: row.decided_at as number,
-          },
+    decision: state === "failed" ? null : decisionOf(row),
   };
 }
 
@@ -1192,7 +1216,7 @@ function toRemovedRender(row: SqlRow): ComparedRender {
     imageHash: null,
     goldenHash: row.golden_hash as string,
     failure: null,
-    decision: null,
+    decision: decisionOf(row),
   };
 }
 
@@ -1213,7 +1237,15 @@ export function assertViewport({ width, height }: Viewport): void {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) throw new RangeError(`A viewport must be positive whole numbers, got ${width}x${height}`);
 }
 
-function insertBatchStatements({ id, gitSha, environment, startedAt, dirty, storyFilter, reusedFromBatch, scale, viewport, branch }: ReceivedBatch): SqlStatement[] {
+/**
+ * Everything a batch is told when it begins, as its row binds it, so that what's written is what tells a
+ * different batch under the same ID. Sql binds no nulls, so an empty string stands for one.
+ */
+const batchFacts = ({ id, gitSha, environment, startedAt, dirty, storyFilter, reusedFromBatch, scale, viewport, branch }: ReceivedBatch): SqlParam[] =>
+  [id, gitSha, environment, startedAt, dirty ? 1 : 0, storyFilter === null ? "" : JSON.stringify(storyFilter), reusedFromBatch ?? "", scale, branch ?? "", viewport.width, viewport.height];
+
+function insertBatchStatements(batch: ReceivedBatch): SqlStatement[] {
+  const { gitSha, environment, scale, viewport } = batch;
   assertGitSha(gitSha);
   assertNamePart(environment, "environment");
   if (!Number.isFinite(scale) || scale <= 0) throw new RangeError(`A batch's scale must be a positive number, got ${scale}`);
@@ -1222,11 +1254,10 @@ function insertBatchStatements({ id, gitSha, environment, startedAt, dirty, stor
     ...nameStatements("commits", [gitSha]),
     ...nameStatements("environments", [environment]),
     {
-      // Sql binds no nulls, so an empty string stands for one.
       sql: `INSERT INTO render_batches(id, commit_key, environment_key, started_at, dirty, story_filter, reused_from_batch, scale, branch, viewport_width, viewport_height)
 VALUES (${uuidBytes("?1")}, ${commitKey("?2")}, ${environmentKey("?3")}, CAST(?4 AS INTEGER), CAST(?5 AS INTEGER), NULLIF(?6, ''), ${uuidBytes("NULLIF(?7, '')")}, ?8, NULLIF(?9, ''), CAST(?10 AS INTEGER), CAST(?11 AS INTEGER))
 ON CONFLICT(id) DO NOTHING`,
-      params: [id, gitSha, environment, startedAt, dirty ? 1 : 0, storyFilter === null ? "" : JSON.stringify(storyFilter), reusedFromBatch ?? "", scale, branch ?? "", viewport.width, viewport.height],
+      params: batchFacts(batch),
       idempotent: true,
     },
   ];

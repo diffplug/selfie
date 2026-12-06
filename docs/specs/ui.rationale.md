@@ -39,9 +39,13 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 **Why it used to be tables.** Notes were in `store.db`, with tables for handing them to a waiting agent, and for a folder's newest batch. Copying replaced the handing over (`docs/specs/feedback.rationale.md` → The shelf), and the newest batch is the newest on the folder's branch, so what's left is what a page wants back after a reload.
 
+**Why a change is made again, never held whole.** A page's notes for a place are one key, so adding a note sends the whole list. A page whose first read failed has an empty list, and sending it with one note added would replace every note the server had for that place. A list the server refused, held whole over what each read brings, would do the same to whatever another tab added in the meantime, at the next change that's kept. Made again on each read, a change that isn't kept lands on what the server has, whatever that is.
+
 **Why the worktree's top folder.** Each worktree is one agent working on one thing, and two of them sharing a store is the normal case here, so what a page keeps can't be the store's. It isn't the exact working directory, so that running from `cli/` finds the same file, and that's also where `selfie.config.json` lives. Separate Selfie projects in subfolders of one repository would need more, and nobody has that yet.
 
 ## Screens
+
+**Acting on an answer where it was asked.** A first render can take minutes while it downloads the pinned browser, and an approval in the cloud is several database requests, and the page stays live meanwhile, inviting someone to pick another story. An answer acted on wherever the page has gone since would take them from the story they picked to the first one, or, as an approval moves on by replacing the URL, from the list back to a story, with the list's place in history gone.
 
 **Repeated changes, in the browser.** A header that grew 15 rows made all 124 stories of one batch change, and each had to be looked at for whatever else was in it. Of 146 distinct hunks there, 28 were in at least 3 stories, the minimum then, and those accounted for all of 83 images. Whether accepting one should outlive a batch, or be something a team shares, is what **Scope: hunks** in `docs/specs/renders.md` is for. Nothing here narrows that, since a store only ever hears of an approval of a whole image.
 

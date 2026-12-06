@@ -197,6 +197,8 @@ async function serveReview(
     if (forStories.build) await runBuild(project, settings, context.signal, (line) => context.stderr(`${line}\n`));
     if (!isBuiltStorybook(dir)) context.stderr(`There's no built Storybook at ${dir} yet. The page says what to do.\n`);
   }
+  // What the page asked to render, which the store must outlive.
+  let rendering: Promise<unknown> = Promise.resolve();
   const servers = await serveReviewWithStorybook({
     source: (url) =>
       localReviewSource(project, {
@@ -204,8 +206,11 @@ async function serveReview(
         storybook: {
           dir,
           url,
-          renderStories: async (stories, onProgress) =>
-            (await renderBatch(project, { native, stories, render: context.render, log: (line) => context.stderr(`${line}\n`), onProgress })).batch.id,
+          renderStories: async (stories, onProgress) => {
+            const batch = renderBatch(project, { native, stories, render: context.render, signal: context.signal, log: (line) => context.stderr(`${line}\n`), onProgress });
+            rendering = batch.catch(() => {});
+            return (await batch).batch.id;
+          },
         },
       }),
     port: options.port,
@@ -221,6 +226,7 @@ async function serveReview(
     await stopped(context.signal);
   } finally {
     await servers.close();
+    await rendering;
   }
   return EXIT_OK;
 }

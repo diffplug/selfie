@@ -133,7 +133,7 @@ export async function runBuild(project: Project, { buildCommand: command }: Rend
 }
 
 /** No stories means nothing to record, and a typo must not pass. */
-function assertStoriesRendered(count: number, storybookDir: string, stories: readonly string[] | undefined) {
+export function assertStoriesRendered(count: number, storybookDir: string, stories: readonly string[] | undefined) {
   if (count > 0) return;
   throw new SelfieError(
     "no-stories",

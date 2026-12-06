@@ -35,6 +35,23 @@ export function highlight(current: RawImage, golden: RawImage): { readonly diff:
   return { diff, highlighted: paintDiff(current, mask) };
 }
 
+/** A request body of this many bytes of spaces, sent with nothing saying its length, that counts how many were read. */
+export function unsizedBody(total: number) {
+  const chunk = new Uint8Array(16 * 1024).fill(0x20);
+  let read = 0;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (read >= total) return controller.close();
+        read += chunk.length;
+        controller.enqueue(chunk);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { init: { body, duplex: "half" } as RequestInit, read: () => read };
+}
+
 export type Color = readonly [number, number, number];
 
 export const RED: Color = [200, 30, 30];

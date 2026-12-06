@@ -233,7 +233,7 @@ function acceptedIn(text: string | null): ReadonlySet<string> {
 function useAcceptedKeys(batchId: string) {
   const text = useKept(storageKey(batchId));
   const accepted = useMemo(() => acceptedIn(text), [text]);
-  const change = (next: (held: ReadonlySet<string>) => Iterable<string>) => void kept.set(storageKey(batchId), JSON.stringify([...next(acceptedIn(kept.get(storageKey(batchId))))]));
+  const change = (next: (accepted: ReadonlySet<string>) => ReadonlySet<string>) => void kept.change(storageKey(batchId), (now) => JSON.stringify([...next(acceptedIn(now))]));
   return [accepted, change] as const;
 }
 
@@ -350,10 +350,13 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
     offers,
     taken,
     finishes: ({ key }) => finishedBy(scans, new Set([...accepted, key])),
-    accept: (crosscut) => changeAccepted((held) => new Set([...held, ...keysOf(crosscut, joins)])),
+    accept: (crosscut) => {
+      const keys = keysOf(crosscut, joins);
+      changeAccepted((now) => new Set([...now, ...keys]));
+    },
     undo: (crosscut) => {
       const keys = new Set(keysOf(crosscut, joins));
-      changeAccepted((held) => [...held].filter((key) => !keys.has(key)));
+      changeAccepted((now) => new Set([...now].filter((key) => !keys.has(key))));
     },
     lookingThrough,
     lookThrough,
