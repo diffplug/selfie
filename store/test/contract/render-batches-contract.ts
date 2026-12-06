@@ -485,6 +485,18 @@ export function describeBatchContract(
         expect(await batches.finishBatch(batch.id, 1, 2_000)).toMatchObject({ id: batch.id, status: "complete", startedAt: 1_000, finishedAt: 2_000 });
       });
 
+      it("takes the newest batch to be the one that started last, whichever arrived last", async () => {
+        const branch = "received-out-of-order";
+        const later = { ...received(branch), branch, startedAt: 2_000 };
+        const earlier = { ...received(branch), branch };
+        for (const batch of [later, earlier]) {
+          await batches.receiveBatch(batch);
+          await batches.finishBatch(batch.id, 0);
+        }
+        expect((await batches.newestFinished(branch))?.id).toBe(later.id);
+        expect((await batches.batchesAt(SHA_0, branch))[0]?.id).toBe(later.id);
+      });
+
       it("says how far a batch got when it's sent again, and refuses a different one under its ID", async () => {
         const batch = await finished("received-again", undefined, 2_000);
         expect(await batches.receiveBatch(batch)).toMatchObject({ status: "complete", finishedAt: 2_000 });

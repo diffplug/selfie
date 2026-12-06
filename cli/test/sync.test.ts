@@ -790,6 +790,16 @@ describe("another machine", () => {
       expect((await desktop("reader", "pull", batchId)).json.batch.images).toEqual({ received: 0, alreadyHere: 2 });
     });
 
+    test("isn't the folder's newest once a render here started after it, though it arrived last", async () => {
+      const fromCi = await record();
+      await laptop("ci", "push");
+      const own = await record(desktop);
+      expect((await desktop("reader", "pull", fromCi)).code).toBe(0);
+      await withStore(desktopRepo, desktopHome, async (local) => {
+        expect((await localReviewSource(local).session()).latestBatchId).toBe(own);
+      });
+    });
+
     test("is only the batch, when this clone lacks its commit", async () => {
       await commit(h.repo, "only on the laptop");
       const batchId = await record();
@@ -874,6 +884,31 @@ describe("another machine", () => {
       git(desktopRepo, "switch", "--quiet", "-c", "feature");
       await commit(desktopRepo, "on a branch");
       expect((await desktop("reader", "pull")).json.base).toMatchObject({ batchId: second });
+    });
+
+    test("is a batch of every story, never one a filter narrowed", async () => {
+      const whole = await record();
+      await laptop("ci", "push");
+      const narrowed = (await laptop("writer", "render", "--story", "a")).json.batchId as string;
+      expect((await laptop("ci", "push", narrowed)).code).toBe(0);
+      expect((await cloud.batches.getBatch(narrowed))?.storyFilter).toEqual({ patterns: ["a"], unmatched: [] });
+      git(desktopRepo, "switch", "--quiet", "-c", "feature");
+      await commit(desktopRepo, "on a branch");
+      expect((await desktop("reader", "pull")).json.base).toMatchObject({ batchId: whole });
+    });
+
+    test("one a filter narrowed is refused, as a remote older than this CLI may answer", async () => {
+      const { onMain } = await ciOnMain();
+      const fromOlderRemote = machine(desktopRepo, desktopHome, () => (async (url: string, init?: RequestInit) => {
+        const response = await toCloud(url, init);
+        if (!url.endsWith("/batches/base")) return response;
+        const { batch } = (await response.json()) as { batch: object };
+        return Response.json({ batch: { ...batch, storyFilter: { patterns: ["a"], unmatched: [] } } });
+      }) as typeof fetch);
+      const { code, json } = await fromOlderRemote("reader", "pull");
+      expect(code).toBe(2);
+      expect(json.error.code).toBe("remote-failed");
+      expect(await withStore(desktopRepo, desktopHome, ({ batches }) => batches.getBatch(onMain))).toBeNull();
     });
 
     test("one whose image the cloud holds wrongly stops the pull, by name, and leaves no batch here", async () => {
