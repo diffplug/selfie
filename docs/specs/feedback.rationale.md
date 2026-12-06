@@ -1,5 +1,9 @@
 # Feedback: why
 
+## Where notes are kept
+
+**Why the branch, for a pull request.** A note is for the agent working on what it's about, and in the cloud that's a pull request's. Kept for the whole repository, notes on one pull request showed on every other's shelf wherever their stories hadn't changed since, and Copy all there gave them to the wrong agent. The cloud already finds a batch's pull request by its branch (`docs/specs/cloud.md`), and a page has its batch's branch without asking GitHub, so notes don't vanish when GitHub doesn't answer, or once the pull request is merged. A branch reused for a later pull request shares its notes, which the newer batches mostly show to be acted on.
+
 ## Notes
 
 **Why any story.** The first thing a person wants to say to an agent while dogfooding Selfie's own UI is "this looks wrong", usually on a story that didn't change, or that's added because nothing has a golden yet. Notes only on changes would miss most of it.

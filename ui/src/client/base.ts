@@ -4,7 +4,7 @@ import type { BatchView } from "../shared/api.ts";
 // since a project's pages are under its name.
 export const BASE = typeof document === "undefined" ? "" : (document.querySelector('meta[name="selfie-base"]')?.getAttribute("content") ?? "");
 
-/** In the cloud: anyone can look, only the writer can decide, and notes and rendering stay on a person's own machine. */
+/** In the cloud: anyone can look, only the writer can decide, notes stay in the browser, and rendering on a person's own machine. */
 export const isHosted = BASE !== "";
 
 /** Anyone can on someone's own machine, and in the cloud, only whoever's signed in. */

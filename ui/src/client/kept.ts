@@ -119,8 +119,8 @@ const backend = isHosted ? browser : server;
 export const kept = { get: backend.get, set: backend.set };
 export const startKeeping = backend.start;
 
-/** A kept value, kept in step with whatever changes it here or in another tab. */
-export const useKept = (key: string): string | null => useSyncExternalStore(subscribe, () => backend.get(key));
+/** A kept value, kept in step with whatever changes it here or in another tab, or null with no key yet. */
+export const useKept = (key: string | null): string | null => useSyncExternalStore(subscribe, () => (key === null ? null : backend.get(key)));
 
 /** The folder this page is on, and the newest batch recorded there. */
 export const useSession = (): Session => useSyncExternalStore(subscribe, () => session);

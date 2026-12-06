@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { applyFilter, decidableIn, filterQuery, neighbors, NO_FILTER, parseFilter, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
-import { textForAgent } from "../src/client/keptNotes.ts";
+import { notesKey, textForAgent } from "../src/client/keptNotes.ts";
 import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
 import { isActedOn, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
 
@@ -173,5 +173,25 @@ describe("rejections", () => {
     expect(text).toContain("`selfie review <batch>`");
     expect(text).not.toContain("selfie pull");
     expect(text).toContain(`Render batch b:\n\nNote 1, on button--large, image ${"a".repeat(64)}:\nToo quiet.`);
+  });
+});
+
+describe("where notes are kept", () => {
+  const sha = "a".repeat(40);
+
+  test("in the cloud, one pull request's, by its branch, so another's agent never gets them", () => {
+    const onePull = notesKey("/acme/web", { branch: "fix-header", gitSha: sha });
+    expect(notesKey("/acme/web", { branch: "fix-header", gitSha: "b".repeat(40) })).toBe(onePull);
+    expect(notesKey("/acme/web", { branch: "new-footer", gitSha: sha })).not.toBe(onePull);
+    expect(notesKey("/acme/other", { branch: "fix-header", gitSha: sha })).not.toBe(onePull);
+  });
+
+  test("in the cloud with no branch, its commit's, apart from any branch", () => {
+    expect(notesKey("/acme/web", { branch: null, gitSha: sha })).not.toBe(notesKey("/acme/web", { branch: null, gitSha: "b".repeat(40) }));
+    expect(notesKey("/acme/web", { branch: null, gitSha: sha })).not.toBe(notesKey("/acme/web", { branch: sha, gitSha: sha }));
+  });
+
+  test("on someone's own machine, the worktree's, whatever its branch", () => {
+    expect(notesKey("", { branch: "fix-header", gitSha: sha })).toBe(notesKey("", { branch: null, gitSha: null }));
   });
 });

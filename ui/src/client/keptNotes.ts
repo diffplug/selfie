@@ -21,8 +21,17 @@ export interface FeedbackState {
   readonly textFor: (pending: readonly Note[]) => string;
 }
 
-// One project's, since a browser may have several open in the cloud.
-const NOTES_KEY = `selfie:notes:${BASE}`;
+/** Where the notes a page shows were written: the branch of its batch, or with none, its commit. */
+export interface NotesPlace {
+  readonly branch: string | null;
+  readonly gitSha: string | null;
+}
+
+/** Where a page keeps its notes: `docs/specs/feedback.md` -> Where notes are kept. */
+export function notesKey(base: string, { branch, gitSha }: NotesPlace): string {
+  if (base === "") return "selfie:notes:";
+  return branch !== null ? `selfie:notes:${base}:branch:${branch}` : `selfie:notes:${base}:commit:${gitSha}`;
+}
 
 function notesOf(text: string | null): readonly Note[] {
   try {
@@ -50,15 +59,17 @@ export function textForAgent(notes: readonly Note[], { folder, remote }: { reado
   return [header, ...bodies].join("\n\n");
 }
 
-/** This page's notes, the same in all its tabs. */
-export function useFeedback(): FeedbackState {
-  const text = useKept(NOTES_KEY);
+/** The notes kept for this place, the same in all its tabs, and none, keeping nothing, until the place is known. */
+export function useFeedback(place: NotesPlace | null): FeedbackState {
+  const key = place === null ? null : notesKey(BASE, place);
+  const text = useKept(key);
   const notes = useMemo(() => notesOf(text), [text]);
   const { folder } = useSession();
   const [error, setError] = useState<RequestError | null>(null);
 
   const change = async (next: (notes: readonly Note[]) => readonly Note[]): Promise<boolean> => {
-    const failed = await kept.set(NOTES_KEY, JSON.stringify(next(notesOf(kept.get(NOTES_KEY)))));
+    if (key === null) return false;
+    const failed = await kept.set(key, JSON.stringify(next(notesOf(kept.get(key)))));
     setError(failed);
     return failed === null;
   };
