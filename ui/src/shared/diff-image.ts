@@ -1,6 +1,6 @@
 // How a diff image is drawn, for the differ that draws one, and a page that redraws part of one.
 import type { RawImage } from "selfie-store";
-import type { BoundingBox, HunkKind } from "./api.ts";
+import type { HunkKind } from "./api.ts";
 
 // An unchanged pixel fades into gray from this level to white, so the page stays readable
 // behind the highlight and no color in it can be mistaken for one.
@@ -21,20 +21,17 @@ const SOLID = 3;
 const SOLID_COLORS: (Color | undefined)[] = [];
 for (const kind of Object.keys(PAINTED) as HunkKind[]) SOLID_COLORS[PAINTED[kind]] = COLORS[kind];
 
-/** What didn't change, at any stride. */
-function fade(from: ArrayLike<number>, out: { [index: number]: number }, at: number): void {
-  const luma = (from[at]! * 77 + from[at + 1]! * 150 + from[at + 2]! * 29) >> 8;
-  const faded = FADED_FLOOR + ((luma * (255 - FADED_FLOOR)) >> 8);
-  out[at] = faded;
-  out[at + 1] = faded;
-  out[at + 2] = faded;
-}
-
 /** The current image faded, with what changed highlighted, what moved tinted, and spacing marked, as its mask says. */
 export function paintDiff(current: RawImage, mask: Uint8Array): RawImage {
   const { width, height, pixels } = current;
   const out = new Uint8Array(pixels.length);
-  for (let at = 0; at < pixels.length; at += 3) fade(pixels, out, at);
+  for (let at = 0; at < pixels.length; at += 3) {
+    const luma = (pixels[at]! * 77 + pixels[at + 1]! * 150 + pixels[at + 2]! * 29) >> 8;
+    const faded = FADED_FLOOR + ((luma * (255 - FADED_FLOOR)) >> 8);
+    out[at] = faded;
+    out[at + 1] = faded;
+    out[at + 2] = faded;
+  }
   // Most of a mask is 0, so it's read four bytes at a time where it can be, skipping any that are.
   const whole = mask.byteOffset % 4 === 0 ? mask.length & ~3 : 0;
   const words = new Uint32Array(mask.buffer, mask.byteOffset, whole >> 2);
@@ -60,11 +57,3 @@ function paintPixel(out: Uint8Array, at: number, painted: number): void {
     out[at + 2] = (out[at + 2]! * 3 + blue) >> 2;
   }
 }
-
-/** The row marking where something was only taken away, for a hunk at this box of the current image. */
-export const seamOf = ({ x, y, width }: BoundingBox, image: { readonly width: number; readonly height: number }): BoundingBox => ({
-  x: width === 0 ? 0 : x,
-  y: Math.min(y, image.height - 1),
-  width: width === 0 ? image.width : width,
-  height: 1,
-});

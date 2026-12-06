@@ -166,9 +166,9 @@ export const keysOf = ({ key }: Pick<Crosscut, "key">, joins: Joins): readonly s
 function crosscutsIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean): Crosscut[] {
   const found = new Map<string, { readonly kind: Crosscut["kind"]; readonly examples: Map<string, CrosscutExample> }>();
   for (const { row, diff, keys, near } of scans) {
-    diff.hunks.forEach((hunk, index) => {
-      const key = keys[index];
-      if (key === null || key === undefined || !wanted(key)) return;
+    keys.forEach((key, index) => {
+      if (key === null || !wanted(key)) return;
+      const hunk = diff.hunks[index]!;
       const { examples } = found.get(key) ?? found.set(key, { kind: hunk.kind, examples: new Map() }).get(key)!;
       const known = examples.get(row.story);
       examples.set(row.story, {
