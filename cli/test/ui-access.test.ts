@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { MAX_KEPT_CHARACTERS } from "selfie-ui/api";
+import { createReviewApi, type ReviewSource } from "selfie-ui/app";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { beforeEach, describe, expect, test } from "vitest";
 import { unsizedBody } from "./support.ts";
@@ -152,6 +153,19 @@ describe("pages", () => {
     expect((await get("/assets/missing.js")).status).toBe(404);
     for (const url of ["/assets/../../secret.txt", "/assets/..%2f..%2fsecret.txt", "/assets/%2e%2e/%2e%2e/secret.txt", "/..%2fsecret.txt"]) {
       expect(await (await get(url)).text(), url).not.toContain("not for serving");
+    }
+  });
+});
+
+describe("an error of the server's own", () => {
+  test("is a 500 that says nothing of it, whatever its code", async () => {
+    for (const code of ["ENOENT", "constructor", "toString", "__proto__"]) {
+      const source = { storiesView: async () => Promise.reject(Object.assign(new Error("a secret"), { code })) };
+      const response = await createReviewApi(source as unknown as ReviewSource).request("/stories");
+      expect(response.status, code).toBe(500);
+      const text = await response.text();
+      expect(JSON.parse(text), code).toMatchObject({ error: { code: "internal" } });
+      expect(text, code).not.toContain("a secret");
     }
   });
 });

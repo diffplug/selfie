@@ -143,7 +143,7 @@ Source of truth: `replay` and `renderFresh` in `cli/src/review.ts`, `renderIdent
 A review recognizes a built Storybook that already rendered, and skips rendering and storing. Otherwise it records that render's image hashes and `play` errors in a new batch. Everything else about a review stays: the batch has this review's Git SHA, dirtiness, branch, and filter, and it compares, exports, exits, and can be decided on like any other. Docker isn't needed for this, since nothing starts.
 
 - **Must show the existing batch and record nothing when one at this commit came from that render with the same dirtiness, branch, and filter** (rationale).
-- **Must recognize a built Storybook only by `renderIdentity` (`docs/specs/render.md` → Render identity)**, of the config's `storybookDir` after any `--build`, with the environment and the init script.
+- **Must recognize a built Storybook only by `renderIdentity` (`docs/specs/render.md` → Render identity)**, of the config's `storybookDir` after any `--build`, with the environment, the init script, and `settleMs`.
 - **Never reuse a batch where a story has no image**, including an image the store refused, however many times it fails (rationale).
 - **Never reuse a batch where any story has an error other than `play`, `console`, `page`, or `viewport`, or where render warned of anything** (rationale). Those are the project's own code, so the same built Storybook repeats them, and reuse keeps a `play` failure as a failure. A `viewport` error always comes with a warning, which reuse wouldn't repeat. Everything else, such as `request` and the soft `timeout`, might not happen next time.
 - **Must keep only the newest real render of a built Storybook, and forget the built Storybook if that render can't be reused**, so a forced render that fails isn't hidden by an older one that passed.
@@ -167,7 +167,7 @@ Every path is absolute, and names a file that exists until it is pruned.
 | `batchId`, `gitSha` | The batch, and what it was recorded against |
 | `reusedFromBatch` | The batch that really rendered these images, or null if this one did ([Recording only if necessary](#recording-only-if-necessary)) |
 | `dirty` | Whether the tree had changes when the batch was recorded |
-| `dirtyPaths` | Up to 20 of those changes. Empty for a named batch, since only the fact is stored |
+| `dirtyPaths` | Up to 20 of those changes, each a path from the Git top level as it is, unquoted, and a rename as both its paths. Empty for a named batch, since only the fact is stored |
 | `comparedWith` | What this review compared with: `source`, one of `approvals` or `given`, and with `given` its `sha`, or its `batch` if it's a batch |
 | `environment` | Its ID |
 | `filter` | `patterns` and `notRendered`, or null with no `--story` |
@@ -232,7 +232,7 @@ Source of truth: `cli/src/git.ts`; tests in `cli/test/git.test.ts`, on real Git 
 Source of truth: `cli/src/ui.ts`, and `selfie ui` in `cli/src/cli.ts`; tests in `cli/test/ui-*.test.ts`. `docs/specs/ui.md` owns what it serves.
 
 - **Must print `{ url, port, batchId, storybookUrl }` once it is listening, then keep serving until a signal**, and exit 0. `batchId` is the batch it was asked to open, or null.
-- **Must hand the signal to a render the page started, and wait for that render to end before closing the store.**
+- **Must hand the signal to a render the page started, and wait for every request still being answered, that render's included, before closing the store.**
 - **Must host the built Storybook the other commands would render, and the kept built Storybooks, on a free port of its own** (`docs/specs/ui.md` → Routes), whether or not there's a built Storybook yet.
 - **Must take an optional batch**, and refuse a bad or unknown one with exit 2 before listening. With none, the page opens at every story (`docs/specs/ui.md` → Screens), in this project's environment, or `--native`'s.
 - **Must ask the system for a free port unless given `--port`**, so two projects can both be served.
@@ -290,6 +290,7 @@ Source of truth: `cli/src/config.ts`.
 | `hunkMergeDistance` | How close changed hunks group for showing, in CSS pixels, multiplied by the batch's scale. Default 12 |
 
 - **Must refuse, with exit 2, a repository with no config, or one missing a required key**, and show what to write, and that `selfie skill quickstart` is a guide for a coding agent (rationale).
+- **Must refuse a config that's there but can't be read with `bad-config`, saying why, never `no-config`.**
 - **May let `--native` win over its `runner`.**
 - **Never take a flag or environment variable for anything about the project.** Those describe this machine or this one command, such as `--native`, `--story`, and `SELFIE_HOME`, or a server, as `--remote` does (`docs/specs/sync.md` → Commands) (rationale).
 - **Must refuse an unknown key**, so a typo can't silently render the wrong environment.

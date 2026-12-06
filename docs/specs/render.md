@@ -123,7 +123,7 @@ Source of truth: `render/src/manifest.ts`, `storyError` in `render/src/worker/pr
 
 Source of truth: `render/src/identity.ts`; tests in `render/test/identity.test.ts`.
 
-`storybookHash(storybookDir, onFile?)` returns a SHA256 of a built Storybook alone, or null if it's missing, loses a file while it's read, or holds a symlink, for naming the built Storybook that rendered a batch. `onFile` sees the bytes it hashes. **Must reject, never give null, when `onFile` rejects or the build can't be read for another reason.** `renderIdentity({ storybookDir, environment, initScript })` returns one string that changes whenever a render of that built Storybook could change, for `docs/specs/cli.md` → Recording only if necessary to recognize it by. It lives beside `render`, so a new render option that can change pixels sits next to what it has to update.
+`storybookHash(storybookDir, onFile?)` returns a SHA256 of a built Storybook alone, or null if it's missing, loses a file while it's read, or holds a symlink, for naming the built Storybook that rendered a batch. `onFile` sees the bytes it hashes. **Must reject, never give null, when `onFile` rejects or the build can't be read for another reason.** `renderIdentity({ storybookDir, environment, initScript, settleMs })` returns one string that changes whenever a render of that built Storybook could change, for `docs/specs/cli.md` → Recording only if necessary to recognize it by. It lives beside `render`, so a new render option that can change pixels sits next to what it has to update.
 
 - **Must depend on all of these, so that any one changing changes the identity:**
 
@@ -132,6 +132,7 @@ Source of truth: `render/src/identity.ts`; tests in `render/test/identity.test.t
 | The built Storybook | A SHA256 of every file's relative path and bytes, sorted by path. **Never use a file's size or time** |
 | The environment | Its ID |
 | The init script | Its SHA256, or nothing if there's none. An empty script isn't no script |
+| The settle time | `settleMs`, or nothing if it isn't given |
 | The renderer | A SHA256 of the package's own source, so a change to render code or a default such as `settleMs` changes it in a checkout, where the package's version never changes |
 
 - **Must leave out of the built Storybook's hash exactly this text, of exactly these files, and nothing by a pattern over paths**, since it differs between builds of one source, and nothing in a built Storybook loads these files (`docs/specs/cli.rationale.md` → Recording only if necessary):

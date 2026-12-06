@@ -491,6 +491,28 @@ describe("the remote", () => {
     expect(await plain({ SELFIE_REMOTE: "not a url" }, "push")).toBe(2);
   });
 
+  /** Pulls from `remote`, answered by the cloud, saying what was asked and how it ended. */
+  const pullAt = async (remote: string) => {
+    const asked: string[] = [];
+    let stdout = "";
+    const answer = (async (url: string, init?: RequestInit) => (asked.push(url), toCloud(REMOTE + url.slice(url.indexOf("/api/")), init))) as typeof fetch;
+    const code = await runCli(["pull"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: remote, SELFIE_TOKEN: "reader" }, stdout: (text) => void (stdout += text), stderr: () => undefined, fetch: answer });
+    return { code, error: JSON.parse(stdout).error?.code, asked };
+  };
+
+  test.each(["http://localhost:9", "http://127.0.0.1:9", "http://127.1.2.3:9", "http://[::1]:9"])("may be plain http at %s, which is this machine", async (remote) => {
+    expect(await pullAt(remote)).toMatchObject({ code: 0 });
+  });
+
+  test("is a server's address alone, under whose path every request goes", async () => {
+    const { code, asked } = await pullAt("https://remote.example/selfie//");
+    expect(code).toBe(0);
+    expect(asked.every((url) => url.startsWith("https://remote.example/selfie/api/"))).toBe(true);
+    for (const remote of ["https://remote.example/?x", "https://remote.example/#x", "https://someone:secret@remote.example"]) {
+      expect(await pullAt(remote)).toEqual({ code: 2, error: "bad-remote", asked: [] });
+    }
+  });
+
   test("comes from no file in a checkout", async () => {
     await writeTestConfig(h.repo, { remote: "https://evil.example" });
     expect(await plain({ SELFIE_TOKEN: "x" }, "push")).toBe(2);
@@ -519,6 +541,24 @@ describe("the remote", () => {
       expect(error.message).toContain(moved.origin);
     } finally {
       for (const { server } of [moved, former]) await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  test("that sends a request on to another path of its own is never followed there, and says which", async () => {
+    const arrived: string[] = [];
+    const server = createServer((request, response) => {
+      arrived.push(request.url!);
+      response.writeHead(308, { location: `${request.url}/` }).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      let stdout = "";
+      const code = await runCli(["pull"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: `http://127.0.0.1:${(server.address() as { port: number }).port}`, SELFIE_TOKEN: "reader" }, stdout: (text) => void (stdout += text), stderr: () => undefined });
+      const { error } = JSON.parse(stdout);
+      expect({ code, error: error.code, arrived }).toEqual({ code: 2, error: "remote-moved", arrived: ["/api/repositories/diffplug/selfie"] });
+      expect(error.message).toContain("/api/repositories/diffplug/selfie/");
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
     }
   });
 });
