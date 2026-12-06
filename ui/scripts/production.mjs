@@ -44,19 +44,19 @@ async function cloudflare(path) {
   return body.result;
 }
 
-/** Each project's upload token, by the repository ID in the name of the D1 database `wrangler.toml` binds for it. Without one, its CI can't upload. */
-function uploadTokenNames() {
-  const ids = [...readFileSync("wrangler.toml", "utf8").matchAll(/^\s*database_name\s*=\s*["']selfie-project-(\d+)["']/gm)].map(([, id]) => id);
-  if (ids.length === 0) throw new Error("wrangler.toml binds no project's D1 database.");
-  return ids.map((id) => `SELFIE_UPLOAD_TOKEN_${id}`);
+/** What each of `wrangler.toml`'s `key = "<prefix><value>"` lines binds, and at least one. */
+function bound(key, prefix, what) {
+  const pattern = new RegExp(`^\\s*${key}\\s*=\\s*["']${prefix}([^"']+)["']`, "gm");
+  const values = [...readFileSync("wrangler.toml", "utf8").matchAll(pattern)].map(([, value]) => value);
+  if (values.length === 0) throw new Error(`wrangler.toml binds no ${what}.`);
+  return values;
 }
 
+/** Each project's upload token, by the repository ID in the name of the D1 database `wrangler.toml` binds for it. Without one, its CI can't upload. */
+const uploadTokenNames = () => bound("database_name", "selfie-project-", "project's D1 database").map((id) => `SELFIE_UPLOAD_TOKEN_${id}`);
+
 /** Every R2 bucket `wrangler.toml` binds. */
-function bucketNames() {
-  const names = [...readFileSync("wrangler.toml", "utf8").matchAll(/^\s*bucket_name\s*=\s*["']([^"']+)["']/gm)].map(([, name]) => name);
-  if (names.length === 0) throw new Error("wrangler.toml binds no R2 bucket.");
-  return names;
-}
+const bucketNames = () => bound("bucket_name", "", "R2 bucket");
 
 async function preflight() {
   const hyperdrive = await cloudflare(`/hyperdrive/configs/${hyperdriveId()}`);

@@ -138,7 +138,6 @@ export function createCloudApp(config: CloudConfig): Hono {
 
   const accessOf = async ({ uploadToken }: CloudProject, token: string | null): Promise<SyncAccess> => {
     if (token !== null && (await sameSecret(token, writerToken))) return { view: true, upload: true, decider: WRITER };
-    // Another project's token is as wrong here as any other, and a project without one takes no upload.
     if (token !== null && uploadToken && (await sameSecret(token, uploadToken))) return { view: true, upload: true, decider: null };
     // Every project here is public.
     return { view: true, upload: false, decider: null };

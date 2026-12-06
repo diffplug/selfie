@@ -85,7 +85,7 @@ Once, after the app is deployed from a `main` that includes [#120](https://githu
 
 ### Giving each project its own upload token
 
-Once, to release a `main` whose Worker reads `SELFIE_UPLOAD_TOKEN_<repository id>`. Until then one Worker secret, `SELFIE_UPLOAD_TOKEN`, uploads to every project, and every hosted repository's `SELFIE_UPLOAD_TOKEN` secret holds it. The new Worker reads only the projects' own, so each starts out holding the shared token, and no repository's CI breaks at the release:
+Once, to release a `main` whose Worker reads only `SELFIE_UPLOAD_TOKEN_<repository id>`, so seed each with the shared `SELFIE_UPLOAD_TOKEN` first, and no repository's CI breaks at the release:
 
 1. Give every project the shared token, which the live Worker ignores. It's kept in `~/.config/selfie-cloud/upload-token`, or in the password manager. Without these, `preflight` stops the release before it deploys anything:
 
@@ -97,7 +97,7 @@ Once, to release a `main` whose Worker reads `SELFIE_UPLOAD_TOKEN_<repository id
 
 2. Run **App production release**. Every repository's CI uploads as it did.
 3. Delete the old secret, which nothing reads now: `pnpm --dir ui exec wrangler secret delete SELFIE_UPLOAD_TOKEN`.
-4. Give each repository a token of its own, as [Secrets and settings](#secrets-and-settings) says: `diffplug/dormouse` (`1183663019`) first, then `diffplug/selfie` (`1442175397`), `diffplug/selfie-sandbox` (`1445291541`), and `diffplug/pridm` (`1447790929`). Until its turn, a project still takes the shared token, so a leak of it reaches every project not yet done.
+4. Give each repository a token of its own, as [Secrets and settings](#secrets-and-settings) says: `diffplug/dormouse` (`1183663019`) first, then `diffplug/selfie` (`1442175397`), `diffplug/selfie-sandbox` (`1445291541`), and `diffplug/pridm` (`1447790929`).
 5. Push a commit to each, and check its `selfie` status. Then delete `~/.config/selfie-cloud/upload-token` and the shared token's password manager entry.
 
 ### Setting up the npm package
@@ -177,10 +177,10 @@ Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put
 | `AUTH_SECRET` | 32 or more random characters, for pgstencil's cookies and keys; changing it signs everyone out |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub App's OAuth client, for signing in |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App itself, for commit statuses and checking that a pushed commit is on GitHub |
-| `SELFIE_UPLOAD_TOKEN_<repository id>` | One for each project: its CI's bearer token, which uploads to that project alone and can't decide anything. The same value is that repository's `SELFIE_UPLOAD_TOKEN` secret |
+| `SELFIE_UPLOAD_TOKEN_<repository id>` | One for each project: its CI's upload token |
 | `SELFIE_WRITER_TOKEN` | The writer's bearer token, for `SELFIE_TOKEN` in their own `selfie push`, `pull`, and `approve` |
 
-`preflight` reads the projects' IDs from the D1 databases `ui/wrangler.toml` binds, and fails if any has no upload token. To give a repository its token, or a new one if it leaked, run this from the root of this repository, with that repository's ID and `<owner>/<name>`. It keeps the token in a file named for the repository, which the quickstart skill sets a repository's secret from, and never prints it:
+To give a repository its token, or a new one if it leaked, run this from the root of this repository, with that repository's ID and `<owner>/<name>`. It keeps the token in a file named for the repository, which the quickstart skill sets a repository's secret from, and never prints it:
 
 ```sh
 id=<repository id> repo=<owner>/<name>

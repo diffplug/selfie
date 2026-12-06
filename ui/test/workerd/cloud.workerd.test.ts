@@ -79,12 +79,13 @@ const fakeAuth: AuthFetch = async (request) => {
   }
 };
 
-const api = (method: string, route: string, token: string | null, body?: unknown, headers: Record<string, string> = { "content-type": "application/json" }) =>
-  app.request(`${ORIGIN}/api/projects/42${route}`, {
+const projectApi = (project: string) => (method: string, route: string, token: string | null, body?: unknown, headers: Record<string, string> = { "content-type": "application/json" }) =>
+  app.request(`${ORIGIN}/api/projects/${project}${route}`, {
     method,
     headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), ...headers },
     ...(body === undefined ? {} : { body: body instanceof Uint8Array ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body) }),
   });
+const api = projectApi("42");
 
 /** As the review page asks: signed in, with a session the auth adapter can't answer for, or neither. */
 const review = (method: string, route: string, { body, signedIn = false, session }: { body?: unknown; signedIn?: boolean; session?: string } = {}) =>
@@ -154,13 +155,9 @@ describe("the cloud service", () => {
 
   it("takes each project's upload token in that project alone, and none in a project without one", async () => {
     const access = async (project: string, token: string) =>
-      (await (await app.request(`${ORIGIN}/api/projects/${project}`, { headers: { authorization: `Bearer ${token}` } })).json()) as { upload: boolean; decide: boolean };
+      (await (await projectApi(project)("GET", "", token)).json()) as { upload: boolean; decide: boolean };
     const putBatch = async (project: string, token: string) => {
-      const response = await app.request(`${ORIGIN}/api/projects/${project}/batches/${NEXT}`, {
-        method: "PUT",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify(facts(NEXT_SHA)),
-      });
+      const response = await projectApi(project)("PUT", `/batches/${NEXT}`, token, facts(NEXT_SHA));
       // Without the error's own code, which each answer has a new one of.
       const { error } = (await response.json()) as { error: { code: string; message: string } };
       return { status: response.status, code: error.code, message: error.message };
