@@ -33,12 +33,18 @@ describe("SqliteAdapter across threads", () => {
     const path = join(dirname(temp.path), "new.db");
     const workerData: WriteLockInput = { path, holdMs: 500 };
     const worker = new Worker(new URL("./support/sqlite-write-lock-worker.ts", import.meta.url), { workerData });
-    await new Promise((resolve, reject) => {
-      worker.once("message", resolve);
-      worker.once("error", reject);
-    });
+    const message = () =>
+      new Promise<unknown>((resolve, reject) => {
+        worker.once("message", resolve);
+        worker.once("error", reject);
+      });
+    await message();
+    const released = message();
+    const openedAt = performance.timeOrigin + performance.now();
     const adapter = new SqliteAdapter(path);
     expect(await adapter.execute([{ sql: "PRAGMA journal_mode" }])).toEqual([[{ journal_mode: "wal" }]]);
     adapter.close();
+    // Proves nothing unless the open began while the lock was still held.
+    expect(openedAt).toBeLessThan((await released) as number);
   });
 });
