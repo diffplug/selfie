@@ -1,44 +1,65 @@
 // What's on its way to an agent, on every screen: the shelf of notes, and how to hand them over.
 import { ChevronDownIcon, ChevronUpIcon, TrashIcon } from "@primer/octicons-react";
 import { Banner, Button, CounterLabel, Dialog, IconButton, Stack, Text } from "@primer/react";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import type { Note } from "../shared/api.ts";
 import type { FeedbackState } from "./hooks.ts";
 import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
 import { ActionFailedBanner } from "./ActionFailure.tsx";
 import { flashNote, NoteRow } from "./hoveredNote.tsx";
 
+/** What to paste into an agent, for when the browser wouldn't copy it, so someone can copy it themselves. */
 function CopyDialog({ text, onClose }: { readonly text: string; readonly onClose: () => void }) {
-  const [copied, setCopied] = useState<boolean | null>(null);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const copy = () => {
-    navigator.clipboard.writeText(text).then(
-      () => setCopied(true),
-      () => {
-        // A browser may refuse, so leave it ready for someone to copy themselves.
-        setCopied(false);
-        area.current?.select();
-      },
-    );
-  };
-  useEffect(copy, [text]);
   return (
-    <Dialog
-      title={copied === true ? "Copied. Paste it into your agent" : "Copy this into your agent"}
-      onClose={onClose}
-      width="xlarge"
-      footerButtons={[
-        { buttonType: "default", content: "Copy again", onClick: copy },
-        { buttonType: "primary", content: "Done", onClick: onClose },
-      ]}
-    >
-      {copied === false && (
-        <Text as="p" className="selfie-muted">
-          The browser wouldn't copy it, so it's selected here for you to copy.
-        </Text>
-      )}
-      <textarea ref={area} className="selfie-copy-text" aria-label="Text for your agent" readOnly rows={12} value={text} />
+    <Dialog title="Copy this into your agent" onClose={onClose} width="xlarge" footerButtons={[{ buttonType: "primary", content: "Done", onClick: onClose }]}>
+      <Text as="p" className="selfie-muted">
+        The browser wouldn't copy it, so it's selected here for you to copy.
+      </Text>
+      <textarea className="selfie-copy-text" aria-label="Text for your agent" readOnly rows={12} value={text} onFocus={(event) => event.target.select()} autoFocus />
     </Dialog>
+  );
+}
+
+/** How long "Copied" says so, as what to do with it fades. */
+const COPIED_MS = 4000;
+
+/**
+ * Copies the pending notes for an agent straight to the clipboard, and says so on the button, with what to do next
+ * beside it, fading. Only if the browser won't copy does it show the text, for someone to copy themselves.
+ */
+function CopyAll({ pending, send }: { readonly pending: readonly Note[]; readonly send: FeedbackState["send"] }) {
+  // Counts each copy, so the fading starts again on another.
+  const [copies, setCopies] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const done = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(done);
+  }, [copied, copies]);
+  const copy = async () => {
+    const text = await send("copy", pending);
+    if (text === null) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopies((count) => count + 1);
+      setCopied(true);
+    } catch {
+      setRefused(text);
+    }
+  };
+  return (
+    <>
+      {copied && (
+        <span key={copies} className="selfie-shelf-copied selfie-muted" role="status">
+          Paste it to your agent
+        </span>
+      )}
+      <Button variant="primary" disabled={pending.length === 0} onClick={() => void copy()}>
+        {copied ? "Copied" : "Copy all"}
+      </Button>
+      {refused !== null && <CopyDialog text={refused} onClose={() => setRefused(null)} />}
+    </>
   );
 }
 
@@ -135,10 +156,9 @@ export function Shelf({
   readonly storyHref: (story: string) => string;
 }) {
   const { view, error, clearError, send, remove } = feedback;
-  const [text, setText] = useState<string | null>(null);
   const [open, setOpen] = useOpen();
   const agentWaiting = view?.agentWaiting ?? false;
-  if (pending.length === 0 && !agentWaiting && error === null && text === null) return null;
+  if (pending.length === 0 && !agentWaiting && error === null) return null;
   return (
     <section className="selfie-shelf" aria-label="Notes to send to agent">
       <button type="button" className="selfie-shelf-title" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -201,20 +221,17 @@ export function Shelf({
             </ul>
           )}
           {error !== null && <ActionFailedBanner error={error} onDismiss={clearError} />}
-          <Stack direction="horizontal" justify="end">
+          <Stack direction="horizontal" align="center" justify="end" gap="condensed">
             {agentWaiting ? (
               <Button variant="primary" disabled={pending.length === 0} onClick={() => void send("agent", pending)}>
                 Send to agent
               </Button>
             ) : (
-              <Button variant="primary" disabled={pending.length === 0} onClick={() => void send("copy", pending).then(setText)}>
-                Copy all
-              </Button>
+              <CopyAll pending={pending} send={send} />
             )}
           </Stack>
         </div>
       )}
-      {text !== null && <CopyDialog text={text} onClose={() => setText(null)} />}
     </section>
   );
 }

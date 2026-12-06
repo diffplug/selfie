@@ -43,9 +43,27 @@ export const AgentWaiting: Story = { args: { notes: SOME, agentWaiting: true }, 
 export const AgentWaitingWithNothingToSend: Story = { args: { notes: [], agentWaiting: true }, play: listOpen(true) };
 export const ANewerBatchFromThisFolder: Story = { render: () => <NewerBatchBanner latestBatchId={OTHER_BATCH_ID} batchId={BATCH_ID} story={null} /> };
 export const ANewerBatchWhileOnAStory: Story = { render: () => <NewerBatchBanner latestBatchId={OTHER_BATCH_ID} batchId={BATCH_ID} story="components-button--primary" /> };
-export const CopyDialog: Story = {
+/** The browser's clipboard, as each story wants it to answer. */
+const clipboardThat = (answer: (text: string) => Promise<void>) => {
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: answer } });
+};
+
+export const Copied: Story = {
   args: { notes: SOME },
   play: async (context) => {
+    clipboardThat(async () => undefined);
+    await listOpen(true)(context);
+    await userEvent.click(within(context.canvasElement).getByRole("button", { name: "Copy all" }));
+    await expect(await within(context.canvasElement).findByRole("button", { name: "Copied" })).toBeVisible();
+    await expect(within(context.canvasElement).getByRole("status")).toHaveTextContent("Paste it to your agent");
+  },
+};
+
+/** Only when the browser won't copy does the text show, for someone to copy themselves. */
+export const CopyRefused: Story = {
+  args: { notes: SOME },
+  play: async (context) => {
+    clipboardThat(() => Promise.reject(new DOMException("Not allowed", "NotAllowedError")));
     await listOpen(true)(context);
     await userEvent.click(within(context.canvasElement).getByRole("button", { name: "Copy all" }));
     // A dialog's content is there before it's visible, as it opens, so this has to keep asking.

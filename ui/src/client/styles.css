@@ -614,6 +614,27 @@ code {
   -webkit-line-clamp: 3;
 }
 
+/* Says what to do with what was just copied, and fades, since it's only said once. */
+.selfie-shelf-copied {
+  animation: selfie-fade-out 4s ease-in forwards;
+}
+
+@keyframes selfie-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Said plainly instead, until it goes. */
+@media (prefers-reduced-motion: reduce) {
+  .selfie-shelf-copied {
+    animation: none;
+  }
+}
+
 /* A note just saved, on its way to the shelf. */
 .selfie-note-flying {
   position: fixed;
