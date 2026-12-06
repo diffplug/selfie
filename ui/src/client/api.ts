@@ -21,30 +21,27 @@ import {
   type StoriesView,
 } from "../shared/api.ts";
 import { BASE, isHosted } from "./base.ts";
-import { RequestError } from "./request-error.ts";
+import { answerOf, RequestError } from "./request-error.ts";
 
 export { mightPassLater, RequestError } from "./request-error.ts";
 
-/** The server's answer, whatever it is, or a `RequestError` saying it couldn't be reached. */
-async function reached(url: string, init?: RequestInit): Promise<Response> {
-  try {
-    return await fetch(url, init);
-  } catch (error) {
-    if (init?.signal?.aborted) throw error;
-    throw new RequestError("unreachable", isHosted ? "Can't reach Selfie. Check your connection, and try again." : "Can't reach the Selfie server. Is selfie ui still running?");
-  }
-}
+const UNREACHABLE = isHosted ? "Can't reach Selfie. Check your connection, and try again." : "Can't reach the Selfie server. Is selfie ui still running?";
 
 /** An image's bytes from `imageUrl`, or a `RequestError` saying what the server answered. */
 export async function fetchImage(url: string): Promise<Blob> {
-  const response = await reached(url);
+  const { response, body } = await answerOf(url, undefined, (answer) => answer.blob(), UNREACHABLE);
   if (!response.ok) throw new RequestError("bad-response", `The server answered ${response.status} for ${url}.`, null, response.status);
-  return response.blob();
+  return body;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await reached(`${BASE}/api${path}`, init);
-  const body = (await response.json().catch(() => null)) as T | ApiError | null;
+  const { response, body: text } = await answerOf(`${BASE}/api${path}`, init, (answer) => answer.text(), UNREACHABLE);
+  let body: T | ApiError | null = null;
+  try {
+    body = JSON.parse(text) as T | ApiError | null;
+  } catch {
+    // A whole answer that isn't the server's, as a proxy's page, which its status says all there is to say of.
+  }
   if (!response.ok || body === null) {
     const error = (body as ApiError | null)?.error;
     throw new RequestError(error?.code ?? "bad-response", error?.message ?? `The server answered ${response.status}.`, error?.id ?? null, response.status);
