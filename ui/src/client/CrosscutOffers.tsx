@@ -43,7 +43,10 @@ function scaleOf({ golden, current }: CrosscutExample): number {
   return fit < 1 ? fit : Math.floor(fit);
 }
 
-/** As shares of what's shown, so a crop too wide for the page can narrow with it. */
+/**
+ * As shares of what's shown, so a crop too wide for the page can narrow with it. Nothing is drawn over it, since an
+ * outline would cover a hairline's change, which is all there is to see.
+ */
 function Crop({ label, side, scale }: { label: string; side: CrosscutSide; scale: number }) {
   const { image, hash } = side;
   const box = firstBox(side);
@@ -68,7 +71,6 @@ function Crop({ label, side, scale }: { label: string; side: CrosscutSide; scale
               imageRendering: scale > 1 ? "pixelated" : "auto",
             }}
           />
-          <div className="selfie-crosscut-box" style={placed({ ...box, x: box.x - region.x, y: box.y - region.y }, region)} />
         </div>
       )}
     </figure>

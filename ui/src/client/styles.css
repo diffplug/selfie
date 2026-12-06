@@ -1044,9 +1044,3 @@ code {
   max-width: none;
 }
 
-.selfie-crosscut-box {
-  position: absolute;
-  box-sizing: border-box;
-  border: var(--borderWidth-thin) solid var(--borderColor-accent-emphasis);
-  pointer-events: none;
-}
