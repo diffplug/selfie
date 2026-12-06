@@ -21,7 +21,6 @@ export const CREATE_BUILT_STORYBOOK_TABLES: readonly string[] = [
 ) STRICT`,
 ];
 
-
 /** A built Storybook's files by their path in it. Written last and whole, so that having one means having them all. */
 type StorybookManifest = Readonly<Record<string, string>>;
 
@@ -113,8 +112,8 @@ export class BuiltStorybooks {
   async readGzippedFile(build: string, path: string): Promise<Uint8Array | null> {
     if (!isImageHash(build)) return null;
     const manifest = await this.#manifest(build);
-    const fileHash = manifest !== null && Object.hasOwn(manifest, path) ? manifest[path]! : null;
-    return fileHash === null ? null : this.#blob.get(fileBlobKey(fileHash));
+    if (manifest === null || !Object.hasOwn(manifest, path)) return null;
+    return this.#blob.get(fileBlobKey(manifest[path]!));
   }
 
   /** As `readGzippedFile`, decompressed, for a caller that reads what's in it. */

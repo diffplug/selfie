@@ -19,8 +19,6 @@ export function storyEntriesIn(parsed: unknown): StoryEntry[] | null {
   return stories;
 }
 
-const literally = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
-
 /**
  * Keeps the stories whose ID matches a pattern, where `*` matches any run of characters.
  * `unmatched` lists the patterns that matched nothing, so a typo doesn't look like a pass.
@@ -31,7 +29,7 @@ export function filterStories<Story extends { id: string }>(
 ): { stories: Story[]; unmatched: string[] } {
   const matchers = patterns.map((pattern) => ({
     pattern,
-    regex: new RegExp(`^${pattern.split("*").map(literally).join(".*")}$`),
+    regex: new RegExp(`^${pattern.split("*").map((text) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&")).join(".*")}$`),
   }));
   return {
     stories: stories.filter((story) => matchers.some(({ regex }) => regex.test(story.id))),
