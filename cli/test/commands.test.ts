@@ -396,6 +396,14 @@ describe("selfie.config.json", () => {
     expect(json.error.message).toContain("selfie skill quickstart");
   });
 
+  test("that can't be read says so, rather than that there's none", async () => {
+    await rm(path.join(h.repo, "selfie.config.json"));
+    await mkdir(path.join(h.repo, "selfie.config.json"));
+    const { code, json } = await h.cli("render");
+    expect(code).toBe(2);
+    expect(json.error).toMatchObject({ code: "bad-config", message: expect.stringContaining("Can't read") });
+  });
+
   test.each(["storybookDir", "buildCommand"])("must say %s", async (key) => {
     const { [key as keyof typeof TEST_CONFIG]: _, ...rest } = TEST_CONFIG;
     await writeFile(path.join(h.repo, "selfie.config.json"), JSON.stringify(rest));
