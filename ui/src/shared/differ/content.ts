@@ -13,8 +13,8 @@ interface Seen {
 export const rowOf = ({ pixels, width }: RawImage, { x, width: columns }: BoundingBox, y: number) =>
   pixels.subarray((y * width + x) * 3, (y * width + x + columns) * 3);
 
-/** Two rows of one width. */
 export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
   // Four bytes a step, which is half the time of one.
   const whole = a.length & ~3;
   let i = 0;
