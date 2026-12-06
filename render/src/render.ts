@@ -62,8 +62,8 @@ export interface RenderOptions {
 
 /**
  * Renders the stories and writes the PNGs and manifest. A story's failure lands in the
- * manifest. Throws a `RenderError` only when no story could be attempted, such as a bad
- * build directory or an unavailable Docker.
+ * manifest. Throws a `RenderError` only on an abort, or when no story could be attempted,
+ * such as a bad build directory or an unavailable Docker.
  */
 export async function render(options: RenderOptions): Promise<Manifest> {
   const started = Date.now();

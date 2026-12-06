@@ -94,13 +94,13 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     });
 
     test("says a story whose play function threw failed, as the store will count it", () => {
-      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/23 failed play--fails$/));
-      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/23 ok basic--serving$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/27 failed play--fails$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/27 ok basic--serving$/));
     });
 
     test("renders every story and leaves out docs", () => {
       expect(manifest.stories.map((entry) => entry.id)).not.toContain("guide--docs");
-      expect(manifest.totals.stories).toBe(23);
+      expect(manifest.totals.stories).toBe(27);
     });
 
     test("applies the page conditions before story code runs", () => {
@@ -148,6 +148,40 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
       expect(external.errors.map((error) => error.message).join()).toContain("example.invalid");
     });
 
+    // Each `noisy` story comes after 25 console errors, and a story keeps 20 of a source.
+    const noise = Array.from({ length: 20 }, (_, at) => ({ source: "console", message: `noise ${at + 1}` }));
+    const logged = (id: string) => story(manifest, id).errors.filter(({ source }) => source === "console");
+
+    test("keeps a play failure that comes after more console errors than a story keeps", () => {
+      const played = story(manifest, "noisy--play-fails");
+      expect(played.status).toBe("ok");
+      expect(played.errors).toContainEqual({ source: "play", message: "this play function fails after the noise" });
+      expect(logged("noisy--play-fails")).toEqual(noise);
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/27 failed noisy--play-fails$/));
+    });
+
+    test("keeps why a story failed after more console errors than a story keeps", () => {
+      const thrown = story(manifest, "noisy--throws");
+      expect(thrown.status).toBe("failed");
+      expect(thrown.errors).toContainEqual({ source: "render", message: "this story throws after the noise" });
+      expect(logged("noisy--throws")).toEqual(noise);
+    });
+
+    test("warns of a viewport it can't use after more console errors than a story keeps", () => {
+      const { errors } = story(manifest, "noisy--unknown-viewport");
+      const declared = errors.find(({ source }) => source === "viewport");
+      expect(declared?.message).toMatch(/"no-such-size" isn't one of its options/);
+      expect(manifest.warnings).toContain(`noisy--unknown-viewport: ${declared?.message}`);
+      expect(logged("noisy--unknown-viewport")).toEqual(noise);
+    });
+
+    test("keeps a blocked request after more console errors than a story keeps", () => {
+      const external = story(manifest, "noisy--external-request");
+      expect(external.status).toBe("ok");
+      expect(external.errors).toContainEqual({ source: "request", message: expect.stringContaining("example.invalid") });
+      expect(logged("noisy--external-request")).toEqual(noise);
+    });
+
     test("writes only what it owns", async () => {
       expect((await readdir(outDir)).sort()).toEqual(["manifest.json", "stories"]);
     });
@@ -184,6 +218,13 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     expect(story(await run(options), "timers--frozen-by-project").pngSha256).toBe(story(frozen, "timers--frozen-by-project").pngSha256);
   });
 
+  test("a job longer than one read of the worker's stdin arrives with every character whole", async () => {
+    // Three bytes a character, so two reads in three that end inside this end inside a character.
+    const said = "ボ".repeat(70_000);
+    const manifest = await run({ stories: ["basic--tall"], initScript: `console.error([...new Set(${JSON.stringify(said)})].join(""));` });
+    expect(story(manifest, "basic--tall").errors).toEqual([{ source: "console", message: "ボ" }]);
+  });
+
   test("a digest for another platform is refused before the output is touched", async () => {
     const outDir = newOutDir();
     await run({ stories: ["basic--detail"] }, outDir);
@@ -213,6 +254,12 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     expect(JSON.parse(said!.message)).toEqual({ origin: recipe.origin, locale: "de-DE", timezone: "Asia/Tokyo", dark: true, year: 2031, flag: true });
     expect(manifest.recipe).toMatchObject(recipe);
     expect(manifest.environmentId).not.toBe(environmentId(defineEnvironment()));
+  });
+
+  test("a recipe the browser refuses stops the render rather than failing every story", async () => {
+    // Intl takes it, so only the browser can refuse it.
+    const environment = defineEnvironment({ recipe: { timezoneId: "utc" } });
+    await expect(run({ environment, stories: ["basic--*"] })).rejects.toThrow(/Invalid timezone ID: utc/);
   });
 
   test("viewport and scale reach the pixels", async () => {

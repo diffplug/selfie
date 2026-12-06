@@ -11,9 +11,10 @@ import { DEFAULT_RECIPE, type WorkerEvent, type WorkerJob } from "../src/worker/
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 
-// `FAKE_LAUNCHES` says how each launch goes, in order: `crashed` gives a browser that has already
-// disconnected, `fails` rejects, and `hangs` gives one whose contexts never open. A launch past the
-// list gives a browser that refuses a context at once. Like Playwright, launching makes SIGTERM close
+// `FAKE_LAUNCHES` says how each launch goes, in order: `crashes` gives a browser that disconnects as
+// the worker closes its first context, which is the worker's check of the first browser, `fails`
+// rejects, and `hangs` gives one whose contexts after that check never open. A launch past the list
+// gives a browser that refuses a context at once. Like Playwright, launching makes SIGTERM close
 // every browser and leave the process running.
 const FAKE_PLAYWRIGHT = `
 const script = process.env.FAKE_LAUNCHES.split(",");
@@ -30,13 +31,21 @@ export const chromium = {
     let close;
     const closed = new Promise((resolve) => (close = resolve));
     closers.add(close);
-    if (how === "crashed") close();
-    let connected = how !== "crashed";
+    let connected = true;
     closed.then(() => (connected = false));
+    let checked = launches > 1;
     return {
       version: () => "fake",
       isConnected: () => connected,
       newContext: async () => {
+        if (!checked) {
+          checked = true;
+          const done = async () => {};
+          const closeCheck = async () => {
+            if (how === "crashes") close();
+          };
+          return { clock: { setFixedTime: done }, addInitScript: done, route: done, newPage: done, close: closeCheck };
+        }
         if (how === "hangs") await closed;
         throw new Error(connected ? name + " opens no context" : name + " has been closed");
       },
@@ -101,7 +110,7 @@ const storyMessages = (events: WorkerEvent[]) =>
   events.flatMap((event) => (event.type === "story" ? [event.result.errors.map((error) => error.message).join()] : []));
 
 test("a relaunch that fails costs the story waiting on it, and the next story launches again", async () => {
-  const { events, code } = await work("crashed,fails");
+  const { events, code } = await work("crashes,fails");
   expect(storyMessages(events)).toEqual(["launch 2 failed", "launch 3 opens no context", "launch 3 opens no context"]);
   expect(events.at(-1)).toEqual({ type: "done" });
   expect(code).toBe(0);
