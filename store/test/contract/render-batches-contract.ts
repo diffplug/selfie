@@ -70,8 +70,12 @@ export function describeBatchContract(
   describe(`Render contract: ${name}, ${mode} parameters`, () => {
     let database: BatchTestDatabase;
     let batches: RenderBatches;
+    // Each batch begun here starts after the one before, since of batches that start at once,
+    // the newest is the one with the greater ID, and those are random.
+    let clock = Date.now();
+    const now = () => clock++;
     const over = (wrap: (adapter: SqlAdapter) => SqlAdapter) =>
-      new RenderBatches({ sql: new Sql(withParamMode(wrap(database.connect()), mode)) });
+      new RenderBatches({ sql: new Sql(withParamMode(wrap(database.connect()), mode)), now });
 
     /** The baseline at `SHA_0`: a batch of A to D, approved as a whole. */
     const BASELINE = [rendered("a", 1), rendered("b", 2), rendered("c", 3), rendered("d", 4)];
@@ -82,7 +86,7 @@ export function describeBatchContract(
     beforeAll(async () => {
       database = await factory();
       const sql = new Sql(withParamMode(database.connect(), mode));
-      batches = new RenderBatches({ sql });
+      batches = new RenderBatches({ sql, now });
       await initStoreSchema(sql);
       await sql.batch(
         Array.from({ length: 12 }, (_, i) => imageInsertStatement(hashOf(i + 1))),
