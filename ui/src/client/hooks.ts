@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } fr
 import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, StoriesView, BatchView, RenderProgress, RenderRow } from "../shared/api.ts";
 import { fetchApprovedSince, fetchSinceBase, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postRender, postDecision, RequestError } from "./api.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
+import { replacingReads } from "./replacingReads.ts";
 import { toggled } from "./selection.ts";
 
 export interface BatchState {
@@ -211,36 +212,34 @@ export function useFetched<T>(key: string | null, load: (signal: AbortSignal) =>
 export function useStories(latestBatchId: string | null): { readonly view: StoriesView | null; readonly error: RequestError | null; readonly reload: () => Promise<void>; readonly recheck: () => void } {
   const [view, setView] = useState<StoriesView | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
-  const reading = useRef<AbortController | null>(null);
-  const reload = useCallback(() => {
-    reading.current?.abort();
-    const controller = new AbortController();
-    reading.current = controller;
-    return fetchStories(controller.signal).then(
-      (next) => {
-        // Most reads find nothing new, and that shouldn't redraw a list someone is reading.
-        setView((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
-        setError(null);
-      },
-      (failed: unknown) => {
-        if (!controller.signal.aborted) setError(asRequestError(failed));
-      },
-    ).finally(() => {
-      if (reading.current === controller) reading.current = null;
-    });
-  }, []);
+  // A render waits on a read the session's poll or the window's focus may replace, so a replaced read settles with its replacement.
+  const reads = useMemo(
+    () =>
+      replacingReads(
+        fetchStories,
+        (next) => {
+          // Most reads find nothing new, and that shouldn't redraw a list someone is reading.
+          setView((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
+          setError(null);
+        },
+        (failed) => setError(asRequestError(failed)),
+      ),
+    [],
+  );
+  const reload = reads.start;
   /** For a timer: nothing's waiting on it, so it lets a read finish, and rests while nobody's looking. */
   const recheck = useCallback(() => {
-    if (!document.hidden && reading.current === null) void reload();
-  }, [reload]);
+    if (!document.hidden && !reads.reading()) void reload();
+  }, [reads, reload]);
   useEffect(() => {
+    const onFocus = () => void reload();
     void reload();
-    window.addEventListener("focus", reload);
+    window.addEventListener("focus", onFocus);
     return () => {
-      window.removeEventListener("focus", reload);
-      reading.current?.abort();
+      window.removeEventListener("focus", onFocus);
+      reads.abort();
     };
-  }, [reload]);
+  }, [reads, reload]);
   // Not on first learning it, which says nothing has been recorded since this page read.
   const lastBatch = useRef(latestBatchId);
   useEffect(() => {
