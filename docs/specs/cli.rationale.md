@@ -190,6 +190,8 @@ Without leaving these out, every built Storybook hashed differently and the feat
 
 **What counts.** A `console` or `page` error in every render is the project's own code being wrong in the same way, which isn't a flake. In only some renders, it's a flake. A `timeout` or a `request` error counts even in every render: the image may be the same each time so far, but it only got there by running out the wait. A `play` error counts even in every render too, since `review` blocks on it (What blocks), and an agent takes exit 0 as done. Onboarding Dormouse's 655 stories, 9 whose play functions threw in every render exited 0 with nothing said, and the agent concluded they passed.
 
+**A directory per run, kept a day.** One reused directory, emptied when a run began, let a second run for the same repository, from any worktree, delete a run's renders part way through and write its own in their place: the first run then compared another build's images with its own, and reported a flake that wasn't there or missed one that was. A day outlasts an agent's measure, fix, measure cycle within one task, and is how long a render directory left by a crash lasts (Output directories). A run's directory holds every story's PNG for every render, so a day of repeated runs on a large Storybook holds that many copies.
+
 **What the first real use found.** 31 of 134 stories differed across four renders, and two more ran out the network wait in every one. The causes were few. Each count is from the measure that found it, since each fix let the next one show:
 
 | Stories | What differed | Cause |
