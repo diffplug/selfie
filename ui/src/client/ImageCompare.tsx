@@ -81,23 +81,25 @@ function HunkOutlines({ groups, layer, size, selection }: { groups: readonly Hun
       {groups.map((group, index) => {
         const box = boxOn(group, layer);
         return (
-          box !== null && <div
-            key={index}
-            className="selfie-hunk"
-            data-hunk={index}
-            data-kind={group.kind}
-            data-selected={selected.has(index) || undefined}
-            data-focused={focused === index || undefined}
-            style={placed(box, size)}
-            onClick={() => {
-              toggle(index);
-              setFocused(index);
-            }}
-          >
-            <span className="selfie-hunk-number" data-kind={group.kind}>
-              {index + 1}
-            </span>
-          </div>
+          box !== null && (
+            <div
+              key={index}
+              className="selfie-hunk"
+              data-hunk={index}
+              data-kind={group.kind}
+              data-selected={selected.has(index) || undefined}
+              data-focused={focused === index || undefined}
+              style={placed(box, size)}
+              onClick={() => {
+                toggle(index);
+                setFocused(index);
+              }}
+            >
+              <span className="selfie-hunk-number" data-kind={group.kind}>
+                {index + 1}
+              </span>
+            </div>
+          )
         );
       })}
     </div>

@@ -66,7 +66,8 @@ export function StoryFrame({ title, url, viewport }: { title: string; url: strin
       onPointerLeave={() => {
         pointerInside.current = false;
       }}
-      style={{ height: viewport.height * scale }}>
+      style={{ height: viewport.height * scale }}
+    >
       {/* A new element per story, since moving one frame along would add to the browser's history. */}
       <iframe
         key={url}

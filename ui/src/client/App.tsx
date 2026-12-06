@@ -49,18 +49,18 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
   if (story !== null) lastStory.current = story;
   return (
     <RejectedContext.Provider value={rejected}>
-    <BatchLayout view={view} tree={tree} story={story} search={search} context={context}>
-      {/* The batch's screen has its own banner for the newest at its commit, so this one isn't said twice. */}
-      {(route.kind !== "batch" || latestBatchId !== view.siblings.find(({ status }) => status !== "recording")?.id) && (
-        <NewerBatchBanner latestBatchId={latestBatchId} batchId={batchId} story={story} />
-      )}
-      <Shelf feedback={feedback} pending={pending} current={story} storyHref={(name) => storyPath(batchId, name, "")} />
-      {story !== null && tree.navigation !== null ? (
-        <DetailScreen state={state} view={view} story={story} search={search} feedback={feedback} navigation={tree.navigation} crosscuts={crosscuts} pullRequest={pullRequest} />
-      ) : (
-        <BatchScreen state={state} view={view} search={search} returningFrom={lastStory} crosscuts={crosscuts} pullRequest={pullRequest} />
-      )}
-    </BatchLayout>
+      <BatchLayout view={view} tree={tree} story={story} search={search} context={context}>
+        {/* The batch's screen has its own banner for the newest at its commit, so this one isn't said twice. */}
+        {(route.kind !== "batch" || latestBatchId !== view.siblings.find(({ status }) => status !== "recording")?.id) && (
+          <NewerBatchBanner latestBatchId={latestBatchId} batchId={batchId} story={story} />
+        )}
+        <Shelf feedback={feedback} pending={pending} current={story} storyHref={(name) => storyPath(batchId, name, "")} />
+        {story !== null && tree.navigation !== null ? (
+          <DetailScreen state={state} view={view} story={story} search={search} feedback={feedback} navigation={tree.navigation} crosscuts={crosscuts} pullRequest={pullRequest} />
+        ) : (
+          <BatchScreen state={state} view={view} search={search} returningFrom={lastStory} crosscuts={crosscuts} pullRequest={pullRequest} />
+        )}
+      </BatchLayout>
     </RejectedContext.Provider>
   );
 }

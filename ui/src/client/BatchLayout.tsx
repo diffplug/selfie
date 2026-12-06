@@ -11,7 +11,6 @@ import { StoryNavLayout } from "./StoryNav.tsx";
 import { batchLists } from "./storyTree.ts";
 import { describePixels } from "./words.tsx";
 
-
 /** The tree shows what the page's Show says, and its own search does the text. Next and previous go through just that. */
 export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unchanged" | "approvedSince" | "sinceBase">, search: string, story: string | null, rejected: ReadonlySet<string>) {
   const rows = view?.rows;

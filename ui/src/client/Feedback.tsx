@@ -93,7 +93,7 @@ const FLIGHT_MS = 300;
  */
 export function flyToShelf(from: DOMRect, text: string): void {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  // A frame on, since the first note saved is what puts the shelf up, at its title.
+  // A frame on, since the first note saved is what puts the shelf up. It lands on the shelf's title.
   requestAnimationFrame(() => {
     const to = document.querySelector(".selfie-shelf-title")?.getBoundingClientRect();
     if (to === undefined) return;

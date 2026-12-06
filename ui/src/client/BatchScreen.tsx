@@ -1,5 +1,5 @@
-import { canDecide, isHosted, signInHref } from "./base.ts";
 // The batch: its facts, what blocks it, what to look at, and bulk decisions on what differs.
+import { canDecide, isHosted, signInHref } from "./base.ts";
 import {
   Banner,
   Button,
@@ -15,7 +15,7 @@ import {
   useDetails,
 } from "@primer/react";
 import { Blankslate } from "@primer/react/experimental";
-import { useEffect, useMemo, useState, type ComponentProps, type RefObject } from "react";
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import type { ApprovedSinceView, BlockerReason, BatchView, OpenPullRequest, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
 import { BulkDialog } from "./BulkDialog.tsx";
 import { CrosscutOffers } from "./CrosscutOffers.tsx";
@@ -33,7 +33,7 @@ import { namesOf } from "./storyTree.ts";
 import { plural } from "../shared/plural.ts";
 import { BackToPullRequest, BLOCKER_WORDS, ReusedPixels, Sha, shortSha } from "./words.tsx";
 
-function Fact({ term, children }: { term: string; children: React.ReactNode }) {
+function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className="selfie-fact">
       <dt>{term}</dt>
@@ -359,9 +359,7 @@ export function BatchScreen({
   const filter = useMemo(() => parseFilter(search), [search]);
   const undecided = useUndecided(view);
   const setFilter = (next: RowFilter, replace = false) => navigate(batchPath(batch.id, filterQuery(next)), { replace });
-  const showInList = (show: Show) => {
-    setFilter({ ...NO_FILTER, show });
-  };
+  const showInList = (show: Show) => setFilter({ ...NO_FILTER, show });
 
   // Coming back from a story, the list picks up where the reviewer left it.
   useEffect(() => {

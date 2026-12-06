@@ -124,7 +124,7 @@ export function StorySidebar({ emptyWords, stories, story, search, hrefOf, renam
         placeholder="Press / to search"
         onChange={(event) => setText(event.target.value)}
         trailingAction={
-          filter.text === "" ? undefined : (
+          filtering ? (
             <TextInput.Action
               icon={XCircleFillIcon}
               aria-label="Clear the search"
@@ -133,7 +133,7 @@ export function StorySidebar({ emptyWords, stories, story, search, hrefOf, renam
                 input.current?.focus();
               }}
             />
-          )
+          ) : undefined
         }
       />
       {shown.length > 0 ? (
