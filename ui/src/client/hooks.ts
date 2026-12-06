@@ -18,6 +18,8 @@ export interface BatchState {
   readonly approvedSince: ApprovedSinceView | null;
   /** What this batch changed since its base, approved or not, once it's read, with each decision as `view` last said. */
   readonly sinceBase: SinceBaseView | null;
+  /** Why each of those three couldn't be read, until it is. */
+  readonly readErrors: { readonly unchanged: RequestError | null; readonly approvedSince: RequestError | null; readonly sinceBase: RequestError | null };
   readonly loadUnchanged: () => void;
   readonly clearActionError: () => void;
   /** True if the decision was recorded. */
@@ -26,6 +28,59 @@ export interface BatchState {
 
 const asRequestError = (error: unknown) =>
   error instanceof RequestError ? error : new RequestError("unexpected", (error as Error).message);
+
+/** What a read has to say once it settles: its answer, or why there's none. */
+export interface Read<T> {
+  readonly data: T | null;
+  readonly error: RequestError | null;
+}
+
+/**
+ * Starts `load`, and has `hear` told how it settled unless it's called off first, by what this gives back. A load
+ * needn't heed the signal for that, as one from a shared cache doesn't, since whoever asks next wants its answer.
+ */
+export function loading<T>(load: (signal: AbortSignal) => Promise<T>, hear: (read: Read<T>) => void): () => void {
+  const controller = new AbortController();
+  const settle = (read: Read<T>) => {
+    if (!controller.signal.aborted) hear(read);
+  };
+  load(controller.signal).then(
+    (data) => settle({ data, error: null }),
+    (error: unknown) => settle({ data: null, error: asRequestError(error) }),
+  );
+  return () => controller.abort();
+}
+
+const UNREAD: Read<never> = { data: null, error: null };
+
+/**
+ * A read a page makes once. `ask` starts it unless it's on its way or has answered, so asking again is how one
+ * that failed is tried again, and `retry` asks only for one that did.
+ */
+export function readOnce<T>(load: (signal: AbortSignal) => Promise<T>, hear: (read: Read<T>) => void) {
+  let callOff: (() => void) | null = null;
+  let had = false;
+  let failed = false;
+  const ask = () => {
+    if (had || callOff !== null) return;
+    callOff = loading(load, (read) => {
+      callOff = null;
+      had = read.error === null;
+      failed = !had;
+      hear(read);
+    });
+  };
+  return {
+    ask,
+    retry: () => {
+      if (failed) ask();
+    },
+    stop: () => {
+      callOff?.();
+      callOff = null;
+    },
+  };
+}
 
 /**
  * One batch as the server last described it. Every action answers with a new description, and the
@@ -36,9 +91,9 @@ export function useBatch(batchId: string): BatchState {
   const [loadError, setLoadError] = useState<RequestError | null>(null);
   const [actionError, setActionError] = useState<RequestError | null>(null);
   const [busy, setBusy] = useState(false);
-  const [unchanged, setUnchanged] = useState<readonly RenderRow[] | null>(null);
-  const [approvedSince, setApprovedSince] = useState<ApprovedSinceView | null>(null);
-  const [sinceBaseRead, setSinceBaseRead] = useState<SinceBaseView | null>(null);
+  const [unchanged, setUnchanged] = useState<Read<readonly RenderRow[]>>(UNREAD);
+  const [approvedSince, setApprovedSince] = useState<Read<ApprovedSinceView>>(UNREAD);
+  const [sinceBaseRead, setSinceBaseRead] = useState<Read<SinceBaseView>>(UNREAD);
   // At most one read is on its way, and a newer read or an action's answer aborts it, so a slow read
   // can't undo either.
   const reading = useRef<AbortController | null>(null);
@@ -66,24 +121,29 @@ export function useBatch(batchId: string): BatchState {
     };
   }, [read]);
 
-  // Once, since what it says of history seldom changes while someone's here, and nothing's decided by it.
+  // Each read once, since what it says of history seldom changes while someone's here, and nothing's decided by it,
+  // the unchanged rows only once something wants them. One that failed is read again whenever the window regains focus.
+  const once = useMemo(
+    () => ({
+      unchanged: readOnce((signal) => fetchUnchanged(batchId, signal), setUnchanged),
+      approvedSince: readOnce((signal) => fetchApprovedSince(batchId, signal), setApprovedSince),
+      sinceBase: readOnce((signal) => fetchSinceBase(batchId, signal), setSinceBaseRead),
+    }),
+    [batchId],
+  );
   useEffect(() => {
-    const controller = new AbortController();
-    fetchApprovedSince(batchId, controller.signal).then(setApprovedSince, (error: unknown) => {
-      if (!controller.signal.aborted) setActionError(asRequestError(error));
-    });
-    fetchSinceBase(batchId, controller.signal).then(setSinceBaseRead, (error: unknown) => {
-      if (!controller.signal.aborted) setActionError(asRequestError(error));
-    });
-    return () => controller.abort();
-  }, [batchId]);
+    once.approvedSince.ask();
+    once.sinceBase.ask();
+    const retry = () => Object.values(once).forEach((read) => read.retry());
+    window.addEventListener("focus", retry);
+    return () => {
+      window.removeEventListener("focus", retry);
+      Object.values(once).forEach((read) => read.stop());
+    };
+  }, [once]);
 
   // Read once, and kept up to date with decisions from what every action answers, so it costs no reads.
-  const sinceBase = useMemo(() => (sinceBaseRead === null ? null : { ...sinceBaseRead, rows: withDecisionsOf(sinceBaseRead.rows, view?.rows ?? []) }), [sinceBaseRead, view?.rows]);
-
-  const loadUnchanged = useCallback(() => {
-    fetchUnchanged(batchId).then(setUnchanged, (error: unknown) => setActionError(asRequestError(error)));
-  }, [batchId]);
+  const sinceBase = useMemo(() => (sinceBaseRead.data === null ? null : { ...sinceBaseRead.data, rows: withDecisionsOf(sinceBaseRead.data.rows, view?.rows ?? []) }), [sinceBaseRead.data, view?.rows]);
 
   const act = async <T,>(work: () => Promise<T>): Promise<T | null> => {
     setBusy(true);
@@ -107,10 +167,11 @@ export function useBatch(batchId: string): BatchState {
     loadError,
     actionError,
     busy,
-    unchanged,
-    approvedSince,
+    unchanged: unchanged.data,
+    approvedSince: approvedSince.data,
     sinceBase,
-    loadUnchanged,
+    readErrors: { unchanged: unchanged.error, approvedSince: approvedSince.error, sinceBase: sinceBaseRead.error },
+    loadUnchanged: once.unchanged.ask,
     clearActionError: useCallback(() => setActionError(null), []),
     decide: async (decision, targets) => {
       const next = await act(() => postDecision(batchId, decision, targets));
@@ -202,14 +263,7 @@ export function useFetched<T>(key: string | null, load: (signal: AbortSignal) =>
   });
   useEffect(() => {
     if (key === null) return;
-    const controller = new AbortController();
-    load(controller.signal).then(
-      (data) => setState({ key, data, error: null }),
-      (error: unknown) => {
-        if (!controller.signal.aborted) setState({ key, data: null, error: asRequestError(error) });
-      },
-    );
-    return () => controller.abort();
+    return loading(load, (read) => setState({ key, ...read }));
     // `load` is a function of `key`.
   }, [key]);
   return state.key === key ? state : { data: null, error: null };

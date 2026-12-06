@@ -5,7 +5,7 @@ import type { ApprovedRow, Note, BatchView, OpenPullRequest, RenderRow, SinceBas
 import type { FeedbackState } from "../keptNotes.ts";
 import type { Crosscut } from "../../shared/crosscuts.ts";
 import { DetailScreen } from "../DetailScreen.tsx";
-import { crosscutsOf, feedbackOf, note, rows, stateOf, viewOf } from "./fixtures.ts";
+import { crosscutsOf, feedbackOf, NO_READ_ERRORS, note, rows, stateOf, viewOf } from "./fixtures.ts";
 import { BatchFrame } from "./BatchFrame.tsx";
 import { rejectedStories } from "../../shared/notes.ts";
 import { RejectedContext } from "../rejected.ts";
@@ -28,6 +28,8 @@ export interface StoryPageArgs {
   readonly approvedEarlier?: readonly ApprovedRow[];
   /** What's changed since this batch's base, and that it's being looked at, with `row` among its rows. */
   readonly sinceBase?: SinceBaseView;
+  /** Why what's read apart from the batch couldn't be. */
+  readonly readErrors?: Partial<BatchState["readErrors"]>;
   /** The list it's in, if not every difference. */
   readonly search?: string;
   /** In the cloud, the batch's branch's open pull request. */
@@ -36,7 +38,7 @@ export interface StoryPageArgs {
   readonly state?: Partial<BatchState>;
 }
 
-export function StoryPage({ row, others = [], view, notes: written = [], add, accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest, state: overrides }: StoryPageArgs) {
+export function StoryPage({ row, others = [], view, notes: written = [], add, accepted, offers, approvedEarlier, sinceBase, readErrors, search: asked, pullRequest, state: overrides }: StoryPageArgs) {
   // A note saved here is kept while the story's up, as a page keeps one, so what it changes on the page shows,
   // unless the story keeps notes itself to check what one holds.
   const [notes, setNotes] = useState(written);
@@ -51,6 +53,7 @@ export function StoryPage({ row, others = [], view, notes: written = [], add, ac
   const state = stateOf(shown, {
     ...(approvedEarlier === undefined ? {} : { approvedSince: { base: null, rows: approvedEarlier } }),
     ...(sinceBase === undefined ? {} : { sinceBase }),
+    readErrors: { ...NO_READ_ERRORS, ...readErrors },
     ...overrides,
   });
   const search = asked ?? (approvedEarlier !== undefined ? "?show=approved-earlier" : sinceBase !== undefined ? "?show=since-base" : "");
