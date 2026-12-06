@@ -204,6 +204,29 @@ describe("pushing", () => {
     expect(await withStore(h.repo, h.home, (project) => project.derived.get(pair, DIFF_TAG))).toEqual(sent);
   });
 
+  test("asks which records the remote wants a page at a time, and sends every page's", async () => {
+    const [redA, greenB] = await imagesOf(await approved());
+    await laptop("writer", "push");
+    await commit(h.repo, "changes both");
+    stories = [{ id: "a", color: BLUE }, { id: "b", color: [1, 2, 3] }];
+    const [blueA, otherB] = await imagesOf(await record());
+    // The cloud's own answer, handed over a pair to a page.
+    let left: unknown[] | null = null;
+    const after: (string | null)[] = [];
+    const paged = machine(h.repo, h.home, () => (async (url: string, init?: RequestInit) => {
+      if (!url.includes("/derived/needed")) return toCloud(url, init);
+      after.push(new URL(url).searchParams.get("after"));
+      left ??= ((await (await toCloud(url, init)).json()) as { pairs: unknown[] }).pairs;
+      const pair = left.shift();
+      return Response.json({ pairs: [pair], next: left.length > 0 ? "the-next-page" : null });
+    }) as typeof fetch);
+    const { code, json } = await paged("writer", "push");
+    expect(code).toBe(0);
+    expect(json.diffs).toBe(2);
+    expect(after).toEqual(["", "the-next-page"]);
+    expect(await cloud.derived.hasEach([{ current: blueA!, golden: redA! }, { current: otherB!, golden: greenB! }], DIFF_TAG)).toEqual([true, true]);
+  });
+
   test("takes a remote with no route for records as wanting none", async () => {
     const { pair } = await changedOnLaptop();
     const old = machine(h.repo, h.home, () => (async (url: string, init?: RequestInit) =>

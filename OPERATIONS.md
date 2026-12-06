@@ -46,6 +46,7 @@ DROP TABLE IF EXISTS render_batches;
 DROP TABLE IF EXISTS commits;
 DROP TABLE IF EXISTS images;
 DROP TABLE IF EXISTS built_storybooks;
+DROP TABLE IF EXISTS built_storybook_files;
 DROP TABLE IF EXISTS environments;
 DROP TABLE IF EXISTS stories;
 DROP TABLE IF EXISTS actors;

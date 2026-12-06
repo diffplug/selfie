@@ -1,5 +1,5 @@
 import { chunks, STATEMENTS_PER_REQUEST } from "./chunks.ts";
-import { missingImages, resolvedHashKey } from "./hash-keys.ts";
+import { missingHashes, resolvedHashKey } from "./hash-keys.ts";
 import { assertImageHash, truncateHexHash } from "./image-hash.ts";
 import type { Sql, SqlRow, SqlStatement } from "./sql.ts";
 import { hexOrNull, uuidBytes } from "./sql-bytes.ts";
@@ -886,7 +886,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /** A decision names an image held here, as a render does, so that it can hold that image's key. Refuses them all if any isn't. */
   async #writeDecisions(environment: string, decisions: readonly PlacedDecision[], upsert: string): Promise<void> {
-    const missing = await missingImages(this.#sql, decisions.flatMap(({ imageHash }) => imageHash ?? []));
+    const missing = await missingHashes(this.#sql, "images", decisions.flatMap(({ imageHash }) => imageHash ?? []));
     if (missing.length > 0) throw new BatchError("unknown-image", `${missing.length} of these decisions are on images this store doesn't hold, so none were recorded`);
     const statements: SqlStatement[] = [
       ...nameStatements("environments", [environment]),
