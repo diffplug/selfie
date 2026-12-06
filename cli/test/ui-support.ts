@@ -44,7 +44,7 @@ export const review = (...flags: string[]) => h.cli("review", ...flags);
 export const get = (url: string, headers: Record<string, string> = {}) => app.request(url, { headers: { host: HOST, ...headers } });
 
 /** What the review page sends with every change. */
-const PAGE_HEADERS = { host: HOST, origin: ORIGIN, "content-type": "application/json", "x-selfie-request": REQUEST_HEADER_VALUE };
+export const PAGE_HEADERS = { host: HOST, origin: ORIGIN, "content-type": "application/json", "x-selfie-request": REQUEST_HEADER_VALUE };
 
 export const change = (url: string, body: unknown, headers: Record<string, string> = {}) =>
   app.request(url, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { ...PAGE_HEADERS, ...headers } });

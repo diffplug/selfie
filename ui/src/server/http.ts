@@ -9,14 +9,36 @@ export const CONTENT_ADDRESSED = "private, max-age=31536000, immutable";
 export const failure = (code: string, message: string): ApiError => ({ error: { code, message } });
 
 /**
- * A body of at most `most` bytes, or `tooLarge()` thrown, before reading it where its length says so, since
- * it can't be checked without holding it.
+ * A body of at most `most` bytes, or `tooLarge()` thrown, before reading it where its length says so, and
+ * otherwise once it's sent more, since a sender may say nothing of its length.
  */
 export async function boundedBody(context: Context, most: number, tooLarge: () => Error): Promise<Uint8Array> {
   if (Number(context.req.header("content-length") ?? 0) > most) throw tooLarge();
-  const bytes = new Uint8Array(await context.req.arrayBuffer());
-  if (bytes.length > most) throw tooLarge();
+  const pieces: Uint8Array[] = [];
+  let length = 0;
+  for await (const piece of context.req.raw.body ?? []) {
+    length += piece.length;
+    // Leaving the loop cancels the rest of the body.
+    if (length > most) throw tooLarge();
+    pieces.push(piece);
+  }
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, at);
+    at += piece.length;
+  }
   return bytes;
+}
+
+/** What a body of at most `most` bytes, read as `boundedBody` reads it, says as JSON, or null if it isn't JSON. */
+export async function boundedJson(context: Context, most: number, tooLarge: () => Error): Promise<unknown> {
+  const text = new TextDecoder().decode(await boundedBody(context, most, tooLarge));
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 export const INTERNAL_ERROR = failure("internal", "Something went wrong in the Selfie server. Its log says what.");

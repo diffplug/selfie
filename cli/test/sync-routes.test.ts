@@ -9,7 +9,7 @@ import { FilesystemBlobStorage } from "selfie-store/adapters/filesystem-blob";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createHarness, RED, GREEN, BLUE, solid, type Color, type Harness } from "./support.ts";
+import { createHarness, RED, GREEN, BLUE, solid, unsizedBody, type Color, type Harness } from "./support.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
@@ -115,6 +115,47 @@ describe("who may ask", () => {
     expect((await send("POST", "/decisions/reached", "ci", { environment: ENV, commits: [SHA] })).status).toBe(403);
   });
 
+  test("every route answers who's asking before what they asked, so a request that means nothing gets no 400 from a project its caller can't use", async () => {
+    // Each with nothing right about it but its project: no batch, hash, tag, or page, and a body that isn't JSON.
+    const routes: readonly (readonly [method: string, route: string, needs: "view" | "upload" | "decide"])[] = [
+      ["POST", "/images/missing", "upload"],
+      ["PUT", "/images/nope", "upload"],
+      ["GET", "/images/nope", "view"],
+      ["PUT", "/batches/nope", "upload"],
+      ["POST", "/batches/nope/renders", "upload"],
+      ["POST", "/batches/nope/finish", "upload"],
+      ["POST", "/batches/nope/status", "upload"],
+      ["POST", "/decisions", "decide"],
+      ["POST", "/commits", "upload"],
+      ["POST", "/storybooks/files/missing", "upload"],
+      ["PUT", "/storybooks/files/nope", "upload"],
+      ["GET", "/storybooks/nope", "upload"],
+      ["PUT", "/storybooks/nope", "upload"],
+      ["POST", "/batches/nope/storybook", "upload"],
+      ["GET", "/batches/nope/derived/needed", "upload"],
+      ["GET", "/batches/nope/derived/needed?tag=BAD", "upload"],
+      ["GET", "/batches/nope/derived/needed?tag=diff-1&after=nope", "upload"],
+      ["PUT", "/derived/nope/nope/Diff_1", "upload"],
+      ["POST", "/decisions/reached", "view"],
+      ["POST", "/batches/base", "view"],
+      ["GET", "/batches/nope/renders?after=x", "view"],
+    ];
+    const ask = (project: string, method: string, route: string, token: string) =>
+      app.request(`/projects/${project}${route}`, { method, headers: { authorization: `Bearer ${token}` }, ...(method === "GET" ? {} : { body: "not json" }) });
+    const noSuchProject = await (await app.request("/projects/99", { headers: { authorization: "Bearer writer" } })).json();
+    for (const [method, route, needs] of routes) {
+      const named = `${method} ${route}`;
+      for (const response of [await ask("42", method, route, "nobody"), await ask("99", method, route, "writer")]) {
+        expect(response.status, named).toBe(404);
+        expect(await response.json(), named).toEqual(noSuchProject);
+      }
+      const lacking = await ask("42", method, route, needs === "view" ? "ci" : "reader");
+      expect(lacking.status, named).toBe(403);
+      expect(await lacking.json(), named).toMatchObject({ error: { code: "not-allowed" } });
+      expect((await ask("42", method, route, "writer")).status, named).toBe(400);
+    }
+  });
+
   test("a token from a cookie doesn't count", async () => {
     const response = await app.request("/projects/42/images/missing", { method: "POST", headers: { cookie: "token=writer", "content-type": "application/json" }, body: JSON.stringify({ hashes: [] }) });
     expect(response.status).toBe(403);
@@ -123,6 +164,48 @@ describe("who may ask", () => {
   test("finds a repository's project, and says nothing of one it can't", async () => {
     expect(await (await app.request("/repositories/diffplug/selfie")).json()).toEqual({ project: "42" });
     expect((await app.request("/repositories/diffplug/secret")).status).toBe(404);
+  });
+});
+
+describe("a body that doesn't say its length", () => {
+  const BUILD = "d".repeat(64);
+  // What each route that reads a body takes at most, and what it says of more.
+  const routes: readonly (readonly [method: string, route: string, token: string | null, most: number, code: string])[] = [
+    ["POST", "/images/missing", "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["PUT", `/images/${UNKNOWN_HASH}`, "ci", 10_000, "image-too-large"],
+    ["PUT", `/batches/${BATCH}`, "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", `/batches/${BATCH}/renders`, "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", `/batches/${BATCH}/finish`, "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["POST", "/decisions", "writer", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", "/commits", "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", "/storybooks/files/missing", "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["PUT", `/storybooks/files/${UNKNOWN_HASH}`, "ci", 10_000, "file-too-large"],
+    ["PUT", `/storybooks/${BUILD}`, "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", `/batches/${BATCH}/storybook`, "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["PUT", `/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, "ci", SYNC_LIMITS.derivedBytes, "derived-too-large"],
+    ["POST", "/decisions/reached", null, SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["POST", "/batches/base", null, SYNC_LIMITS.hashesBytes, "body-too-large"],
+  ];
+  const sendUnsized = (method: string, route: string, token: string | null, sent: ReturnType<typeof unsizedBody>) =>
+    app.request(`/projects/42${route}`, { method, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), "content-encoding": "gzip" }, ...sent.init });
+
+  test("is read no further than its route takes, and refused", async () => {
+    for (const [method, route, token, most, code] of routes) {
+      const named = `${method} ${route}`;
+      const sent = unsizedBody(2 * most + 1024 * 1024);
+      const response = await sendUnsized(method, route, token, sent);
+      expect(response.status, named).toBe(413);
+      expect(await response.json(), named).toMatchObject({ error: { code } });
+      // Refused for passing the most, with a piece or two on their way when it did.
+      expect(sent.read(), named).toBeGreaterThan(most);
+      expect(sent.read(), named).toBeLessThanOrEqual(most + 64 * 1024);
+    }
+  });
+
+  test("is taken whole if it's no more than that", async () => {
+    const sent = unsizedBody(SYNC_LIMITS.derivedBytes);
+    expect((await sendUnsized("PUT", `/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, "ci", sent)).status).toBe(200);
+    expect(await cloud.derived.get({ current: UNKNOWN_HASH, golden: UNKNOWN_HASH }, "diff-1")).toHaveLength(SYNC_LIMITS.derivedBytes);
   });
 });
 
@@ -363,8 +446,8 @@ describe("what a commit reaches", () => {
     expect(decisions).toEqual([{ story: "gone", imageHash: null, decision: "approved", actor: "writer-login", at: 700, batchId: BATCH, gitSha: SHA }]);
   });
 
-  test("takes as many commits as the limit, and refuses more", async () => {
-    const commits = Array.from({ length: SYNC_LIMITS.shas }, (_, i) => i.toString(16).padStart(40, "f"));
+  test("takes as many commits as the limit, each as long as a SHA-256 repository's, and refuses more", async () => {
+    const commits = Array.from({ length: SYNC_LIMITS.shas }, (_, i) => i.toString(16).padStart(64, "f"));
     expect((await reached({ environment: ENV, commits })).status).toBe(200);
     expect((await reached({ environment: ENV, commits: [...commits, SHA] })).status).toBe(400);
   });
@@ -419,6 +502,11 @@ describe("a commit's base", () => {
     expect(last).toEqual({ batch: expect.objectContaining({ id: BATCH, finishedAt: 600 }), renders: [expect.objectContaining({ imageHash: hash })], next: null });
     expect(first.batch).toEqual(last.batch);
     expect([...first.renders, ...last.renders].map(({ story }: any) => story).sort()).toEqual(renders.map(({ story }) => story).sort());
+  });
+
+  test("takes as many commits as the limit, each as long as a SHA-256 repository's", async () => {
+    const commits = Array.from({ length: SYNC_LIMITS.shas }, (_, i) => i.toString(16).padStart(64, "f"));
+    expect((await base(asked({ gitSha: "c".repeat(64), commits }))).status).toBe(200);
   });
 
   test("refuses what isn't a commit, a branch, or a page, and a batch it doesn't hold", async () => {

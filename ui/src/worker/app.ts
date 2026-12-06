@@ -1,12 +1,13 @@
 // The whole cloud service: the sync routes for whoever pushes, the review page and its routes for
 // whoever looks, and kept built Storybooks on an origin of their own. See docs/specs/cloud.md.
 import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, type Comparison } from "selfie-store";
 import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
 import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject } from "../server/hosted.ts";
-import { afterResponse, errorCodes } from "../server/http.ts";
+import { afterResponse, boundedBody, errorCodes } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
 import { createSyncApi, type SyncAccess, type SyncProject } from "../server/sync.ts";
 import { sameSecret, WRITER } from "./auth.ts";
@@ -175,7 +176,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   // First, so it sees every answer, from every origin.
   app.use("*", errorCodes);
   // Without Hono's own logging, since `errorCodes` logs it under the code the person sees.
-  app.onError((_error, context) => context.text("Something went wrong in the Selfie server.", 500));
+  app.onError((error, context) => (error instanceof HTTPException ? error.getResponse() : context.text("Something went wrong in the Selfie server.", 500)));
   app.use("*", async (context, next) => {
     const url = new URL(context.req.url);
     if (url.host === storybookHost) return storybooks.fetch(context.req.raw);
@@ -200,8 +201,9 @@ export function createCloudApp(config: CloudConfig): Hono {
     return context.html(signInPage(localPath(context.req.query("next"), reviewOrigin), failed !== undefined, code), failed !== undefined ? 401 : 200);
   });
   app.post("/sign-in", signInPolicy, sameOrigin(() => reviewOrigin), async (context) => {
-    const form = await context.req.parseBody();
-    return login.begin(context.req.raw, localPath(form.next, reviewOrigin));
+    // Its one field is a path on this site, so a larger form is no sign-in, and is read no further.
+    const form = await boundedBody(context, 16 * 1024, () => new HTTPException(413, { message: "A sign-in form is never this large." }));
+    return login.begin(context.req.raw, localPath(new URLSearchParams(new TextDecoder().decode(form)).get("next"), reviewOrigin));
   });
   // GitHub's redirect back is the one route of the auth adapter that anything outside the Worker reaches.
   app.get("/api/auth/callback/github", (context) => login.callback(context.req.raw));
