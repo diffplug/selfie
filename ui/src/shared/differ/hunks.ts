@@ -4,6 +4,7 @@
 // This depends on the two images alone, so the same pair always gives the same hunks.
 import type { RawImage } from "selfie-store";
 import type { BoundingBox, BoxPair } from "../api.ts";
+import { isEmptyBox } from "../hunks.ts";
 import { bytesEqual, ContentIds, rowOf } from "./content.ts";
 
 /** A shorter span could be anything, such as one line of text. */
@@ -14,8 +15,6 @@ const MIN_GAP = 12;
 const MAX_DEPTH = 60;
 
 type Box = { -readonly [K in keyof BoundingBox]: BoundingBox[K] };
-
-const isEmpty = ({ width, height }: BoundingBox) => width === 0 || height === 0;
 
 const rowsMatch = (a: RawImage, aBox: BoundingBox, aY: number, b: RawImage, bBox: BoundingBox, bY: number) => bytesEqual(rowOf(a, aBox, aY), rowOf(b, bBox, bY));
 
@@ -34,9 +33,6 @@ export function isFlat(row: Uint8Array): boolean {
   return true;
 }
 
-/** Each row's key within one `findHunks`, in either image: the same exactly when its pixels are. */
-type KeysOfRows = (image: RawImage, box: BoundingBox) => number[];
-
 /** Trims both boxes in place, for as long as anything matches on any side. */
 function trimMatching(a: RawImage, aBox: Box, b: RawImage, bBox: Box): void {
   let moved = true;
@@ -48,12 +44,12 @@ function trimMatching(a: RawImage, aBox: Box, b: RawImage, bBox: Box): void {
   while (moved) {
     moved = false;
     if (aBox.width === bBox.width) {
-      while (!isEmpty(aBox) && !isEmpty(bBox) && rowsMatch(a, aBox, aBox.y, b, bBox, bBox.y)) both((box) => { box.y += 1; box.height -= 1; });
-      while (!isEmpty(aBox) && !isEmpty(bBox) && rowsMatch(a, aBox, aBox.y + aBox.height - 1, b, bBox, bBox.y + bBox.height - 1)) both((box) => { box.height -= 1; });
+      while (!isEmptyBox(aBox) && !isEmptyBox(bBox) && rowsMatch(a, aBox, aBox.y, b, bBox, bBox.y)) both((box) => { box.y += 1; box.height -= 1; });
+      while (!isEmptyBox(aBox) && !isEmptyBox(bBox) && rowsMatch(a, aBox, aBox.y + aBox.height - 1, b, bBox, bBox.y + bBox.height - 1)) both((box) => { box.height -= 1; });
     }
     if (aBox.height === bBox.height) {
-      while (!isEmpty(aBox) && !isEmpty(bBox) && columnsMatch(a, aBox, aBox.x, b, bBox, bBox.x)) both((box) => { box.x += 1; box.width -= 1; });
-      while (!isEmpty(aBox) && !isEmpty(bBox) && columnsMatch(a, aBox, aBox.x + aBox.width - 1, b, bBox, bBox.x + bBox.width - 1)) both((box) => { box.width -= 1; });
+      while (!isEmptyBox(aBox) && !isEmptyBox(bBox) && columnsMatch(a, aBox, aBox.x, b, bBox, bBox.x)) both((box) => { box.x += 1; box.width -= 1; });
+      while (!isEmptyBox(aBox) && !isEmptyBox(bBox) && columnsMatch(a, aBox, aBox.x + aBox.width - 1, b, bBox, bBox.x + bBox.width - 1)) both((box) => { box.width -= 1; });
     }
   }
 }
@@ -107,53 +103,54 @@ function longestGap(count: number, same: (at: number) => boolean): { start: numb
   return best;
 }
 
-function slice(keysOf: KeysOfRows, a: RawImage, aFrom: BoundingBox, b: RawImage, bFrom: BoundingBox, depth: number, found: BoxPair[]): void {
-  const aBox: Box = { ...aFrom };
-  const bBox: Box = { ...bFrom };
-  trimMatching(a, aBox, b, bBox);
-  if (isEmpty(aBox) && isEmpty(bBox)) return;
-  const leaf = () => found.push({ current: aBox, golden: bBox });
-  if (isEmpty(aBox) || isEmpty(bBox) || aBox.width !== bBox.width || depth >= MAX_DEPTH) return void leaf();
-
-  const cutRows = ({ a: aAt, b: bAt, length }: Span) => {
-    slice(keysOf, a, { ...aBox, height: aAt }, b, { ...bBox, height: bAt }, depth + 1, found);
-    const aEnd = aAt + length;
-    const bEnd = bAt + length;
-    slice(keysOf, a, { ...aBox, y: aBox.y + aEnd, height: aBox.height - aEnd }, b, { ...bBox, y: bBox.y + bEnd, height: bBox.height - bEnd }, depth + 1, found);
-  };
-
-  const aKeys = keysOf(a, aBox);
-  const bKeys = keysOf(b, bBox);
-  const anchor = longestAnchor(aKeys, bKeys, (row) => isFlat(rowOf(a, aBox, aBox.y + row)));
-  if (anchor !== null && anchor.length >= MIN_ANCHOR_ROWS) return cutRows(anchor);
-  if (aBox.height !== bBox.height) return void leaf();
-
-  const rowGap = longestGap(aBox.height, (row) => aKeys[row] === bKeys[row]);
-  if (rowGap.length >= MIN_GAP) return cutRows({ a: rowGap.start, b: rowGap.start, length: rowGap.length });
-
-  const columnGap = longestGap(aBox.width, (column) => columnsMatch(a, aBox, aBox.x + column, b, bBox, bBox.x + column));
-  if (columnGap.length < MIN_GAP) return void leaf();
-  const end = columnGap.start + columnGap.length;
-  slice(keysOf, a, { ...aBox, width: columnGap.start }, b, { ...bBox, width: columnGap.start }, depth + 1, found);
-  slice(keysOf, a, { ...aBox, x: aBox.x + end, width: aBox.width - end }, b, { ...bBox, x: bBox.x + end, width: bBox.width - end }, depth + 1, found);
-}
-
 /**
  * Everything outside the hunks matches, once what's between them has been lined up. In reading
  * order. Two images of different widths, whose rows can't compare, are cut no further.
  */
 export function findHunks(current: RawImage, golden: RawImage): readonly BoxPair[] {
-  // Each image's row keys by the columns they cover, since a cut across rows keeps those, so nothing hashes twice.
+  // Each row's key, the same in either image exactly when its pixels are. They're kept for each image by
+  // the columns they cover, since a cut across rows keeps those, so nothing hashes twice.
   const ids = new ContentIds();
   const byImage = new Map<RawImage, Map<string, number[]>>();
-  const keysOf: KeysOfRows = (image, { x, y: top, width, height }) => {
+  const keysOf = (image: RawImage, { x, y: top, width, height }: BoundingBox) => {
     const byColumns = byImage.get(image) ?? byImage.set(image, new Map()).get(image)!;
     const columns = `${x},${width}`;
     const known = byColumns.get(columns) ?? byColumns.set(columns, []).get(columns)!;
     return Array.from({ length: height }, (_, row) => (known[top + row] ??= ids.idOf(image, { x, y: top + row, width, height: 1 })));
   };
+
   const found: BoxPair[] = [];
+  const slice = (aFrom: BoundingBox, bFrom: BoundingBox, depth: number): void => {
+    const aBox: Box = { ...aFrom };
+    const bBox: Box = { ...bFrom };
+    trimMatching(current, aBox, golden, bBox);
+    if (isEmptyBox(aBox) && isEmptyBox(bBox)) return;
+    const leaf = () => found.push({ current: aBox, golden: bBox });
+    if (isEmptyBox(aBox) || isEmptyBox(bBox) || aBox.width !== bBox.width || depth >= MAX_DEPTH) return void leaf();
+
+    const cutRows = ({ a: aAt, b: bAt, length }: Span) => {
+      slice({ ...aBox, height: aAt }, { ...bBox, height: bAt }, depth + 1);
+      const aEnd = aAt + length;
+      const bEnd = bAt + length;
+      slice({ ...aBox, y: aBox.y + aEnd, height: aBox.height - aEnd }, { ...bBox, y: bBox.y + bEnd, height: bBox.height - bEnd }, depth + 1);
+    };
+
+    const aKeys = keysOf(current, aBox);
+    const bKeys = keysOf(golden, bBox);
+    const anchor = longestAnchor(aKeys, bKeys, (row) => isFlat(rowOf(current, aBox, aBox.y + row)));
+    if (anchor !== null && anchor.length >= MIN_ANCHOR_ROWS) return cutRows(anchor);
+    if (aBox.height !== bBox.height) return void leaf();
+
+    const rowGap = longestGap(aBox.height, (row) => aKeys[row] === bKeys[row]);
+    if (rowGap.length >= MIN_GAP) return cutRows({ a: rowGap.start, b: rowGap.start, length: rowGap.length });
+
+    const columnGap = longestGap(aBox.width, (column) => columnsMatch(current, aBox, aBox.x + column, golden, bBox, bBox.x + column));
+    if (columnGap.length < MIN_GAP) return void leaf();
+    const end = columnGap.start + columnGap.length;
+    slice({ ...aBox, width: columnGap.start }, { ...bBox, width: columnGap.start }, depth + 1);
+    slice({ ...aBox, x: aBox.x + end, width: aBox.width - end }, { ...bBox, x: bBox.x + end, width: bBox.width - end }, depth + 1);
+  };
   const whole = ({ width, height }: RawImage) => ({ x: 0, y: 0, width, height });
-  slice(keysOf, current, whole(current), golden, whole(golden), 0, found);
+  slice(whole(current), whole(golden), 0);
   return found.sort((p, q) => p.current.y - q.current.y || p.current.x - q.current.x);
 }
