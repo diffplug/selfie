@@ -14,13 +14,13 @@ export interface ReplacingReads {
 /** Only the newest read's answer is kept, and only a failure of the newest read is told of. */
 export function replacingReads<T>(read: (signal: AbortSignal) => Promise<T>, onRead: (value: T) => void, onFailed: (failed: unknown) => void): ReplacingReads {
   let going: AbortController | null = null;
-  let newest: Promise<void> | null = null;
+  let newest: Promise<void> = Promise.resolve();
   const start = (): Promise<void> => {
     going?.abort();
     const controller = new AbortController();
     going = controller;
     // A read that's been replaced is done once its replacement is, and one aborted with nothing after it is done now.
-    const replaced = (): Promise<void> | undefined => (newest === null || newest === done ? undefined : newest);
+    const replaced = (): Promise<void> | undefined => (newest === done ? undefined : newest);
     const done: Promise<void> = read(controller.signal)
       .then(
         (value) => (controller.signal.aborted ? replaced() : onRead(value)),

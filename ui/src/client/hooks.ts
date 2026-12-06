@@ -393,7 +393,7 @@ export function useStoryFocusKeys(): void {
     const links = [...document.querySelectorAll<HTMLElement>("[data-story]")];
     if (links.length === 0) return;
     const at = links.indexOf(document.activeElement as HTMLElement);
-    links[at === -1 ? 0 : Math.max(0, Math.min(links.length - 1, at + delta))]?.focus();
+    links[at === -1 ? 0 : Math.max(0, Math.min(links.length - 1, at + delta))]!.focus();
   };
   useHotkeys({ j: () => moveFocus(1), k: () => moveFocus(-1) });
 }
