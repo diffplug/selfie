@@ -8,7 +8,6 @@ import { SelfieError } from "./errors.ts";
 import type { Repo } from "./git.ts";
 
 const READABLE_SLUG_CHARACTERS = 80;
-const READABLE_NAME_CHARACTERS = 80;
 
 const shortHash = (value: string, characters: number) =>
   createHash("sha256").update(value).digest("hex").slice(0, characters);
@@ -62,18 +61,6 @@ export function projectSlug({ origin, commonDir }: Pick<Repo, "origin" | "common
 /** Selfie's home. Holds every project's directory, and `d1.env`, which nothing here reads. */
 export function selfieHome(env: NodeJS.ProcessEnv): string {
   return path.resolve(env.SELFIE_HOME || path.join(homedir(), ".config", "selfie"));
-}
-
-/**
- * A directory name for a story, whose ID comes from the project's build. No separator, no dot,
- * and a hash so that IDs differing only by case or by punctuation stay apart.
- */
-export function storyDirName(story: string): string {
-  const readable = story
-    .replace(/[^A-Za-z0-9_-]+/g, "-")
-    .slice(0, READABLE_NAME_CHARACTERS)
-    .replace(/^-+|-+$/g, "");
-  return `${readable === "" ? "story" : readable}-${shortHash(story, 10)}`;
 }
 
 export { isBatchId };

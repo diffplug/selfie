@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { encodePng } from "../src/png.ts";
 import { openProject, type Project } from "../src/project.ts";
+import { chunks } from "selfie-store";
+import { FilesystemBlobStorage } from "selfie-store/adapters/filesystem-blob";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createHarness, RED, GREEN, BLUE, solid, unsizedBody, type Color, type Harness } from "./support.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
@@ -19,6 +21,8 @@ const BATCH = "11111111-1111-4111-8111-111111111111";
 const OTHER_BATCH = "22222222-2222-4222-8222-222222222222";
 
 const UNKNOWN_HASH = "f".repeat(64);
+/** How many requests one invocation of a Worker may make of Cloudflare's own services on its free plan, blob storage among them. */
+const WORKER_REQUESTS = 1_000;
 const PUSHED = new Set([SHA, OTHER_SHA]);
 
 const ACCESS: Readonly<Record<string, SyncAccess>> = {
@@ -86,6 +90,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   cloud.close();
   await rm(home, { recursive: true, force: true });
   await h.destroy();
@@ -129,6 +134,7 @@ describe("who may ask", () => {
       ["POST", "/batches/nope/storybook", "upload"],
       ["GET", "/batches/nope/derived/needed", "upload"],
       ["GET", "/batches/nope/derived/needed?tag=BAD", "upload"],
+      ["GET", "/batches/nope/derived/needed?tag=diff-1&after=nope", "upload"],
       ["PUT", "/derived/nope/nope/Diff_1", "upload"],
       ["POST", "/decisions/reached", "view"],
       ["POST", "/batches/base", "view"],
@@ -517,6 +523,25 @@ describe("a commit's base", () => {
   });
 });
 
+describe("built Storybooks", () => {
+  const BUILD = "d".repeat(64);
+
+  test("lists a built Storybook's files once all are here, without asking blob storage about each", async () => {
+    const files = await Promise.all(["index.html", "assets/a.js"].map(async (path) => ({ path, fileHash: await cloud.storybooks.putFile(new TextEncoder().encode(path)) })));
+    const lacked = Array.from({ length: WORKER_REQUESTS }, (_, i) => ({ path: `assets/${i}.js`, fileHash: i.toString(16).padStart(64, "0") }));
+    const asked = vi.spyOn(FilesystemBlobStorage.prototype, "has");
+
+    const early = await send("PUT", `/storybooks/${BUILD}`, "ci", { files: [...files, ...lacked] });
+    expect(asked.mock.calls.length).toBeLessThan(WORKER_REQUESTS);
+    expect(early.status).toBe(409);
+    expect(await early.json()).toEqual({ error: { code: "missing-files", message: `${lacked.length} of this built Storybook's files aren't here yet.` } });
+    expect(await (await send("GET", `/storybooks/${BUILD}`, "ci")).json()).toEqual({ kept: false });
+
+    expect((await send("PUT", `/storybooks/${BUILD}`, "ci", { files })).status).toBe(200);
+    expect(await (await send("GET", `/storybooks/${BUILD}`, "ci")).json()).toEqual({ kept: true });
+  });
+});
+
 describe("derived blobs", () => {
   const kept = new TextEncoder().encode("anything at all, since it's never read here");
   const needed = async (tag = "diff-1", token = "ci") => send("GET", `/batches/${OTHER_BATCH}/derived/needed?tag=${tag}`, token);
@@ -532,11 +557,48 @@ describe("derived blobs", () => {
 
   test("says which changed pairs of a batch lack a tag, and keeps one as it's sent", async () => {
     const pair = await changedPair();
-    expect(await (await needed()).json()).toEqual({ pairs: [pair] });
+    expect(await (await needed()).json()).toEqual({ pairs: [pair], next: null });
     expect((await send("PUT", `/derived/${pair.current}/${pair.golden}/diff-1`, "ci", kept)).status).toBe(200);
-    expect(await (await needed()).json()).toEqual({ pairs: [] });
-    expect(await (await needed("diff-2")).json()).toEqual({ pairs: [pair] });
+    expect(await (await needed()).json()).toEqual({ pairs: [], next: null });
+    expect(await (await needed("diff-2")).json()).toEqual({ pairs: [pair], next: null });
     expect(await cloud.derived.get(pair, "diff-1")).toEqual(kept);
+  });
+
+  test("says which pairs lack a tag a page at a time, asking blob storage no more in a request than a Worker may", async () => {
+    // Each story changes from one of these images to another, and no two the same way.
+    const images = await Promise.all(Array.from({ length: 34 }, async (_, i) => (await cloud.store.putImage(await png([i, 0, 0]))).hash));
+    const stories = images.flatMap((golden) => images.flatMap((current) => (current === golden ? [] : [{ current, golden }]))).map((pair, i) => ({ story: `s${i}`, ...pair }));
+    expect(stories.length).toBeGreaterThan(WORKER_REQUESTS);
+    const sendAll = async (id: string, gitSha: string, imageOf: (story: (typeof stories)[number]) => string) => {
+      await send("PUT", `/batches/${id}`, "writer", batchFacts({ gitSha }));
+      for (const group of chunks(stories, SYNC_LIMITS.renders)) await send("POST", `/batches/${id}/renders`, "writer", { renders: group.map((story) => ({ story: story.story, imageHash: imageOf(story) })) });
+      expect((await send("POST", `/batches/${id}/finish`, "writer", { count: stories.length, finishedAt: 600 })).status).toBe(200);
+    };
+    await sendAll(BATCH, SHA, ({ golden }) => golden);
+    for (const group of chunks(stories, SYNC_LIMITS.decisions)) {
+      const decisions = group.map(({ story, golden }) => ({ story, imageHash: golden, decision: "approved", at: 700, gitSha: SHA, batchId: BATCH }));
+      expect((await send("POST", "/decisions", "writer", { environment: ENV, decisions })).status).toBe(200);
+    }
+    expect((await send("POST", "/commits", "writer", { commits: [{ sha: SHA, parents: [] }, { sha: OTHER_SHA, parents: [SHA] }] })).status).toBe(200);
+    await sendAll(OTHER_BATCH, OTHER_SHA, ({ current }) => current);
+    const [held, ...lacked] = stories.map(({ current, golden }) => ({ current, golden }));
+    await cloud.derived.put(held!, "diff-1", kept);
+
+    const asked = vi.spyOn(FilesystemBlobStorage.prototype, "has");
+    const pairs: unknown[] = [];
+    let pages = 0;
+    for (let after: string | null = ""; after !== null; pages += 1) {
+      asked.mockClear();
+      const response = await send("GET", `/batches/${OTHER_BATCH}/derived/needed?tag=diff-1&after=${after}`, "ci");
+      expect(asked.mock.calls.length).toBeLessThan(WORKER_REQUESTS);
+      const page = (await response.json()) as { pairs: unknown[]; next: string | null };
+      pairs.push(...page.pairs);
+      after = page.next;
+    }
+    expect(pages).toBeGreaterThan(1);
+    const byHashes = (a: unknown, b: unknown) => JSON.stringify(a).localeCompare(JSON.stringify(b));
+    expect(pairs.sort(byHashes)).toEqual(lacked.sort(byHashes));
+    expect((await send("GET", `/batches/${OTHER_BATCH}/derived/needed?tag=diff-1&after=nope`, "ci")).status).toBe(400);
   });
 
   test("takes one only from an uploader, by two hashes and a tag", async () => {
