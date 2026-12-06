@@ -732,6 +732,10 @@ describe("RenderBatches", () => {
       await model.compareFromHistory(head.id, await model.decisionsAt(ENV, [SHA_A, SHA_B]));
       await model.compareWithBaseReached(head.id, "main");
       await model.commitsOfBranch("topic", ENV, 0, Number.MAX_SAFE_INTEGER);
+      await model.newestFinished();
+      await model.newestFinished("topic");
+      await model.newestFinishedWhole();
+      await model.newestFinishedWhole("topic");
       const clean = await recordBatch(SHA_C, [rendered("a", 3)], ENV, model);
       await model.batchesAt(SHA_A, ENV);
       await model.getBatch(head.id);
@@ -767,7 +771,8 @@ describe("RenderBatches", () => {
             // Reading a statement's own VALUES or JSON list, a one-row aggregate or subquery, or the commits a walk has reached, is no table scan.
             // The primary key by environment alone is every decision there, which the plan doesn't call a scan.
             // So is a walk reading its own rows, each found by a key. An automatic index is built by reading the whole table.
-            .filter((detail) => (/\bSCAN\b/.test(detail) && !/\bSCAN (v|c|j|json_each|reach|descendants|\(subquery-\d+\)|\d+ CONSTANT ROWS?|CONSTANT ROW)(\s|$)/.test(detail)) || /USING PRIMARY KEY \(environment_key=\?\)/.test(detail) || /\bAUTOMATIC\b/.test(detail))
+            // A partial index of finished batches holds only rows that match, in order, so with no other filter its newest is its last entry.
+            .filter((detail) => (/\bSCAN\b/.test(detail) && !/\bSCAN (v|c|j|json_each|reach|descendants|\(subquery-\d+\)|\d+ CONSTANT ROWS?|CONSTANT ROW)(\s|$)/.test(detail) && !(/^SCAN render_batches USING INDEX finished_(whole_)?batches$/.test(detail) && !/\bbranch = /.test(text))) || /USING PRIMARY KEY \(environment_key=\?\)/.test(detail) || /\bAUTOMATIC\b/.test(detail))
             .map((detail) => `${detail} in ${text}`);
         });
         expect(seen.size).toBeGreaterThan(10);
