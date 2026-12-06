@@ -4,6 +4,9 @@ import type { SqlAdapter, SqlRow, SqlStatement } from "../core/index.ts";
 // How long a connection waits on another connection's lock before failing.
 const BUSY_TIMEOUT_MS = 30_000;
 
+// The low byte of each errcode SQLite gives for another connection's lock.
+const SQLITE_BUSY = 5;
+
 /**
  * Local SQL through node:sqlite. One instance is one connection; open several on
  * the same file for several connections.
@@ -17,9 +20,24 @@ export class SqliteAdapter implements SqlAdapter {
 
   constructor(path: string) {
     this.#db = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
+    // SQLite fails the switch to WAL at once, whatever the timeout, while another
+    // connection holds a write lock, as one opening the same new database does while it
+    // makes the same switch. So this waits instead, until the other is done.
+    const deadline = Date.now() + BUSY_TIMEOUT_MS;
+    for (;;) {
+      try {
+        this.#db.exec("PRAGMA journal_mode = WAL");
+        break;
+      } catch (error) {
+        const locked = ((error as { errcode: number }).errcode & 0xff) === SQLITE_BUSY;
+        if (!locked || Date.now() >= deadline) throw error;
+        // Blocks the thread, as a statement waiting on a lock does.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      }
+    }
     // Most commits need no fsync. A power cut can lose recent rows, which only
     // orphans their bytes, and can't corrupt the database.
-    this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL");
+    this.#db.exec("PRAGMA synchronous = NORMAL");
     // SQLite leaves foreign keys off by default, and D1 always enforces them, so this is as D1 does.
     this.#db.exec("PRAGMA foreign_keys = ON");
   }

@@ -113,6 +113,7 @@ The store core runs unchanged locally and in the cloud, the way Hono does for HT
 - **Must bind exactly the parameters a statement uses, each a string or a finite number**, since SQLite silently binds a missing parameter to NULL.
 - **Must have every SQL adapter enforce foreign keys**, as D1 always does, so that local SQLite refuses what D1 would. The SQLite adapter sets `PRAGMA foreign_keys = ON` on each connection.
 - **Must run one statement at a time**, since `node:sqlite` silently ignores everything after the first.
+- **Must let separate SQLite connections open the same file at once, even one that does not exist yet**, since commands that start together each open the store.
 - **Never allow a comment after a statement's closing semicolon**, since real D1 fails on it where local SQLite runs it (rationale). A comment before the semicolon is fine on both.
 - **Must mark a statement idempotent only if running it again, after it may already have run, returns the same rows and changes nothing further.** An adapter may resend a statement after a failure that leaves its outcome unknown only if it is so marked. Everything the store sends is: the image insert returns the key the first batch assigned, per [Image keys](#image-keys).
 - **Must write SQL that gives the same result whether a parameter arrives as a number or a string**, since the D1 REST API documents its parameters as strings. Integer parameters are wrapped in `CAST(?1 AS INTEGER)`.
