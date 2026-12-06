@@ -19,7 +19,7 @@ import { resolveViewport, type DeclaredViewport } from "./viewport.ts";
 
 const LAUNCH_TIMEOUT_MS = 60_000;
 const CLOSE_TIMEOUT_MS = 5_000;
-const MAX_ERRORS_PER_STORY = 20;
+const MAX_ERRORS_PER_SOURCE = 20;
 
 class TimeoutError extends Error {}
 
@@ -282,8 +282,10 @@ async function renderStory(
 ): Promise<WorkerStoryResult> {
   const started = Date.now();
   const errors: StoryError[] = [];
+  // A limit for each source, since what reads these asks which sources a story had, and a page
+  // that logs without end would otherwise leave no room for a play failure or why a story failed.
   const record = (error: StoryError) => {
-    if (errors.length < MAX_ERRORS_PER_STORY)
+    if (errors.filter(({ source }) => source === error.source).length < MAX_ERRORS_PER_SOURCE)
       errors.push(storyError(error));
   };
   let viewport = job.viewport;

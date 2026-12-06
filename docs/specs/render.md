@@ -90,7 +90,7 @@ Browser options don't stop a project's own JavaScript timers. A project freezes 
 
 ## Manifest
 
-Source of truth: `render/src/manifest.ts`, and `storyError` in `render/src/worker/protocol.ts`; tests in `render/test/manifest.test.ts`, `render/test/protocol.test.ts`.
+Source of truth: `render/src/manifest.ts`, `storyError` in `render/src/worker/protocol.ts`, and `renderStory` in `render/src/worker/worker.ts`; tests in `render/test/manifest.test.ts`, `render/test/protocol.test.ts`, `render/test/render.container.test.ts`.
 
 `manifest.json`, written atomically once render finishes:
 
@@ -109,7 +109,8 @@ Source of truth: `render/src/manifest.ts`, and `storyError` in `render/src/worke
 - **Must name a story's file `encodeURIComponent(id) + ".png"`**, since an ID comes from the built Storybook and may hold `/`.
 - **`pngSha256` is not the image hash**, which `docs/specs/store.md` → Image identity defines over decoded pixels.
 - **Must report a play function failure under the source `play`, from Storybook's `playFunctionThrewException` channel event, and keep `status: "ok"`**, since the story still rendered and has an image. The console error it also logs stays under `console`.
-- **May report other `errors` on an `ok` story:** console errors, page errors, and failed requests that didn't stop the render. Each has a `source`: `render`, `timeout`, `play`, `page`, `console`, `request`, `viewport`, or `worker`. A story keeps at most 20.
+- **May report other `errors` on an `ok` story:** console errors, page errors, and failed requests that didn't stop the render. Each has a `source`: `render`, `timeout`, `play`, `page`, `console`, `request`, `viewport`, or `worker`.
+- **Must keep a story's first 20 errors of each source, and drop only the rest of that source**, so its errors name every source it had, however much its page logs (rationale).
 - **Must strip terminal escape sequences from an error's message, and then cut it to 400 characters** (rationale).
 - **`failureOf(story)` is what says a story failed**, and the message `selfie review` records for it (`docs/specs/cli.md` → What blocks): every error of a `failed` story, the `play` errors of an `ok` one, and nothing for an `ok` story without one.
 
