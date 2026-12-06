@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
@@ -36,21 +36,30 @@ const failedResult: WorkerStoryResult = {
 };
 
 describe("storyFileName", () => {
+  const japanese = "デザインシステム-コンポーネント-ナビゲーション-ヘッダー--ログイン済み";
+
   test("keeps an ordinary ID readable", () => {
-    expect(storyFileName("app-wall--two-columns")).toBe("app-wall--two-columns.png");
+    expect(storyFileName("app-wall--two-columns")).toMatch(/^app-wall--two-columns-[0-9a-f]{10}\.png$/);
   });
 
-  test("can't leave its directory, whatever the build's index says", () => {
-    for (const id of ["../../evil", "a/b", "..", "a\\b"]) {
+  test.each(["../../evil", "a/b", "..", ".", "", "a\\b", "\u0000", "%2F", "z".repeat(5000), "é✓", "ж".repeat(100), japanese])(
+    "%j is one short file name with no dot but its extension",
+    (id) => {
       const file = storyFileName(id);
-      expect(path.basename(file)).toBe(file);
-      expect(path.resolve("/out", file).startsWith("/out/")).toBe(true);
-    }
-  });
+      expect(file).toMatch(/^[A-Za-z0-9_-]+\.png$/);
+      expect(file.length).toBeLessThan(100);
+    },
+  );
 
-  test("gives different IDs different files", () => {
-    expect(storyFileName("a/b")).not.toBe(storyFileName("a%2Fb"));
-    expect(storyFileName("a b")).not.toBe(storyFileName("a_b"));
+  test("gives different IDs different files, even on a filesystem that ignores case", async () => {
+    const ids = ["a/b", "a%2Fb", "a b", "a_b", "Same", "same", japanese, `${"z".repeat(80)}1`, `${"z".repeat(80)}2`];
+    const dir = await mkdtemp(path.join(os.tmpdir(), "selfie-names-"));
+    try {
+      for (const id of ids) await writeFile(path.join(dir, storyFileName(id)), id);
+      expect(await readdir(dir)).toHaveLength(ids.length);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -61,7 +70,7 @@ describe("toManifestStory", () => {
       title: "A",
       name: "B",
       status: "ok",
-      file: "stories/a--b.png",
+      file: `stories/${storyFileName("a--b")}`,
       width: 10,
       height: 20,
       viewport: { width: 1200, height: 900 },
