@@ -145,6 +145,8 @@ Source of truth: `ui/src/client/`.
 | `/batches/:id` | The batch |
 | `/batches/:id/stories/:story` | One render, in the filter from the query |
 
+- **Must act on an answer, by moving on or by saying what was decided, only if the page is still where it was asked from** (rationale). Filtering the list on every story keeps it there, and filtering it on a story's page doesn't.
+
 **The top bar** says what a page is looking at: on every story, the built Storybook, its commit and branch, and whether it's clean; on a batch's pages, the diff, between the batch's commit and what it's compared with, and how that relates to the merge base with the default branch.
 
 **A batch's pages** have the same list at their left, of what differs, which is what's changed, added, removed, or failed, narrowed by what Show says, and showing what's unchanged only if that's what Show asks for. Next and previous go down that list, as far as it's narrowed. The list is where a batch's stories are: there's no table of them on the right.
@@ -274,6 +276,7 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 - **Must show each key on screen beside what it does.**
 - **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s`, `f`, `d`, `c`, `w`, `n`, `p`, and `x`, and with none `z` and `m` too. With one image, `z` starts from fit.
 - **Must ignore a key while someone is typing, a dialog is open, or a modifier is held, and ignore a held key's repeats**, so holding `a` can't approve one image after another unseen (rationale). A focused checkbox isn't typing.
+- **Must say so when `a` approves nothing because the last decision is still on its way**, as the buttons say by being off.
 
 ## Stories
 

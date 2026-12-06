@@ -8,6 +8,7 @@ import { crosscutsOf, feedbackOf, rows, stateOf, viewOf } from "./fixtures.ts";
 import { BatchFrame } from "./BatchFrame.tsx";
 import { rejectedStories } from "../../shared/notes.ts";
 import { RejectedContext } from "../rejected.ts";
+import type { BatchState } from "../hooks.ts";
 
 /** Writes in the rejection window as React reads it: user-event's typing shows in the box in these stories, but never reaches React's state. */
 export const writeIn = (rejectionWindow: HTMLElement, text: string) => fireEvent.change(within(rejectionWindow).getByRole("textbox"), { target: { value: text } });
@@ -30,13 +31,16 @@ export interface StoryPageArgs {
   readonly search?: string;
   /** In the cloud, the batch's branch's open pull request. */
   readonly pullRequest?: OpenPullRequest;
+  /** What the batch's state does differently, as deciding does while its answer is on its way. */
+  readonly state?: Partial<BatchState>;
 }
 
-export function StoryPage({ row, others = [], view, notes = [], add, accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest }: StoryPageArgs) {
+export function StoryPage({ row, others = [], view, notes = [], add, accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest, state: overrides }: StoryPageArgs) {
   const shown = view ?? viewOf(approvedEarlier === undefined && sinceBase === undefined ? [row, ...others] : others);
   const state = stateOf(shown, {
     ...(approvedEarlier === undefined ? {} : { approvedSince: { base: null, rows: approvedEarlier } }),
     ...(sinceBase === undefined ? {} : { sinceBase }),
+    ...overrides,
   });
   const search = asked ?? (approvedEarlier !== undefined ? "?show=approved-earlier" : sinceBase !== undefined ? "?show=since-base" : "");
   // As the page works it out, from the notes and the rows.
