@@ -116,6 +116,13 @@ describe("D1RestAdapter requests", () => {
     expect(await adapter.execute([WRITE])).toEqual([[]]);
   });
 
+  it("returns rows that hold the text of one of D1's transient errors", async () => {
+    const rows = [{ failure: "TypeError: Network connection lost." }];
+    const { adapter, requests } = harness([ok(rows)]);
+    expect(await adapter.execute([WRITE])).toEqual([rows]);
+    expect(requests).toHaveLength(1);
+  });
+
   it("bounds each attempt with a timeout", async () => {
     const { adapter, requests } = harness([ok([])]);
     await adapter.execute([WRITE]);
