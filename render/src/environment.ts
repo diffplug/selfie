@@ -54,25 +54,43 @@ export function currentNativeRunner(): NativeRunner {
 
 /** The pinned default with `overrides` applied. Throws an `EnvironmentError` on anything invalid. */
 export function defineEnvironment(overrides: EnvironmentOverrides = {}): RenderEnvironment {
-  const runner = overrides.runner ?? { kind: "container", image: DEFAULT_IMAGE, platform: DEFAULT_PLATFORM };
+  checkSettings("environment", "", overrides, ["runner", "browserFlags", "viewport", "scale", "recipe"]);
+  const {
+    runner = { kind: "container", image: DEFAULT_IMAGE, platform: DEFAULT_PLATFORM },
+    browserFlags = DEFAULT_BROWSER_FLAGS,
+    viewport = {},
+    scale = 1,
+    recipe = {},
+  } = overrides;
+  // `?.`, since nothing has said yet that the runner is an object.
+  checkSettings("environment", "runner.", runner, runner?.kind === "native" ? ["kind", "os", "osRelease", "arch"] : ["kind", "image", "platform"]);
+  checkSettings("environment", "viewport.", viewport, ["width", "height"]);
+  if (!Array.isArray(browserFlags)) throw new EnvironmentError(`Browser flags must be a list, got ${JSON.stringify(browserFlags)}.`);
   const environment: RenderEnvironment = {
     runner:
       runner.kind === "native" && !("os" in runner)
         ? currentNativeRunner()
         : (runner as RenderEnvironment["runner"]),
-    browserFlags: [...(overrides.browserFlags ?? DEFAULT_BROWSER_FLAGS)],
-    viewport: { width: 1200, height: 900, ...overrides.viewport },
-    scale: overrides.scale ?? 1,
-    recipe: recipeFrom(overrides.recipe),
+    browserFlags: [...browserFlags],
+    viewport: { width: 1200, height: 900, ...viewport },
+    scale,
+    recipe: recipeFrom(recipe),
   };
   validateEnvironment(environment);
   return environment;
 }
 
 const ONE_OF = (...values: readonly unknown[]) => (value: unknown) => values.includes(value);
-const NON_EMPTY = (value: unknown) => typeof value === "string" && value !== "";
 const NOT_NEGATIVE = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
 const BOOLEAN = ONE_OF(true, false);
+/** A string Intl doesn't throw on. The browser refuses some of what Intl takes, and the worker stops a render on those. */
+const INTL_TAKES = (take: (value: string) => unknown) => (value: unknown) => {
+  try {
+    return typeof value === "string" && Boolean(take(value));
+  } catch {
+    return false;
+  }
+};
 
 const RECIPE_RULES: Readonly<Record<string, { check: (value: unknown) => boolean; expected: string }>> = {
   origin: {
@@ -87,8 +105,10 @@ const RECIPE_RULES: Readonly<Record<string, { check: (value: unknown) => boolean
     expected: "an http or https origin, like http://localhost:6006",
   },
   renderGlobal: { check: (value) => typeof value === "string" && /^[A-Za-z_$][\w$]*$/.test(value), expected: "a JavaScript identifier" },
-  locale: { check: NON_EMPTY, expected: "a locale, like de-DE" },
-  timezoneId: { check: NON_EMPTY, expected: "a time zone, like Europe/Berlin" },
+  // Spelled only as Intl spells it, so one locale can't be two environments.
+  locale: { check: INTL_TAKES((value) => Intl.getCanonicalLocales(value)[0] === value), expected: "a locale, spelled like de-DE" },
+  // Not an offset, which Intl takes and Chromium refuses.
+  timezoneId: { check: INTL_TAKES((value) => !/^[+-]/.test(value) && new Intl.DateTimeFormat("en", { timeZone: value })), expected: "a time zone, like Europe/Berlin" },
   colorScheme: { check: ONE_OF("light", "dark", "no-preference"), expected: 'one of "light", "dark", "no-preference"' },
   reducedMotion: { check: ONE_OF("reduce", "no-preference"), expected: 'one of "reduce", "no-preference"' },
   forcedColors: { check: ONE_OF("none", "active"), expected: 'one of "none", "active"' },
@@ -105,17 +125,25 @@ const SCREENSHOT_RULES: Readonly<Record<string, { check: (value: unknown) => boo
   fullPage: { check: BOOLEAN, expected: "true or false" },
 };
 
+/** Refuses anything but an object of settings there are, so a typo or a key a project can't set doesn't quietly render the default. */
+function checkSettings(owner: string, prefix: string, given: unknown, known: readonly string[]): void {
+  if (given === null || typeof given !== "object" || Array.isArray(given))
+    throw new EnvironmentError(`The ${owner}${prefix === "" ? "" : `'s ${prefix.slice(0, -1)}`} must be an object of settings, got ${JSON.stringify(given)}.`);
+  const unknown = Object.keys(given).find((key) => !known.includes(key));
+  if (unknown !== undefined) throw new EnvironmentError(`The ${owner} has no setting "${prefix}${unknown}" to change. It has ${known.join(", ")}.`);
+}
+
 function checkAgainst(rules: typeof RECIPE_RULES, prefix: string, given: object): void {
   for (const [key, value] of Object.entries(given)) {
-    const rule = rules[key];
-    // Refused, so a typo or a key a project can't set doesn't quietly render the default.
-    if (rule === undefined) throw new EnvironmentError(`The recipe has no setting "${prefix}${key}" to change. It has ${Object.keys(rules).join(", ")}.`);
+    const rule = rules[key] as (typeof rules)[string];
     if (!rule.check(value)) throw new EnvironmentError(`The recipe's ${prefix}${key} must be ${rule.expected}, got ${JSON.stringify(value)}.`);
   }
 }
 
-function recipeFrom(overrides: RecipeOverrides = {}): RenderRecipe {
+function recipeFrom(overrides: RecipeOverrides): RenderRecipe {
+  checkSettings("recipe", "", overrides, [...Object.keys(RECIPE_RULES), "screenshot"]);
   const { screenshot = {}, ...rest } = overrides;
+  checkSettings("recipe", "screenshot.", screenshot, Object.keys(SCREENSHOT_RULES));
   checkAgainst(RECIPE_RULES, "", rest);
   checkAgainst(SCREENSHOT_RULES, "screenshot.", screenshot);
   return { ...DEFAULT_RECIPE, ...rest, screenshot: { ...DEFAULT_RECIPE.screenshot, ...screenshot } };
@@ -125,9 +153,10 @@ function validateEnvironment(environment: RenderEnvironment): void {
   const { runner, browserFlags, viewport, scale } = environment;
   if (runner.kind === "container") {
     imageDigest(runner.image);
-    if (!/^[a-z0-9]+\/[a-z0-9]+(\/[a-z0-9]+)?$/.test(runner.platform)) {
+    // No variant, since `docker image inspect` reports none to compare one with.
+    if (!/^[a-z0-9]+\/[a-z0-9]+$/.test(runner.platform)) {
       throw new EnvironmentError(
-        `Invalid container platform "${runner.platform}". Expected a form like linux/arm64.`,
+        `Invalid container platform "${runner.platform}". Expected os/arch with no variant, like linux/arm64.`,
       );
     }
   } else if (runner.kind === "native") {

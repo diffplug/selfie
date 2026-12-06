@@ -38,14 +38,17 @@ export function localReviewSource(
   // `selfie render` isn't held to this: each render has a directory of its own.
   let progress: RenderProgress | null = null;
 
-  /** Hashing a whole built Storybook is too slow for every read of a page, and any change to it changes a file's time or size. */
+  /**
+   * Hashing a whole built Storybook is too slow for every read of a page, and any change to it,
+   * a file's permissions included, changes a file's status time or size.
+   */
   let knownStorybook: { readonly stamp: string; readonly hash: Promise<string | null> } | null = null;
   const hostedStorybook = async (dir: string): Promise<string | null> => {
     const files = (await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile());
     const stats = await Promise.all(files.map(async (entry) => {
       const file = path.join(entry.parentPath, entry.name);
-      const { mtimeMs, size } = await stat(file).catch(() => ({ mtimeMs: 0, size: 0 }));
-      return `${file}:${mtimeMs}:${size}`;
+      const { ctimeMs, size } = await stat(file).catch(() => ({ ctimeMs: 0, size: 0 }));
+      return `${file}:${ctimeMs}:${size}`;
     }));
     const stamp = stats.sort().join();
     if (knownStorybook?.stamp !== stamp) knownStorybook = { stamp, hash: storybookHash(dir) };

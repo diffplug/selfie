@@ -58,7 +58,7 @@
 
 **Up to the batch asking.** A batch looked at again later shouldn't change what it reads as because of work done since, or an earlier batch on a branch would compare with a later commit's approvals.
 
-**Author time as a branch's start.** A branch name can be reused, so its old batches mustn't count forever, and the merge-base can't bound them, since a rebase moves it past the batches it's meant to find. A rebase keeps author times, so the earliest among the branch's own commits holds still. An older commit merged in only widens the window, on the same branch name.
+**Author time as a branch's start.** A branch name can be reused, so its old batches mustn't count forever, and the merge-base can't bound them, since a rebase moves it past the batches it's meant to find. A rebase keeps author times, so the earliest among the branch's own commits holds still. An older commit merged in only widens the window, on the same branch name. With no default branch, no commits are a branch's own, and counting from the first commit would let every batch ever made on that name count, so a batch reaches only its ancestors, and a rebased branch asks for its approvals again.
 
 **Leaving out a batch's own approvals.** A story approved on a batch still has to be listed there, approved, or a person going through a review sees rows vanish as they decide, and can't see what they approved.
 
@@ -71,6 +71,8 @@
 ## Approved since a base
 
 **Why a batch of the default branch.** It's what a merge commit's first parent and a branch's starting point have in common, and it needs no parent order, which `commit_parents` doesn't keep, and no merge base, which a store with no Git can't ask for. The default branch filter is what keeps a branch's own batches from being the base, so all a branch approved stays in the list of each of its later commits, and of its merge. Once a batch of the default branch has it, later batches take that as their base, and stop listing it, so a merge shows only what it brought. If a run renders an old commit again, it's the newest by when it started, and the list reaches further back than it needs to, which only shows more.
+
+**Why only a clean batch of every story.** A base's images stand for all that its commit shows. A batch from a dirty tree shows work that's in no commit, so with it as the base, the commit that then holds that work reads as changing nothing. A filtered batch lacks the stories it left out, so with it as the base, each of them reads as added. So the base is the newest batch that is neither, at an older commit if need be, which only shows more.
 
 **Why not keep what an approval replaced.** It'd need a schema change, and existing decisions wouldn't have it, while this reads what's already there, and works on every batch already recorded.
 
