@@ -328,7 +328,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   const rejectedWith = storyNotes.filter((note) => isOnImageOf(note, row));
 
   const addNote = async (text: string) => {
-    await feedback.add({ story, batchId, imageHash: noteOn?.hash ?? null, renderedHash: imageHash, box: noteBox, text });
+    await feedback.add({ story, batchId, imageHash: noteOn?.hash ?? null, renderedHash: imageHash, removed: row.state === "removed", box: noteBox, text });
     clearDrawn();
     setSelected(new Set());
   };

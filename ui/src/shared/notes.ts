@@ -39,11 +39,13 @@ export function comparedImage(
 }
 
 /**
- * Whether a note is on a story's very image here. A story with no image here, such as a removed one, shows its
- * golden as its image, so a note written there while the story had no image is on it.
+ * Whether a note is on a story's very image here. A story with no image here, removed or failed with nothing rendered,
+ * shows its golden as its image, so a note on that is on it if written while the story had no image, and was gone
+ * just as it is here: one on the golden of a story that failed then isn't on its removal now, nor the reverse.
  */
-export const isOnImageOf = (note: Note, { story, imageHash, goldenHash }: Pick<ComparedRender, "story" | "imageHash" | "goldenHash">): boolean =>
-  note.story === story && (imageHash === null ? note.renderedHash === null && note.imageHash === goldenHash : note.imageHash === imageHash);
+export const isOnImageOf = (note: Note, { story, state, imageHash, goldenHash }: Pick<ComparedRender, "story" | "state" | "imageHash" | "goldenHash">): boolean =>
+  note.story === story &&
+  (imageHash === null ? note.renderedHash === null && note.removed === (state === "removed") && note.imageHash === goldenHash : note.imageHash === imageHash);
 
 /**
  * The stories with a note on their very image here, and not approved: rejected, until the image is approved, or a

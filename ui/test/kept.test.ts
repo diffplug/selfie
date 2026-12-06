@@ -177,7 +177,7 @@ describe("what a local page keeps", () => {
 
 describe("notes a local page keeps", () => {
   /** A note as `who` wrote it at `at`, numbered `id`. */
-  const note = (who: string, at: number, id: number) => ({ id, story: "button--primary", batchId: "b1", imageHash: "h1", renderedHash: "h1", box: null, text: `From ${who}.`, at });
+  const note = (who: string, at: number, id: number) => ({ id, story: "button--primary", batchId: "b1", imageHash: "h1", renderedHash: "h1", removed: false, box: null, text: `From ${who}.`, at });
   const said = (text: string | null) => (JSON.parse(text ?? "[]") as { readonly id: number; readonly text: string }[]).map(({ id, text }) => `${id}: ${text}`);
 
   /** The page's notes, changed as `useFeedback` changes them. */

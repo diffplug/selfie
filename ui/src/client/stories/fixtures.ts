@@ -152,6 +152,7 @@ export function note(id: number, overrides: Partial<Note> = {}): Note {
     imageHash: null,
     // On the story's own image, unless a story says which the story had.
     renderedHash: overrides.imageHash ?? null,
+    removed: false,
     box: null,
     text: "This looks a bit quiet next to the heading.",
     // Written on the batch shown, after it was rendered, so nothing here has acted on it.

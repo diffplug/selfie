@@ -240,6 +240,8 @@ export interface Note {
   readonly imageHash: string | null;
   /** The story's image on that batch, which may not be the one the note is about, or null if it had none. */
   readonly renderedHash: string | null;
+  /** Whether the story was gone from that batch, so a note there on its golden is on its removal. */
+  readonly removed: boolean;
   /** Null for all of the image. */
   readonly box: BoundingBox | null;
   readonly text: string;
@@ -247,7 +249,7 @@ export interface Note {
   readonly at: number;
 }
 
-export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "renderedHash" | "box" | "text">;
+export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "renderedHash" | "removed" | "box" | "text">;
 
 /** A largest value `keep` takes, which is far more than every note a person writes in a sitting. */
 export const MAX_KEPT_CHARACTERS = 1_000_000;
