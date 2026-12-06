@@ -1,13 +1,14 @@
 // What a page keeps between visits, and the folder it's on. In the cloud, this browser's localStorage, since nothing
-// there keeps a page's things yet. On someone's own machine, the local server's file for the folder, since each run of
-// `selfie ui` is on a port of its own, and a browser keeps storage per origin. See docs/specs/ui.md -> Kept.
+// there keeps a page's things yet. On someone's own machine, the local server's store, which every run of `selfie ui`
+// shares as a browser's origin would, since each is on a port of its own, and a browser keeps storage per origin. See
+// docs/specs/ui.md -> Kept.
 import { useSyncExternalStore } from "react";
 import type { SessionView } from "../shared/api.ts";
 import { fetchSession, putKept, RequestError } from "./api.ts";
 import { BASE, isHosted } from "./base.ts";
 import { asRequestError } from "./request-error.ts";
 
-export type Session = Omit<SessionView, "kept">;
+export type Session = Omit<SessionView, "kept" | "version">;
 
 /** How often to look for what another tab, or an agent's render, did, since nothing tells this page. */
 const SESSION_READ_MS = 2_000;
@@ -84,8 +85,11 @@ const browser: Backend = {
   },
 };
 
-let session: Session = { folder: isHosted ? BASE.slice(1) : "", latestBatchId: null };
+// In the cloud, a page's keys are named for its project by its base, and on someone's own machine by what the server says.
+let session: Session = { folder: isHosted ? BASE.slice(1) : "", scope: isHosted ? BASE : "", latestBatchId: null };
 let values = new Map<string, string>();
+// What the server held at the last read, and its version, which the next read sends, so it's sent again only once it changes.
+let held: { readonly version: number; readonly values: Readonly<Record<string, string>> } | null = null;
 // Whether the page has a server to keep things, which a story in Storybook hasn't, so it keeps them in memory.
 let started = false;
 // Whether a read of the server has worked. Until one has, a change isn't sent, since a key's value is sent whole and
@@ -102,10 +106,11 @@ const sending = new Map<string, Promise<void>>();
 
 async function read(): Promise<void> {
   const before = writes;
-  const next = await fetchSession();
+  const next = await fetchSession(held?.version ?? null);
   if (writes !== before || pending > 0) return;
   seen = true;
-  const now = new Map(Object.entries(next.kept));
+  if (next.kept !== null) held = { version: next.version, values: next.kept };
+  const now = new Map(Object.entries(held!.values));
   for (const key of unkept.keys()) {
     const held = now.get(key) ?? null;
     const value = replay(key, held);
@@ -118,10 +123,11 @@ async function read(): Promise<void> {
     if (value === null) now.delete(key);
     else now.set(key, value);
   }
-  const same = next.folder === session.folder && next.latestBatchId === session.latestBatchId && values.size === now.size && [...now].every(([key, value]) => values.get(key) === value);
+  const same =
+    next.folder === session.folder && next.scope === session.scope && next.latestBatchId === session.latestBatchId && values.size === now.size && [...now].every(([key, value]) => values.get(key) === value);
   if (same) return;
   values = now;
-  session = { folder: next.folder, latestBatchId: next.latestBatchId };
+  session = { folder: next.folder, scope: next.scope, latestBatchId: next.latestBatchId };
   changed();
 }
 
@@ -188,5 +194,5 @@ export const useKept = (key: string | null): string | null => useSyncExternalSto
 /** Whether the page has a change of this key the server hasn't been seen to keep, false with no key yet. */
 export const useUnkept = (key: string | null): boolean => useSyncExternalStore(subscribe, () => key !== null && unkept.has(key));
 
-/** The folder this page is on, and the newest batch recorded there. */
+/** The folder this page is on, its project's scope, and the newest batch recorded there. */
 export const useSession = (): Session => useSyncExternalStore(subscribe, () => session);

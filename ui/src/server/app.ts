@@ -33,6 +33,7 @@ const ERROR_STATUS: Readonly<Record<string, ContentfulStatusCode>> = {
   "read-only": 403,
   "batch-not-finished": 409,
   "derived-too-large": 413,
+  "storage-refused": 413,
   "body-too-large": 413,
 };
 
@@ -164,7 +165,11 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     return context.json(await source.decide(context.req.param("batchId"), decision, targets));
   });
 
-  api.get("/session", async (context) => context.json(await (await sourceOf(context)).session()));
+  api.get("/session", async (context) => {
+    const known = context.req.query("version");
+    if (known !== undefined && !/^\d{1,15}$/.test(known)) throw new BadRequest("version must be one a session read gave.");
+    return context.json(await (await sourceOf(context)).session(known === undefined ? undefined : Number(known)));
+  });
   api.put("/kept/:key", async (context) => {
     const key = context.req.param("key");
     if (!isKeptKey(key)) throw new BadRequest("That isn't a key this page keeps.");

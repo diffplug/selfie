@@ -2,10 +2,10 @@
 // docs/specs/feedback.md -> The shelf.
 import { useCallback, useMemo, useState } from "react";
 import type { NewNote, Note } from "../shared/api.ts";
-import { describeNote } from "../shared/notes.ts";
+import { describeNote, notesKey, type NotesPlace } from "../shared/notes.ts";
 import { plural } from "../shared/plural.ts";
 import type { RequestError } from "./api.ts";
-import { BASE, isHosted } from "./base.ts";
+import { isHosted } from "./base.ts";
 import { kept, useKept, useSession, useUnkept } from "./kept.ts";
 
 export interface FeedbackState {
@@ -18,18 +18,6 @@ export interface FeedbackState {
   readonly remove: (note: Note) => Promise<void>;
   /** What to paste into an agent for these notes, the ones this page lists as pending. */
   readonly textFor: (pending: readonly Note[]) => string;
-}
-
-/** Where the notes a page shows were written: the branch of its batch, or with none, its commit. */
-export interface NotesPlace {
-  readonly branch: string | null;
-  readonly gitSha: string | null;
-}
-
-/** Where a page keeps its notes: `docs/specs/feedback.md` -> Where notes are kept. */
-export function notesKey(base: string, { branch, gitSha }: NotesPlace): string {
-  if (base === "") return "selfie:notes:";
-  return branch !== null ? `selfie:notes:${base}:branch:${branch}` : `selfie:notes:${base}:commit:${gitSha}`;
 }
 
 /** A note as a page kept it, which has no `renderedHash` or `removed` if it was kept before notes held them. */
@@ -92,12 +80,15 @@ export function textForAgent(notes: readonly Note[], { folder, remote }: { reado
   return [header, ...bodies].join("\n\n");
 }
 
-/** The notes kept for this place, the same in all its tabs, and none, keeping nothing, until the place is known. */
+/**
+ * The notes kept for this place, the same in all its tabs, and none, keeping nothing, until the place and the page's
+ * scope are known, which on someone's own machine comes with the first read of the server.
+ */
 export function useFeedback(place: NotesPlace | null): FeedbackState {
-  const key = place === null ? null : notesKey(BASE, place);
+  const { folder, scope } = useSession();
+  const key = place === null || scope === "" ? null : notesKey(scope, place);
   const text = useKept(key);
   const notes = useMemo(() => notesOf(text), [text]);
-  const { folder } = useSession();
   const [error, setError] = useState<RequestError | null>(null);
   // Said only while the server hasn't been seen to keep it, since a change whose answer was lost may have been kept.
   const unkept = useUnkept(key);

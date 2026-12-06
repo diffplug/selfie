@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { hooks, run } from "./hookRunner.ts";
 
-const KEY = "selfie:notes:";
+/** The scope a local server gives its pages, the project's directory's name. */
+const SCOPE = "github-com-acme-widgets-1a2b3c4d";
+const KEY = `selfie:notes:${SCOPE}:branch:main`;
 
 /** What listening to a kept value heard, counted where React would draw again. */
 let heard = 0;
@@ -28,20 +30,29 @@ afterEach(() => {
 
 /**
  * A local server that keeps what it's sent, and answers 500 while told to, or keeps it and drops the connection before
- * answering, each change once `slow` lets it. `readAgain` is the page's own read, as its timer would start it, and waits
+ * answering, each change once `slow` lets it. What it holds has a new version whenever it changes, and a read sends it
+ * only to a page that hasn't that version. `readAgain` is the page's own read, as its timer would start it, and waits
  * for the answer.
  */
 function localServer(held: Record<string, string> = {}) {
-  const server = { held, sessionFails: false, keepFails: false, answerLost: false, slow: Promise.resolve(), puts: [] as string[], readAgain: async () => undefined as void };
+  const server = { held, sessionFails: false, keepFails: false, answerLost: false, slow: Promise.resolve(), puts: [] as string[], reads: [] as string[], readAgain: async () => undefined as void };
+  let last = { text: JSON.stringify(held), version: 1 };
+  const version = () => {
+    const text = JSON.stringify(server.held);
+    if (text !== last.text) last = { text, version: last.version + 1 };
+    return last.version;
+  };
   const answer = (fails: boolean, body: unknown) =>
     new Response(JSON.stringify(fails ? { error: { code: "internal", message: "Something went wrong." } } : body), { status: fails ? 500 : 200, headers: { "content-type": "application/json" } });
   let reads = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/api/session") {
+      if (url.startsWith("/api/session")) {
         try {
-          return answer(server.sessionFails, { folder: "widgets", latestBatchId: null, kept: { ...server.held } });
+          server.reads.push(url);
+          const known = new URL(url, "http://localhost").searchParams.get("version");
+          return answer(server.sessionFails, { folder: "widgets", scope: SCOPE, latestBatchId: null, version: version(), kept: known === String(version()) ? null : { ...server.held } });
         } finally {
           reads++;
         }
@@ -165,6 +176,20 @@ describe("what a local page keeps", () => {
     expect(await earlier).toBeNull();
     expect(await later).toBeNull();
     expect(server.held[KEY]).toBe("[1,2]");
+  });
+
+  test("is read by the version the page has, and stays as it was while the server says that hasn't changed", async () => {
+    const server = localServer({ [KEY]: "[1]" });
+    const { kept, startKeeping } = await page({ hosted: false });
+    await startKeeping();
+    await server.readAgain();
+    expect(server.reads).toEqual(["/api/session", "/api/session?version=1"]);
+    expect(kept.get(KEY)).toBe("[1]");
+    expect(await kept.change(KEY, add(2))).toBeNull();
+    await server.readAgain();
+    await server.readAgain();
+    expect(server.reads.slice(2)).toEqual(["/api/session?version=1", "/api/session?version=2"]);
+    expect(kept.get(KEY)).toBe("[1,2]");
   });
 
   test("is only in memory on a page that never started keeping, as a story in Storybook", async () => {

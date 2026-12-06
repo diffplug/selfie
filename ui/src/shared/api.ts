@@ -254,17 +254,24 @@ export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "renderedHa
 /** A largest value `keep` takes, which is far more than every note a person writes in a sitting. */
 export const MAX_KEPT_CHARACTERS = 1_000_000;
 
-/** Whether a key is one `keep` takes: one of the page's own, under `selfie:`. */
-export const isKeptKey = (key: string) => /^selfie:[\w:.-]{0,200}$/.test(key);
+/** The longest key `keep` takes, which holds a project's scope and a branch's name with room to spare. */
+export const MAX_KEPT_KEY_CHARACTERS = 1_000;
 
-/** The folder a local page is on, and what it keeps there. See docs/specs/ui.md -> Kept. */
+/** Whether a key is one `keep` takes: one of the page's own, under `selfie:`. */
+export const isKeptKey = (key: string) => key.startsWith("selfie:") && key.length <= MAX_KEPT_KEY_CHARACTERS;
+
+/** The folder a local page is on, its project's scope, and what pages keep. See docs/specs/ui.md -> Kept. */
 export interface SessionView {
   /** Only its name, since a response never holds a path. In the cloud, the project's name. */
   readonly folder: string;
+  /** What a page names its keys for its project by: the project's directory's name, which its every worktree shares. */
+  readonly scope: string;
   /** The newest batch recorded on this folder's branch, which is the one to look at, if it's known. */
   readonly latestBatchId: string | null;
-  /** Each key the page kept, and its value. */
-  readonly kept: Readonly<Record<string, string>>;
+  /** The version of what pages keep, which a page sends back so `kept` comes only once it changes. */
+  readonly version: number;
+  /** Each key every page kept, for every project, and its value, or null when it's the version the page has. */
+  readonly kept: Readonly<Record<string, string>> | null;
 }
 
 /** The render running from a page, which `render` holds to one at a time. */
@@ -300,8 +307,9 @@ export interface ReviewSource {
   sinceBase(batchId: string): Promise<SinceBaseView>;
   /** Decides on exactly these images, or refuses all of them if one isn't what the batch holds. */
   decide(batchId: string, decision: DecisionKind, targets: readonly DecisionTarget[]): Promise<BatchView>;
-  session(): Promise<SessionView>;
-  /** Keeps a value for the page, past a restart of the server, or forgets it with null. */
+  /** What pages keep comes only if it isn't at the version `known`. */
+  session(known?: number): Promise<SessionView>;
+  /** Keeps a value for the page, past a restart of the server, or forgets it with null. Refuses with `storage-refused` past the quota. */
   keep(key: string, value: string | null): Promise<void>;
   /** The stored bytes, or null if this store doesn't hold it. */
   image(hash: string): Promise<Uint8Array | null>;

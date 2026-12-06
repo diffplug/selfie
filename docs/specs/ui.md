@@ -54,8 +54,8 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | `approvedSince(batchId)` | Its base, and its rows of what's been approved since that (`docs/specs/renders.md` → Approved since a base) |
 | `sinceBase(batchId)` | Its base, and its rows of what's changed since that, approved or not (`docs/specs/renders.md` → Changed since a base) |
 | `decide(batchId, decision, targets)` | The new `BatchView` |
-| `session()` | The folder's name, the newest batch recorded on its branch, and what the page keeps there ([Kept](#kept)), on someone's own machine, and refuses with `read-only` in the cloud |
-| `keep(key, value)` | Keeps a value for the page, or forgets it with null, on someone's own machine, and refuses with `read-only` in the cloud |
+| `session(known)` | The folder's name, its project's scope, the newest batch recorded on its branch, and the version of what pages keep, with every key kept unless that's version `known` ([Kept](#kept)), on someone's own machine, and refuses with `read-only` in the cloud |
+| `keep(key, value)` | Keeps a value for the page, or forgets it with null, on someone's own machine, refusing with `storage-refused` past the quota ([Kept](#kept)), and refuses with `read-only` in the cloud |
 | `image(hash)` | Stored bytes, or null |
 | `derived(tag, pairs)` | Each pair's derived blob under that tag, as kept, in order, or null for one not held (`docs/specs/store.md` → Derived blobs) |
 | `keepDerived(pair, tag, bytes)` | Keeps what a page worked out of a pair under that tag, as sent, on someone's own machine, and refuses with `read-only` in the cloud |
@@ -80,8 +80,8 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | `GET /api/batches/:id/approved-since` | `{ base, rows }` |
 | `GET /api/batches/:id/since-base` | `{ base, rows }` |
 | `POST /api/batches/:id/decisions` | `{ decision, renders: [{ story, imageHash }] }` |
-| `GET /api/session` | `session` |
-| `PUT /api/kept/:key` | `{ value }`, text of at most `MAX_KEPT_CHARACTERS`, a million, or null, for a key under `selfie:`, and answers `{ kept: true }` |
+| `GET /api/session` | `session`, as `{ folder, scope, latestBatchId, version, kept }`, with `?version=<n>` for `known`, and `kept` null when it's that version |
+| `PUT /api/kept/:key` | `{ value }`, text of at most `MAX_KEPT_CHARACTERS`, a million, or null, for a key under `selfie:` of at most `MAX_KEPT_KEY_CHARACTERS`, a thousand, and answers `{ kept: true }` |
 | `GET /api/images/:hash` | The stored file, with its media type |
 | `POST /api/derived/read` | `{ tag, pairs }`, at most `MAX_DERIVED_PAIRS`, 200, each `{ current, golden }`, answers `{ held }`: each pair held under that tag, in the order asked, with its `text` as it was kept, for `readRecord` (`docs/specs/system.md` → A pair's record). `fetchDerived` in `ui/src/client/api.ts` sends as many as a list takes |
 | `PUT /api/derived/:current/:golden/:tag` | `keepDerived`, with the body as it's sent, at most `SYNC_LIMITS.derivedBytes`, 64 KiB, and answers `{ stored: true }` |
@@ -94,7 +94,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, keeping what a page worked out, and the session and what it keeps |
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |
 | 409 | `render-busy`, `render-failed`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
-| 413 | `derived-too-large`, `body-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes`, or a JSON body past what its route takes |
+| 413 | `derived-too-large`, `body-too-large`, `storage-refused` | A derived blob past `SYNC_LIMITS.derivedBytes`, a JSON body past what its route takes, or a kept value past what pages may keep ([Kept](#kept)) |
 | 500 | `bad-config` | The repository's config can't be used as it stands (`docs/specs/cli.md` → Configuration) |
 
 On a hosted Storybook's own origin (`docs/specs/access.md` → Local review server), `selfie-ui/storybook` serves each kept built Storybook's files at `/built-storybooks/<hash>/`, and locally the directory as it stands is at `/`.
@@ -124,12 +124,18 @@ Source of truth: `localReviewSource` in `cli/src/ui.ts`, `useBatch` in `ui/src/c
 
 ## Kept
 
-What a page keeps between visits: its notes (`docs/specs/feedback.md`), which crosscuts are accepted, and whether the shelf is open. Source of truth: `ui/src/client/kept.ts` and `cli/src/kept.ts`; tests in `ui/test/kept.test.ts` and `cli/test/ui-kept.test.ts`.
+What a page keeps between visits: its notes (`docs/specs/feedback.md`), which crosscuts are accepted, and whether the shelf is open, each text under a key beginning `selfie:`. Source of truth: `ui/src/client/kept.ts` and `cli/src/kept.ts`; tests in `ui/test/kept.test.ts` and `cli/test/ui-kept.test.ts`.
 
-- **Must keep it in this browser's `localStorage` in the cloud, shared by its tabs**, since nothing there keeps a page's things yet.
-- **Must keep it on someone's own machine in a file of the local server's, one for each worktree's top folder**, at `kept/<hash of the folder>.json` in the project's directory (`docs/specs/cli.md` → Local data), since each run of `selfie ui` is on a port of its own and a browser keeps storage by origin, and parallel worktrees mustn't share it, while a subfolder is the same as its worktree (rationale). It's beside the store, never in it.
+- **Must keep it in this browser's `localStorage` in the cloud**, which every project's pages on the origin share, since nothing there keeps a page's things yet.
+- **Must keep it on someone's own machine in one store for the person, at `<home>/local-storage/`** (`docs/specs/cli.md` → Local data), **which every run of `selfie ui`, for every project, reads and writes as the cloud's pages share an origin** (rationale). It's beside the projects' stores, never in one.
+- **Must name a page's keys for its project as the cloud does, under its scope**: in the cloud its base, `/<owner>/<repo>`, and on someone's own machine the session's `scope`, which is the name of the project's directory (`docs/specs/cli.md` → Local data), the same for every worktree and clone of a repository (rationale). Worktrees stay apart by the branch in their notes' key (`docs/specs/feedback.md` → Where notes are kept). **Never name a local page's notes before its first read of the server has given its scope.**
+- **Must hold the store as numbered versions, `<n>.json`, each a JSON object of every key to its text, and read it as the highest `n`.** **Must read again if that file is gone, or on Windows can't be opened, by the time it's opened, and a newer version has been written since**, since a write removed it. **Must skip a version that isn't such an object to the next lower**, and read no versions as nothing kept, version 0.
+- **Must write by compare-and-swap, never a lock** (rationale): a write reads version `n`, makes its one change, writes the whole object to a new temporary file `<uuid>.tmp` in the directory, and hard-links it as `<n+1>.json`. **Must, when another write took `n+1` first, read again and make the change on what that one kept**, and then try `n+2`. **Must count a write as kept only once the newest version holds its value, and otherwise make it again on that**, since a write that stalled can link a number a sweep freed (rationale). **Must write nothing for a change that leaves the value as it was.**
+- **Must, after each write, remove every version older than the one it replaced, and any temporary file older than 10 minutes, as left by a server that died, and ignore one it can't remove**, which a later write removes (rationale).
+- **Must refuse a write that would leave more than 5 MiB, 5,242,880 characters, of keys and values together, as `storage-refused`, 413, as a browser's `localStorage` refuses one**, and never refuse forgetting a key (rationale). The page says so as it says the browser refused it.
+- **Must give the store's version with each session read, and send what it holds only when the page's `version` isn't the newest**, since a page reads every 2 seconds and the store holds every project's keys (rationale). **A local page must send the version of what it last took.**
+- **Must move what a worktree's pages kept before, in `kept/<hash of the folder>.json` in the project's directory, into the store when `selfie` or `selfie ui` starts there, then delete it**: its `selfie:notes:` under the notes key of the worktree's branch, or with none its commit, and every other key as it was, but never over a key the store has. One that can't be moved is left, and said on stderr (rationale).
 - **Must read it all before a local page first draws, and again every 2 seconds while the page is showing and no read is on its way, and when the window regains focus**, so another tab's change reaches this one, and never let a read that started before a change, or while one was on its way to the server, undo it.
-- **Must write one key at a time across every run of `selfie ui` on the folder, so two writes at once both stay** (rationale): each holds the directory `kept/<hash of the folder>.json.lock` from its read through its replace, and removes one older than 10 seconds as left by a server that died. **Must replace the file whole**, so a crash never leaves half of one.
 - **Must make each change from the key's value as the page has it, take effect on the page at once, and answer whether it was kept.** A change gives the same value whenever it's made on the same one, and the same again when made on its own value, since a change whose answer was lost may have been kept (rationale).
 - **Never send a local page's change before a read of the server has worked, trying one first**, since a key's value is sent whole and one made on nothing would replace what the server holds (rationale).
 - **Must send a local page's changes of one key one at a time, in the order they were made**, so the one the server ends with is the last.
@@ -190,7 +196,7 @@ Source of truth: `ui/src/client/`.
 
 **Repeated changes:** a crosscut is one change repeated across stories (`docs/specs/glossary.md`). Source of truth: `ui/src/shared/crosscuts.ts`, `ui/src/client/crosscuts.ts`, `ui/src/client/CrosscutOffers.tsx`.
 
-- **Must keep all of this out of the store.** It adds no route and no table, and sends only approvals, through the same route any decision takes. Which crosscuts are accepted is [kept](#kept), by batch, so a reload keeps them, and another batch, folder, or person doesn't have them (rationale).
+- **Must keep all of this out of the store.** It adds no route and no table, and sends only approvals, through the same route any decision takes. Which crosscuts are accepted is [kept](#kept), by batch, so a reload keeps them, and another batch or person doesn't have them (rationale).
 - **Must look for crosscuts only for someone who [may decide](#screens)**, since nothing else can come of it, and fitting stragglers decodes images.
 - **Must look for crosscuts on any of a batch's pages, and show how far along that is only on the batch's own** (rationale).
 - **Must find a crosscut from each changed pair's own record, with its hunks and their keys** ([Screens](#screens)), asked for all at once, so finding exact crosscuts decodes no image unless a record has to be worked out.

@@ -88,7 +88,8 @@ export const fetchStories = (signal: AbortSignal) => request<StoriesView>("/stor
 export const fetchReviews = async (signal: AbortSignal) => (await request<{ readonly reviews: ReviewsView | null }>("/reviews", { signal })).reviews;
 export const postRender = (stories: readonly string[]) => post<{ readonly batchId: string }>("/renders", { stories });
 export const fetchRenderProgress = (signal: AbortSignal) => request<{ readonly progress: RenderProgress | null }>("/renders/progress", { signal });
-export const fetchSession = () => request<SessionView>("/session");
+/** The session, with what pages keep only if it isn't at the version `known`. */
+export const fetchSession = (known: number | null) => request<SessionView>(known === null ? "/session" : `/session?version=${known}`);
 export const putKept = (key: string, value: string | null) => send<{ readonly kept: true }>("PUT", `/kept/${encodeURIComponent(key)}`, { value });
 
 export const imageUrl = (hash: string) => `${BASE}/api/images/${hash}`;

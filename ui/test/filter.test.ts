@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { applyFilter, decidableIn, filterQuery, matchingStories, navigationThrough, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
 import { RequestError } from "../src/client/api.ts";
-import { notesKey, notesOf, textForAgent } from "../src/client/keptNotes.ts";
+import { notesOf, textForAgent } from "../src/client/keptNotes.ts";
 import { batchLists, namesOf } from "../src/client/storyTree.ts";
 import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
-import { isActedOn, isOnImageOf, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
+import { isActedOn, isOnImageOf, notesKey, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
 
 const row = (story: string, overrides: Partial<RenderRow> = {}): RenderRow => ({
   story,
@@ -279,7 +279,8 @@ describe("where notes are kept", () => {
     expect(notesKey("/acme/web", { branch: null, gitSha: sha })).not.toBe(notesKey("/acme/web", { branch: sha, gitSha: sha }));
   });
 
-  test("on someone's own machine, the worktree's, whatever its branch", () => {
-    expect(notesKey("", { branch: "fix-header", gitSha: sha })).toBe(notesKey("", { branch: null, gitSha: null }));
+  test("on someone's own machine, its branch's, under its project's scope, in the cloud's shape", () => {
+    expect(notesKey("github-com-acme-web-1a2b3c4d", { branch: "fix-header", gitSha: sha })).toBe("selfie:notes:github-com-acme-web-1a2b3c4d:branch:fix-header");
+    expect(notesKey("/acme/web", { branch: "fix-header", gitSha: sha })).toBe("selfie:notes:/acme/web:branch:fix-header");
   });
 });

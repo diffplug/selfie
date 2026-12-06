@@ -5,6 +5,7 @@ import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { isBuiltStorybook } from "selfie-ui/local";
 import { keptStorybookPath } from "selfie-ui/api";
+import { notesKey } from "selfie-ui/notes";
 import { storybookHash, readStoriesInOrder, readStoryIndex, type RenderProgressEvent } from "selfie-render";
 import { batchViews } from "selfie-ui/batch-view";
 import type { DecisionTarget, RenderProgress, ReviewSource, SessionView, StoriesView, StorybookLink } from "selfie-ui/app";
@@ -13,9 +14,21 @@ import { decide } from "./decisions.ts";
 import { SelfieError } from "./errors.ts";
 import { currentBranch, dirtyPaths, gitUserEmail, headMovedAt, headSha } from "./git.ts";
 import { advanceRenderProgress } from "selfie-ui/render-progress";
-import { keptIn, type Kept } from "./kept.ts";
-import { keptFile } from "./paths.ts";
+import { keptIn, moveFolderFile } from "./kept.ts";
+import { localStorageDirectory } from "./paths.ts";
 import { approvedSinceOf, sinceBaseOf, batchesAtHead, compareAsReviewed, reachableCommits, requireBatch, type Project } from "./project.ts";
+
+/** A local page's scope: the project's directory's name, which every worktree of a repository shares. */
+const scopeOf = (project: Project) => path.basename(project.directory);
+
+/**
+ * Moves what this worktree's pages kept before the store into it, once, with its notes under its branch, or with none
+ * its commit, as a page now keeps them. See docs/specs/ui.md -> Kept.
+ */
+export async function moveOldKept(project: Project): Promise<void> {
+  const [branch, gitSha] = await Promise.all([currentBranch(project.repo), headSha(project.repo)]);
+  await moveFolderFile(keptIn(localStorageDirectory(project.home)), { directory: project.directory, root: project.repo.root, notesKey: notesKey(scopeOf(project), { branch, gitSha }) });
+}
 
 /** Records a batch from a hosted Storybook, of just these stories, or of every one, and says which batch. */
 export type RenderStories = (stories: readonly string[] | undefined, onProgress: (progress: RenderProgressEvent) => void) => Promise<string>;
@@ -25,14 +38,13 @@ export function localReviewSource(
   {
     native,
     storybook,
-    kept = keptIn(keptFile(project.directory, project.repo.root)),
   }: {
     readonly native?: boolean | undefined;
     readonly storybook?: { readonly dir: string; readonly url: string; readonly renderStories?: RenderStories | undefined } | undefined;
-    readonly kept?: Kept | undefined;
   } = {},
 ): ReviewSource {
   const { batches, store, repo } = project;
+  const kept = keptIn(localStorageDirectory(project.home));
 
   // One at a time from a page, since two can't both be what someone is waiting on. An agent's own
   // `selfie render` isn't held to this: each render has a directory of its own.
@@ -89,9 +101,9 @@ export function localReviewSource(
   };
 
   return {
-    async session(): Promise<SessionView> {
-      const [latest, all] = await Promise.all([latestBatchId(), kept.read()]);
-      return { folder: path.basename(repo.root), latestBatchId: latest, kept: all };
+    async session(known): Promise<SessionView> {
+      const [latest, { version, values }] = await Promise.all([latestBatchId(), kept.read(known)]);
+      return { folder: path.basename(repo.root), scope: scopeOf(project), latestBatchId: latest, version, kept: values };
     },
 
     keep: (key, value) => kept.write(key, value),

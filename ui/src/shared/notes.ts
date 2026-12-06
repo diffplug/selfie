@@ -3,6 +3,19 @@ import { isUndecided, type ComparedRender } from "selfie-store";
 import type { Note } from "./api.ts";
 import { describeBox } from "./hunks.ts";
 
+/** Where the notes a page shows were written: the branch of its batch, or with none, its commit. */
+export interface NotesPlace {
+  readonly branch: string | null;
+  readonly gitSha: string | null;
+}
+
+/**
+ * Where a page keeps its notes, under its scope (`docs/specs/ui.md` -> Kept): `docs/specs/feedback.md` -> Where notes
+ * are kept.
+ */
+export const notesKey = (scope: string, { branch, gitSha }: NotesPlace): string =>
+  branch !== null ? `selfie:notes:${scope}:branch:${branch}` : `selfie:notes:${scope}:commit:${gitSha}`;
+
 /** A note in the text for an agent, naming its image by hash, for the agent to find the image itself. */
 export const describeNote = ({ id, story, imageHash, box, text }: Note): string =>
   `Note ${id}, on ${story}${imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${text}`;
