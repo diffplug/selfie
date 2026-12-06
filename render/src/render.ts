@@ -15,6 +15,7 @@ import {
 } from "./manifest.ts";
 import { prepareRunner, runWorker } from "./runners.ts";
 import { filterStories, readStoryIndex, RenderError, unmatchedPatternWarning } from "./storybook.ts";
+import { MAX_TIMER_MS } from "./worker/protocol.ts";
 
 const DEFAULT_MAX_CONCURRENCY = 6;
 const DEFAULT_STORY_TIMEOUT_MS = 60_000;
@@ -60,6 +61,15 @@ export interface RenderOptions {
   onProgress?: (progress: RenderProgressEvent) => void;
 }
 
+/** Throws a `RenderError` unless each timing given is whole milliseconds that a timer can wait for. */
+export function checkTimings(timings: Pick<RenderOptions, "settleMs" | "storyTimeoutMs">): void {
+  for (const [key, least] of [["settleMs", 0], ["storyTimeoutMs", 1]] as const) {
+    const value = timings[key];
+    if (value !== undefined && !(Number.isInteger(value) && value >= least && value <= MAX_TIMER_MS))
+      throw new RenderError(`${key} must be a whole number of milliseconds from ${least} to ${MAX_TIMER_MS}, got ${JSON.stringify(value)}.`);
+  }
+}
+
 /**
  * Renders the stories and writes the PNGs and manifest. A story's failure lands in the
  * manifest. Throws a `RenderError` only on an abort, or when no story could be attempted,
@@ -77,10 +87,7 @@ export async function render(options: RenderOptions): Promise<Manifest> {
   const settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
   if (!Number.isInteger(concurrency) || concurrency < 1)
     throw new RenderError(`concurrency must be a positive integer, got ${concurrency}.`);
-  if (!Number.isInteger(storyTimeoutMs) || storyTimeoutMs < 1)
-    throw new RenderError(`storyTimeoutMs must be a positive integer, got ${storyTimeoutMs}.`);
-  if (!Number.isInteger(settleMs) || settleMs < 0)
-    throw new RenderError(`settleMs must be a non-negative integer, got ${settleMs}.`);
+  checkTimings({ settleMs, storyTimeoutMs });
 
   const warnings: string[] = [];
   if (runner.kind === "native") {
@@ -160,7 +167,7 @@ export async function render(options: RenderOptions): Promise<Manifest> {
       initScript: options.initScript ?? null,
       concurrency,
       storyTimeoutMs,
-      runTimeoutMs: Math.ceil(stories.length / concurrency) * storyTimeoutMs + RUN_OVERHEAD_MS,
+      runTimeoutMs: Math.min(MAX_TIMER_MS, Math.ceil(stories.length / concurrency) * storyTimeoutMs + RUN_OVERHEAD_MS),
     },
   });
   manifest.runtime = outcome.runtime;

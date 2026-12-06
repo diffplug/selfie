@@ -285,8 +285,8 @@ Source of truth: `cli/src/config.ts`.
 | `initScript` | A file inside the Git top level, used as `render`'s `initScript` |
 | `storybookDir` | Required. A directory inside the Git top level, the built Storybook to render |
 | `buildCommand` | Required. How this project builds its Storybook, run from the Git top level |
-| `settleMs` | How long to wait after the network, images, and fonts, before a screenshot. Default 100. Changing it renders again |
-| `storyTimeoutMs` | The bound on one story, from opening its context to its screenshot. Default 60000 |
+| `settleMs` | How long to wait after the network, images, and fonts, before a screenshot. Default 100. Changing it renders again. Its range is in `docs/specs/render.md` → Render |
+| `storyTimeoutMs` | The bound on one story, from opening its context to its screenshot. Default 60000. Its range is in `docs/specs/render.md` → Render |
 | `hunkMergeDistance` | How close changed hunks group for showing, in CSS pixels, multiplied by the batch's scale. Default 12 |
 
 - **Must refuse, with exit 2, a repository with no config, or one missing a required key**, and show what to write, and that `selfie skill quickstart` is a guide for a coding agent (rationale).

@@ -265,6 +265,9 @@ describe("a project's recipe and timings", () => {
     [{ environment: 5 }, "environment"],
     [{ settleMs: -1 }, "settleMs"],
     [{ storyTimeoutMs: "soon" }, "storyTimeoutMs"],
+    [{ storyTimeoutMs: 0 }, "storyTimeoutMs"],
+    [{ storyTimeoutMs: 2 ** 31 }, "storyTimeoutMs"],
+    [{ settleMs: 2 ** 31 }, "settleMs"],
   ])("refuses %j as a bad config", async (settings, named) => {
     await config(settings);
     const { code, json } = await h.cli("render");
