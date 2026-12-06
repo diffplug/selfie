@@ -29,3 +29,9 @@ What's given up: wrong bytes under a hash stay, a browser won't notice, and a pu
 **The base, and not every batch.** Nobody renders the default branch on a laptop, since CI does, so a branch there had no base to be told apart from until it was pushed. A pull brings that one batch, which is what `approvedSinceOf` would look for, rather than a batch per commit. It's never the one at the commit pulled, since a batch there takes its base from further back, and since what a push sends by default is at HEAD, so a pulled base isn't sent back as if it were recorded here. The first page of renders isn't in the answer, so a second pull, finding the batch here, asks for nothing more.
 
 **Back through the second approval.** Older decisions can't change what a story reads as, since its reference is its newest approval. The second is there because an approval made on a batch isn't what that batch compares with, so that batch falls back on the one before.
+
+## Commands
+
+**Post-quantum key exchange only.** The NSA advisory of 2026-12-01 suggests 256-bit elliptic curves, X25519 among them, may be broken or weakened. A token that crosses a connection protected by X25519 alone could be read later from a recording made now, and the writer and upload tokens last until someone rotates them. `X25519MLKEM768` keeps X25519 and adds ML-KEM, so it's no weaker than X25519 alone.
+
+A Node that can do it already offers it first, so with no group set it's what `app.selfie.dev` agrees to, through Cloudflare: tested 2026-12-03 from Node 24.23.0 and 26.13.1, and a recorder can't talk a TLS 1.3 handshake down from it. Allowing nothing else is for the rest: a self-hosted remote, or a proxy that inspects TLS, that can't do it would otherwise take the token under X25519 alone, and nobody would know. That refusal is the point, chosen over a push that quietly works. A handshake that fails under it is the same every time, so trying it again would only wait.

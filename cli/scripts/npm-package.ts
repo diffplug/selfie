@@ -94,7 +94,7 @@ await writeJson(path.join(OUT, "package.json"), {
   repository: { type: "git", url: "git+https://github.com/diffplug/selfie.git" },
   type: "module",
   bin: Object.fromEntries(Object.entries(manifests.cli!.bin ?? {}).map(([name, file]) => [name, toJs(path.join("cli", file))])),
-  engines: { node: ">=24" },
+  engines: { node: ">=24.7.0" },
   dependencies: dependencies(),
 });
 await writeFile(
