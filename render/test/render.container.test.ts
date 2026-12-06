@@ -218,6 +218,13 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     expect(story(await run(options), "timers--frozen-by-project").pngSha256).toBe(story(frozen, "timers--frozen-by-project").pngSha256);
   });
 
+  test("a job longer than one read of the worker's stdin arrives with every character whole", async () => {
+    // Three bytes a character, so two reads in three that end inside this end inside a character.
+    const said = "ボ".repeat(70_000);
+    const manifest = await run({ stories: ["basic--tall"], initScript: `console.error([...new Set(${JSON.stringify(said)})].join(""));` });
+    expect(story(manifest, "basic--tall").errors).toEqual([{ source: "console", message: "ボ" }]);
+  });
+
   test("a digest for another platform is refused before the output is touched", async () => {
     const outDir = newOutDir();
     await run({ stories: ["basic--detail"] }, outDir);
