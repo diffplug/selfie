@@ -23,7 +23,10 @@ const LAUNCH_TIMEOUT_MS = 60_000;
 const CLOSE_TIMEOUT_MS = 5_000;
 const MAX_ERRORS_PER_SOURCE = 20;
 
-class TimeoutError extends Error {}
+/** Named as Playwright names its own, so one check finds either. */
+class TimeoutError extends Error {
+  override name = "TimeoutError";
+}
 
 function emit(event: WorkerEvent): void {
   process.stdout.write(`${JSON.stringify(event)}\n`);
@@ -111,11 +114,11 @@ async function inEveryFrame(page: Page, work: () => void | Promise<void>): Promi
 interface OpenedStory {
   page: Page;
   /**
-   * Waits for no request to have been in flight for a quiet period, which at the bound resolves to
-   * what's still in flight, and otherwise to null. Playwright's `networkidle` is the same thing with
-   * a fixed 500 ms.
+   * Waits for no request to have been in flight for the recipe's quiet period, and at its bound
+   * records what's still in flight and returns. Playwright's `networkidle` is the same thing with a
+   * fixed 500 ms.
    */
-  networkQuiet: (quietMs: number, boundMs: number) => Promise<readonly string[] | null>;
+  settleNetwork: () => Promise<void>;
 }
 
 /** A new page on a story, with everything that goes wrong on it reported from the start. */
@@ -141,13 +144,19 @@ async function openStory(
   });
   page.on("requestfinished", ended);
   page.on("requestfailed", ended);
-  const networkQuiet = async (quietMs: number, boundMs: number) => {
-    const deadline = Date.now() + boundMs;
-    while (inFlight.size > 0 || Date.now() - lastChange < quietMs) {
-      if (Date.now() >= deadline) return [...inFlight].map((request) => request.url());
+  const settleNetwork = async () => {
+    const deadline = Date.now() + recipe.networkQuietBoundMs;
+    while (inFlight.size > 0 || Date.now() - lastChange < recipe.networkQuietMs) {
+      if (Date.now() >= deadline) {
+        const unanswered = [...inFlight].map((request) => request.url());
+        record({
+          source: "timeout",
+          message: `network not quiet after ${recipe.networkQuietBoundMs}ms; rendered anyway${unanswered.length === 0 ? "" : `, with these in flight: ${unanswered.join(", ")}`}`,
+        });
+        return;
+      }
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    return null;
   };
   page.on("console", (message) => {
     if (message.type() === "error") record({ source: "console", message: message.text() });
@@ -160,7 +169,7 @@ async function openStory(
   await page.goto(`${recipe.origin}/iframe.html?id=${encodeURIComponent(story.id)}&viewMode=story`, {
     waitUntil: "load",
   });
-  return { page, networkQuiet };
+  return { page, settleNetwork };
 }
 
 /**
@@ -191,7 +200,7 @@ async function declaredViewport(page: Page): Promise<DeclaredViewport> {
 
 /** Waits through Storybook's loaders, render, and play function, then takes the screenshot. */
 async function screenshotStory(
-  { page, networkQuiet }: OpenedStory,
+  { page, settleNetwork }: OpenedStory,
   job: WorkerJob,
   record: (error: StoryError) => void,
 ): Promise<Buffer> {
@@ -223,14 +232,6 @@ async function screenshotStory(
   );
   for (const message of playFailures) record({ source: "play", message });
 
-  const settleNetwork = async () => {
-    const unanswered = await networkQuiet(recipe.networkQuietMs, recipe.networkQuietBoundMs);
-    if (unanswered === null) return;
-    record({
-      source: "timeout",
-      message: `network not quiet after ${recipe.networkQuietBoundMs}ms; rendered anyway${unanswered.length === 0 ? "" : `, with these in flight: ${unanswered.join(", ")}`}`,
-    });
-  };
   await settleNetwork();
   if (recipe.loadImages) {
     // Eager first, since a lazy image below the fold isn't even asked for yet. Sync, since one decoded
@@ -313,10 +314,8 @@ async function renderStory(
       durationMs: Date.now() - started,
     };
   } catch (error) {
-    const timedOut =
-      error instanceof TimeoutError || (error instanceof Error && error.name === "TimeoutError");
     record({
-      source: timedOut ? "timeout" : "render",
+      source: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "render",
       message: error instanceof Error ? error.message : String(error),
     });
     return {

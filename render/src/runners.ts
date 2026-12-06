@@ -161,10 +161,9 @@ export function runWorker(run: WorkerRun): Promise<WorkerOutcome> {
 
   // `rm --force` rather than `kill`, since `--rm` never removes a container that was
   // created but not yet started, which is what an early abort can leave behind.
-  const removeContainer = () =>
-    runner.kind === "container"
-      ? docker(["rm", "--force", containerName], DOCKER_QUERY_TIMEOUT_MS).catch(() => "")
-      : Promise.resolve("");
+  const removeContainer = async () => {
+    if (runner.kind === "container") await docker(["rm", "--force", containerName], DOCKER_QUERY_TIMEOUT_MS).catch(() => {});
+  };
   let stopped = false;
   const stop = () => {
     stopped = true;
@@ -236,11 +235,10 @@ export function runWorker(run: WorkerRun): Promise<WorkerOutcome> {
       });
     };
     child.once("error", (error) => finish(error.message));
-    child.once("close", (code, signal) => {
-      // Again now the client is gone, in case it created the container after the first try.
-      void (stopped ? removeContainer() : Promise.resolve("")).then(() =>
-        finish(`worker exited with ${signal ?? `code ${code}`}`),
-      );
+    child.once("close", async (code, signal) => {
+      // Again once the client is gone, in case it created the container after the first try.
+      if (stopped) await removeContainer();
+      finish(`worker exited with ${signal ?? `code ${code}`}`);
     });
   });
 }
