@@ -3,9 +3,6 @@
 import { storyEntriesIn, summarizeBatch, type ApprovedSince, type SinceBase, type BuiltStorybooks, type ComparedRender, type Comparison, type RenderBatch, type RenderBatches, type StoryEntry } from "selfie-store";
 import type { ApprovedSinceView, BatchView, RenderRow, SinceBaseView, StorybookLink } from "../shared/api.ts";
 
-/** A person looks at a few batches at a time. */
-const KEPT_INDEXES_HELD = 8;
-
 export interface BatchViewPlatform {
   readonly batches: RenderBatches;
   readonly storybooks: BuiltStorybooks;
@@ -46,7 +43,8 @@ export function batchViews(platform: BatchViewPlatform): BatchViews {
     }
     keptIndexes.set(hash, index);
     for (const oldest of keptIndexes.keys()) {
-      if (keptIndexes.size <= KEPT_INDEXES_HELD) break;
+      // A person looks at a few batches at a time.
+      if (keptIndexes.size <= 8) break;
       keptIndexes.delete(oldest);
     }
     return index;
