@@ -37,7 +37,6 @@ function Window({ notes: before = [], last = false, onAPage = false, onNext, onC
   useHotkeys(open || onAPage ? {} : { r: () => setOpen(true) });
   const onSave = async (text: string) => {
     setNotes((all) => ({ ...all, [story]: [...(all[story] ?? []), note(100 + Object.values(all).flat().length, { story, text })] }));
-    return true;
   };
   return (
     <>

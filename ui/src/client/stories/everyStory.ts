@@ -44,4 +44,4 @@ export const MIXED = view([
   unrendered("pages-settings--account"),
 ]);
 
-export const rendering = (overrides: Partial<RenderingState> = {}): RenderingState => ({ can: true, rendering: 0, error: null, clearError: () => undefined, render: async () => true, ...overrides });
+export const rendering = (overrides: Partial<RenderingState> = {}): RenderingState => ({ can: true, rendering: 0, error: null, clearError: () => undefined, render: async () => BATCH_ID, ...overrides });

@@ -2,7 +2,7 @@
 import { CheckIcon, UndoIcon, XIcon } from "@primer/octicons-react";
 import { Banner, Button, Dialog, Heading, RelativeTime, Stack, Text, LinkButton } from "@primer/react";
 import { AriaStatus } from "@primer/react/experimental";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { findRenames } from "../shared/renames.ts";
 import { isApproved, isDecidable, isUndecided } from "selfie-store";
 import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
@@ -12,11 +12,11 @@ import { prepareNext, usePatchedGolden, type CrosscutState, type PatchedGolden }
 import { prepareHighlight } from "./differ.ts";
 import { canDecide, signInHref } from "./base.ts";
 import { decisionRowOf, parseFilter, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
-import { useHotkeys, useHunkSelection, useTitle, type BatchState } from "./hooks.ts";
+import { useHotkeys, useHunkSelection, useRejecting, useTitle, type BatchState } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
-import { imageCount, ImageCompare } from "./ImageCompare.tsx";
+import { imagesOf, ImageCompare } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
-import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
+import { AppLink, batchPath, here, navigate, storyPath } from "./router.tsx";
 import { ActionFailure, ErrorText } from "./ActionFailure.tsx";
 import { LiveStories, StorybookLinkTo } from "./LiveStories.tsx";
 import { LoadFailure, Loading } from "./Status.tsx";
@@ -26,36 +26,39 @@ import { plural } from "../shared/plural.ts";
 import { comparedImage, newestNotedImage } from "../shared/notes.ts";
 import { BackToPullRequest, DecisionLabel, describePixels, Sha, sizeChanged, StateLabel } from "./words.tsx";
 
-/** Each key, what it does, and how many images it takes for it to do anything. */
-const SHORTCUTS: readonly (readonly [string, string, number])[] = [
-  ["j", "Next story", 0],
-  ["k", "Previous story", 0],
-  ["a", "Approve, then go to the next", 0],
-  ["r", "Reject: write notes on what's wrong, for your agent", 1],
-  ["s", "Side by side", 2],
-  ["f", "Stacked at the current zoom, then flip between current and what it's compared with", 2],
-  ["d", "Show the diff", 2],
-  ["z", "Next zoom: actual size, 1×, 2×, 4×, 8×", 1],
-  ["c", "Center on the hunk being looked at, or else the change", 2],
-  ["l", "Open or close the live stories", 0],
-  ["w", "Show the image a note was written on", 2],
-  ["n", "Next hunk", 2],
-  ["p", "Previous hunk", 2],
-  ["x", "Select the hunk being looked at, or the first", 2],
-  ["u", "Up to the batch, or to where this commit stands", 0],
-  ["?", "This list", 0],
+/** What a story may have for a key to act on: an image, more than one, a diff, hunks, and the image a note is on. */
+type Need = "image" | "images" | "diff" | "hunks" | "noted";
+
+/** Each key, what it does, and what a story has to have for it to do anything. */
+const SHORTCUTS: readonly (readonly [string, string, Need | null])[] = [
+  ["j", "Next story", null],
+  ["k", "Previous story", null],
+  ["a", "Approve, then go to the next", null],
+  ["r", "Reject: write notes on what's wrong, for your agent", "image"],
+  ["s", "Side by side", "images"],
+  ["f", "Stacked at the current zoom, then flip between current and what it's compared with", "images"],
+  ["d", "Show the diff", "diff"],
+  ["z", "Next zoom: actual size, 1×, 2×, 4×, 8×", "image"],
+  ["c", "Center on the hunk being looked at, or else the change", "hunks"],
+  ["l", "Open or close the live stories", null],
+  ["w", "Show the image a note was written on", "noted"],
+  ["n", "Next hunk", "hunks"],
+  ["p", "Previous hunk", "hunks"],
+  ["x", "Select the hunk being looked at, or the first", "hunks"],
+  ["u", "Up to the batch, or to where this commit stands", null],
+  ["?", "This list", null],
 ];
 
-function ShortcutsDialog({ images, onClose }: { readonly images: number; readonly onClose: () => void }) {
+function ShortcutsDialog({ has, onClose }: { readonly has: Readonly<Record<Need, boolean>>; readonly onClose: () => void }) {
   return (
     <Dialog title="Keyboard shortcuts" onClose={onClose} width="large">
       <dl className="selfie-shortcuts">
-        {SHORTCUTS.filter(([, , fewest]) => images >= fewest).map(([key, words]) => (
+        {SHORTCUTS.filter(([, , need]) => need === null || has[need]).map(([key, words]) => (
           <div key={key}>
             <dt>
               <Keys keys={key} />
             </dt>
-            <dd>{key === "z" && images === 1 ? "Next zoom: fit, actual size, 1×, 2×, 4×, 8×" : words}</dd>
+            <dd>{key === "z" && !has.images ? "Next zoom: fit, actual size, 1×, 2×, 4×, 8×" : words}</dd>
           </div>
         ))}
       </dl>
@@ -184,7 +187,7 @@ export function DetailScreen({
   feedback,
   navigation,
   liveStories,
-  startNote = false,
+  rejecting,
   crosscuts,
   pullRequest = null,
 }: {
@@ -196,8 +199,8 @@ export function DetailScreen({
   navigation: StoryNavigation;
   /** Whether the live stories are open, if it's kept above this screen, which a new batch starts afresh. */
   liveStories?: readonly [boolean, (open: boolean) => void];
-  /** Someone asked to write a note on this story, and it's just been rendered so they can. */
-  startNote?: boolean;
+  /** The story the rejection window is open on, if it's kept above this screen, as for a story someone rejects before it has a render. */
+  rejecting?: readonly [string | null, (story: string | null) => void];
   /** What's accepted and offered on this batch, which only its own pages have. */
   crosscuts?: Pick<CrosscutState, "accepted" | "offers" | "lookThrough">;
   /** In the cloud, the batch's branch's open pull request, which is where to go once every image has a decision. */
@@ -220,8 +223,14 @@ export function DetailScreen({
   const { previous, next, nextStory, list: listHref, position } = navigation;
 
   const [helpOpen, setHelpOpen] = useState(false);
-  // How many times Reject was pressed, which the images below take as asking for a rejection.
-  const [rejectAsked, setRejectAsked] = useState(0);
+  // Here, since the images below come and go while a story is found, and that asks for nothing.
+  const ownRejecting = useRejecting(story);
+  const [rejectingStory, setRejectingStory] = rejecting ?? ownRejecting;
+  const writing = useRef<HTMLTextAreaElement>(null);
+  const reject = () => {
+    setRejectingStory(story);
+    writing.current?.focus();
+  };
   const [message, setMessage] = useState("");
   // Here, so that it stays as it is from story to story, like how someone's looking at the images.
   const ownLiveOpen = useState(false);
@@ -260,7 +269,7 @@ export function DetailScreen({
   const diff = applied?.diff ?? recordedDiff;
   const mergeDistance = view.hunkMergeDistance * view.batch.scale;
   const groups = useMemo(() => (diff === null ? [] : groupHunks(diff.hunks, mergeDistance)), [diff, mergeDistance]);
-  const selection = useHunkSelection(story);
+  const selection = useHunkSelection(story, groups);
 
   // The next story's images and highlight are likely wanted within seconds, so have them ready. Across many
   // batches, what comes next may not be in this one, and then it just loads when it's asked for.
@@ -277,7 +286,12 @@ export function DetailScreen({
 
   const mayDecide = canDecide(view);
   const decide = async (decision: DecisionKind) => {
-    if (row === null || state.busy) return;
+    if (row === null) return;
+    // The buttons are off while it's busy, so this is a key, which would otherwise be lost without a word.
+    if (state.busy) {
+      setMessage("Still recording the last decision, so this wasn't approved.");
+      return;
+    }
     if (!mayDecide) {
       setMessage("Sign in to approve.");
       return;
@@ -286,8 +300,10 @@ export function DetailScreen({
       setMessage(approvedIn !== undefined ? "This was approved on another batch, so it takes no decision here." : row.state === "unchanged" ? "An unchanged image needs no decision." : "This story failed, so it takes no decision. Fix it and render again.");
       return;
     }
+    const asked = here();
     const recorded = await state.decide(decision, targetsOf([decisionRow!]));
-    if (!recorded) return;
+    // What it says and where it goes are for this story as it was, which someone may have left while it was on its way.
+    if (!recorded || here() !== asked) return;
     // Undoing an approval stays, since it's likely to be looked at again.
     if (decision === "undone") return setMessage(`Undid the approval of ${row.story}.`);
     setMessage(next === null ? `Approved ${row.story}. That's the last one here.` : `Approved ${row.story}.`);
@@ -314,6 +330,7 @@ export function DetailScreen({
 
   // There's a next change to go to from rejecting this one.
   const movesOn = decidable && next !== null;
+  const images = imagesOf(row, notedImage);
   return (
     <Stack gap="condensed">
       <Stack direction="horizontal" align="center" justify="space-between" wrap="wrap" gap="condensed">
@@ -350,7 +367,7 @@ export function DetailScreen({
             )}
             {/* Rejecting stays in this browser until it's copied, so it needs nobody signed in. */}
             {!isApproved(decisionRow) && (
-              <Button variant="danger" leadingVisual={XIcon} onClick={() => setRejectAsked((asked) => asked + 1)} trailingVisual={() => <Keys keys="r" />}>
+              <Button variant="danger" leadingVisual={XIcon} onClick={reject} trailingVisual={() => <Keys keys="r" />}>
                 Reject
               </Button>
             )}
@@ -419,15 +436,17 @@ export function DetailScreen({
         selection={selection}
         batchId={view.batch.id}
         feedback={feedback}
-        startNote={startNote}
-        rejectAsked={rejectAsked}
+        rejecting={rejectingStory === story}
+        writing={writing}
+        onReject={reject}
+        onStopRejecting={() => setRejectingStory(null)}
         movesOn={movesOn}
         onRejected={() => {
           setMessage(movesOn ? `Rejected ${row.story}. On to the next.` : `Rejected ${row.story}.`);
           if (decidable) go(next);
         }}
       />
-      {helpOpen && <ShortcutsDialog images={imageCount(row, notedImage)} onClose={() => setHelpOpen(false)} />}
+      {helpOpen && <ShortcutsDialog has={{ image: images.length > 0, images: images.length > 1, diff: diff !== null, hunks: groups.length > 0, noted: images.includes("noted") }} onClose={() => setHelpOpen(false)} />}
     </Stack>
   );
 }

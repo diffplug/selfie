@@ -12,6 +12,8 @@
 
 **Two verbs rather than flags.** `--no-reuse` and `--stability` were flags on `review` because one verb did both jobs. Someone reviewing wants it as fast as possible, and someone recording wants a render, perhaps two a minute apart to look for flakiness, so each is a verb. The `--no-reuse` measurements here are what `selfie render` does now.
 
+**A signal stops every command.** The binary handles SIGINT and SIGTERM itself so that a render can remove its container before the process ends, which turns off Node's default of ending at once. Most commands never look at the signal, such as a `push` or `pull` waiting on a server that doesn't answer, so the signal ends them after the grace, and `timeout 300 selfie push` returns. 10 seconds covers a render's own stop: its worker gets 5 seconds after SIGTERM before SIGKILL.
+
 ## Library
 
 **Facts and verdicts apart.** The local review UI is the next caller. It approves images one at a time, and must show what's left after each without re-rendering, so whatever computes a verdict must take only what a comparison returns. `summarizeBatch` does, and the CLI's `blockers` and `undecided` both come from it, so they can't disagree.
@@ -187,6 +189,8 @@ Without leaving these out, every built Storybook hashed differently and the feat
 **Why a command, when `review --baseline` already compares two batches.** That records batches, and compares just two, and a batch keeps only a render's `play` errors. So the network wait on two stories showed as one line naming one of them, and nothing showed for a play failure that came and went. Measured on this repository's 134 stories, 2026-11: comparing four whole batches that way took about 3 minutes, and gave no way to see the rest.
 
 **What counts.** A `console` or `page` error in every render is the project's own code being wrong in the same way, which isn't a flake. In only some renders, it's a flake. A `timeout` or a `request` error counts even in every render: the image may be the same each time so far, but it only got there by running out the wait. A `play` error counts even in every render too, since `review` blocks on it (What blocks), and an agent takes exit 0 as done. Onboarding Dormouse's 655 stories, 9 whose play functions threw in every render exited 0 with nothing said, and the agent concluded they passed.
+
+**A directory per run, kept a day.** One reused directory, emptied when a run began, let a second run for the same repository, from any worktree, delete a run's renders part way through and write its own in their place: the first run then compared another build's images with its own, and reported a flake that wasn't there or missed one that was. A day outlasts an agent's measure, fix, measure cycle within one task, and is how long a render directory left by a crash lasts (Output directories). A run's directory holds every story's PNG for every render, so a day of repeated runs on a large Storybook holds that many copies.
 
 **What the first real use found.** 31 of 134 stories differed across four renders, and two more ran out the network wait in every one. The causes were few. Each count is from the measure that found it, since each fix let the next one show:
 

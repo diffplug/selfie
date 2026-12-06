@@ -224,8 +224,8 @@ function acceptedIn(text: string | null): ReadonlySet<string> {
 function useAcceptedKeys(batchId: string) {
   const text = useKept(storageKey(batchId));
   const accepted = useMemo(() => acceptedIn(text), [text]);
-  const save = (next: ReadonlySet<string>) => void kept.set(storageKey(batchId), JSON.stringify([...next]));
-  return [accepted, save] as const;
+  const change = (next: (accepted: ReadonlySet<string>) => ReadonlySet<string>) => void kept.change(storageKey(batchId), (now) => JSON.stringify([...next(acceptedIn(now))]));
+  return [accepted, change] as const;
 }
 
 const scansOf = (pairs: readonly Comparable[]) =>
@@ -243,7 +243,7 @@ const scannedId = (scans: readonly ScannedRow[]) => scans.map(({ row }) => pairO
  * no other page draws again for each percent.
  */
 export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean, showing: boolean): CrosscutState {
-  const [accepted, setAccepted] = useAcceptedKeys(batchId);
+  const [accepted, changeAccepted] = useAcceptedKeys(batchId);
   // How many times it's finished looking, since what it found is in what's known.
   const [looked, setLooked] = useState(0);
   const [progress, setProgress] = useState<number | null>(null);
@@ -335,10 +335,13 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
     offers,
     taken,
     finishes: ({ key }) => finishedBy(scans, new Set([...accepted, key])),
-    accept: (crosscut) => setAccepted(new Set([...accepted, ...keysOf(crosscut, joins)])),
+    accept: (crosscut) => {
+      const keys = keysOf(crosscut, joins);
+      changeAccepted((now) => new Set([...now, ...keys]));
+    },
     undo: (crosscut) => {
       const keys = new Set(keysOf(crosscut, joins));
-      setAccepted(new Set([...accepted].filter((key) => !keys.has(key))));
+      changeAccepted((now) => new Set([...now].filter((key) => !keys.has(key))));
     },
     lookingThrough,
     lookThrough,

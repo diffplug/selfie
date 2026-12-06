@@ -94,7 +94,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, keeping what a page worked out, and the session and what it keeps |
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |
 | 409 | `render-busy`, `render-failed`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
-| 413 | `derived-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes` |
+| 413 | `derived-too-large`, `body-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes`, or a JSON body past what its route takes |
 | 500 | `bad-config` | The repository's config can't be used as it stands (`docs/specs/cli.md` → Configuration) |
 
 On a hosted Storybook's own origin (`docs/specs/access.md` → Local review server), `selfie-ui/storybook` serves each kept built Storybook's files at `/built-storybooks/<hash>/`, and locally the directory as it stands is at `/`.
@@ -105,7 +105,8 @@ On a hosted Storybook's own origin (`docs/specs/access.md` → Local review serv
 - **Must give images `Cache-Control: private, max-age=31536000, immutable`**, since they're addressed by content (`docs/specs/access.md` → Local review server), and every other API answer `no-store`.
 - **Must decide on exactly the images a request names, or none:** the library's `decide` refuses with `stale-decision` if any named story and hash isn't a changed or added image of that batch, or a null hash a removed story of it, and takes the names exactly, never as patterns (rationale).
 - **Must answer `derived/read` from what's kept alone, and never work out a record that's missing**, on someone's own machine as in the cloud, so a page has one way to get a record wherever it is: read it, or work it out itself (rationale).
-- **Must keep a derived blob a page sends as it's sent, never parsing it, checking only its two hashes, its tag's shape, and its size, refusing a larger one before reading it with `derived-too-large`**, as the sync routes keep what a push sends (`docs/specs/sync.md` → What a store takes). Only `selfie ui`'s source keeps one, and a hosted one refuses with `read-only` (`docs/specs/access.md` → Who can do what).
+- **Must keep a derived blob a page sends as it's sent, never parsing it, checking only its two hashes, its tag's shape, and its size, refusing a larger one with `derived-too-large`**, as the sync routes keep what a push sends (`docs/specs/sync.md` → What a store takes). Only `selfie ui`'s source keeps one, and a hosted one refuses with `read-only` (`docs/specs/access.md` → Who can do what).
+- **Must read a body no further than its route takes, as the sync routes do** (`docs/specs/sync.md` → Routes): `derived/read`'s at most `SYNC_LIMITS.hashesBytes`, and `renders`' and `decisions`' at most `SYNC_LIMITS.jsonBytes`, refusing more with `body-too-large`.
 - **Must refuse a bulk request no differently from a single one.** Nothing on the server knows "all": the client sends what it showed.
 - **Must compare a batch at most twice for a decision, and once for anything else**, never reading unchanged rows unless a route asks for them. What's approved since a base also compares it with that base's approvals, and a page reads that once.
 - **Must serve any page but `/assets/*` and `/api/*` as the client's one document**, with `no-store`, and a missing asset as 404.
@@ -121,18 +122,21 @@ Source of truth: `localReviewSource` in `cli/src/ui.ts`, `useBatch` in `ui/src/c
 
 ## Kept
 
-What a page keeps between visits: its notes (`docs/specs/feedback.md`), which crosscuts are accepted, and whether the shelf is open. Source of truth: `ui/src/client/kept.ts` and `cli/src/kept.ts`; tests in `cli/test/ui-kept.test.ts`.
+What a page keeps between visits: its notes (`docs/specs/feedback.md`), which crosscuts are accepted, and whether the shelf is open. Source of truth: `ui/src/client/kept.ts` and `cli/src/kept.ts`; tests in `ui/test/kept.test.ts` and `cli/test/ui-kept.test.ts`.
 
 - **Must keep it in this browser's `localStorage` in the cloud, shared by its tabs**, since nothing there keeps a page's things yet.
 - **Must keep it on someone's own machine in a file of the local server's, one for each worktree's top folder**, at `kept/<hash of the folder>.json` in the project's directory (`docs/specs/cli.md` → Local data), since each run of `selfie ui` is on a port of its own and a browser keeps storage by origin, and parallel worktrees mustn't share it, while a subfolder is the same as its worktree (rationale). It's beside the store, never in it.
 - **Must read it all before a local page first draws, and again every 2 seconds while the page is showing and no read is on its way, and when the window regains focus**, so another tab's change reaches this one, and never let a read that started before a change, or while one was on its way to the server, undo it.
 - **Must write one key at a time on the server, so two writes at once both stay**, and replace the file whole, so a crash never leaves half of one.
-- **Must say so when it couldn't keep a note**, since then the note lasts only as long as the page.
+- **Must make each change from the key's value as the page has it, take effect on the page at once, and answer whether it was kept.** A change gives the same value whenever it's made on the same one.
+- **Never send a local page's change before a read of the server has worked, trying one first**, since a key's value is sent whole and one made on nothing would replace what the server holds (rationale).
+- **Must send a local page's changes of one key one at a time, in the order they were made**, so the one the server ends with is the last.
+- **Must keep each change that couldn't be kept, and make it again on what every later read brings, until a later change of the same key is kept**, which carries it, so a note lasts as long as the page, the next change to its notes keeps it too, and nothing another tab kept is lost. A note's failure is said on the shelf (`docs/specs/feedback.md` → The shelf).
 
 ## Which batch
 
 - **Must link [every story](#screens) to the newest finished batch at HEAD in the project's environment, as the batch to review.** A batch still recording, or crashed, is listed on its commit's other batches and can't be opened (`docs/specs/renders.md` → Crashes and retries).
-- **Must say when a newer batch exists at the viewed batch's commit, on a batch's own screens.** On [every story](#screens), an older batch is what's newest for that story.
+- **Must say when a newer batch exists at the viewed batch's commit, on a batch's own screens.** On [every story](#screens), a story's page says instead when its render isn't that story's newest.
 
 ## Screens
 
@@ -141,9 +145,11 @@ Source of truth: `ui/src/client/`.
 | Path | Screen |
 |---|---|
 | `/` | Every story, and where this commit stands |
-| `/stories/:story` | One story, whichever batch its newest render is from |
+| `/stories/:story` | One story, from whichever batch its newest render was from when the page opened it |
 | `/batches/:id` | The batch |
 | `/batches/:id/stories/:story` | One render, in the filter from the query |
+
+- **Must act on an answer, by moving on or by saying what was decided, only if the page is still where it was asked from** (rationale). Filtering the list on every story keeps it there, and filtering it on a story's page doesn't.
 
 **The top bar** says what a page is looking at: on every story, the built Storybook, its commit and branch, and whether it's clean; on a batch's pages, the diff, between the batch's commit and what it's compared with, and how that relates to the merge base with the default branch.
 
@@ -207,6 +213,7 @@ Source of truth: `ui/src/client/`.
 - **Must offer Approve and Reject on an image that takes a decision here and isn't approved, and Undo approval on one that is.** Approving goes on to the next, and undoing stays, since that image is likely to be looked at again. One undone reads as "Approval undone", which is undecided, with who undid it. Rejecting is in [`docs/specs/feedback.md`](feedback.md) → Rejecting, and needs nobody signed in.
 
 - **Must offer the images side by side and stacked whenever a story has more than one to look at**, as an added story does with a note on an older image. Stacked, switching layers costs no scroll, and the zoom starts at actual size: the image's width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display.
+- **Must flip, with `f`, between the story's current image, or with none its golden, and that one's other image among those shown: its golden, or else the image its newest note is on**, so an unchanged story, whose golden is its current image, flips to the image when noted.
 - **Must show a story's only image alone, under its state, and offer only zoom** (rationale), which includes an unchanged story's, whose render and reference are one image: nothing side by side or stacked, no choice of layer, and no word of them. Fit, which is its width as side by side, comes first among the zooms. It has no caption unless the story failed, since then it isn't that story's render.
 - **Must fit an image's width side by side, and scroll all of them as one**, so a tall page's images stay level.
 - **Must also offer zoom at 1×, 2×, 4×, and 8×, where 1× is one image pixel to one device pixel** (rationale), following the display's `devicePixelRatio`.
@@ -214,7 +221,7 @@ Source of truth: `ui/src/client/`.
 - **Must center a change on stacking the images and on every zoom:** the hunk being looked at if there is one, or else the bounding box if it fits, or else the first changed pixel, since a large box's center may hold no change at all (rationale).
 - **Must list a changed render's hunks, however few, grouped by `hunkMergeDistance`, in reading order, each with its number, kind, how much it holds, and where it is on each side.** One hunk gets no special case (rationale).
 - **Must outline each hunk on every image, in that image's own coordinates, numbered as in the list, in its kind's color from the diff image**, side by side and stacked, and let the outlines be turned off.
-- **Must let someone select any set of hunks, from the list, from an outline, or with a key, and keep that only while they stay on the story.** Clicking a stacked hunk's outline selects it, and side by side only its number does, since clicking an image there stacks it.
+- **Must let someone select any set of hunks, from the list, from an outline, or with a key, and keep that only while they stay on the story and it lists the same hunks.** A list changes when a patched golden arrives or is shown or not, or a new note changes what the image is compared with, and a selection in one list means nothing in another. Clicking a stacked hunk's outline selects it, and side by side only its number does, since clicking an image there stacks it.
 - **Must keep the hunk being looked at still when flipping between images**, since it can be somewhere else in the other one (rationale).
 - **Must link a render to its story in the very built Storybook that rendered its batch, if that's kept, or else the directory `selfie ui` hosts, and then say it may not match** (`BatchView.storybook`). A removed story has no link.
 - **Must offer the live stories, closed and loading nothing until opened, and stay open or closed from story to story**: the kept built Storybook of the batch behind its reference, beside the batch's own, in frames (`docs/specs/access.md` → Local review server), each at the size its own image rendered at, which is the story's own (`BatchView.storyViewports`, `RenderRow.goldenViewport`) or else its batch's (`RenderBatch.viewport`), and scaled to fit, each saying why if it has none (rationale).
@@ -248,6 +255,7 @@ Source of truth: `ui/src/client/`.
 - **Must say when a render is from uncommitted changes, or known to be from another built Storybook than the one hosted**, since a render is whichever is newest, not whichever is reliable.
 - **Must leave out a story the hosted built Storybook no longer has**, and with no built Storybook at all, list only what's been rendered, and say so.
 - **Must move next and previous through every story**, not through that story's batch. Decisions go to the batch that rendered the image.
+- **Must keep the render a story's page opened on until someone moves to another story, renders it again, or takes the offer of the story's newest, and say when it isn't the story's newest**, as `docs/specs/feedback.md` → A new batch says of a batch, while the list moves on by itself. A story with no render takes the first to come, since there's no image to change.
 
 **Rejecting** and the shelf are in `docs/specs/feedback.md`, with what they add to these screens.
 
@@ -274,8 +282,9 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 | `?` | A render | Lists these |
 
 - **Must show each key on screen beside what it does.**
-- **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s`, `f`, `d`, `c`, `w`, `n`, `p`, and `x`, and with none `z` and `m` too. With one image, `z` starts from fit.
+- **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s` and `f`, with no diff `d`, with no hunks `c`, `n`, `p`, and `x`, with no image when noted `w`, and with no image at all `z` and `m` too. With one image, `z` starts from fit.
 - **Must ignore a key while someone is typing, a dialog is open, or a modifier is held, and ignore a held key's repeats**, so holding `a` can't approve one image after another unseen (rationale). A focused checkbox isn't typing.
+- **Must say so when `a` approves nothing because the last decision is still on its way**, as the buttons say by being off.
 
 ## Stories
 
@@ -326,3 +335,4 @@ Also its own guard in place of `loopbackHosts`, keeping `sameOriginWrites` and `
 - Finding batches at other commits. `/batches/:id` opens any of them, and `selfie ui <batch>` prints that URL, but nothing lists them: `render_batches` has no index that would serve it without a scan.
 - Keeping how someone's looking at the images when the next story's render is from another batch, since each batch's page is its own, and it reads that batch again. The live stories do stay as they were.
 - Sorting the list by size of change.
+- Refusing a change in the cloud before reading its body. A hosted source refuses `render`, `keep`, and a decision from someone signed out only once the route has read the body, up to `SYNC_LIMITS.jsonBytes`, or about 6 MB for `keep`, and parsed it, which for JSON built to cost the most can take more than a Worker's 128 MB (`docs/specs/sync.rationale.md` → Routes).
