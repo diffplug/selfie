@@ -205,6 +205,29 @@ describe("pushing", () => {
     expect(await withStore(h.repo, h.home, (project) => project.derived.get(pair, DIFF_TAG))).toEqual(sent);
   });
 
+  test("asks which records the remote wants a page at a time, and sends every page's", async () => {
+    const [redA, greenB] = await imagesOf(await approved());
+    await laptop("writer", "push");
+    await commit(h.repo, "changes both");
+    stories = [{ id: "a", color: BLUE }, { id: "b", color: [1, 2, 3] }];
+    const [blueA, otherB] = await imagesOf(await record());
+    // The cloud's own answer, handed over a pair to a page.
+    let left: unknown[] | null = null;
+    const after: (string | null)[] = [];
+    const paged = machine(h.repo, h.home, () => (async (url: string, init?: RequestInit) => {
+      if (!url.includes("/derived/needed")) return toCloud(url, init);
+      after.push(new URL(url).searchParams.get("after"));
+      left ??= ((await (await toCloud(url, init)).json()) as { pairs: unknown[] }).pairs;
+      const pair = left.shift();
+      return Response.json({ pairs: [pair], next: left.length > 0 ? "the-next-page" : null });
+    }) as typeof fetch);
+    const { code, json } = await paged("writer", "push");
+    expect(code).toBe(0);
+    expect(json.diffs).toBe(2);
+    expect(after).toEqual(["", "the-next-page"]);
+    expect(await cloud.derived.hasEach([{ current: blueA!, golden: redA! }, { current: otherB!, golden: greenB! }], DIFF_TAG)).toEqual([true, true]);
+  });
+
   test("takes a remote with no route for records as wanting none", async () => {
     const { pair } = await changedOnLaptop();
     const old = machine(h.repo, h.home, () => (async (url: string, init?: RequestInit) =>
@@ -902,6 +925,16 @@ describe("another machine", () => {
       expect((await desktop("reader", "pull", batchId)).json.batch.images).toEqual({ received: 0, alreadyHere: 2 });
     });
 
+    test("isn't the folder's newest once a render here started after it, though it arrived last", async () => {
+      const fromCi = await record();
+      await laptop("ci", "push");
+      const own = await record(desktop);
+      expect((await desktop("reader", "pull", fromCi)).code).toBe(0);
+      await withStore(desktopRepo, desktopHome, async (local) => {
+        expect((await localReviewSource(local).session()).latestBatchId).toBe(own);
+      });
+    });
+
     test("is only the batch, when this clone lacks its commit", async () => {
       await commit(h.repo, "only on the laptop");
       const batchId = await record();
@@ -986,6 +1019,31 @@ describe("another machine", () => {
       git(desktopRepo, "switch", "--quiet", "-c", "feature");
       await commit(desktopRepo, "on a branch");
       expect((await desktop("reader", "pull")).json.base).toMatchObject({ batchId: second });
+    });
+
+    test("is a batch of every story, never one a filter narrowed", async () => {
+      const whole = await record();
+      await laptop("ci", "push");
+      const narrowed = (await laptop("writer", "render", "--story", "a")).json.batchId as string;
+      expect((await laptop("ci", "push", narrowed)).code).toBe(0);
+      expect((await cloud.batches.getBatch(narrowed))?.storyFilter).toEqual({ patterns: ["a"], unmatched: [] });
+      git(desktopRepo, "switch", "--quiet", "-c", "feature");
+      await commit(desktopRepo, "on a branch");
+      expect((await desktop("reader", "pull")).json.base).toMatchObject({ batchId: whole });
+    });
+
+    test("one a filter narrowed is refused, as a remote older than this CLI may answer", async () => {
+      const { onMain } = await ciOnMain();
+      const fromOlderRemote = machine(desktopRepo, desktopHome, () => (async (url: string, init?: RequestInit) => {
+        const response = await toCloud(url, init);
+        if (!url.endsWith("/batches/base")) return response;
+        const { batch } = (await response.json()) as { batch: object };
+        return Response.json({ batch: { ...batch, storyFilter: { patterns: ["a"], unmatched: [] } } });
+      }) as typeof fetch);
+      const { code, json } = await fromOlderRemote("reader", "pull");
+      expect(code).toBe(2);
+      expect(json.error.code).toBe("remote-failed");
+      expect(await withStore(desktopRepo, desktopHome, ({ batches }) => batches.getBatch(onMain))).toBeNull();
     });
 
     test("one whose image the cloud holds wrongly stops the pull, by name, and leaves no batch here", async () => {

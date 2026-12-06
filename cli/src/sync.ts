@@ -3,7 +3,7 @@
 // finished by running it again. See `docs/specs/sync.md`.
 import tls from "node:tls";
 import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
-import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
+import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type NeededPairsPage, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
 import { resolveRenderSettings } from "./config.ts";
 import { SelfieError } from "./errors.ts";
 import { DIFF_TAG } from "selfie-ui/derived";
@@ -258,14 +258,21 @@ async function uploadStorybook(project: Project, remote: Remote, route: string, 
   return true;
 }
 
-/** The pairs the remote has no record of. A remote too old to keep records has no such route, which is nothing to send. */
+/** The pairs the remote has no record of, from every page. A remote too old to keep records has no such route, which is nothing to send. */
 async function recordsNeeded(remote: Remote, route: string, batchId: string): Promise<readonly ImagePair[]> {
+  const pairs: ImagePair[] = [];
   try {
-    return (await askJson<{ pairs: readonly ImagePair[] }>(remote, `${route}/batches/${batchId}/derived/needed?tag=${DIFF_TAG}`)).pairs;
+    for (let after: string | null = ""; after !== null; ) {
+      const page: NeededPairsPage = await askJson<NeededPairsPage>(remote, `${route}/batches/${batchId}/derived/needed?tag=${DIFF_TAG}&after=${after}`);
+      pairs.push(...page.pairs);
+      // A remote older than this CLI answers with every pair at once, and no next.
+      after = page.next ?? null;
+    }
   } catch (error) {
     if (error instanceof RemoteError && error.code === "not-found") return [];
     throw error;
   }
+  return pairs;
 }
 
 /**
@@ -406,7 +413,7 @@ async function pullBase(project: Project, remote: Remote, route: string, { envir
   const { batch } = await askJson<BaseAnswer>(remote, `${route}/batches/base`, "POST", { environment, branch: defaultBranch, gitSha: sha, commits } satisfies BaseRequest);
   if (batch === null) return null;
   const { id, gitSha, finishedAt } = batch;
-  if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !commits.includes(gitSha)) {
+  if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.storyFilter !== null || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !commits.includes(gitSha)) {
     throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the base asked for.`);
   }
   return { batchId: id, gitSha, images: (await takeBatch(project, remote, route, id)).images };

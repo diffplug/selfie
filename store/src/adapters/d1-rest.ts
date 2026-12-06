@@ -112,8 +112,6 @@ export class D1RestAdapter implements SqlAdapter {
   }
 
   async execute(statements: readonly SqlStatement[]): Promise<SqlRow[][]> {
-    // D1 refuses an empty batch.
-    if (statements.length === 0) return [];
     const body = JSON.stringify({
       batch: statements.map(({ sql, params = [] }) => ({ sql, params })),
     });
@@ -178,10 +176,10 @@ export class D1RestAdapter implements SqlAdapter {
     if (status === 429) {
       return fail("rejected", detail, parseRetryAfter(response.headers.get("Retry-After")));
     }
-    if (status >= 500 || TRANSIENT_D1_MESSAGES.some((message) => detail.includes(message))) {
-      return fail("unknown");
+    if (!response.ok || payload?.success === false) {
+      const transient = status >= 500 || TRANSIENT_D1_MESSAGES.some((message) => detail.includes(message));
+      return fail(transient ? "unknown" : "final");
     }
-    if (!response.ok || payload?.success === false) return fail("final");
     if (payload === undefined || !Array.isArray(payload.result)) {
       return fail("unknown", `Unreadable response: ${snippet(text)}`);
     }

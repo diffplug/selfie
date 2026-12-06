@@ -47,6 +47,8 @@ export interface CloudConfig {
 
 /** How many later commits a decision says the status of again, besides its own. See docs/specs/cloud.md -> Commit status. */
 const MAX_STATUSES_REACHING = 50;
+/** How many times one publish posts a commit's status, while it keeps reading differently from what it just posted. */
+const MAX_STATUS_POSTS = 3;
 /** How long a project's open pull requests are kept, and how long GitHub refusing to say is. */
 const PULL_REQUESTS_KEPT_MS = 60 * 1000;
 const PULL_REQUESTS_REFUSED_MS = 15 * 1000;
@@ -63,21 +65,21 @@ export function createCloudApp(config: CloudConfig): Hono {
   const open = (project: CloudProject) => {
     const sql = new Sql(new D1BindingAdapter(project.db));
     const blob = new Blobs(new R2BlobStorage({ bucket, project: project.id }));
-    // Kept for a while, so each look at the page doesn't ask GitHub, and one ask is shared by whoever looks meanwhile.
-    let pulls: { readonly open: Promise<readonly OpenPullRequest[] | null>; readonly until: number } | null = null;
-    const pullRequests = () => {
+    // Kept for a while, so each look at the page doesn't ask GitHub. Only an answer is, and never the asking, since a
+    // request waiting on another's would wait forever if that one were canceled. Whoever looks meanwhile asks too.
+    let pulls: { readonly open: readonly OpenPullRequest[] | null; readonly until: number } | null = null;
+    const pullRequests = async () => {
       if (pulls !== null && pulls.until > now()) return pulls.open;
-      const asked = github.openPullRequests(project).then(
-        (open) => open,
-        (error: unknown) => {
-          console.error(error);
-          // Not as long as an answer, so GitHub coming back is seen soon.
-          pulls = { open: asked, until: now() + PULL_REQUESTS_REFUSED_MS };
-          return null;
-        },
-      );
-      pulls = { open: asked, until: now() + PULL_REQUESTS_KEPT_MS };
-      return asked;
+      try {
+        const open = await github.openPullRequests(project);
+        pulls = { open, until: now() + PULL_REQUESTS_KEPT_MS };
+        return open;
+      } catch (error) {
+        console.error(error);
+        // Not as long as an answer, so GitHub coming back is seen soon.
+        pulls = { open: null, until: now() + PULL_REQUESTS_REFUSED_MS };
+        return null;
+      }
     };
     const hosted: HostedProject = {
       batches: new RenderBatches({ sql }),
@@ -107,16 +109,31 @@ export function createCloudApp(config: CloudConfig): Hono {
   type Opened = ReturnType<typeof open>;
   const opened = projects.map(open);
   const byId = (id: string | undefined) => opened.find(({ project }) => project.id === id);
+  // Whatever their capitals, as GitHub finds a repository, and as `selfie push` asks, with its origin's in lowercase.
+  const sameName = (listed: string, asked: string | undefined) => listed.toLowerCase() === asked?.toLowerCase();
   const byName = (owner: string | undefined, name: string | undefined) =>
-    opened.find(({ project }) => project.owner === owner && (project.name === name || project.formerNames?.includes(name ?? "") === true));
+    opened.find(({ project }) => sameName(project.owner, owner) && [project.name, ...(project.formerNames ?? [])].some((listed) => sameName(listed, name)));
 
-  /** Says what a commit reads as where people look. A person's decision stands whether or not GitHub hears of it. */
+  /**
+   * Says what a commit reads as where people look, then reads it again, and says it again if it reads differently. GitHub
+   * keeps whichever status reaches it last, and one read before a decision can reach it after one read since, so
+   * whoever posted last has to see that it still holds. A person's decision stands whether or not GitHub hears of it.
+   */
   const publish = async ({ project, hosted }: Opened, gitSha: string, environment: string, known?: Comparison) => {
     try {
-      const atCommit = await hosted.batches.batchesAt(gitSha, environment);
-      const newest = atCommit.find(({ status }) => status !== "recording");
-      if (newest === undefined) return;
-      await github.postStatus(project, gitSha, await statusOfBatch(hosted, newest, atCommit, known), `${reviewOrigin}/${project.owner}/${project.name}/batches/${newest.id}`);
+      let posted: string | null = null;
+      for (let posts = 0; posts < MAX_STATUS_POSTS; posts++) {
+        const atCommit = await hosted.batches.batchesAt(gitSha, environment);
+        const newest = atCommit.find(({ status }) => status !== "recording");
+        if (newest === undefined) return;
+        // What a decision already read is only ever the first reading, never the one that checks a post.
+        const status = await statusOfBatch(hosted, newest, atCommit, posted === null ? known : undefined);
+        const url = `${reviewOrigin}/${project.owner}/${project.name}/batches/${newest.id}`;
+        const reads = JSON.stringify([status, url]);
+        if (reads === posted) return;
+        await github.postStatus(project, gitSha, status, url);
+        posted = reads;
+      }
     } catch (error) {
       console.error(error);
     }
@@ -217,9 +234,10 @@ export function createCloudApp(config: CloudConfig): Hono {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
     const found = byName(owner, repo);
     if (found === undefined) return context.text("No such project.", 404);
-    if (found.project.name !== repo) {
+    // Everything past here, and every link the client makes, has the one spelling the project is listed under.
+    if (found.project.owner !== owner || found.project.name !== repo) {
       const url = new URL(context.req.url);
-      return context.redirect(`/${owner}/${found.project.name}${url.pathname.slice(`/${owner}/${repo}`.length)}${url.search}`, 308);
+      return context.redirect(`/${found.project.owner}/${found.project.name}${url.pathname.slice(`/${owner}/${repo}`.length)}${url.search}`, 308);
     }
     return next();
   };

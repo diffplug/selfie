@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RenderProgress, ReviewSource } from "selfie-ui/app";
 import { createLocalApp, createStorybookApp, serveLocal, serveStorybook } from "selfie-ui/local";
@@ -231,6 +231,16 @@ describe("the hosted Storybook", () => {
       expect(await fromHosted()).toBe(true);
       await writeFile(path.join(dir, "assets", "story.js"), "export const changed = true;");
       expect(await fromHosted()).toBe(false);
+    });
+
+    test("says a file of the built Storybook can't be read, until it can", async () => {
+      await withStories("a");
+      await recorded();
+      const source = localReviewSource(project, { storybook: { dir, url: hostedAt } });
+      await chmod(path.join(dir, "assets", "story.js"), 0o000);
+      await expect(source.storiesView()).rejects.toThrow("EACCES");
+      await chmod(path.join(dir, "assets", "story.js"), 0o644);
+      expect((await source.storiesView()).stories[0]!.render?.fromHostedStorybook).toBe(true);
     });
 
     test("says when a render came from another built Storybook, or uncommitted changes", async () => {
@@ -626,6 +636,17 @@ describe("the hosted Storybook", () => {
       await built();
       h.onRender = () => writeFileSync(path.join(dir, "index.json"), '{"changed":true}');
       expect((await linkOf(await reviewedBuild()))?.exactStorybook).toBe(false);
+    });
+
+    test("not a built Storybook that couldn't be kept, and the review says why", async () => {
+      await built();
+      // A file where the kept files' directory goes, so keeping any of them fails.
+      await mkdir(path.join(project.directory, "blobs"), { recursive: true });
+      await writeFile(path.join(project.directory, "blobs", "built-storybook-files-gzip"), "");
+      const { json, stderr } = await h.cli("review");
+      expect(await project.batches.getBatch(json.batchId)).not.toBeNull();
+      expect(stderr).toContain("This batch's Storybook wasn't kept:");
+      expect(await project.storybooks.storybookOfBatch(json.batchId)).toBeNull();
     });
   });
 });
