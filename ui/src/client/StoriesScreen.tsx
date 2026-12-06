@@ -66,7 +66,21 @@ export function RenderingStatus({ renders, progress, now }: { renders: Rendering
   return (
     <>
       {renders.error !== null && <ActionFailedBanner error={renders.error} onDismiss={renders.clearError} />}
-      {rendering > 0 && <Banner variant="info" title={title} description={<span className="selfie-render-progress">{description}</span>} />}
+      {rendering > 0 && (
+        <Banner
+          variant="info"
+          title={title}
+          description={
+            <>
+              <span className="selfie-render-progress">{description}</span>
+              {/* A picture of what's said above it, so nothing reads it out. */}
+              <span className="selfie-render-bar" aria-hidden>
+                <span style={{ transform: `scaleX(${shown.total === 0 ? 0 : shown.finished / shown.total})` }} />
+              </span>
+            </>
+          }
+        />
+      )}
       <VisuallyHidden role="status">{rendering > 0 ? spoken.text : ""}</VisuallyHidden>
     </>
   );
