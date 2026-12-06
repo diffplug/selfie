@@ -23,9 +23,6 @@ const MAX_MINUTES = 20;
 const IMAGE_SIZE = 4;
 const DISTINGUISHED_BITS = 16;
 const DISTINGUISHED = 2 ** DISTINGUISHED_BITS;
-// A trail this long has almost certainly entered a cycle with no distinguished point.
-const MAX_TRAIL = 20 * DISTINGUISHED;
-const TWO_32 = 2 ** 32;
 
 interface Trail {
   readonly start: number;
@@ -47,7 +44,7 @@ function pixelsFor(x: number): Uint8Array {
 }
 
 function writeSeed(bytes: Uint8Array, base: number, x: number): void {
-  const high = Math.floor(x / TWO_32);
+  const high = Math.floor(x / 2 ** 32);
   const low = x >>> 0;
   const seed = [high >>> 16, high >>> 8, high, low >>> 24, low >>> 16, low >>> 8, low];
   seed.forEach((value, i) => {
@@ -68,20 +65,17 @@ function createStep(): (x: number) => number {
   };
 }
 
-function randomSeed(): number {
-  return Number(randomBytes(8).readBigUInt64BE() >> 11n);
-}
-
 function runWorker(): void {
   const step = createStep();
   for (;;) {
-    const start = randomSeed();
+    const start = Number(randomBytes(8).readBigUInt64BE() >> 11n);
     let x = start;
     let length = 0;
+    // A trail 20 times the expected length has almost certainly entered a cycle with no distinguished point.
     do {
       x = step(x);
       length++;
-    } while (x % DISTINGUISHED !== 0 && length < MAX_TRAIL);
+    } while (x % DISTINGUISHED !== 0 && length < 20 * DISTINGUISHED);
     const trail: Trail = { start, end: x % DISTINGUISHED === 0 ? x : null, length };
     parentPort!.postMessage(trail);
   }
@@ -108,7 +102,7 @@ function findMerge(
   return null;
 }
 
-async function search(maxMinutes: number): Promise<void> {
+async function search(): Promise<void> {
   const threads = availableParallelism();
   const step = createStep();
   const startedAt = performance.now();
@@ -131,7 +125,7 @@ async function search(maxMinutes: number): Promise<void> {
       clearInterval(progress);
       resolve(result);
     };
-    const deadline = setTimeout(() => done(null), maxMinutes * 60_000);
+    const deadline = setTimeout(() => done(null), MAX_MINUTES * 60_000);
     const progress = setInterval(() => {
       console.log(`${hashes} hashes, ${rate()}/s, ${trails.size} trails`);
     }, 10_000);
@@ -167,7 +161,7 @@ async function search(maxMinutes: number): Promise<void> {
   const seconds = (performance.now() - startedAt) / 1000;
   const summary = `${hashes} hashes in ${seconds.toFixed(1)}s (${rate()}/s), ${trails.size} trails, ${abandoned} abandoned, ${falseMerges} false merges`;
   if (pair === null) {
-    console.error(`No collision within ${maxMinutes} minutes: ${summary}`);
+    console.error(`No collision within ${MAX_MINUTES} minutes: ${summary}`);
     process.exitCode = 1;
     return;
   }
@@ -187,7 +181,7 @@ async function search(maxMinutes: number): Promise<void> {
 }
 
 if (isMainThread) {
-  await search(MAX_MINUTES);
+  await search();
 } else {
   runWorker();
 }

@@ -15,8 +15,7 @@ export const sharpCodec: ImageCodec = {
     };
   },
   async encodeWebp({ width, height, pixels }) {
-    const raw = { width, height, channels: 3 } as const;
-    const file = await sharp(pixels, { raw, limitInputPixels: false }).webp({ lossless: true, effort: 4 }).toBuffer();
+    const file = await sharp(pixels, { raw: { width, height, channels: 3 }, limitInputPixels: false }).webp({ lossless: true, effort: 4 }).toBuffer();
     return new Uint8Array(file.buffer, file.byteOffset, file.length);
   },
 };

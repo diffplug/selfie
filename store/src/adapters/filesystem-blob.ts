@@ -3,11 +3,6 @@ import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/prom
 import { dirname, join, resolve } from "node:path";
 import type { BlobStorage } from "../core/index.ts";
 
-// `Blobs` refuses a key with a segment starting with a dot, so no key can name this directory.
-// It sits under the root to share a filesystem with the keys: rename is only
-// atomic within one. A crash can leave an orphan here but never at a key.
-const TEMP_DIR = ".tmp";
-
 /**
  * Blobs as files under a root directory, where each key is a relative path. A key
  * may not also be a directory of another key, such as `a` alongside `a/b`.
@@ -21,7 +16,10 @@ export class FilesystemBlobStorage implements BlobStorage {
 
   async put(key: string, bytes: Uint8Array): Promise<void> {
     const target = join(this.#root, key);
-    const tempDir = join(this.#root, TEMP_DIR);
+    // `Blobs` refuses a key with a segment starting with a dot, so no key can name this directory.
+    // It sits under the root to share a filesystem with the keys: rename is only
+    // atomic within one. A crash can leave an orphan here but never at a key.
+    const tempDir = join(this.#root, ".tmp");
     await mkdir(tempDir, { recursive: true });
     await mkdir(dirname(target), { recursive: true });
 
@@ -37,7 +35,12 @@ export class FilesystemBlobStorage implements BlobStorage {
     // Before returning, because the caller goes on to write a row that relies on
     // these bytes surviving. Includes the parents mkdir may have just created.
     for (let dir = dirname(target); ; dir = dirname(dir)) {
-      await syncDirectory(dir);
+      const handle = await open(dir, "r");
+      try {
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       if (dir === this.#root) break;
     }
   }
@@ -59,15 +62,6 @@ export class FilesystemBlobStorage implements BlobStorage {
       if (isNotFound(error)) return false;
       throw error;
     }
-  }
-}
-
-async function syncDirectory(path: string): Promise<void> {
-  const dir = await open(path, "r");
-  try {
-    await dir.sync();
-  } finally {
-    await dir.close();
   }
 }
 
