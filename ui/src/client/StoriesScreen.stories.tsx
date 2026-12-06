@@ -28,7 +28,7 @@ function StoriesScreen({
   reviews?: ReviewsView;
 }) {
   return (
-    <StoriesLayout view={shown} story={null} search={search}>
+    <StoriesLayout view={shown} notes={[]} story={null} search={search}>
       <RenderingStatus renders={renders} progress={progress} now={now} />
       <StoriesOverview view={shown} standing={reviews === undefined ? <Checklist view={shown} renders={renders} recheck={() => undefined} /> : <Reviews reviews={reviews} />} />
     </StoriesLayout>

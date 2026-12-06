@@ -681,9 +681,6 @@ describe("untrusted names", () => {
       const baselineStories = [{ id, color: RED }];
       await approveAll();
       h.stories = [...h.stories, ...baselineStories];
-      // The stand-in writes under the same encoding as the renderer. A name too long for a file
-      // can't come from the renderer either, since it would be a failed story there.
-      if (encodeURIComponent(id).length > 240) h.stories = [{ id: "plain", color: BLUE }, { id, failed: "too long" }];
       const { json } = await review();
       const batchesRoot = path.join(await projectDirectory(), "batches", json.batchId);
       for (const { current, golden } of json.differences) {

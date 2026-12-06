@@ -8,13 +8,14 @@ export const describeNote = ({ id, story, imageHash, box, text }: Note): string 
   `Note ${id}, on ${story}${imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${text}`;
 
 /**
- * Whether a batch shows a note's been acted on: it was rendered after the note was written, and its story has another
- * image there. `imageOf` is undefined for a story the batch says nothing about, which says nothing about the note.
+ * Whether a batch shows a note's been acted on: it was rendered after the note was written, and has another image of
+ * its story than the story had then. `imageOf` is null or undefined for a story the batch has no image of, whether
+ * it's gone from it, failed with nothing rendered, or isn't in it, which says nothing about the note.
  */
 export const isActedOn = (note: Note, batch: { readonly startedAt: number }, imageOf: (story: string) => string | null | undefined): boolean => {
   if (batch.startedAt <= note.at) return false;
   const image = imageOf(note.story);
-  return image !== undefined && image !== note.imageHash;
+  return image != null && image !== note.renderedHash;
 };
 
 /** The notes still for an agent to act on, as of this batch, or all of them with none to go by. */
@@ -41,7 +42,7 @@ export function comparedImage(
  * The stories whose image here has a note on that very image, and isn't approved: rejected, until the image is
  * approved, or a new one replaces it. Nothing stores it as a decision.
  */
-export function rejectedStories(notes: readonly Note[], rows: readonly ComparedRender[]): ReadonlySet<string> {
+export function rejectedStories(notes: readonly Note[], rows: readonly Pick<ComparedRender, "story" | "state" | "decision" | "imageHash">[]): ReadonlySet<string> {
   const noted = new Set(notes.map(({ story, imageHash }) => `${story}\n${imageHash}`));
   return new Set(rows.filter((row) => isUndecided(row) && noted.has(`${row.story}\n${row.imageHash}`)).map(({ story }) => story));
 }

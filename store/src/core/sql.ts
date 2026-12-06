@@ -19,8 +19,8 @@ export interface SqlStatement {
  */
 export interface SqlAdapter {
   /**
-   * Runs the statements in order, as one request where the platform has such a
-   * thing, resolving to each statement's rows. Rejects if any statement fails.
+   * Runs one or more statements in order, as one request where the platform has
+   * such a thing, resolving to each statement's rows. Rejects if any statement fails.
    * Which of the others took effect is unspecified: D1 may roll them back, and
    * local SQLite does not.
    */
@@ -56,6 +56,8 @@ export class Sql {
 
   /** Several statements in one request, with no atomicity across them. */
   async batch(statements: readonly SqlStatement[]): Promise<SqlRow[][]> {
+    // D1 refuses an empty batch, so none reaches an adapter.
+    if (statements.length === 0) return [];
     statements.forEach(checkStatement);
     return this.#adapter.execute(statements);
   }
