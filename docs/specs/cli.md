@@ -7,7 +7,7 @@
 
 ## Commands
 
-Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's tests are in `cli/test/binary.test.ts`. `selfie --help` lists every flag.
+Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`, and `cli/src/main.ts` for signals; the real binary's tests are in `cli/test/binary.test.ts`. `selfie --help` lists every flag.
 
 | Command | Does |
 |---|---|
@@ -21,7 +21,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
 | `selfie ui [<batch>]` | Serves the review UI until stopped, and prints its URL ([ui](#ui)) |
 
-- **Must print exactly one document on stdout, whatever happens,** and everything for people on stderr, including a review's one line of timings. A command that couldn't run prints `{ "error": { "code", "message" } }`, and, when a remote refused, the error code it logged that under as `id`, which stderr shows as `Error code: <id>`. `--help` prints usage.
+- **Must print exactly one document on stdout, whatever happens short of a signal ending it,** and everything for people on stderr, including a review's one line of timings. A command that couldn't run prints `{ "error": { "code", "message" } }`, and, when a remote refused, the error code it logged that under as `id`, which stderr shows as `Error code: <id>`. `--help` prints usage.
 - **Must use these exit codes:**
 
 | Code | Meaning | Examples |
@@ -31,6 +31,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | 2 | The command couldn't run | Not a Git repository, no commits, no Storybook, no Docker, no `selfie.config.json`, a store from before a schema change, a failed `--build`, a bad flag, an unknown batch, `--story` matching no story at all, a `diff` of a story the batch didn't change, a `ui` that can't start |
 
 - **Must take a story pattern as `docs/specs/render.md` → Render defines it:** an ID, where `*` matches any run of characters.
+- **Must stop on the first SIGINT or SIGTERM.** A render stops its worker and its container (`docs/specs/render.md` → Render), and a command that serves stops serving. A command still running 10 seconds after the signal is ended by it, with no document and the signal's own exit status (rationale).
 
 ## Library
 
@@ -230,6 +231,7 @@ Source of truth: `cli/src/git.ts`; tests in `cli/test/git.test.ts`, on real Git 
 Source of truth: `cli/src/ui.ts`, and `selfie ui` in `cli/src/cli.ts`; tests in `cli/test/ui-*.test.ts`. `docs/specs/ui.md` owns what it serves.
 
 - **Must print `{ url, port, batchId, storybookUrl }` once it is listening, then keep serving until a signal**, and exit 0. `batchId` is the batch it was asked to open, or null.
+- **Must hand the signal to a render the page started, and wait for that render to end before closing the store.**
 - **Must host the built Storybook the other commands would render, and the kept built Storybooks, on a free port of its own** (`docs/specs/ui.md` → Routes), whether or not there's a built Storybook yet.
 - **Must take an optional batch**, and refuse a bad or unknown one with exit 2 before listening. With none, the page opens at every story (`docs/specs/ui.md` → Screens), in this project's environment, or `--native`'s.
 - **Must ask the system for a free port unless given `--port`**, so two projects can both be served.

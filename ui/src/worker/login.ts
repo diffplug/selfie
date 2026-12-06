@@ -3,6 +3,7 @@
 // adapter from outside. See docs/specs/access.md -> Who can do what.
 
 import { errorId, logError } from "../server/http.ts";
+import { sentOnPage } from "./sign-in-page.ts";
 
 /** What a request to the auth adapter gets back. */
 export type AuthFetch = (request: Request) => Promise<Response>;
@@ -12,7 +13,7 @@ export interface Login {
   begin(request: Request, next: string): Promise<Response>;
   /** GitHub's redirect back, which the adapter turns into a session cookie. */
   callback(request: Request): Promise<Response>;
-  /** Where the adapter sends a browser after signing in: on to `next` for the writer, and anyone else signed out, to the mailing list. */
+  /** Where the adapter sends a browser after signing in: on to `next` for the writer, and anyone else signed out, with a page that sends them on to the mailing list. */
   landed(request: Request): Promise<Response>;
   /** Ends this browser's session. */
   signOut(request: Request): Promise<Response>;
@@ -40,8 +41,14 @@ const FAILED_PATH = "/sign-in?failed=";
 const SECURE = (origin: string) => origin.startsWith("https:");
 const NEXT_COOKIE = (origin: string) => (SECURE(origin) ? "__Host-selfie-next" : "selfie-next");
 
-/** Only somewhere on this site, so a link can't send someone off it after signing in. */
-export const localPath = (next: unknown) => (typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/");
+/**
+ * Only somewhere on this site, so a link can't send someone off it after signing in. Resolved as the browser
+ * that gets it will, which drops a tab or a newline and reads a backslash as a slash, and written as it resolved.
+ */
+export function localPath(next: unknown, origin: string): string {
+  const url = typeof next === "string" ? URL.parse(next, origin) : null;
+  return url?.origin === origin ? `${url.pathname}${url.search}${url.hash}` : "/";
+}
 
 function cookieValues(header: string | null): Map<string, string> {
   const values = new Map<string, string>();
@@ -65,13 +72,15 @@ function forwarded(request: Request, extraCookies: readonly string[] = []): Head
   return headers;
 }
 
-/** A redirect carrying every cookie `from` set. */
-function redirect(location: string, from: readonly Response[], extra: readonly string[] = []): Response {
-  const headers = new Headers({ location, "cache-control": "no-store" });
-  for (const response of from) for (const line of response.headers.getSetCookie()) headers.append("set-cookie", line);
-  for (const line of extra) headers.append("set-cookie", line);
-  return new Response(null, { status: 303, headers });
+/** The headers of an answer nothing keeps, carrying every cookie `from` set. */
+function carrying(headers: Record<string, string>, from: readonly Response[], extra: readonly string[] = []): Headers {
+  const all = new Headers({ ...headers, "cache-control": "no-store" });
+  for (const response of from) for (const line of response.headers.getSetCookie()) all.append("set-cookie", line);
+  for (const line of extra) all.append("set-cookie", line);
+  return all;
 }
+
+const redirect = (location: string, from: readonly Response[], extra?: readonly string[]) => new Response(null, { status: 303, headers: carrying({ location }, from, extra) });
 
 /** A cookie's value as it was set, or nothing if someone set one that doesn't decode. */
 const decoded = (value: string) => {
@@ -98,10 +107,13 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
     headers.set("x-csrf-token", token);
     headers.set("content-type", "application/json");
     const response = await auth(new Request(`${origin}/api/auth${path}`, { method: "POST", headers, body: JSON.stringify(body) }));
+    if (!response.ok) throw new Error(`The adapter's ${path} answered ${response.status}`);
     return { response, csrf };
   }
 
+  /** What ends this browser's session, if it has one. */
   async function signOutCookies(request: Request): Promise<Response[]> {
+    if (!hasSession(request)) return [];
     const { response, csrf } = await write(request, "/sign-out", {});
     return [csrf, response];
   }
@@ -128,10 +140,9 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
   return {
     async begin(request, next) {
       const { response, csrf } = await write(request, "/sign-in/social", { provider: "github" });
-      if (!response.ok) throw new Error(`The adapter's GitHub sign-in answered ${response.status}`);
       const { url } = (await response.json()) as { url: string };
       if (new URL(url).origin !== "https://github.com") throw new Error("The adapter sent sign-in somewhere other than GitHub");
-      return redirect(url, [csrf, response], [`${nextCookie}=${encodeURIComponent(localPath(next))}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${secure}`]);
+      return redirect(url, [csrf, response], [`${nextCookie}=${encodeURIComponent(localPath(next, origin))}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${secure}`]);
     },
 
     async callback(request) {
@@ -147,18 +158,20 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
     },
 
     async landed(request) {
-      const next = localPath(decoded(cookieValues(request.headers.get("cookie")).get(nextCookie) ?? "/"));
+      const next = localPath(decoded(cookieValues(request.headers.get("cookie")).get(nextCookie) ?? "/"), origin);
       const forget = `${nextCookie}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`;
       if ((await writerOf(request)) !== null) return redirect(next, [], [forget]);
       // Someone else's GitHub account: their session goes at once, so for now only the writer is ever signed in,
       // and they're offered the mailing list instead. Their email rides in the fragment, which no server sees.
-      if (!hasSession(request)) return redirect(`${signupUrl}#join=`, [], [forget]);
-      const email = await emailOf(request);
-      return redirect(`${signupUrl}#join=${encodeURIComponent(email ?? "")}`, await signOutCookies(request), [forget]);
+      // A page sends them there, since a redirect off this site would be one more hop of the chain the sign-in
+      // form started, and Chromium holds every hop of it to that page's `form-action`.
+      const email = hasSession(request) ? await emailOf(request) : null;
+      const headers = carrying({ "content-type": "text/html; charset=UTF-8" }, await signOutCookies(request), [forget]);
+      return new Response(String(sentOnPage(`${signupUrl}#join=${encodeURIComponent(email ?? "")}`)), { headers });
     },
 
     async signOut(request) {
-      return redirect("/", hasSession(request) ? await signOutCookies(request) : []);
+      return redirect("/", await signOutCookies(request));
     },
 
     writerOf,

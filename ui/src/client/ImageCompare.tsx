@@ -333,7 +333,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   const rejectedWith = storyNotes.filter(({ imageHash: noted }) => noted === imageHash);
 
   const addNote = async (text: string) => {
-    await feedback.add({ story, batchId, imageHash: hashOn(layer), box: noteBox, text });
+    await feedback.add({ story, batchId, imageHash: hashOn(layer), renderedHash: imageHash, box: noteBox, text });
     clearDrawn();
     setSelected(new Set());
   };

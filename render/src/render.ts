@@ -62,8 +62,8 @@ export interface RenderOptions {
 
 /**
  * Renders the stories and writes the PNGs and manifest. A story's failure lands in the
- * manifest. Throws a `RenderError` only when no story could be attempted, such as a bad
- * build directory or an unavailable Docker.
+ * manifest. Throws a `RenderError` only on an abort, or when no story could be attempted,
+ * such as a bad build directory or an unavailable Docker.
  */
 export async function render(options: RenderOptions): Promise<Manifest> {
   const started = Date.now();
@@ -101,8 +101,11 @@ export async function render(options: RenderOptions): Promise<Manifest> {
   }
   if (stories.length === 0) warnings.push("No stories were selected.");
 
-  // Before clearing the output, so a runner that can't run doesn't cost the previous results.
-  await prepareRunner(runner);
+  // Before clearing the output, so neither a runner that can't run nor an abort costs the previous
+  // results. An abort is named here, since it can make the check fail as anything, or let it pass.
+  await prepareRunner(runner, options.signal).finally(() => {
+    if (options.signal?.aborted) throw new RenderError("Render aborted.");
+  });
 
   const storiesDir = path.join(outDir, STORIES_DIR);
   await Promise.all(
