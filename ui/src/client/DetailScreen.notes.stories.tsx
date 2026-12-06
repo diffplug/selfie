@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 import type { RenderRow } from "../shared/api.ts";
 import { DetailScreen } from "./DetailScreen.tsx";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
@@ -207,10 +207,15 @@ export const RejectingFromBeforeItRenderedOpensOnce: Story = {
     await expect(canvas.queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
   },
 };
-/** A new story that failed on its first render, so there's no image to put a note on, only the story. */
+/** A new story that failed on its first render, so there's no image to put a note on, only the story, which `r` still rejects. */
 export const RejectingAStoryWithNoImage: Story = {
   args: { row: { ...rows.failed("components-dialog--open"), goldenHash: null }, add: fn(async () => undefined) },
   play: async ({ args, canvasElement }) => {
+    await press("?")();
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(within(await body.findByRole("dialog", { name: "Keyboard shortcuts" })).queryByText(/^Reject/)).not.toBeNull();
+    await press("{Escape}")();
+    await waitFor(() => expect(body.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull());
     await press("r")();
     const window = await rejectionWindow(canvasElement);
     writeIn(window, "It throws on open");
