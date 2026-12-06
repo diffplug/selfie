@@ -1,7 +1,7 @@
 // The differ: what two images' differences are, from the two images alone. Plain TypeScript with no
 // Node or DOM, so the same code runs in Node, a browser's Web Worker, and a Worker.
 import type { RawImage } from "selfie-store";
-import type { BoundingBox, ChangedHunk, PixelDiff } from "../api.ts";
+import type { BoundingBox, BoxPair, ChangedHunk, PixelDiff } from "../api.ts";
 import { PAINTED, seamOf, TINTED } from "../diff-image.ts";
 import { explainHunks, forEachUnexplained } from "./explain.ts";
 import { findHunks } from "./hunks.ts";
@@ -19,7 +19,10 @@ function tintBox(mask: Uint8Array, imageWidth: number, { x, y, width, height }: 
  * saying which pixels changed, moved, or are spacing, which `paintDiff` draws. See `explainHunks` for
  * how each is told apart.
  */
-export function diffImages(current: RawImage, golden: RawImage): { readonly diff: PixelDiff; readonly mask: Uint8Array } {
+export const diffImages = (current: RawImage, golden: RawImage) => describeHunks(current, golden, findHunks(current, golden));
+
+/** `diffImages` with its hunks already found, which must be everywhere the two images differ. */
+export function describeHunks(current: RawImage, golden: RawImage, found: readonly BoxPair[]): { readonly diff: PixelDiff; readonly mask: Uint8Array } {
   const { width, height } = current;
   const mask = new Uint8Array(width * height);
 
@@ -37,7 +40,6 @@ export function diffImages(current: RawImage, golden: RawImage): { readonly diff
     if (y > maxY) maxY = y;
   };
 
-  const found = findHunks(current, golden);
   const explanations = explainHunks(current, golden, found);
   let changedPixels = 0;
   let movedPixels = 0;

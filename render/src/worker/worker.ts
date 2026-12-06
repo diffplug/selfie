@@ -2,7 +2,7 @@
 // directory. Runs the same way inside the container and natively. See protocol.ts for what
 // it may depend on.
 import { createHash } from "node:crypto";
-import { stat, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 import { chromium, type Browser, type BrowserContext, type Page, type Request, type Route } from "playwright-core";
@@ -16,6 +16,7 @@ import {
   type WorkerStory,
   type WorkerStoryResult,
 } from "./protocol.ts";
+import { listBuild, servedFile } from "./build.ts";
 import { resolveViewport, type DeclaredViewport } from "./viewport.ts";
 
 const LAUNCH_TIMEOUT_MS = 60_000;
@@ -70,35 +71,19 @@ function trackRequests(page: Page): (quietMs: number, boundMs: number) => Promis
   };
 }
 
-/** The file a build-relative URL path names, or null if it is outside the build or absent. */
-async function resolveStorybookFile(root: string, pathname: string): Promise<string | null> {
-  let file: string;
-  try {
-    file = path.join(root, decodeURIComponent(pathname));
-  } catch {
-    return null;
-  }
-  if (!file.startsWith(root + path.sep)) return null;
-  const found = await stat(file).catch(() => null);
-  if (!found?.isDirectory()) return found ? file : null;
-  // A missing one must be a 404: a request that's never answered holds the network wait to its bound.
-  const index = path.join(file, "index.html");
-  return (await stat(index).catch(() => null)) === null ? null : index;
-}
-
 /**
- * Answers a request from the build, and aborts any that leaves the origin. That abort is
+ * Answers a request from the build's files, and aborts any that leaves the origin. That abort is
  * only needed natively, since the container has no network. A request that can't be answered is
  * aborted, so it's reported rather than holding the network wait to its bound.
  */
-async function answerFromStorybook(route: Route, root: string, origin: string): Promise<void> {
+async function answerFromStorybook(route: Route, job: WorkerJob, files: ReadonlySet<string>): Promise<void> {
   const url = new URL(route.request().url());
   try {
-    if (url.origin !== origin) return await route.abort();
-    const file = await resolveStorybookFile(root, url.pathname);
-    await (file
-      ? route.fulfill({ path: file, headers: { "cache-control": "no-store" } })
-      : route.fulfill({ status: 404 }));
+    if (url.origin !== job.recipe.origin) return await route.abort();
+    const file = servedFile(files, url.pathname);
+    await (file === null
+      ? route.fulfill({ status: 404 })
+      : route.fulfill({ path: path.join(job.buildDir, file), headers: { "cache-control": "no-store" } }));
   } catch {
     // Which only fails if the context has closed, and then there's nothing left to answer.
     await route.abort().catch(() => {});
@@ -127,7 +112,13 @@ function watchPlayFailures(): void {
   });
 }
 
-async function prepareContext(browser: Browser, job: WorkerJob, viewport: Viewport): Promise<BrowserContext> {
+async function prepareContext(
+  browser: Browser,
+  job: WorkerJob,
+  files: ReadonlySet<string>,
+  viewport: Viewport,
+  record: (error: StoryError) => void,
+): Promise<BrowserContext> {
   const { recipe } = job;
   const context = await browser.newContext({
     viewport,
@@ -144,7 +135,13 @@ async function prepareContext(browser: Browser, job: WorkerJob, viewport: Viewpo
   await context.addInitScript(`window.${recipe.renderGlobal} = true;`);
   await context.addInitScript(watchPlayFailures);
   if (job.initScript !== null) await context.addInitScript({ content: job.initScript });
-  await context.route("**/*", (route) => answerFromStorybook(route, path.resolve(job.buildDir), recipe.origin));
+  await context.route("**/*", (route) => answerFromStorybook(route, job, files));
+  // `route` never sees a WebSocket, and no server listens on the origin, so every one is closed
+  // before it connects, with the code a page sees of a socket that never could.
+  await context.routeWebSocket(/.*/, async (socket) => {
+    record({ source: "request", message: `${socket.url()} WebSocket refused` });
+    await socket.close({ code: 1006 });
+  });
   return context;
 }
 
@@ -279,6 +276,7 @@ function closeContext(context: BrowserContext | undefined): Promise<void> {
 async function renderStory(
   browser: () => Promise<Browser>,
   job: WorkerJob,
+  files: ReadonlySet<string>,
   story: WorkerStory,
 ): Promise<WorkerStoryResult> {
   const started = Date.now();
@@ -293,7 +291,7 @@ async function renderStory(
   let context: BrowserContext | undefined;
   try {
     const work = async () => {
-      context = await prepareContext(await browser(), job, viewport);
+      context = await prepareContext(await browser(), job, files, viewport, record);
       let opened = await openStory(context, job, story, record);
       const declared = resolveViewport(await declaredViewport(opened.page));
       if (declared !== null && "problem" in declared) {
@@ -304,9 +302,10 @@ async function renderStory(
         // and its play function would run at the wrong size.
         viewport = declared.size;
         opened.page.removeAllListeners();
-        errors.length = 0;
+        // Cleared once it's closed, since its WebSocket route records until then.
         await closeContext(context);
-        context = await prepareContext(await browser(), job, viewport);
+        errors.length = 0;
+        context = await prepareContext(await browser(), job, files, viewport, record);
         opened = await openStory(context, job, story, record);
       }
       return screenshotStory(opened, job, record);
@@ -357,6 +356,7 @@ async function main(): Promise<void> {
   // Playwright answers SIGTERM by closing its browsers and leaving the process up, which reads below as
   // a crash to recover from. Exiting has it kill the browser and remove its profile on the way out.
   process.once("SIGTERM", () => process.exit(143));
+  const files = await listBuild(job.buildDir);
 
   const launch = () =>
     chromium.launch({ headless: job.recipe.headless, args: job.launchArgs, timeout: LAUNCH_TIMEOUT_MS });
@@ -364,7 +364,8 @@ async function main(): Promise<void> {
   const first = await launched;
   // Only the browser knows every locale and time zone it takes, so one it refuses stops the render here
   // rather than failing every story.
-  const probe = await prepareContext(first, job, job.viewport);
+  // It opens no story, so it has nothing to record.
+  const probe = await prepareContext(first, job, files, job.viewport, () => {});
   await probe.newPage();
   await closeContext(probe);
   // A crash takes out the stories in flight, not the ones still queued, and so does a relaunch that fails.
@@ -392,7 +393,7 @@ async function main(): Promise<void> {
   await Promise.all(
     Array.from({ length: job.concurrency }, async () => {
       for (let story = queue.shift(); story; story = queue.shift()) {
-        emit({ type: "story", result: await renderStory(liveBrowser, job, story) });
+        emit({ type: "story", result: await renderStory(liveBrowser, job, files, story) });
       }
     }),
   );

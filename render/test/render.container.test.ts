@@ -94,13 +94,13 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     });
 
     test("says a story whose play function threw failed, as the store will count it", () => {
-      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/27 failed play--fails$/));
-      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/27 ok basic--serving$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/28 failed play--fails$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/28 ok basic--serving$/));
     });
 
     test("renders every story and leaves out docs", () => {
       expect(manifest.stories.map((entry) => entry.id)).not.toContain("guide--docs");
-      expect(manifest.totals.stories).toBe(27);
+      expect(manifest.totals.stories).toBe(28);
     });
 
     test("applies the page conditions before story code runs", () => {
@@ -142,10 +142,14 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
       expect(blocked.durationMs).toBeLessThan(15_000);
     });
 
-    test("blocks external requests and reports them without failing the story", () => {
+    test("blocks external requests and every WebSocket, and reports them without failing the story", () => {
       const external = story(manifest, "basic--external-request");
       expect(external.status).toBe("ok");
-      expect(external.errors.map((error) => error.message).join()).toContain("example.invalid");
+      const requests = external.errors.filter((error) => error.source === "request").map((error) => error.message);
+      expect(requests).toContainEqual(expect.stringContaining("https://example.invalid/never"));
+      expect(requests).toContainEqual(expect.stringContaining("ws://example.invalid/never"));
+      expect(requests).toContainEqual(expect.stringContaining("ws://127.0.0.1:6199/socket"));
+      expect(external.errors.map((error) => error.message).join()).not.toContain("opened");
     });
 
     // Each `noisy` story comes after 25 console errors, and a story keeps 20 of a source.
@@ -157,7 +161,7 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
       expect(played.status).toBe("ok");
       expect(played.errors).toContainEqual({ source: "play", message: "this play function fails after the noise" });
       expect(logged("noisy--play-fails")).toEqual(noise);
-      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/27 failed noisy--play-fails$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/28 failed noisy--play-fails$/));
     });
 
     test("keeps why a story failed after more console errors than a story keeps", () => {
@@ -290,6 +294,10 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
 
     test("still lets a tall story grow past it", () => {
       expect(story(manifest, "viewport--tall")).toMatchObject({ status: "ok", errors: [], width: 414, height: 2000, viewport: { width: 414, height: 896 } });
+    });
+
+    test("reports only what its render at the declared size did", () => {
+      expect(story(manifest, "viewport--sockets").errors).toEqual([{ source: "request", message: "ws://example.invalid/414 WebSocket refused" }]);
     });
 
     test("leaves a story that declares nothing at the environment's size", () => {

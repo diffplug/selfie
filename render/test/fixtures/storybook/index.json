@@ -156,6 +156,14 @@
       "importPath": "./viewport.stories.js",
       "exportName": "Tall"
     },
+    "viewport--sockets": {
+      "id": "viewport--sockets",
+      "title": "Viewport",
+      "name": "Sockets",
+      "type": "story",
+      "importPath": "./viewport.stories.js",
+      "exportName": "Sockets"
+    },
     "viewport--unknown-name": {
       "id": "viewport--unknown-name",
       "title": "Viewport",

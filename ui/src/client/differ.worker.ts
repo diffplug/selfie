@@ -1,10 +1,11 @@
 // The differ, off the page's own thread: decodes a pair, diffs it, and makes its record or draws its
 // highlight, so a tall image never holds up scrolling or a keystroke. Uses nothing only a page has.
 import type { RawImage } from "selfie-store";
-import type { BoundingBox, PixelDiff } from "../shared/api.ts";
+import type { PixelDiff } from "../shared/api.ts";
+import { redrawGolden, type GoldenPatch } from "../shared/crosscuts.ts";
 import { recordOf, type DiffRecord } from "../shared/derived.ts";
 import { paintDiff } from "../shared/diff-image.ts";
-import { diffImages } from "../shared/differ/diff.ts";
+import { describeHunks, diffImages } from "../shared/differ/diff.ts";
 import { pixelsOf, STRIP_ROWS } from "./pixels.ts";
 import { RequestError } from "./request-error.ts";
 
@@ -13,8 +14,8 @@ interface Fetched {
   readonly hash: string;
 }
 
-/** A pair's record, or its highlight, with boxes of the current image to draw as unchanged, since they're no longer a difference. */
-export type Wanted = { readonly kind: "record" } | { readonly kind: "highlight"; readonly settled: readonly BoundingBox[] };
+/** A pair's record, or its highlight, against the golden with accepted crosscuts redrawn onto it if there's a patch. */
+export type Wanted = { readonly kind: "record" } | { readonly kind: "highlight"; readonly patch: GoldenPatch | null };
 
 export type DifferRequest = {
   readonly id: number;
@@ -34,7 +35,13 @@ export interface DifferFailure {
   readonly request?: { readonly code: string; readonly status: number | null };
 }
 
-export type DifferReply = { readonly id: number; readonly record: DiffRecord } | { readonly id: number; readonly highlight: Blob } | DifferFailure;
+/** A highlight, with the diff it draws. */
+export interface Highlighted {
+  readonly highlight: Blob;
+  readonly diff: PixelDiff;
+}
+
+export type DifferReply = { readonly id: number; readonly record: DiffRecord } | ({ readonly id: number } & Highlighted) | DifferFailure;
 
 /** `paintDiff`, a strip at a time so a tall image's highlight is never held whole as RGB beside the canvas it's drawn on, as a PNG. */
 async function highlightOf(current: RawImage, mask: Uint8Array): Promise<Blob> {
@@ -56,27 +63,17 @@ async function highlightOf(current: RawImage, mask: Uint8Array): Promise<Blob> {
   return canvas.convertToBlob({ type: "image/png" });
 }
 
-/** What's settled is no longer a difference, so it's drawn as what didn't change. */
-function cleared(mask: Uint8Array, width: number, settled: readonly BoundingBox[]): Uint8Array {
-  if (settled.length === 0) return mask;
-  const left = mask.slice();
-  for (const { x, y, width: across, height } of settled) {
-    for (let row = y; row < y + height; row++) left.fill(0, row * width + x, row * width + x + across);
-  }
-  return left;
-}
-
 interface Diffed {
   readonly pair: string;
   readonly current: RawImage;
+  readonly golden: RawImage;
   readonly diff: PixelDiff;
   readonly mask: Uint8Array;
 }
 
 /**
  * The last pair diffed on screen, since its highlight usually comes right after its record, and redrawing it with
- * accepted crosscuts right after its own highlight. Without the golden, which nothing paints. A record asked for ahead
- * isn't kept, since no highlight follows most of them.
+ * accepted crosscuts right after its own highlight. A record asked for ahead isn't kept, since no highlight follows most of them.
  */
 let last: Diffed | null = null;
 
@@ -90,21 +87,23 @@ async function decodedPair({ current, golden }: DifferRequest): Promise<readonly
 async function recordAnswer(request: DifferRequest): Promise<DiffRecord> {
   const [current, golden] = await decodedPair(request);
   const { diff, mask } = diffImages(current, golden);
-  if (!request.ahead) last = { pair: pairOf(request), current, diff, mask };
+  if (!request.ahead) last = { pair: pairOf(request), current, golden, diff, mask };
   return recordOf(current, golden, diff);
 }
 
-async function highlightAnswer(request: DifferRequest, settled: readonly BoundingBox[]): Promise<Blob> {
+/** With a patch, the hunks left are explained again against the patched golden, since a move pairs blocks across hunks. */
+async function highlightAnswer(request: DifferRequest, patch: GoldenPatch | null): Promise<Highlighted> {
   if (last?.pair !== pairOf(request)) {
     const [current, golden] = await decodedPair(request);
-    last = { pair: pairOf(request), current, ...diffImages(current, golden) };
+    last = { pair: pairOf(request), current, golden, ...diffImages(current, golden) };
   }
-  const { current, mask } = last;
-  return highlightOf(current, cleared(mask, current.width, settled));
+  const { current, golden } = last;
+  const { diff, mask } = patch === null ? last : describeHunks(current, redrawGolden(current, golden, patch), patch.left);
+  return { highlight: await highlightOf(current, mask), diff };
 }
 
 const answer = async (request: DifferRequest): Promise<DifferReply> =>
-  request.kind === "record" ? { id: request.id, record: await recordAnswer(request) } : { id: request.id, highlight: await highlightAnswer(request, request.settled) };
+  request.kind === "record" ? { id: request.id, record: await recordAnswer(request) } : { id: request.id, ...(await highlightAnswer(request, request.patch)) };
 
 /**
  * One pair at a time, so a page asking for several never holds all of their pixels at once. What's on screen

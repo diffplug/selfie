@@ -44,7 +44,14 @@ export const chromium = {
           const closeCheck = async () => {
             if (how === "crashes") close();
           };
-          return { clock: { setFixedTime: done }, addInitScript: done, route: done, newPage: done, close: closeCheck };
+          return {
+            clock: { setFixedTime: done },
+            addInitScript: done,
+            route: done,
+            routeWebSocket: done,
+            newPage: done,
+            close: closeCheck,
+          };
         }
         if (how === "hangs") await closed;
         throw new Error(connected ? name + " opens no context" : name + " has been closed");

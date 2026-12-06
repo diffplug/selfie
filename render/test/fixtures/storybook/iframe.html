@@ -82,6 +82,15 @@
         },
         async "basic--external-request"() {
           await fetch("https://example.invalid/never").catch(() => {});
+          // A WebSocket isn't a request `route` sees, and no server listens on the origin either.
+          const sockets = ["ws://example.invalid/never", `${location.origin.replace(/^http/, "ws")}/socket`];
+          await Promise.all(
+            sockets.map((url) => new Promise((resolve) => {
+              const socket = new WebSocket(url);
+              socket.onopen = () => resolve(console.error(`${url} opened`));
+              socket.onclose = resolve;
+            })),
+          );
           root.textContent = "rendered after a blocked request";
         },
         "timers--frozen-by-selfie"() {
@@ -115,8 +124,12 @@
         async "basic--serving"() {
           const statuses = {
             "/index.json": 200,
+            "/a-directory/file.txt": 200,
             "/missing.txt": 404,
             "/a-directory": 404,
+            // Names a Mac's filesystem would find, and Linux's wouldn't.
+            "/INDEX.JSON": 404,
+            "/A-Directory/file.txt": 404,
             "/%2e%2e%2fpackage.json": 404,
             "/..%2f..%2f..%2f..%2fetc%2fpasswd": 404,
           };
@@ -160,6 +173,12 @@
           mountedAt(414, 896);
           root.style.padding = "0";
           root.innerHTML = '<div style="height: 2000px; background: teal"></div>';
+        },
+        // Opens a socket every few milliseconds at any other size, so some open as the worker starts over at the declared one.
+        "viewport--sockets"() {
+          if (window.innerWidth !== 414) setInterval(() => new WebSocket(`ws://example.invalid/${window.innerWidth}`), 2);
+          else new WebSocket("ws://example.invalid/414");
+          mountedAt(414, 896);
         },
         "viewport--unknown-name"() {
           mountedAt(1200, 900);
@@ -217,6 +236,7 @@
           parameters: { viewport: { defaultViewport: "small", defaultOrientation: "landscape", viewports: { small: { styles: { width: "320px", height: "480px" } } } } },
         },
         "viewport--tall": { globals: { viewport: { value: "mobile2" } } },
+        "viewport--sockets": { globals: { viewport: { value: "mobile2" } } },
         "viewport--unknown-name": { globals: { viewport: { value: "no-such-size" } } },
         "viewport--percent": { globals: { viewport: { value: "50pct-100pct" } } },
         "viewport--percent-option": {

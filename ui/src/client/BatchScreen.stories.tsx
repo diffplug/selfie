@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type { BatchView, OpenPullRequest } from "../shared/api.ts";
 import type { BatchState } from "./hooks.ts";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
@@ -157,10 +157,25 @@ export const ACrosscutThatGrew: Story = {
 /** Accepting one that leaves nothing different in two images approves them, without asking again. */
 export const AcceptingACrosscutThatFinishesImages: Story = {
   args: { view: viewOf(SOME_CHANGES), crosscuts: crosscutsOf({ offers: OFFERS, finishes: () => [rows.changed(AFFECTED[0]!), rows.changed(AFFECTED[1]!)] }) },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const [first] = within(canvasElement).getAllByRole("button", { name: "Accept this crosscut to all affected snapshots" });
     await userEvent.click(first!);
     await expect(within(document.body).queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(args.crosscuts!.accept).toHaveBeenCalledWith(OFFERS[0]));
+  },
+};
+/** One whose approval didn't go through isn't accepted, so it's there to accept again. */
+export const ACrosscutWhoseApprovalFailed: Story = {
+  args: {
+    view: viewOf(SOME_CHANGES),
+    crosscuts: crosscutsOf({ offers: OFFERS, finishes: () => [rows.changed(AFFECTED[0]!), rows.changed(AFFECTED[1]!)] }),
+    state: { decide: fn(async () => false), actionError: failure("stale-decision", "These images changed since this page read them, so nothing was decided.") },
+  },
+  play: async ({ canvasElement, args }) => {
+    const [first] = within(canvasElement).getAllByRole("button", { name: "Accept this crosscut to all affected snapshots" });
+    await userEvent.click(first!);
+    await waitFor(() => expect(args.state!.decide).toHaveBeenCalledOnce());
+    await expect(args.crosscuts!.accept).not.toHaveBeenCalled();
   },
 };
 export const AcceptedCrosscuts: Story = {
