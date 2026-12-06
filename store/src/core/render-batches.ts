@@ -238,12 +238,16 @@ WHERE key IN (
 ORDER BY started_at DESC, key DESC
 LIMIT CAST(?3 AS INTEGER)`;
 
-const DECISIONS_REACHED = `${REACH_OF_BATCH}
+const decisionsReached = (batchId: string): SqlStatement => ({
+  sql: `${REACH_OF_BATCH}
 ${PLACED_DECISION}
 FROM reach r
 CROSS JOIN decisions d ON d.environment_key = ${BATCH_ENVIRONMENT_KEY} AND d.commit_key = r.key
 CROSS JOIN commits c ON c.key = d.commit_key
-${NAMES_OF_DECISION}`;
+${NAMES_OF_DECISION}`,
+  params: [batchId],
+  idempotent: true,
+});
 
 /**
  * The newest finished batch of a branch among these commits, in another's environment, and never at that one's own commit.
@@ -282,6 +286,13 @@ const removedPage = (against: ReturnType<typeof againstBatch>, batchId: string, 
 });
 
 const rendersPage = (batchId: string, after: string): SqlStatement => ({ sql: READ_RENDERS_PAGE, params: [batchId, after, ROWS_PER_PAGE], idempotent: true });
+
+/** The batch named, then what `alongside` reads, then the batch's first page of renders: one request for a batch shorter than a page. */
+const withRenders = (batchId: string, alongside: readonly SqlStatement[] = []): SqlStatement[] => [
+  { sql: SELECT_BATCH, params: [batchId], idempotent: true },
+  ...alongside,
+  rendersPage(batchId, START),
+];
 
 const COMMITS_OF_BRANCH = `SELECT DISTINCT lower(hex(c.sha_bytes)) AS git_sha FROM render_batches r JOIN commits c ON c.key = r.commit_key
 WHERE r.branch = ?1 AND r.environment_key = ${environmentKey("?2")} AND r.started_at BETWEEN CAST(?3 AS INTEGER) AND CAST(?4 AS INTEGER)`;
@@ -764,29 +775,25 @@ ORDER BY started_at DESC, key DESC`,
    * the decisions lets a caller read them once for many batches. See `docs/specs/renders.md` -> Approvals.
    */
   async compareFromHistory(batchId: string, decisions: readonly PlacedDecision[], options?: CompareOptions): Promise<Comparison> {
-    const [batchRows, firstRenders] = (await this.#sql.batch([{ sql: SELECT_BATCH, params: [batchId], idempotent: true }, rendersPage(batchId, START)])) as [SqlRow[], SqlRow[]];
-    return this.#withApprovals(batchId, batchRows, firstRenders, decisions, options);
+    const { batch, rendered } = await this.#renderedOf(batchId, await this.#sql.batch(withRenders(batchId)));
+    return compareWithApprovals(batch, rendered, decisions, options);
   }
 
   /** As `compareFromHistory`, with what the batch's commit reaches by `recordCommits`, for a store with no Git to ask. One request, for a batch shorter than a page. */
   async compareReached(batchId: string, options?: CompareOptions): Promise<Comparison> {
-    const [batchRows, decisionRows, firstRenders] = (await this.#sql.batch([
-      { sql: SELECT_BATCH, params: [batchId], idempotent: true },
-      { sql: DECISIONS_REACHED, params: [batchId], idempotent: true },
-      rendersPage(batchId, START),
-    ])) as [SqlRow[], SqlRow[], SqlRow[]];
-    return this.#withApprovals(batchId, batchRows, firstRenders, decisionRows.map(toPlacedDecision), options);
+    const { batch, rendered, alongside: [decisionRows] } = await this.#renderedOf(batchId, await this.#sql.batch(withRenders(batchId, [decisionsReached(batchId)])));
+    return compareWithApprovals(batch, rendered, decisionRows!.map(toPlacedDecision), options);
   }
 
-  async #withApprovals(batchId: string, batchRows: readonly SqlRow[], firstRenders: readonly SqlRow[], decisions: readonly PlacedDecision[], { includeUnchanged = false }: CompareOptions = {}): Promise<Comparison> {
-    const { batch, rendered } = await this.#renderedOf(batchId, batchRows, firstRenders);
-    return compareWithApprovals(batch, rendered, decisions, { includeUnchanged });
-  }
-
-  async #renderedOf(batchId: string, batchRows: readonly SqlRow[], firstRenders: readonly SqlRow[]): Promise<{ readonly batch: RenderBatch; readonly rendered: readonly RenderedStory[] }> {
-    const batch = finishedBatch(batchRows, batchId);
-    const rows = await this.#remainingPages(firstRenders, (after) => rendersPage(batchId, after));
-    return { batch, rendered: rows.map((row) => ({ story: row.story as string, imageHash: row.image_hash as string | null, failure: row.failure as string | null })).sort(byStory) };
+  /** The finished batch and its renders in story order, from what `withRenders` read, with the rows of what it read alongside. */
+  async #renderedOf(batchId: string, [batchRows, ...rest]: readonly SqlRow[][]): Promise<{ readonly batch: RenderBatch; readonly rendered: readonly RenderedStory[]; readonly alongside: readonly SqlRow[][] }> {
+    const batch = finishedBatch(batchRows!, batchId);
+    const rows = await this.#remainingPages(rest.at(-1)!, (after) => rendersPage(batchId, after));
+    return {
+      batch,
+      rendered: rows.map((row) => ({ story: row.story as string, imageHash: row.image_hash as string | null, failure: row.failure as string | null })).sort(byStory),
+      alongside: rest.slice(0, -1),
+    };
   }
 
   /**
@@ -794,16 +801,13 @@ ORDER BY started_at DESC, key DESC`,
    * its commit reaches, and what was approved as of there. See `docs/specs/renders.md` -> Approved since a base.
    */
   async approvedSinceReached(batchId: string, defaultBranch: string): Promise<ApprovedSince & { readonly current: Comparison }> {
-    const [batchRows, decisionRows, baseRows, firstRenders] = (await this.#sql.batch([
-      { sql: SELECT_BATCH, params: [batchId], idempotent: true },
-      { sql: DECISIONS_REACHED, params: [batchId], idempotent: true },
-      { sql: BASE_REACHED, params: [batchId, defaultBranch], idempotent: true },
-      rendersPage(batchId, START),
-    ])) as [SqlRow[], SqlRow[], SqlRow[], SqlRow[]];
-    const base = baseRows[0] === undefined ? null : toBatch(baseRows[0]);
-    const baseDecisions = base === null ? [] : await this.#sql.run({ sql: DECISIONS_REACHED, params: [base.id], idempotent: true });
-    const { batch, rendered } = await this.#renderedOf(batchId, batchRows, firstRenders);
-    const decisions = decisionRows.map(toPlacedDecision);
+    const { batch, rendered, alongside: [decisionRows, baseRows] } = await this.#renderedOf(
+      batchId,
+      await this.#sql.batch(withRenders(batchId, [decisionsReached(batchId), { sql: BASE_REACHED, params: [batchId, defaultBranch], idempotent: true }])),
+    );
+    const base = baseRows![0] === undefined ? null : toBatch(baseRows![0]);
+    const baseDecisions = base === null ? [] : await this.#sql.run(decisionsReached(base.id));
+    const decisions = decisionRows!.map(toPlacedDecision);
     const current = compareWithApprovals(batch, rendered, decisions);
     return { base, current, renders: approvedSinceBase(current, rendered, decisions, baseDecisions.map(toPlacedDecision)) };
   }
@@ -819,21 +823,18 @@ ORDER BY started_at DESC, key DESC`,
 
   /** As `approvedSinceReached`, with decisions from `decisionsAt`, for a caller with Git. */
   async approvedSinceFromHistory(batchId: string, decisions: readonly PlacedDecision[], baseDecisions: readonly PlacedDecision[]): Promise<ApprovedSince["renders"]> {
-    const [batchRows, firstRenders] = (await this.#sql.batch([{ sql: SELECT_BATCH, params: [batchId], idempotent: true }, rendersPage(batchId, START)])) as [SqlRow[], SqlRow[]];
-    const { batch, rendered } = await this.#renderedOf(batchId, batchRows, firstRenders);
+    const { batch, rendered } = await this.#renderedOf(batchId, await this.#sql.batch(withRenders(batchId)));
     return approvedSinceBase(compareWithApprovals(batch, rendered, decisions), rendered, decisions, baseDecisions);
   }
 
   /** As `approvedSinceReached`, but with the base's images and not its approvals: what the batch changed since its base, approved or not. */
   async sinceBaseReached(batchId: string, defaultBranch: string): Promise<SinceBase> {
     // Two requests at once, rather than finding the base and then comparing with it.
-    const [found, [batchRows, decisionRows, firstRenders]] = await Promise.all([
-      this.compareWithBaseReached(batchId, defaultBranch),
-      this.#sql.batch([{ sql: SELECT_BATCH, params: [batchId], idempotent: true }, { sql: DECISIONS_REACHED, params: [batchId], idempotent: true }, rendersPage(batchId, START)]) as Promise<[SqlRow[], SqlRow[], SqlRow[]]>,
-    ]);
+    const [found, rows] = await Promise.all([this.compareWithBaseReached(batchId, defaultBranch), this.#sql.batch(withRenders(batchId, [decisionsReached(batchId)]))]);
     if (found === null) return { base: null, renders: [] };
-    const decisions = decisionRows.map(toPlacedDecision);
-    const approvals = await this.#withApprovals(batchId, batchRows, firstRenders, decisions, { includeUnchanged: true });
+    const { batch, rendered, alongside: [decisionRows] } = await this.#renderedOf(batchId, rows);
+    const decisions = decisionRows!.map(toPlacedDecision);
+    const approvals = compareWithApprovals(batch, rendered, decisions, { includeUnchanged: true });
     return { base: found.base, renders: changedSinceBase(found.comparison, approvals, decisions, found.base) };
   }
 
