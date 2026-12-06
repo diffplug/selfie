@@ -92,6 +92,36 @@ body {
   display: flex;
   justify-content: center;
   padding: var(--base-size-40);
+  /* Only once a wait is long enough to notice, so a quick load never flashes "Reading…" on its way past. */
+  animation: selfie-fade-in 150ms var(--selfie-ease-out) 200ms backwards;
+}
+
+/* A quicker turn than Primer's second, which makes the same wait feel shorter. */
+.selfie-center svg {
+  animation-duration: 600ms;
+}
+
+@keyframes selfie-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * Primer's dialog grows from half its size, which pops out of nowhere. Ours comes from nearly its own size, where it
+ * will stay, and sooner. Someone who asked for less motion gets neither, as Primer has it.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  div[role="dialog"][data-component="Dialog"][data-position-regular="center"] {
+    animation: selfie-dialog-in 150ms var(--selfie-ease-out);
+  }
+}
+
+@keyframes selfie-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
 
 .selfie-main p {
