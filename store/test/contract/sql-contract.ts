@@ -90,6 +90,10 @@ export function describeSqlContract(name: string, factory: SqlAdapterFactory): v
         expect(results).toEqual([[], [], [{ n: 1 }, { n: 2 }], [{ v: "last" }]]);
       });
 
+      it("returns nothing for an empty batch", async () => {
+        expect(await sql.batch([])).toEqual([]);
+      });
+
       // Asserts nothing about the earlier statement: the interface promises no
       // atomicity, and adapters are free to differ.
       it("rejects a batch when one of its statements fails", async () => {

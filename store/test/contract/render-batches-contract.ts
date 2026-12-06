@@ -41,7 +41,7 @@ export function failing(
   return {
     execute: async (statements) => {
       if (!shouldFail(statements)) return adapter.execute(statements);
-      await adapter.execute(statements.slice(0, ran));
+      if (ran > 0) await adapter.execute(statements.slice(0, ran));
       throw new Error("Simulated: the connection died");
     },
   };

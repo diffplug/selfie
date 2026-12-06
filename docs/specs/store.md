@@ -1,6 +1,6 @@
 # Store
 
-> Status: built — the store core, image checks and decoding, WebP storage with PNG as its fallback, kept built Storybooks, its local SQLite and filesystem adapters, and the D1 REST and R2 adapters exist. Questions stay open; see `## Future`.
+> Status: built — the store core, image checks and decoding, WebP storage with PNG as its fallback, kept built Storybooks, its local SQLite and filesystem adapters, and the D1 binding, D1 REST, and R2 adapters exist. Questions stay open; see `## Future`.
 >
 > - See `docs/specs/glossary.md` for image, image hash, image key, and store.
 > - Owns image identity, image decoding, image keys, hash collisions, and how built Storybooks are kept. The built Storybook order belongs to `docs/specs/system.md`. Batches, decisions, and approvals belong to `docs/specs/renders.md`.
@@ -101,17 +101,19 @@ The store core runs unchanged locally and in the cloud, the way Hono does for HT
 
 | Interface | Operations | Adapters |
 |---|---|---|
-| SQL | Run one SQLite-dialect statement, or several in one request with no atomicity across them | Local SQLite, [D1 REST](#d1-rest-adapter) |
+| SQL | Run one SQLite-dialect statement, or several in one request with no atomicity across them | Local SQLite, [D1 binding](#d1-binding-adapter), [D1 REST](#d1-rest-adapter) |
 | Blob | Put, get, and check for bytes by key | Filesystem, [R2](#r2-adapter) |
 
 - **Never import a platform API into the store core**, such as `node:fs` or a Cloudflare type. Only adapters may, and the core uses Web-standard types. Typecheck enforces this: `store/src/core` compiles with no Node types.
 - **Must limit the SQL interface to what every adapter supports**, so a statement that works locally also works on D1. It offers no transactions, and refuses transaction and `ATTACH` statements.
+- **Must resolve an empty batch to no rows in the SQL interface, and never pass one to an adapter**, since D1 refuses one.
 - **Must check every statement and blob key in the interfaces, above the adapters**, so no adapter can skip a check. An adapter only executes, and the store accepts only the checked `Sql` and `Blobs`.
 - **Must enforce the 100 bound parameter limit in the SQL interface for every adapter**, so an oversized query fails locally rather than only on D1. A numbered parameter counts as SQLite counts it: `?101` needs 101 parameters, and a reused `?1` counts once.
 - **Must enforce the 100,000 byte statement limit in the SQL interface for every adapter**, for the same reason (rationale).
 - **Must use only numbered or anonymous parameters, never named ones**, since D1 does not support named parameters.
 - **Must bind exactly the parameters a statement uses, each a string or a finite number**, since SQLite silently binds a missing parameter to NULL.
 - **Must have every SQL adapter enforce foreign keys**, as D1 always does, so that local SQLite refuses what D1 would. The SQLite adapter sets `PRAGMA foreign_keys = ON` on each connection.
+- **Must let separate SQLite connections open the same file at once, even one that does not exist yet**, since commands that start together each open the store.
 - **Must run one statement at a time**, since `node:sqlite` silently ignores everything after the first.
 - **Never allow a comment after a statement's closing semicolon**, since real D1 fails on it where local SQLite runs it (rationale). A comment before the semicolon is fine on both.
 - **Must mark a statement idempotent only if running it again, after it may already have run, returns the same rows and changes nothing further.** An adapter may resend a statement after a failure that leaves its outcome unknown only if it is so marked. Everything the store sends is: the image insert returns the key the first batch assigned, per [Image keys](#image-keys).
@@ -123,11 +125,18 @@ The store core runs unchanged locally and in the cloud, the way Hono does for HT
 
 Neon stays outside these interfaces: accounts are Postgres and only ever in the cloud (`docs/specs/system.md` → Cloud data).
 
+## D1 binding adapter
+
+Source of truth: `store/src/adapters/d1-binding.ts`; tests in `store/test/workerd/d1-binding.workerd.test.ts`.
+
+- **Must reach a project's D1 through the Worker's binding**, as the cloud does (`docs/specs/cloud.md` → Projects). The adapter states the binding's shape itself, so nothing imports a Cloudflare type.
+- **Must run the SQL contract and `docs/specs/renders.md`'s against the binding inside workerd**, as part of `pnpm test`, since workerd's local D1 needs no network or credentials.
+
 ## D1 REST adapter
 
 Source of truth: `store/src/adapters/d1-rest.ts`; tests in `store/test/d1-rest.test.ts` and, against real D1, `store/test/d1-rest.real.test.ts` and `store/test/workerd/d1.real.workerd.test.ts`.
 
-- **Must reach a project's D1 through the D1 REST API, with Web-standard APIs only**, so it runs in a Worker and in Node. Typecheck enforces this as it does for the core, and `store/test/workerd/d1.real.workerd.test.ts` runs it inside workerd. Moving to a Worker binding replaces only this adapter (`docs/specs/system.md` → `platforms-upgrade`).
+- **Must reach D1 through the D1 REST API, with Web-standard APIs only**, so it runs in a Worker and in Node. Typecheck enforces this as it does for the core, and `store/test/workerd/d1.real.workerd.test.ts` runs it inside workerd. Nothing outside the tests uses it: the cloud reaches a project's D1 through the [D1 binding adapter](#d1-binding-adapter).
 - **Must send one `execute` as one REST request**, since every project shares one limit of 1,200 Cloudflare API requests per 5 minutes per user. No documented D1 limit sits on top of it, and a client cannot see what remains of it (rationale).
 - **Must back off and resend on HTTP 429, whatever the statements are**, since exceeding the limit blocks all API calls for 5 minutes and a 429 means the request never ran. It waits as long as `Retry-After` asks, or else a jittered doubling delay.
 - **Never wait out a block.** A 429 asking for longer than the longest allowed wait fails at once, reporting the wait.

@@ -71,7 +71,6 @@ export function createD1Harness({ accountId, databaseId, token, budget }: D1Harn
     sweep: async () => {
       const sql = new Sql(connect());
       const tables = await sql.run({ sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~' AND name NOT LIKE '~_cf~_%' ESCAPE '~'" });
-      if (tables.length === 0) return;
       await sql.batch(tables.map(({ name }) => ({ sql: `DROP TABLE IF EXISTS "${String(name)}"` })));
     },
     measureOverlap: async (work) => {
