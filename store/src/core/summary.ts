@@ -1,6 +1,5 @@
 // Verdicts, computed from a comparison's facts, so a caller can recompute them after any decision.
-import { isDecidable, isUndecided, type ComparedRender, type Comparison, type RenderState } from "./render-batches.ts";
-import { filterStories } from "./stories.ts";
+import { isDecidable, isUndecided, leftOutByFilter, type ComparedRender, type Comparison, type RenderState } from "./render-batches.ts";
 
 export type BlockerReason =
   | "failed"
@@ -60,22 +59,10 @@ export function summarizeBatch({ batch, renders, unchangedCount }: Comparison): 
   const inState = (state: RenderState) => renders.filter((render) => render.state === state);
   const failed = inState("failed");
 
-  const allRemoved = inState("removed");
-  const asked =
-    batch.storyFilter === null
-      ? null
-      : new Set(
-          filterStories(
-            allRemoved.map(({ story }) => ({ id: story })),
-            batch.storyFilter.patterns,
-          ).stories.map(({ id }) => id),
-        );
-  const removed = asked === null ? allRemoved : allRemoved.filter(({ story }) => asked.has(story));
-  const notRendered = asked === null ? [] : allRemoved.filter(({ story }) => !asked.has(story));
-
   // A story a filter left out says nothing about whether that story is gone, so it takes no decision.
-  const outside = new Set(notRendered);
+  const outside = leftOutByFilter(batch, renders);
   const inFilter = renders.filter((render) => !outside.has(render));
+  const removed = inFilter.filter(({ state }) => state === "removed");
   const undecided = inFilter.filter(isUndecided);
 
   const blockers: Attention[] = [
@@ -106,6 +93,6 @@ export function summarizeBatch({ batch, renders, unchangedCount }: Comparison): 
     undecided,
     failed,
     removed,
-    notRendered,
+    notRendered: [...outside],
   };
 }

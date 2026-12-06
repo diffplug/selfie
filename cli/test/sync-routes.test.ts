@@ -200,8 +200,13 @@ describe("batches", () => {
 
   test("refuses a different batch under an ID it holds", async () => {
     await sendBatch();
-    const response = await send("PUT", `/batches/${BATCH}`, "writer", batchFacts({ gitSha: OTHER_SHA }));
-    expect(await response.json()).toMatchObject({ error: { code: "batch-conflict" } });
+    for (const different of [{ gitSha: OTHER_SHA }, { branch: "other" }, { storyFilter: { patterns: ["a*"], unmatched: [] } }, { reusedFromBatch: OTHER_BATCH }]) {
+      const response = await send("PUT", `/batches/${BATCH}`, "writer", batchFacts(different));
+      expect(response.status, JSON.stringify(different)).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: "batch-conflict" } });
+    }
+    // Its clock may have passed the time it was first given, which is no other batch.
+    expect((await send("PUT", `/batches/${BATCH}`, "writer", batchFacts({ startedAt: 400 }))).status).toBe(200);
   });
 
   test("a partly sent batch can't be read, and can be finished by sending it again", async () => {
