@@ -38,4 +38,16 @@ describe("a record", () => {
     expect(as({ ...record, diff: { ...record.diff, hunks: [{ ...record.diff.hunks[0], current: { x: -1, y: 0, width: 1, height: 1 } }] } })).toBeNull();
     expect(as({ ...record, keys: [null] })).toEqual({ ...record, keys: [null] });
   });
+
+  test("reads as null a hunk, or a move, that isn't within the images the record says it's of", async () => {
+    const record = await recordOf(image(8, 8, { x: 2, y: 3 }), image(8, 6));
+    const [hunk] = record.diff.hunks;
+    const as = (changed: object) => readRecord(JSON.stringify({ ...record, diff: { ...record.diff, hunks: [{ ...hunk, ...changed }] } }));
+    // Up to the edge is within.
+    expect(as({ current: { x: 0, y: 8, width: 8, height: 0 }, golden: { x: 7, y: 0, width: 1, height: 6 } })).not.toBeNull();
+    expect(as({ current: { x: 0, y: 7, width: 8, height: 2 } })).toBeNull();
+    expect(as({ current: { x: 1, y: 0, width: 8, height: 1 } })).toBeNull();
+    expect(as({ golden: { x: 0, y: 6, width: 1, height: 1 } })).toBeNull();
+    expect(as({ moved: [{ current: { x: 0, y: 0, width: 1, height: 1 }, golden: { x: 0, y: 0, width: 9, height: 1 } }] })).toBeNull();
+  });
 });
