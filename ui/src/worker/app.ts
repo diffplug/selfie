@@ -24,6 +24,8 @@ export interface CloudProject {
   readonly formerNames?: readonly string[];
   readonly defaultBranch: string;
   readonly db: D1DatabaseLike;
+  /** What CI uploads to this project with, and to no other, which can't approve anything. With none, nothing uploads here. */
+  readonly uploadToken: string | undefined;
 }
 
 export interface CloudConfig {
@@ -37,8 +39,6 @@ export interface CloudConfig {
   readonly login: Login;
   /** What the writer's own `selfie push` and `selfie approve` sync with, as a bearer token. */
   readonly writerToken: string;
-  /** What CI uploads with, which can't approve anything. */
-  readonly uploadToken: string;
   readonly github: GitHub;
   /** The built client's files. */
   readonly assets: { fetch(request: Request): Promise<Response> };
@@ -55,7 +55,7 @@ const PULL_REQUESTS_REFUSED_MS = 15 * 1000;
 const SIGN_IN_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'";
 
 export function createCloudApp(config: CloudConfig): Hono {
-  const { github, projects, bucket, login, writerToken, uploadToken, reviewOrigin, storybookOrigin } = config;
+  const { github, projects, bucket, login, writerToken, reviewOrigin, storybookOrigin } = config;
   const now = config.now ?? Date.now;
   const storybookHost = new URL(storybookOrigin).host;
 
@@ -136,9 +136,10 @@ export function createCloudApp(config: CloudConfig): Hono {
     for (const later of reaching) await publish(found, later.gitSha, environment);
   };
 
-  const accessOf = async (token: string | null): Promise<SyncAccess> => {
+  const accessOf = async ({ uploadToken }: CloudProject, token: string | null): Promise<SyncAccess> => {
     if (token !== null && (await sameSecret(token, writerToken))) return { view: true, upload: true, decider: WRITER };
-    if (token !== null && (await sameSecret(token, uploadToken))) return { view: true, upload: true, decider: null };
+    // Another project's token is as wrong here as any other, and a project without one takes no upload.
+    if (token !== null && uploadToken && (await sameSecret(token, uploadToken))) return { view: true, upload: true, decider: null };
     // Every project here is public.
     return { view: true, upload: false, decider: null };
   };
@@ -197,7 +198,7 @@ export function createCloudApp(config: CloudConfig): Hono {
         await found.ready();
         const { batches, store, storybooks: kept, derived } = found.hosted;
         return {
-          access: await accessOf(token),
+          access: await accessOf(found.project, token),
           defaultBranch: found.project.defaultBranch,
           batches,
           store,

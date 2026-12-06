@@ -83,6 +83,23 @@ Once, after the app is deployed from a `main` that includes [#120](https://githu
    The trailing `/` keeps each rule to `diffs/`, and away from `derived/` and the images. R2 applies a rule within a day or so of adding it.
 3. Once **R2 → selfie-blobs → Objects** in the dashboard shows nothing under any `projects/<id>/diffs/`, remove the rules, so none outlives its reason: `wrangler r2 bucket lifecycle list selfie-blobs` names them, and `pnpm --dir ui exec wrangler r2 bucket lifecycle remove selfie-blobs --name delete-diffs-<id>` removes each.
 
+### Giving each project its own upload token
+
+Once, to release a `main` whose Worker reads `SELFIE_UPLOAD_TOKEN_<repository id>`. Until then one Worker secret, `SELFIE_UPLOAD_TOKEN`, uploads to every project, and every hosted repository's `SELFIE_UPLOAD_TOKEN` secret holds it. The new Worker reads only the projects' own, so each starts out holding the shared token, and no repository's CI breaks at the release:
+
+1. Give every project the shared token, which the live Worker ignores. It's kept in `~/.config/selfie-cloud/upload-token`, or in the password manager. Without these, `preflight` stops the release before it deploys anything:
+
+   ```sh
+   for id in 1442175397 1445291541 1183663019 1447790929; do
+     tr -d '\n' < ~/.config/selfie-cloud/upload-token | pnpm --dir ui exec wrangler secret put "SELFIE_UPLOAD_TOKEN_$id"
+   done
+   ```
+
+2. Run **App production release**. Every repository's CI uploads as it did.
+3. Delete the old secret, which nothing reads now: `pnpm --dir ui exec wrangler secret delete SELFIE_UPLOAD_TOKEN`.
+4. Give each repository a token of its own, as [Secrets and settings](#secrets-and-settings) says: `diffplug/dormouse` (`1183663019`) first, then `diffplug/selfie` (`1442175397`), `diffplug/selfie-sandbox` (`1445291541`), and `diffplug/pridm` (`1447790929`). Until its turn, a project still takes the shared token, so a leak of it reaches every project not yet done.
+5. Push a commit to each, and check its `selfie` status. Then delete `~/.config/selfie-cloud/upload-token` and the shared token's password manager entry.
+
 ### Setting up the npm package
 
 Done once:
@@ -147,7 +164,7 @@ Repository-wide:
 | Name | Kind | What |
 |---|---|---|
 | `CLOUDFLARE_ACCOUNT_ID` | variable | `0a95e814ccf2b6a95d2dc3bea0a4a2b4` |
-| `SELFIE_UPLOAD_TOKEN` | secret | What this repository's own CI uploads with, as on every repository the app hosts |
+| `SELFIE_UPLOAD_TOKEN` | secret | What this repository's own CI uploads with: its project's own upload token, below, as on every repository the app hosts |
 
 The two Cloudflare tokens are kept nowhere else. To rotate one, create a token with the same permissions, set it with `pbpaste | gh secret set <NAME> --env <environment>`, and delete the old one. Every repository-wide secret is listed in tend's `secrets.allowed` in `.config/tend.yaml`, and `uvx tend@latest check` flags any other.
 
@@ -160,8 +177,20 @@ Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put
 | `AUTH_SECRET` | 32 or more random characters, for pgstencil's cookies and keys; changing it signs everyone out |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub App's OAuth client, for signing in |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App itself, for commit statuses and checking that a pushed commit is on GitHub |
-| `SELFIE_UPLOAD_TOKEN` | CI's bearer token: uploads, and can't decide anything |
+| `SELFIE_UPLOAD_TOKEN_<repository id>` | One for each project: its CI's bearer token, which uploads to that project alone and can't decide anything. The same value is that repository's `SELFIE_UPLOAD_TOKEN` secret |
 | `SELFIE_WRITER_TOKEN` | The writer's bearer token, for `SELFIE_TOKEN` in their own `selfie push`, `pull`, and `approve` |
+
+`preflight` reads the projects' IDs from the D1 databases `ui/wrangler.toml` binds, and fails if any has no upload token. To give a repository its token, or a new one if it leaked, run this from the root of this repository, with that repository's ID and `<owner>/<name>`. It keeps the token in a file named for the repository, which the quickstart skill sets a repository's secret from, and never prints it:
+
+```sh
+id=<repository id> repo=<owner>/<name>
+file="$HOME/.config/selfie-cloud/upload-tokens/${repo/\//-}"
+mkdir -p "$(dirname "$file")" && (umask 077 && openssl rand -hex 32 | tr -d '\n' > "$file")
+pnpm --dir ui exec wrangler secret put "SELFIE_UPLOAD_TOKEN_$id" < "$file"
+gh secret set SELFIE_UPLOAD_TOKEN -R "$repo" < "$file"
+```
+
+Between the last two commands, and for any of its Selfie runs already under way, that repository's CI can't upload, so do it while none is running, and rerun one that failed. Keep the token in the password manager under the repository's name. No other project's token changes.
 
 ## Setting up from nothing
 
@@ -199,7 +228,7 @@ Done once, in this order.
    ```
 
    Use Neon's direct host, not its `-pooler` one, since Hyperdrive pools. Its ID is `HYPERDRIVE_ID`. `ui/wrangler.toml` keeps a placeholder, which `deploy` replaces.
-4. Set every Worker secret above on `selfie-app`. Copy `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, and `SELFIE_UPLOAD_TOKEN` from the hackathon's Worker's entries in the password manager. Generate `AUTH_SECRET` and `SELFIE_WRITER_TOKEN` fresh, with `openssl rand -hex 32`.
+4. Set every Worker secret above on `selfie-app`. Copy `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` from the hackathon's Worker's entries in the password manager. Generate `AUTH_SECRET` and `SELFIE_WRITER_TOKEN` fresh, with `openssl rand -hex 32`, and give each project its upload token as above.
 5. Create the two API tokens above.
 
 ### 4. Moving off the hackathon's Worker

@@ -14,6 +14,7 @@ const STORYBOOKS = "https://storybooks.test";
 const WRITER_TOKEN = "the-writer-token";
 const FORMER = "https://hackathon.test";
 const UPLOAD = "the-upload-token";
+const OTHER_UPLOAD = "another-projects-upload-token";
 const ENV = "container-linux-arm64-0123456789abcdef";
 const FIRST_SHA = "a".repeat(40);
 const NEXT_SHA = "b".repeat(40);
@@ -108,14 +109,19 @@ async function pushBatch(id: string, sha: string, { images = { a: hash } as Reco
 
 beforeAll(() => {
   app = createCloudApp({
-    projects: [{ id: "42", owner: "diffplug", name: "selfie", formerNames: ["selfie-hackathon"], defaultBranch: "main", db: env.DB as never }],
+    projects: [
+      { id: "42", owner: "diffplug", name: "selfie", formerNames: ["selfie-hackathon"], defaultBranch: "main", db: env.DB as never, uploadToken: UPLOAD },
+      // Each of these shares the one database, since none of them is ever written to.
+      { id: "43", owner: "diffplug", name: "other", defaultBranch: "main", db: env.DB as never, uploadToken: OTHER_UPLOAD },
+      { id: "44", owner: "diffplug", name: "never-set", defaultBranch: "main", db: env.DB as never, uploadToken: undefined },
+      { id: "45", owner: "diffplug", name: "set-empty", defaultBranch: "main", db: env.DB as never, uploadToken: "" },
+    ],
     bucket: env.BLOBS as R2BucketLike,
     reviewOrigin: ORIGIN,
     storybookOrigin: STORYBOOKS,
     formerOrigins: [FORMER],
     login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/" }),
     writerToken: WRITER_TOKEN,
-    uploadToken: UPLOAD,
     now: () => clock,
     github: {
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
@@ -144,6 +150,34 @@ describe("the cloud service", () => {
     expect((await api("PUT", `/batches/${FIRST}`, UPLOAD, facts(UNPUSHED))).status).toBe(409);
     expect((await api("PUT", `/images/${hash}`, UPLOAD, png)).status).toBe(200);
     await pushBatch(FIRST, FIRST_SHA);
+  });
+
+  it("takes each project's upload token in that project alone, and none in a project without one", async () => {
+    const access = async (project: string, token: string) =>
+      (await (await app.request(`${ORIGIN}/api/projects/${project}`, { headers: { authorization: `Bearer ${token}` } })).json()) as { upload: boolean; decide: boolean };
+    const putBatch = async (project: string, token: string) => {
+      const response = await app.request(`${ORIGIN}/api/projects/${project}/batches/${NEXT}`, {
+        method: "PUT",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(facts(NEXT_SHA)),
+      });
+      // Without the error's own code, which each answer has a new one of.
+      const { error } = (await response.json()) as { error: { code: string; message: string } };
+      return { status: response.status, code: error.code, message: error.message };
+    };
+    expect(await access("43", OTHER_UPLOAD)).toEqual({ view: true, upload: true, decide: false });
+    // Another project's token is refused as any wrong one is, saying nothing of where it would work.
+    expect(await access("42", OTHER_UPLOAD)).toEqual(await access("42", "wrong"));
+    expect(await access("43", UPLOAD)).toEqual(await access("43", "wrong"));
+    const wrong = await putBatch("42", "wrong");
+    expect(wrong.status).toBe(403);
+    expect(await putBatch("42", OTHER_UPLOAD)).toEqual(wrong);
+    expect(await putBatch("43", UPLOAD)).toEqual(wrong);
+    // A project whose secret is missing or empty takes no upload token at all, but still takes the writer's.
+    for (const project of ["44", "45"]) {
+      for (const token of [UPLOAD, OTHER_UPLOAD, "undefined"]) expect(await putBatch(project, token)).toEqual(wrong);
+      expect((await access(project, WRITER_TOKEN)).upload).toBe(true);
+    }
   });
 
   it("says a new story waits for someone, with a link to the batch", async () => {
