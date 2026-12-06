@@ -616,7 +616,9 @@ describe("the cloud service", () => {
     const reviews = ((await (await review("GET", "/reviews")).json()) as { reviews: ReviewsView }).reviews;
     expect(reviews.pullRequests!.map(({ batch }) => batch?.id)).toEqual([whole]);
 
+    // A commit with only a filtered batch still reads as it, but the project's page stays on main's newest of every story, the stack's top.
     await pushBatch(filteredOnMain, mainSha, { images: { a: hash }, storyFilter: only("a") });
+    expect(statuses.at(-1)).toMatchObject({ sha: mainSha, url: `${ORIGIN}/diffplug/selfie/batches/${filteredOnMain}` });
     const stories = (await (await review("GET", "/stories")).json()) as { newestBatchId: string };
     expect(stories.newestBatchId).toBe("77777777-7777-4777-8777-777777777777");
   });
