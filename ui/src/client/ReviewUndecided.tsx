@@ -7,7 +7,7 @@ import { findRenames } from "../shared/renames.ts";
 import { applyFilter, NO_FILTER, showQuery } from "./filter.ts";
 import { AppLinkButton, storyPath } from "./router.tsx";
 import { useRejected } from "./rejected.ts";
-import { differingStories, inTreeOrder } from "./storyTree.ts";
+import { batchLists } from "./storyTree.ts";
 
 export interface Undecided {
   readonly count: number;
@@ -17,7 +17,7 @@ export interface Undecided {
 
 export function undecidedIn(view: BatchView, rejected: ReadonlySet<string>): Undecided {
   const rows = applyFilter(view.rows, { ...NO_FILTER, show: "undecided" }, { rejected });
-  const [first] = inTreeOrder(differingStories({ ...view, rows }, findRenames(view.rows)));
+  const [first] = batchLists(view, view.rows, rows, findRenames(view.rows)).stories;
   return { count: rows.length, href: first === undefined ? null : storyPath(view.batch.id, first.story, showQuery("undecided")) };
 }
 
