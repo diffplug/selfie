@@ -3,11 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import {
+  failureOf,
   storyFileName,
   toManifestStory,
   totalsOf,
   writeManifest,
   type Manifest,
+  type ManifestStory,
 } from "../src/manifest.ts";
 import type { WorkerStoryResult } from "../src/worker/protocol.ts";
 
@@ -82,8 +84,30 @@ describe("toManifestStory", () => {
   });
 });
 
-test("totalsOf counts stories and failures", () => {
+test("totalsOf counts stories and failures, a play failure among them", () => {
   const ok = toManifestStory(entry, okResult("aaa"), null);
-  const stories = [ok, ok, toManifestStory(entry, failedResult, null)];
-  expect(totalsOf(stories)).toEqual({ stories: 3, failed: 1 });
+  const played: ManifestStory = { ...ok, errors: [{ source: "play", message: "expected a dialog" }] };
+  const stories = [ok, played, toManifestStory(entry, failedResult, null)];
+  expect(totalsOf(stories)).toEqual({ stories: 3, failed: 2 });
+});
+
+describe("failureOf", () => {
+  const play = { source: "play", message: "expected a dialog" } as const;
+  const warning = { source: "console", message: "a warning" } as const;
+
+  test("passes a story that rendered with only warnings", () => {
+    expect(failureOf({ status: "ok", errors: [] })).toBeUndefined();
+    expect(failureOf({ status: "ok", errors: [warning, { source: "request", message: "aborted" }] })).toBeUndefined();
+  });
+
+  test("fails a story that rendered and whose play function threw, for that alone", () => {
+    expect(failureOf({ status: "ok", errors: [warning, play] })).toBe("play: expected a dialog");
+  });
+
+  test("fails a story with no image for every error it has", () => {
+    expect(failureOf({ status: "failed", errors: [warning, { source: "timeout", message: "too slow" }] })).toBe(
+      "console: a warning; timeout: too slow",
+    );
+    expect(failureOf({ status: "failed", errors: [] })).toBe("The story failed to render.");
+  });
 });

@@ -4,6 +4,7 @@ import path from "node:path";
 import { defineEnvironment, environmentId, launchArgs, type RenderEnvironment } from "./environment.ts";
 import { initScriptHash } from "./identity.ts";
 import {
+  failureOf,
   MANIFEST_FILE,
   STORIES_DIR,
   storyFileName,
@@ -143,7 +144,7 @@ export async function render(options: RenderOptions): Promise<Manifest> {
     onStarted: () => options.onProgress?.({ event: "started", finished, total: stories.length }),
     onStory: (result) => {
       finished += 1;
-      log(`render ${finished}/${stories.length} ${result.status} ${result.id}`);
+      log(`render ${finished}/${stories.length} ${failureOf(result) === undefined ? "ok" : "failed"} ${result.id}`);
       options.onProgress?.({ event: "finished", finished, total: stories.length });
     },
     job: {

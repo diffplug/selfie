@@ -101,6 +101,12 @@ The reverse was left out too, for the same complexity: retrying a story that doe
 
 **Play failures.** Storybook 11's bundle sets `throwPlayFunctionExceptions: false`. On a play failure it then runs the `errored` phase, logs the error, and continues to `completed`, so an `errored` check depends on when it polls. 2 of dormouse's 541 stories do this, and both report `play` errors.
 
+**A progress line by `failureOf`, not `status`.** Dormouse's first CI run, of 655 stories, counted 10 failed, and 9 of them printed `ok`: their play functions threw, which leaves `status: "ok"`. `status` says whether there's an image, which is the manifest's job, so it stays, and the line says what the review will.
+
+## Manifest
+
+**Terminal escape sequences.** Vitest's `expect` colors its messages, so a `play` error from one arrived as `\x1b[2mexpect(\x1b[22m\x1b[31melement\x1b[39m…`, and the review UI showed the codes as text. Stripping them where the error is recorded keeps every later reader, the CLI's JSON, the stores, and the UI, from each having to. Stripping before the cut keeps them from using up its 400 characters.
+
 ## Render identity
 
 **The renderer's own files.** The identity hashes the files beside `identity.ts`, so a change to the renderer's code, which can change pixels, is a new identity. A published package's renderer is JavaScript, not the TypeScript of a checkout (`docs/specs/cli.md` → Package), so its identity is its own, and a checkout's local results aren't reused by the package, or the other way round. The environment ID hashes none of them, so their images compare.

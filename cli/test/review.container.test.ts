@@ -146,7 +146,7 @@ describe.runIf(process.env.SELFIE_CLI_CONTAINER === "1")("in the pinned containe
       "play--fails",
     ]);
     const played = json.failures.find(({ story }: any) => story === "play--fails");
-    expect(played.failure).toContain("play: ");
+    expect(played.failure).toBe("play: this play function fails");
     expect(played.current).toEqual(expect.any(String));
   }, 120_000);
 });

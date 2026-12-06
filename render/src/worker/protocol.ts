@@ -2,6 +2,7 @@
 // stdout. The worker runs on the container image's own Node, so this file and the
 // worker use only Node builtins, playwright-core, and erasable TypeScript.
 import { createRequire } from "node:module";
+import { stripVTControlCharacters } from "node:util";
 
 export const PLAYWRIGHT_VERSION = (
   createRequire(import.meta.url)("playwright-core/package.json") as { version: string }
@@ -102,6 +103,13 @@ export type StoryErrorSource =
 export interface StoryError {
   source: StoryErrorSource;
   message: string;
+}
+
+const MAX_ERROR_LENGTH = 400;
+
+/** An error as a story keeps it: without terminal colors, such as vitest's `expect` puts in its messages, and then cut. */
+export function storyError({ source, message }: StoryError): StoryError {
+  return { source, message: stripVTControlCharacters(message).slice(0, MAX_ERROR_LENGTH) };
 }
 
 export interface WorkerStoryResult {
