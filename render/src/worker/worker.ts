@@ -357,6 +357,11 @@ async function main(): Promise<void> {
     chromium.launch({ headless: job.recipe.headless, args: job.launchArgs, timeout: LAUNCH_TIMEOUT_MS });
   let launched = launch();
   const first = await launched;
+  // Only the browser knows every locale and time zone it takes, so one it refuses stops the render here
+  // rather than failing every story.
+  const probe = await prepareContext(first, job, job.viewport);
+  await probe.newPage();
+  await closeContext(probe);
   // A crash takes out the stories in flight, not the ones still queued.
   const liveBrowser = async (): Promise<Browser> => {
     const held = launched;
