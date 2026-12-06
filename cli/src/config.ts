@@ -23,7 +23,10 @@ interface ProjectConfig {
   readonly hunkMergeDistance?: number;
 }
 
-/** The file, its shape, and its required keys, which every reader refuses alike. What a key means is for whoever resolves it. */
+/**
+ * The file, its shape, its required keys, and `hunkMergeDistance`, which every reader refuses alike, so a
+ * render can't record what no review can show. What a render setting means is for whoever resolves it.
+ */
 async function loadConfig(repo: Repo): Promise<ProjectConfig> {
   const file = path.join(repo.root, CONFIG_FILE);
   const text = await readFile(file, "utf8").catch(() => null);
@@ -46,6 +49,10 @@ async function loadConfig(repo: Repo): Promise<ProjectConfig> {
   const { storybookDir, buildCommand } = parsed as Partial<ProjectConfig>;
   if (typeof storybookDir !== "string" || storybookDir.trim() === "") throw new SelfieError("bad-config", `${file} must say where the built Storybook is, as storybookDir.`);
   if (typeof buildCommand !== "string" || buildCommand.trim() === "") throw new SelfieError("bad-config", `${file} must say how to build the Storybook, as buildCommand.`);
+  const { hunkMergeDistance } = parsed as Partial<ProjectConfig>;
+  if (hunkMergeDistance !== undefined && (typeof hunkMergeDistance !== "number" || !Number.isFinite(hunkMergeDistance) || hunkMergeDistance < 0)) {
+    throw new SelfieError("bad-config", `The config's hunkMergeDistance must be a non-negative number, got ${JSON.stringify(hunkMergeDistance)}.`);
+  }
   return parsed as ProjectConfig;
 }
 
@@ -110,9 +117,5 @@ export async function resolveRenderSettings(
 
 /** How close changed hunks group, in CSS pixels. A view multiplies it by its batch's scale. */
 export async function resolveHunkMergeDistance(repo: Repo): Promise<number> {
-  const distance = (await loadConfig(repo)).hunkMergeDistance ?? 12;
-  if (typeof distance !== "number" || !Number.isFinite(distance) || distance < 0) {
-    throw new SelfieError("bad-config", `The config's hunkMergeDistance must be a non-negative number, got ${distance}.`);
-  }
-  return distance;
+  return (await loadConfig(repo)).hunkMergeDistance ?? 12;
 }

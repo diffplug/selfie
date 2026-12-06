@@ -181,12 +181,15 @@ describe("hunkMergeDistance", () => {
     expect(wide.pixelDiff).toEqual(standard.pixelDiff);
   });
 
-  test.each([-1, "12"])("refuses %s", async (hunkMergeDistance) => {
+  test.each([-1, "12"])("refuses %s, before rendering anything", async (hunkMergeDistance) => {
     const { json } = await record();
     await config({ hunkMergeDistance });
-    const refused = await h.cli("review", json.batchId);
-    expect(refused.code).toBe(2);
-    expect(refused.json.error.code).toBe("bad-config");
+    for (const argv of [["review", json.batchId], ["review"], ["render"]]) {
+      const refused = await h.cli(...argv);
+      expect(refused.code).toBe(2);
+      expect(refused.json.error.code).toBe("bad-config");
+    }
+    expect(renders).toBe(1);
   });
 });
 
@@ -259,7 +262,12 @@ describe("selfie review --baseline", () => {
     });
   });
 
-  test.each(["nothing-by-this-name", "--end-of-options"])("exits 2 for %s", async (baseline) => {
+  test.each(["nothing-by-this-name", "--end-of-options", "00000000-0000-4000-8000-000000000000"])("exits 2 for %s, before rendering anything", async (baseline) => {
+    const unrendered = await reviewBuild(`--baseline=${baseline}`);
+    expect(unrendered.code).toBe(2);
+    expect(unrendered.json.error.code).toBe("unknown-baseline");
+    expect(renders).toBe(0);
+
     const { json } = await record();
     const refused = await h.cli("review", json.batchId, `--baseline=${baseline}`);
     expect(refused.code).toBe(2);
