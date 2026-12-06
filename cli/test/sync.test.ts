@@ -790,6 +790,16 @@ describe("another machine", () => {
       expect((await desktop("reader", "pull", batchId)).json.batch.images).toEqual({ received: 0, alreadyHere: 2 });
     });
 
+    test("isn't the folder's newest once a render here started after it, though it arrived last", async () => {
+      const fromCi = await record();
+      await laptop("ci", "push");
+      const own = await record(desktop);
+      expect((await desktop("reader", "pull", fromCi)).code).toBe(0);
+      await withStore(desktopRepo, desktopHome, async (local) => {
+        expect((await localReviewSource(local).session()).latestBatchId).toBe(own);
+      });
+    });
+
     test("is only the batch, when this clone lacks its commit", async () => {
       await commit(h.repo, "only on the laptop");
       const batchId = await record();

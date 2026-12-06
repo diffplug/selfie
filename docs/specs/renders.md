@@ -37,6 +37,7 @@ A batch is one recording of a set of renders against one full Git SHA in one env
 - **Must let a batch's newest result for a name replace the older one until it is finished**, and refuse any change after that, since decisions and later batches read it. **May set `storybook_key` after that**, since it's only known once a built Storybook is kept, and changes nothing a comparison reads.
 - **Must mark a batch finished only in a statement that counts its rows against the number the caller expected.** A batch that never landed fails that count, and the batch stays `recording`.
 - **Must refuse to compare a `recording` batch**, since a render it doesn't hold yet would read as removed.
+- **Must take the newest of several batches to be the one that started last, and never the one a store was given last**, since a push or a pull brings them in any order.
 
 ### Crashes and retries
 
