@@ -103,13 +103,6 @@ interface Context {
 
 const printJson = (context: Context, document: unknown) => context.stdout(`${JSON.stringify(document, null, 2)}\n`);
 
-/** Until the signal says to stop. */
-const stopped = (signal: AbortSignal | undefined) =>
-  new Promise<void>((resolve) => {
-    if (signal?.aborted) resolve();
-    signal?.addEventListener("abort", () => resolve(), { once: true });
-  });
-
 const parse = <Options extends NonNullable<ParseArgsConfig["options"]>>(args: string[], options: Options) => {
   try {
     return parseArgs({ args, options, allowPositionals: true, strict: true });
@@ -126,12 +119,6 @@ function positiveInteger(flag: string, value: string): number {
 
 function noPositionals(command: string, positionals: readonly string[]): void {
   if (positionals.length > 0) throw new SelfieError("usage", `${command} takes no arguments, got "${positionals[0]}".`);
-}
-
-function onePositional(positionals: readonly string[], what: string): string {
-  const [first, ...rest] = positionals;
-  if (first === undefined || rest.length > 0) throw new SelfieError("usage", `Expected exactly one ${what}.`);
-  return first;
 }
 
 async function withProject(context: Context, work: (project: Project) => Promise<number>): Promise<number> {
@@ -223,7 +210,11 @@ async function serveReview(
     printJson(context, { url, port: servers.review.port, batchId: options.batchId, storybookUrl: servers.storybook.url });
     context.stderr(`Serving ${url} until this is stopped.\n`);
     if (forStories?.open === true) context.openBrowser?.(url);
-    await stopped(context.signal);
+    // Until the signal says to stop.
+    await new Promise<void>((resolve) => {
+      if (context.signal?.aborted) resolve();
+      context.signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
   } finally {
     await servers.close();
     await rendering;
@@ -335,7 +326,8 @@ async function dispatch(command: string | undefined, args: string[], context: Co
         story: { type: "string", multiple: true },
         actor: { type: "string" },
       });
-      const batchId = onePositional(positionals, "batch ID");
+      const [batchId, ...extra] = positionals;
+      if (batchId === undefined || extra.length > 0) throw new SelfieError("usage", "Expected exactly one batch ID.");
       if (Boolean(values.all) === Boolean(values.story?.length)) {
         throw new SelfieError("usage", "Say which renders: either --all, or one or more --story patterns.");
       }
@@ -401,11 +393,6 @@ async function dispatch(command: string | undefined, args: string[], context: Co
   }
 }
 
-/** A code for whatever went wrong: its own, if it has one, or else its name. */
-function errorCode(error: Error): string {
-  return "code" in error && typeof error.code === "string" ? error.code : error.name;
-}
-
 /** Runs one command to its exit code. Whatever goes wrong still prints one JSON document. */
 export async function runCli(argv: readonly string[], context: Context): Promise<number> {
   const [command, ...args] = argv;
@@ -417,11 +404,14 @@ export async function runCli(argv: readonly string[], context: Context): Promise
     if (command === undefined || command.startsWith("-")) return await openEveryStory([...argv], context);
     return await dispatch(command, args, context);
   } catch (error) {
-    const { message } = error as Error;
+    const failure = error as Error & { readonly code?: unknown };
+    const { message } = failure;
     // A remote's error carries the code it logged it under, which is how its log finds it.
     const id = error instanceof Error && "id" in error && typeof error.id === "string" ? error.id : null;
     context.stderr(id === null ? `selfie: ${message}\n` : `selfie: ${message}\nError code: ${id}\n`);
-    printJson(context, { error: { code: errorCode(error as Error), message, ...(id === null ? {} : { id }) } });
+    // Its own code, if it has one, or else its name.
+    const code = "code" in failure && typeof failure.code === "string" ? failure.code : failure.name;
+    printJson(context, { error: { code, message, ...(id === null ? {} : { id }) } });
     return EXIT_COULD_NOT_RUN;
   }
 }
