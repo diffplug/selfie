@@ -22,7 +22,7 @@ magick "$tmp/alpha.png" \( "$masks/thumb-tip.png" -negate \) -compose multiply -
 magick "$tmp/alpha.png" \( "$masks/thumb-tip.png" -negate \) -compose multiply -composite \
   \( "$masks/thumb-base.png" -negate \) -compose multiply -composite "$tmp/hand-alpha.png"
 magick "$tmp/arm.png" -alpha off "$tmp/hand-alpha.png" -compose CopyOpacity -composite "$out/arm-hand.png"
-# The crops below set where each segment sits; hero.css and hero.js assume these offsets.
+# The crops below set where each segment sits; the .thumb-base and .thumb-tip rules in public/style.css assume these offsets.
 magick "$tmp/arm.png" -alpha off "$tmp/base-alpha.png" -compose CopyOpacity -composite -crop 340x340+655+395 +repage "$out/arm-thumb-base.png"
 magick "$tmp/arm.png" -alpha off "$tmp/tip-alpha.png" -compose CopyOpacity -composite -crop 260x210+480+410 +repage "$out/arm-thumb.png"
 

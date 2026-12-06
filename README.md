@@ -41,7 +41,7 @@ node --disable-warning=ExperimentalWarning <checkout>/cli/src/main.ts skill quic
 
 It works out how your Storybook builds, writes `selfie.config.json`, proves that a story really renders, warns you about anything in your way, such as uncommitted changes, and offers to set up commit statuses on GitHub. It won't commit anything without asking. You'll get a URL to open, and what to do next.
 
-You'll need Node 26 or later, pnpm, and Docker. Selfie isn't on npm yet, which is why this starts from a checkout.
+You'll need Node 26 or later, pnpm, and Docker. Selfie is also published on npm as [`@diffplug/selfie`](https://www.npmjs.com/package/@diffplug/selfie), which runs on Node 24.7.0 or later, but this setup still starts from a checkout.
 
 ## How it works
 
@@ -83,7 +83,6 @@ Not built yet:
 - **Trusting local results,** so that the cloud can accept an agent's renders without rendering them again
 - **Signing in for everyone,** with access that follows GitHub's permissions, and private repositories
 - **Notes in the cloud.** Notes are local for now
-- **An npm package**
 
 ## Built for the Meta Global AI Developer Hackathon
 
