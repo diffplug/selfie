@@ -14,10 +14,12 @@ const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 
 // `FAKE_LAUNCHES` says how each launch goes, in order: `crashes` gives a browser that disconnects as
 // the worker closes its first context, which is the worker's check of the first browser, `fails`
-// rejects, `hangs` gives one whose contexts after that check never open, and `late` gives one whose
+// rejects, `hangs` gives one whose contexts after that check never open, `late` gives one whose
 // contexts after that check each open only when the next is asked for, and write to `FAKE_LOG` what
-// is done with them. A launch past the list gives a browser that refuses a context at once. Like
-// Playwright, launching makes SIGTERM close every browser and leave the process running.
+// is done with them, and `resizes` gives one whose pages after that check declare Storybook's
+// `mobile1` viewport, and whose contexts take 200 ms to close. A launch past the list gives a
+// browser that refuses a context at once. Like Playwright, launching makes SIGTERM close every
+// browser and leave the process running.
 const FAKE_PLAYWRIGHT = `
 import { appendFileSync } from "node:fs";
 
@@ -73,6 +75,16 @@ export const chromium = {
             },
             async () => log(context + " closes"),
           );
+        }
+        if (how === "resizes") {
+          const page = {
+            setDefaultTimeout() {},
+            on() {},
+            removeAllListeners() {},
+            goto: done,
+            waitForFunction: async () => ({ jsonValue: async () => ({ global: "mobile1", parameter: null }) }),
+          };
+          return fakeContext(async () => page, () => new Promise((resolve) => setTimeout(resolve, 200)));
         }
         if (how === "hangs") await closed;
         throw new Error(connected ? name + " opens no context" : name + " has been closed");
@@ -157,6 +169,11 @@ test("a context that opens after its story timed out is closed, and opens no pag
   expect(storyMessages(events)).toEqual(Array(3).fill("story did not finish within 100ms"));
   // The third story's context is never asked to open, since no fourth story asks for one.
   expect(log).toEqual(["context 1 opens", "context 1 closes", "context 2 opens", "context 2 closes"]);
+});
+
+test("a story that times out as it reopens at its declared size still reports the timeout", async () => {
+  const { events } = await work("resizes", undefined, { stories: [{ id: "a", file: "a.png" }], storyTimeoutMs: 100 });
+  expect(storyMessages(events)).toEqual(["story did not finish within 100ms"]);
 });
 
 test("a worker whose output isn't being read writes all of it before it exits", async () => {
