@@ -185,7 +185,7 @@ export interface PushResult {
   readonly images: { readonly sent: number; readonly alreadyThere: number };
   /** Decisions sent, or null if this token can't decide, so none could go. */
   readonly decisions: number | null;
-  /** Whether this batch's built Storybook is there to open, which it can't be if it was never kept here. */
+  /** Whether this batch's built Storybook is there to open, which it can't be if it was never kept here, or the remote won't take one of its files. */
   readonly storybook: boolean;
   /** How many pairs' records went for the remote to show, since it can't decode an image to work one out. */
   readonly diffs: number;
@@ -284,21 +284,25 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
 
   // Its kept built Storybook, if it was kept here, sending only the files the remote lacks.
   const build = await storybooks.storybookOfBatch(batchId);
-  if (build !== null) {
-    const { kept } = await askJson<{ kept: boolean }>(remote, `${route}/storybooks/${build}`);
-    if (!kept) {
-      const files = (await storybooks.filesOf(build)) ?? [];
-      const pathOf = new Map(files.map(({ path, fileHash }) => [fileHash, path]));
-      const missing = await askMissing(remote, `${route}/storybooks/files/missing`, [...pathOf.keys()]);
+  let storybook = build !== null && (await askJson<{ kept: boolean }>(remote, `${route}/storybooks/${build}`)).kept;
+  if (build !== null && !storybook) {
+    const files = (await storybooks.filesOf(build)) ?? [];
+    const pathOf = new Map(files.map(({ path, fileHash }) => [fileHash, path]));
+    const missing = await askMissing(remote, `${route}/storybooks/files/missing`, [...pathOf.keys()]);
+    try {
       await mapConcurrently(missing, IMAGES_AT_ONCE, async (fileHash) => {
         const gzipped = await storybooks.readGzippedFile(build, pathOf.get(fileHash)!);
         if (gzipped === null) throw new SelfieError("missing-image", `This store has lost a file of built Storybook ${build}.`);
         await ask(remote, `${route}/storybooks/files/${fileHash}`, { method: "PUT", headers: { "content-encoding": "gzip" }, body: gzipped as Uint8Array<ArrayBuffer> });
       });
       await askJson(remote, `${route}/storybooks/${build}`, "PUT", { files });
+      storybook = true;
+    } catch (error) {
+      // A file larger than the remote takes means it can't keep this built Storybook, which nothing else of the batch needs.
+      if (!(error instanceof RemoteError && error.code === "file-too-large")) throw error;
     }
-    await askJson(remote, `${route}/batches/${batchId}/storybook`, "POST", { build });
   }
+  if (storybook) await askJson(remote, `${route}/batches/${batchId}/storybook`, "POST", { build });
 
   // What the remote lacks of a batch it's holding, and the batch's renders.
   let sent = 0;
@@ -330,7 +334,7 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
   }
 
   await askJson(remote, `${route}/batches/${batchId}/status`, "POST", {});
-  return { batchId, images: { sent, alreadyThere: hashes.length - sent }, decisions, storybook: build !== null, diffs: await uploadRecords(project, remote, route, batchId) };
+  return { batchId, images: { sent, alreadyThere: hashes.length - sent }, decisions, storybook, diffs: await uploadRecords(project, remote, route, batchId) };
 }
 
 /** The default branch's batch a pull took, for this store to tell a branch apart from. */
