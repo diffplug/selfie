@@ -582,6 +582,28 @@ export function describeBatchContract(
         expect(await batches.getBatch(batch.id)).toMatchObject({ ...batch, branch: null, status: "complete" });
       });
 
+      it("takes renders sent again as a finished batch holds them, and refuses any other", async () => {
+        const held: RecordedRender[] = [rendered("a", 1), { story: "b", failure: "boom" }, { ...rendered("c", 2), failure: "threw" }, { ...rendered("d", 3), viewport: { width: 320, height: 640 } }];
+        const batch = await finished("finished-sent-again", held);
+        await batches.recordRenders(batch.id, held);
+        await batches.recordRenders(batch.id, held.slice(1, 3));
+        for (const other of [
+          rendered("a", 4),
+          { story: "a", failure: "boom" },
+          { story: "b", failure: "another" },
+          rendered("c", 2),
+          { ...rendered("c", 2), failure: "another" },
+          rendered("d", 3),
+          { ...rendered("d", 3), viewport: { width: 320, height: 641 } },
+          rendered("e", 1),
+        ]) {
+          // Beside one it holds exactly, which doesn't make the other count.
+          const renders = [other.story === "a" ? held[1]! : held[0]!, other];
+          await expect(batches.recordRenders(batch.id, renders), JSON.stringify(other)).rejects.toMatchObject({ code: "batch-finished" });
+        }
+        expect((await batches.readBatch(batch.id)).renders).toEqual(held);
+      });
+
       it("reads back what a batch holds, in pages", async () => {
         const batch = await finished("read-back", [rendered("a", 1), rendered("b", 2), { story: "c", failure: "boom" }, { ...rendered("d", 3), failure: "threw" }]);
         const first = await batches.readBatch(batch.id, "", 3);
