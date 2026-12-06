@@ -1,9 +1,5 @@
 # Feedback: why
 
-## Sessions
-
-**Why the worktree's top folder.** Each worktree is one agent working on one thing, and two of them sharing a store is the normal case here, so the session can't be the store. It isn't the exact working directory, so that running from `cli/` joins the same session, and that's also where `selfie.config.json` lives. Separate Selfie projects in subfolders of one repository would need more, and nobody has that yet.
-
 ## Notes
 
 **Why any story.** The first thing a person wants to say to an agent while dogfooding Selfie's own UI is "this looks wrong", usually on a story that didn't change, or that's added because nothing has a golden yet. Notes only on changes would miss most of it.
@@ -14,11 +10,9 @@
 
 **Why only a new image closes a note.** It's the same reason moved stories need a decision: the agent is the one claiming it's fixed, so it can't also be the one saying so. A new image is the change itself, and a person who still sees what's wrong writes another note.
 
-## Waiting for feedback
+## The shelf
 
-**Why a heartbeat in the store, and not a socket.** The command and the UI's server are separate processes, and either may start first or not at all. The store is what they already share, and a row that goes stale needs no cleanup when a process dies.
-
-**Why a timeout and a signal each have an exit code.** Some agents can't leave a command running for hours, so they need to tell "nothing yet, ask again" from "something went wrong". A signal means someone wants it to stop, so a loop that asks again on a timeout mustn't ask again on that.
+**Why only copying.** There used to be Send to agent as well, to an agent blocked in `selfie agent-await-feedback`, and `selfie notes`, which printed each note with a picture of it. Pasting does the same for any agent, with nothing left running and nothing kept in the store to say who's waiting. A batch and a hash name the image exactly, and `selfie review <batch>` gives it as a file beside the image it's compared with, which is all the picture was.
 
 ## A new batch
 

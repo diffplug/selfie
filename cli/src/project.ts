@@ -9,7 +9,6 @@ import { SqliteAdapter } from "selfie-store/adapters/sqlite";
 import { Blobs, initStoreSchema, RenderBatches, Sql, Store, BuiltStorybooks, DerivedBlobs, type ApprovedSince, type SinceBase, type CompareOptions, type Comparison, type RenderBatch } from "selfie-store";
 import { SelfieError } from "./errors.ts";
 import { ancestorsOf, defaultBranchOf, earliestAuthoredSince, headSha, openRepo, type Repo } from "./git.ts";
-import { CREATE_NOTES_TABLES, notesIn, type Notes } from "./notes.ts";
 import { assertBatchId, isBatchId, projectSlug, selfieHome } from "./paths.ts";
 
 /** How many batches keep their exported images. Older ones are deleted by the next review. */
@@ -58,7 +57,6 @@ export interface Project {
   /** `<home>/<slug>` */
   readonly directory: string;
   readonly renderKeys: RenderKeys;
-  readonly notes: Notes;
   readonly store: Store;
   readonly storybooks: BuiltStorybooks;
   readonly derived: DerivedBlobs;
@@ -76,13 +74,11 @@ export async function openProject({ cwd, env }: { cwd: string; env: NodeJS.Proce
   const sql = new Sql(adapter);
   await initStoreSchema(sql);
   await sql.run({ sql: "CREATE TABLE IF NOT EXISTS render_keys (key TEXT PRIMARY KEY, batch_id TEXT NOT NULL) WITHOUT ROWID" });
-  for (const statement of CREATE_NOTES_TABLES) await sql.run({ sql: statement });
   const blob = new Blobs(new FilesystemBlobStorage(path.join(directory, "blobs")));
   return {
     repo,
     directory,
     renderKeys: renderKeysIn(sql),
-    notes: notesIn(sql, repo.root),
     store: new Store({ sql, blob, codec: sharpCodec }),
     storybooks: new BuiltStorybooks({ sql, blob }),
     derived: new DerivedBlobs(blob),

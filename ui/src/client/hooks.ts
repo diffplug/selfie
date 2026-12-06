@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
-import { isHosted } from "./base.ts";
-import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, FeedbackView, StoriesView, NewNote, Note, BatchView, SendVia, RenderProgress, RenderRow } from "../shared/api.ts";
-import { deleteNote, fetchApprovedSince, fetchSinceBase, fetchFeedback, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postRender, postDecision, postNote, postSendNotes, RequestError } from "./api.ts";
-import { useBrowserFeedback } from "./browserNotes.ts";
+import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, StoriesView, BatchView, RenderProgress, RenderRow } from "../shared/api.ts";
+import { fetchApprovedSince, fetchSinceBase, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postRender, postDecision, RequestError } from "./api.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { toggled } from "./selection.ts";
 
@@ -154,76 +152,6 @@ export function useHotkeys(keys: Readonly<Record<string, () => void>>): void {
   }, []);
 }
 
-export interface FeedbackState {
-  readonly view: FeedbackView | null;
-  /** Why the last change didn't happen. */
-  readonly error: RequestError | null;
-  readonly clearError: () => void;
-  /** True if the note was saved. */
-  readonly add: (note: NewNote) => Promise<boolean>;
-  readonly remove: (id: number) => Promise<void>;
-  /**
-   * Hands these notes, the ones this page lists as pending, to a waiting agent, or only gives them as text to paste into
-   * one, or null if the request failed.
-   */
-  readonly send: (via: SendVia, pending: readonly Note[]) => Promise<string | null>;
-}
-
-/** How often to look for what an agent or another tab did, since nothing tells this page. */
-const FEEDBACK_READ_MS = 2_000;
-
-/** One folder's notes, as the server last described them, or in the cloud, this browser's. A page is one or the other for its life. */
-export const useFeedback: () => FeedbackState = isHosted ? useBrowserFeedback : useServerFeedback;
-
-function useServerFeedback(): FeedbackState {
-  const [view, setView] = useState<FeedbackView | null>(null);
-  const [error, setError] = useState<RequestError | null>(null);
-  // At most one read is on its way, and an action's answer aborts it, so a slow read can't undo it.
-  const reading = useRef<AbortController | null>(null);
-  // Most reads find nothing new, and that shouldn't redraw a page someone is reading.
-  const apply = useCallback((next: FeedbackView) => setView((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next)), []);
-
-  useEffect(() => {
-    const read = () => {
-      reading.current?.abort();
-      const controller = new AbortController();
-      reading.current = controller;
-      // A missed read is made up by the next, and an action says for itself if the server is gone.
-      fetchFeedback(controller.signal).then(apply, () => undefined);
-    };
-    read();
-    const timer = setInterval(read, FEEDBACK_READ_MS);
-    window.addEventListener("focus", read);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", read);
-      reading.current?.abort();
-    };
-  }, [apply]);
-
-  const act = async <T,>(work: () => Promise<T>, take: (answer: T) => FeedbackView): Promise<T | null> => {
-    setError(null);
-    try {
-      const answer = await work();
-      reading.current?.abort();
-      apply(take(answer));
-      return answer;
-    } catch (failure) {
-      setError(asRequestError(failure));
-      return null;
-    }
-  };
-
-  return {
-    view,
-    error,
-    clearError: useCallback(() => setError(null), []),
-    add: async (note) => (await act(() => postNote(note), (next) => next)) !== null,
-    remove: async (id) => void (await act(() => deleteNote(id), (next) => next)),
-    send: async (via, pending) => (await act(() => postSendNotes(via, pending.map(({ id }) => id)), ({ feedback }) => feedback))?.text ?? null,
-  };
-}
-
 export interface HunkSelection {
   readonly selected: ReadonlySet<number>;
   readonly focused: number | null;
@@ -280,7 +208,7 @@ export function useFetched<T>(key: string | null, load: (signal: AbortSignal) =>
  * Every story of the hosted Storybook, as the server last described them. Read again whenever the
  * page regains focus, or something new is recorded, since an agent records from outside this page.
  */
-export function useStories(latestBatchId: string | null | undefined): { readonly view: StoriesView | null; readonly error: RequestError | null; readonly reload: () => void; readonly recheck: () => void } {
+export function useStories(latestBatchId: string | null): { readonly view: StoriesView | null; readonly error: RequestError | null; readonly reload: () => void; readonly recheck: () => void } {
   const [view, setView] = useState<StoriesView | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
   const reading = useRef<AbortController | null>(null);
@@ -318,7 +246,7 @@ export function useStories(latestBatchId: string | null | undefined): { readonly
   useEffect(() => {
     const known = lastBatch.current;
     lastBatch.current = latestBatchId;
-    if (known !== undefined && known !== latestBatchId) reload();
+    if (known !== latestBatchId) reload();
   }, [latestBatchId, reload]);
   return { view, error, reload, recheck };
 }

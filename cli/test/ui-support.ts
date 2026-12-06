@@ -5,6 +5,7 @@ import path from "node:path";
 import { REQUEST_HEADER_VALUE } from "selfie-ui/app";
 import { createLocalApp } from "selfie-ui/local";
 import { afterEach, beforeEach, expect } from "vitest";
+import { keptIn } from "../src/kept.ts";
 import { openProject, type Project } from "../src/project.ts";
 import { localReviewSource } from "../src/ui.ts";
 import { createHarness, type Harness } from "./support.ts";
@@ -28,12 +29,15 @@ beforeEach(async () => {
   await writeFile(path.join(clientDir, "index.html"), "<!doctype html><title>the client</title>");
   await writeFile(path.join(clientDir, "assets", "a.js"), "export {};");
   await writeFile(path.join(h.scratch, "secret.txt"), "not for serving");
-  app = createLocalApp({ source: localReviewSource(project), port: () => PORT, clientDir });
+  app = createLocalApp({ source: localReviewSource(project, { kept: keptIn(keptPath()) }), port: () => PORT, clientDir });
 });
 afterEach(async () => {
   project.close();
   await h.destroy();
 });
+
+/** Where this test's page keeps things, in place of the machine's temporary folder. */
+export const keptPath = () => path.join(h.scratch, "kept.json");
 
 export const review = (...flags: string[]) => h.cli("review", ...flags);
 

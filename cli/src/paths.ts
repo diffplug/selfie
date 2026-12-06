@@ -14,6 +14,12 @@ const shortHash = (value: string, characters: number) =>
   createHash("sha256").update(value).digest("hex").slice(0, characters);
 
 /**
+ * Where a review page's things are kept for a worktree's top folder (`docs/specs/ui.md` -> Kept): in the project's
+ * directory, which is only this person's, and one file per folder, so parallel worktrees never share one.
+ */
+export const keptFile = (directory: string, root: string): string => path.join(directory, "kept", `${shortHash(root, 32)}.json`);
+
+/**
  * The same text for every way of spelling one remote, with no credentials or port. An SSH and
  * an HTTPS clone of one repository share a store, and a token in the URL never reaches a path.
  */

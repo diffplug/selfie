@@ -3,7 +3,8 @@ import { ChevronDownIcon, ChevronUpIcon, TrashIcon } from "@primer/octicons-reac
 import { Banner, Button, CounterLabel, Dialog, IconButton, Stack, Text } from "@primer/react";
 import { useEffect, useState, type MouseEvent } from "react";
 import type { Note } from "../shared/api.ts";
-import type { FeedbackState } from "./hooks.ts";
+import type { FeedbackState } from "./keptNotes.ts";
+import { kept, useKept } from "./kept.ts";
 import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
 import { ActionFailedBanner } from "./ActionFailure.tsx";
 import { flashNote, NoteRow } from "./hoveredNote.tsx";
@@ -27,7 +28,7 @@ const COPIED_MS = 4000;
  * Copies the pending notes for an agent straight to the clipboard, and says so on the button, with what to do next
  * beside it, fading. Only if the browser won't copy does it show the text, for someone to copy themselves.
  */
-function CopyAll({ pending, send }: { readonly pending: readonly Note[]; readonly send: FeedbackState["send"] }) {
+function CopyAll({ pending, textFor }: { readonly pending: readonly Note[]; readonly textFor: FeedbackState["textFor"] }) {
   // When it last copied, so copying again starts the fading again, or null once that's done.
   const [copiedAt, setCopiedAt] = useState<number | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -37,8 +38,7 @@ function CopyAll({ pending, send }: { readonly pending: readonly Note[]; readonl
     return () => clearTimeout(done);
   }, [copiedAt]);
   const copy = async () => {
-    const text = await send("copy", pending);
-    if (text === null) return;
+    const text = textFor(pending);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedAt(Date.now());
@@ -65,8 +65,8 @@ function CopyAll({ pending, send }: { readonly pending: readonly Note[]; readonl
  * When something's been recorded from this folder since. It offers to go there, and never goes by
  * itself, so an image can't change while someone is looking at it.
  */
-export function NewerBatchBanner({ latestBatchId, batchId, story }: { readonly latestBatchId: string | null | undefined; readonly batchId: string; readonly story: string | null }) {
-  if (latestBatchId === null || latestBatchId === undefined || latestBatchId === batchId) return null;
+export function NewerBatchBanner({ latestBatchId, batchId, story }: { readonly latestBatchId: string | null; readonly batchId: string; readonly story: string | null }) {
+  if (latestBatchId === null || latestBatchId === batchId) return null;
   return (
     <div className="selfie-newer-batch">
       <Banner
@@ -84,24 +84,10 @@ export function NewerBatchBanner({ latestBatchId, batchId, story }: { readonly l
 
 const OPEN_KEY = "selfie:notes-open";
 
-/** Whether this browser last left the list open, which is only a convenience, so a refused storage just forgets. */
+/** Whether the list was last left open, which is only a convenience, so one not kept is just closed next time. */
 function useOpen(): [boolean, (open: boolean) => void] {
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(OPEN_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  const change = (next: boolean) => {
-    setOpen(next);
-    try {
-      localStorage.setItem(OPEN_KEY, next ? "1" : "0");
-    } catch {
-      // Not kept, which only means it's closed next time.
-    }
-  };
-  return [open, change];
+  const open = useKept(OPEN_KEY) === "1";
+  return [open, (next) => void kept.set(OPEN_KEY, next ? "1" : null)];
 }
 
 /** Where a note just saved goes, which a page shows it going to. */
@@ -138,8 +124,8 @@ function fly(from: DOMRect, text: string): void {
 }
 
 /**
- * The notes waiting for an agent, on every screen: a toast at the bottom right, which opens to list them, and hands
- * them over. Nothing at all with no notes and no agent waiting, so a person who isn't using an agent never sees it.
+ * The notes waiting for an agent, on every screen: a toast at the bottom right, which opens to list them, and copies
+ * them. Nothing at all with no notes, so a person who isn't using an agent never sees it.
  */
 export function Shelf({
   feedback,
@@ -153,10 +139,9 @@ export function Shelf({
   readonly current: string | null;
   readonly storyHref: (story: string) => string;
 }) {
-  const { view, error, clearError, send, remove } = feedback;
+  const { error, clearError, textFor, remove } = feedback;
   const [open, setOpen] = useOpen();
-  const agentWaiting = view?.agentWaiting ?? false;
-  if (pending.length === 0 && !agentWaiting && error === null) return null;
+  if (pending.length === 0 && error === null) return null;
   return (
     <section className="selfie-shelf" aria-label="Notes to send to agent">
       <button type="button" className="selfie-shelf-title" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -165,15 +150,10 @@ export function Shelf({
         <CounterLabel key={pending.length} className="selfie-shelf-count">
           {pending.length}
         </CounterLabel>
-        {agentWaiting && <span className="selfie-shelf-waiting">Your agent is waiting</span>}
       </button>
       {open && (
         <div className="selfie-shelf-body">
-          {pending.length === 0 ? (
-            <Text as="p" className="selfie-muted selfie-small">
-              Your agent is waiting for notes. Reject a story to write some.
-            </Text>
-          ) : (
+          {pending.length > 0 && (
             <ul className="selfie-shelf-stories">
               {/* In the order each story was first written on, so the list doesn't jump about as notes come and go. */}
               {[...Map.groupBy(pending, ({ story }) => story)].map(([story, notes]) => {
@@ -218,13 +198,7 @@ export function Shelf({
           )}
           {error !== null && <ActionFailedBanner error={error} onDismiss={clearError} />}
           <Stack direction="horizontal" align="center" justify="end" gap="condensed">
-            {agentWaiting ? (
-              <Button variant="primary" disabled={pending.length === 0} onClick={() => void send("agent", pending)}>
-                Send to agent
-              </Button>
-            ) : (
-              <CopyAll pending={pending} send={send} />
-            )}
+            <CopyAll pending={pending} textFor={textFor} />
           </Stack>
         </div>
       )}

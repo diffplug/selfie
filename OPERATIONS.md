@@ -50,9 +50,13 @@ DROP TABLE IF EXISTS environments;
 DROP TABLE IF EXISTS stories;
 DROP TABLE IF EXISTS actors;
 DROP TABLE IF EXISTS schema_version;
+DROP TABLE IF EXISTS note_messages;
+DROP TABLE IF EXISTS note_waiters;
+DROP TABLE IF EXISTS note_sessions;
+DROP TABLE IF EXISTS notes;
 ```
 
-The table reset preserves local notes and `render_keys`. Their old batch IDs may refer to discarded batches. Deleting the whole `store.db` also deletes the notes and render keys.
+The notes tables only matter locally, where no CLI reads them any more, and D1 never had them. The table reset preserves `render_keys`, whose old batch IDs may refer to discarded batches. Deleting the whole `store.db` also deletes the render keys.
 
 ### Deleting R2's diff images
 

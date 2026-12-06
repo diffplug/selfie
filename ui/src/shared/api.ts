@@ -241,27 +241,27 @@ export interface Note {
   /** Null for all of the image. */
   readonly box: BoundingBox | null;
   readonly text: string;
-  /** Who wrote it, according to Git, or empty if nothing says. */
-  readonly author: string;
   /** When it was written, which says which batches came after it. */
   readonly at: number;
 }
 
 export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "box" | "text">;
 
-/** One session's notes, which is one local folder's. */
-export interface FeedbackView {
-  /** Only its name, since a response never holds a path. */
-  readonly folder: string;
-  readonly notes: readonly Note[];
-  /** Whether `selfie agent-await-feedback` is running in this folder now. */
-  readonly agentWaiting: boolean;
-  /** The newest batch recorded from this folder, which is the one to look at, if it's known. */
-  readonly latestBatchId: string | null;
-}
+/** A largest value `keep` takes, which is far more than every note a person writes in a sitting. */
+export const MAX_KEPT_CHARACTERS = 1_000_000;
 
-/** `agent` to a waiting agent, or `copy` if the person is pasting them somewhere themselves. */
-export type SendVia = "agent" | "copy";
+/** Whether a key is one `keep` takes: one of the page's own, under `selfie:`. */
+export const isKeptKey = (key: string) => /^selfie:[\w:.-]{0,200}$/.test(key);
+
+/** The folder a local page is on, and what it keeps there. See docs/specs/ui.md -> Kept. */
+export interface SessionView {
+  /** Only its name, since a response never holds a path. In the cloud, the project's name. */
+  readonly folder: string;
+  /** The newest batch recorded on this folder's branch, which is the one to look at, if it's known. */
+  readonly latestBatchId: string | null;
+  /** Each key the page kept, and its value. */
+  readonly kept: Readonly<Record<string, string>>;
+}
 
 /** The render running from a page, which `render` holds to one at a time. */
 export interface RenderProgress {
@@ -296,11 +296,9 @@ export interface ReviewSource {
   sinceBase(batchId: string): Promise<SinceBaseView>;
   /** Decides on exactly these images, or refuses all of them if one isn't what the batch holds. */
   decide(batchId: string, decision: DecisionKind, targets: readonly DecisionTarget[]): Promise<BatchView>;
-  feedback(): Promise<FeedbackView>;
-  addNote(note: NewNote): Promise<FeedbackView>;
-  removeNote(id: number): Promise<FeedbackView>;
-  /** Hands these notes, the ones the page lists as pending, to a waiting agent, or only gives them as text to paste into one. */
-  sendNotes(via: SendVia, ids: readonly number[]): Promise<{ readonly feedback: FeedbackView; readonly text: string }>;
+  session(): Promise<SessionView>;
+  /** Keeps a value for the page, past a restart of the server, or forgets it with null. */
+  keep(key: string, value: string | null): Promise<void>;
   /** The stored bytes, or null if this store doesn't hold it. */
   image(hash: string): Promise<Uint8Array | null>;
   /** What's kept under this tag of each pair, as it was sent, in order, or null for one not held. It never works one out. */

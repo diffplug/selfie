@@ -8,7 +8,9 @@ import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.
 import { DetailScreen, StoryPager } from "./DetailScreen.tsx";
 import { Shelf } from "./Feedback.tsx";
 import { navigationThrough, parseFilter, type StoryNavigation } from "./filter.ts";
-import { useRender, useRenderProgress, useFeedback, useHotkeys, useBatch, useStories, useStoryFocusKeys, useTitle, type RenderingState, type FeedbackState, type BatchState } from "./hooks.ts";
+import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
+import { useFeedback, type FeedbackState } from "./keptNotes.ts";
+import { useSession } from "./kept.ts";
 import { Keys } from "./Keys.tsx";
 import { usePageFacts } from "./PageFacts.tsx";
 import { OpenInStorybook, StoryFrame, storyFrameUrl } from "./LiveStories.tsx";
@@ -255,13 +257,13 @@ const pendingAmong = (notes: readonly Note[], stories: readonly ListedStory[]): 
 
 export function StoriesRoutes({ story, search }: { story: string | null; search: string }) {
   const feedback = useFeedback();
-  const stories = useStories(feedback.view?.latestBatchId);
+  const stories = useStories(useSession().latestBatchId);
   // Here, since each batch a story is from has a page of its own.
   const liveStories = useState(false);
   const renders = useRender(stories.view?.canRender ?? false, stories.reload);
-  const notes = feedback.view?.notes;
+  const { notes } = feedback;
   const listed = stories.view?.stories;
-  const pending = useMemo(() => pendingAmong(notes ?? [], listed ?? []), [notes, listed]);
+  const pending = useMemo(() => pendingAmong(notes, listed ?? []), [notes, listed]);
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
     <StoriesLayout view={stories.view} story={story} search={search}>

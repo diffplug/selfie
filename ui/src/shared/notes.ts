@@ -1,17 +1,11 @@
-// What counts as a note, for the routes, the CLI, and the page alike.
+// What a note says, and whether it's been acted on, for any page.
 import { isUndecided, type ComparedRender } from "selfie-store";
 import type { Note } from "./api.ts";
 import { describeBox } from "./hunks.ts";
 
-export const MAX_NOTE_CHARACTERS = 10_000;
-
-export const isNoteText = (text: unknown): text is string => typeof text === "string" && text.trim() !== "" && text.length <= MAX_NOTE_CHARACTERS;
-
-export const isNoteId = (id: number) => Number.isSafeInteger(id) && id >= 1;
-
-/** A note in the text for an agent, naming its image by hash where the agent has to find the image itself. */
-export const describeNote = ({ id, story, imageHash, box, text }: Note, { withImage }: { readonly withImage: boolean }): string =>
-  `Note ${id}, on ${story}${!withImage ? "" : imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${text}`;
+/** A note in the text for an agent, naming its image by hash, for the agent to find the image itself. */
+export const describeNote = ({ id, story, imageHash, box, text }: Note): string =>
+  `Note ${id}, on ${story}${imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${text}`;
 
 /**
  * Whether a batch shows a note's been acted on: it was rendered after the note was written, and its story has another

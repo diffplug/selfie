@@ -19,8 +19,6 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | `selfie diff <batch> <story>` | Paints what one story the batch changed differs by, as a PNG, and prints its path ([selfie diff](#selfie-diff)) |
 | `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or undoes what's approved there, with `--all` or `--story <pattern>` |
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
-| `selfie notes` | Prints the notes from this folder still to act on, each with a picture of what it's about (`docs/specs/feedback.md`) |
-| `selfie agent-await-feedback` | Blocks until a person presses Send to agent in this folder, and prints the notes it handed over (`docs/specs/feedback.md`) |
 | `selfie ui [<batch>]` | Serves the review UI until stopped, and prints its URL ([ui](#ui)) |
 
 - **Must print exactly one document on stdout, whatever happens,** and everything for people on stderr, including a review's one line of timings. A command that couldn't run prints `{ "error": { "code", "message" } }`, and, when a remote refused, the error code it logged that under as `id`, which stderr shows as `Error code: <id>`. `--help` prints usage.
@@ -31,8 +29,6 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | 0 | Nothing blocks | A review with no blockers, a batch recorded, even with failed stories, a diff painted, a decision recorded, `ui` stopped by a signal |
 | 1 | The command ran, and something blocks | A review listing anything in `blockers`, or showing any difference from a `--baseline`, a `--story` pattern on `approve` or `unapprove` that matched nothing |
 | 2 | The command couldn't run | Not a Git repository, no commits, no Storybook, no Docker, no `selfie.config.json`, a store from before a schema change, a failed `--build`, a bad flag, an unknown batch, `--story` matching no story at all, a `diff` of a story the batch didn't change, a `ui` that can't start |
-| 3 | Nothing yet, and it's worth asking again | `agent-await-feedback` past its `--timeout` |
-| 130 | Stopped by a signal, where stopping isn't success | `agent-await-feedback` |
 
 - **Must take a story pattern as `docs/specs/render.md` → Render defines it:** an ID, where `*` matches any run of characters.
 
@@ -44,7 +40,7 @@ Source of truth: `cli/src/index.ts`; tests in `cli/test/library.test.ts`.
 
 | Export | Does |
 |---|---|
-| `openProject({ cwd, env })` | The repository's `Project`: its `repo`, `directory`, `renderKeys`, `notes`, `store`, `storybooks`, `derived`, `batches`, and `close()` |
+| `openProject({ cwd, env })` | The repository's `Project`: its `repo`, `directory`, `renderKeys`, `store`, `storybooks`, `derived`, `batches`, and `close()` |
 | `renderBatch(project, options)` | Returns a `RenderBatchResult`: the `batch`, `dirtyPaths`, `warnings`, and `timings`. `options.onProgress` is `render`'s (`docs/specs/render.md` → Render) |
 | `review(project, options)` | `options` is a `batch`, or what `renderBatch` takes. Returns a `ReviewResult`: the `comparison`, `given`, `dirtyPaths`, `differences`, `failures`, `warnings`, and `timings` |
 | `decide(project, { batchId, decision, actor, stories })` | `stories` is `"all"`, patterns, or `{ targets }`: exact stories and image hashes, for a caller that showed them, refused whole with `stale-decision` if any isn't a changed or added image the batch holds, or a removed story of it, with a null hash. Returns `decided`, `skipped`, `unmatchedPatterns`, and the `comparison` after it. It compares twice, and reads unchanged rows only for patterns |
@@ -67,13 +63,13 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
 
 ```
 <home>/<slug>/
-  store.db                               SQLite, per docs/specs/store.md, with tables of its own (Recording only if necessary, and docs/specs/feedback.md: notes, note_sessions, note_waiters)
+  store.db                               SQLite, per docs/specs/store.md, with a table of its own (Recording only if necessary)
   blobs/images/<image hash>              Filesystem blobs, per docs/specs/store.md
   blobs/derived/<current>/<golden>/<tag> A pair's record, per docs/specs/store.md -> Derived blobs, from selfie review, selfie push, or a page of selfie ui
-  notes/<image hash>[-<box>].png         What a note is about, with its box drawn on it
   batches/<batch id>/stories/<name>/*.png     current and golden, from selfie review, and diff, from selfie diff
   batches/<batch id>/against/<baseline>/stories/<name>/*.png     the same, for a --baseline
   render/<uuid>/                        One render's output, deleted when recording ends
+  kept/<hash of a worktree's folder>.json     What a page of selfie ui keeps there, per docs/specs/ui.md -> Kept
 ```
 
 - **Must report a store `initStoreSchema` refuses as older, or whose CLI tables lack a column, as `old-store`, and point to the reset instructions** (`OPERATIONS.md` → Resetting a project store). **Must report one it refuses as newer as `newer-store`, and say to update Selfie.**

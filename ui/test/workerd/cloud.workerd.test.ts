@@ -411,8 +411,8 @@ describe("the cloud service", () => {
     expect(view.storybook).toEqual({ url: `${STORYBOOKS}/42/built-storybooks/${build}/`, exactStorybook: true });
   });
 
-  it("takes no note or render from a cloud page", async () => {
-    expect((await review("POST", "/notes", { signedIn: true, body: { story: "a", batchId: FIRST, imageHash: hash, box: null, text: "hi" } })).status).toBe(403);
+  it("keeps nothing for a cloud page, and takes no render from one", async () => {
+    expect((await review("PUT", "/kept/selfie:notes:", { signedIn: true, body: { value: "[]" } })).status).toBe(403);
     expect((await review("POST", "/renders", { signedIn: true, body: { stories: ["a"] } })).status).toBe(403);
   });
 

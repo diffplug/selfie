@@ -10,11 +10,10 @@ interface Args {
   /** The story on screen. */
   readonly current?: string;
   readonly failed?: boolean;
-  readonly agentWaiting?: boolean;
 }
 
-function Bar({ notes = [], current, failed = false, agentWaiting = false }: Args) {
-  const feedback = feedbackOf(notes, failed ? { error: failure("unreachable", "Can't reach the Selfie server. Is selfie ui still running?") } : {}, agentWaiting);
+function Bar({ notes = [], current, failed = false }: Args) {
+  const feedback = feedbackOf(notes, failed ? { error: failure("unreachable", "Can't reach the Selfie server. Is selfie ui still running?") } : {});
   return <Shelf feedback={feedback} pending={notes} current={current ?? null} storyHref={(story) => storyPath(BATCH_ID, story, "")} />;
 }
 
@@ -39,8 +38,6 @@ export const Closed: Story = { args: { notes: SOME }, play: listOpen(false) };
 export const Open: Story = { args: { notes: SOME }, play: listOpen(true) };
 export const OnAStoryWithNotes: Story = { args: { notes: SOME, current: "components-button--primary" }, play: listOpen(true) };
 export const CouldNotReachTheServer: Story = { args: { notes: SOME, failed: true }, play: listOpen(true) };
-export const AgentWaiting: Story = { args: { notes: SOME, agentWaiting: true }, play: listOpen(true) };
-export const AgentWaitingWithNothingToSend: Story = { args: { notes: [], agentWaiting: true }, play: listOpen(true) };
 export const ANewerBatchFromThisFolder: Story = { render: () => <NewerBatchBanner latestBatchId={OTHER_BATCH_ID} batchId={BATCH_ID} story={null} /> };
 export const ANewerBatchWhileOnAStory: Story = { render: () => <NewerBatchBanner latestBatchId={OTHER_BATCH_ID} batchId={BATCH_ID} story="components-button--primary" /> };
 /** The browser's clipboard, as each story wants it to answer. */

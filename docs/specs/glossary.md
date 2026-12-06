@@ -18,8 +18,7 @@
 | **Baseline** | What `selfie review --baseline` compares with, for one review: a batch, or a commit's history. |
 | **Note** | What's wrong with an image, for an agent to act on: on a story, on one image of it, and maybe a box of that. Pending until a batch rendered after it shows the story with another image (`docs/specs/feedback.md` → Notes). |
 | **Rejecting** | Writing notes on a story's image, from Reject or `r`. A story reads as rejected while a note is on its very image and that image isn't approved. Never a decision, so it never blocks a commit or reaches another store (`docs/specs/feedback.md` → Rejecting). |
-| **Shelf** | Every pending note, in a toast on every screen titled "Notes to send to agent", with the way to hand them all to an agent (`docs/specs/feedback.md` → The shelf). |
-| **Session** | Whose notes these are: a local Git worktree's top folder (`docs/specs/feedback.md`). |
+| **Shelf** | Every pending note, in a toast on every screen titled "Notes to send to agent", with the way to copy them all for an agent (`docs/specs/feedback.md` → The shelf). |
 | **Approval** | A person's or agent's acceptance of a render, or of a story being gone, at the commit of the batch it was made on. It counts wherever that commit's history reaches, and may be made before the change is pushed (`docs/specs/renders.md` → Approvals). |
 | **Base** | The batch of the default branch that a batch's changes approved earlier are told apart from (`docs/specs/renders.md` → Approved since a base). |
 | **Decision** | An approval, or an undo of one, recorded against a render name, an image hash or a removal, and a commit (`docs/specs/renders.md` → Decisions). An undo is kept as an approval is, so it reaches every store the approval did. Rejecting isn't a decision. |

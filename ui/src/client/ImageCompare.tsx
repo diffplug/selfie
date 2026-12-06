@@ -10,7 +10,8 @@ import { ErrorText } from "./ActionFailure.tsx";
 import { imageUrl } from "./api.ts";
 import type { PatchedImages } from "./crosscuts.ts";
 import { useHighlight, type Highlight } from "./differ.ts";
-import { useDevicePixelRatio, useHotkeys, type FeedbackState, type HunkSelection } from "./hooks.ts";
+import { useDevicePixelRatio, useHotkeys, type HunkSelection } from "./hooks.ts";
+import type { FeedbackState } from "./keptNotes.ts";
 import { Keys } from "./Keys.tsx";
 import { RejectionWindow } from "./RejectionWindow.tsx";
 import { HunkList } from "./HunkList.tsx";
@@ -195,7 +196,7 @@ interface ImageCompareProps {
 
 export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, startNote = false, rejectAsked = 0, movesOn, onRejected }: ImageCompareProps) {
   const { story, imageHash, goldenHash } = row;
-  const allNotes = feedback.view?.notes ?? [];
+  const allNotes = feedback.notes;
   const storyNotes = allNotes.filter((note) => note.story === story);
   const notedImage = newestNotedImage(allNotes, story);
   const compared = comparedImage(row, notedImage);

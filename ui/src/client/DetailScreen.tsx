@@ -12,7 +12,8 @@ import { prepareNext, usePatchedGolden, type CrosscutState, type PatchedGolden }
 import { prepareHighlight } from "./differ.ts";
 import { canDecide, signInHref } from "./base.ts";
 import { decisionRowOf, parseFilter, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
-import { useHotkeys, useHunkSelection, useTitle, type FeedbackState, type BatchState } from "./hooks.ts";
+import { useHotkeys, useHunkSelection, useTitle, type BatchState } from "./hooks.ts";
+import type { FeedbackState } from "./keptNotes.ts";
 import { imageCount, ImageCompare } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
 import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
@@ -231,7 +232,7 @@ export function DetailScreen({
   }, []);
 
   // The record of the very pair on screen, which may be with the image a note was written on.
-  const notedImage = newestNotedImage(feedback.view?.notes ?? [], story);
+  const notedImage = newestNotedImage(feedback.notes, story);
   const compared = row === null ? null : comparedImage(row, notedImage);
   const comparedWithNote = compared?.layer === "noted";
   const changedPair = row !== null && row.imageHash !== null && compared !== null && (row.state === "changed" || comparedWithNote);
