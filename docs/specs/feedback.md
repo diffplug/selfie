@@ -9,6 +9,7 @@ Source of truth: `ui/src/client/RejectionWindow.tsx`, `ui/src/client/Feedback.ts
 ## Where notes are kept
 
 - **Must keep notes as a page keeps anything** (`docs/specs/ui.md` → Kept).
+- **Must keep a cloud page's notes for one pull request, which is its batch's branch, or with none, its commit**, and a page of every story the default branch's, so notes written on one pull request never reach another's shelf or its agent (`notesKey`, rationale). On someone's own machine, they're the worktree's, whatever its branch, since its file already is.
 - **Never keep a note in the store**, since nothing but the page reads one. Reserved: **Scope: remote-notes**.
 
 ## Notes

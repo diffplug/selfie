@@ -256,8 +256,8 @@ const pendingAmong = (notes: readonly Note[], stories: readonly ListedStory[]): 
 };
 
 export function StoriesRoutes({ story, search }: { story: string | null; search: string }) {
-  const feedback = useFeedback();
   const stories = useStories(useSession().latestBatchId);
+  const feedback = useFeedback({ branch: stories.view?.branch ?? null, gitSha: stories.view?.head ?? null });
   // Here, since each batch a story is from has a page of its own.
   const liveStories = useState(false);
   const renders = useRender(stories.view?.canRender ?? false, stories.reload);

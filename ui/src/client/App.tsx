@@ -36,7 +36,8 @@ function usePending(notes: readonly Note[], { view, unchanged, loadUnchanged }: 
 /** Holds the batch across its screens, so moving between them doesn't read it again. */
 function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route; search: string }) {
   const state = useBatch(batchId);
-  const feedback = useFeedback();
+  // Nothing shows a note until the batch is read, so there's no place to keep one before then.
+  const feedback = useFeedback({ branch: state.view?.batch.branch ?? null, gitSha: state.view?.batch.gitSha ?? null });
   const { latestBatchId } = useSession();
   const { data: context } = useFetched(batchId, (signal) => fetchBatchContext(batchId, signal));
   const { notes } = feedback;
