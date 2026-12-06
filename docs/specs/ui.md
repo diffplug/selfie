@@ -117,6 +117,7 @@ Source of truth: `localReviewSource` in `cli/src/ui.ts`, `useBatch` in `ui/src/c
 
 - **Must answer every action with a `BatchView` computed afresh through `summarizeBatch`, from the comparison made after it, and show only that.** The client holds no verdict of its own.
 - **Must read the batch once when the window regains focus**, since the CLI or another tab may have decided, and say so if the server can't be reached.
+- **Must read the batch again when a decision fails, and count one that couldn't reach the server, or was answered 429 or 5xx, as recorded when that read shows the server holds it**, as it does when it kept the decision but its answer was lost, so the page neither says it failed nor stays on the story.
 - **Must read what's approved since a batch's base, what it changed since then, and its unchanged rows apart from the batch, each until it's answered once**, the unchanged rows only once something on the page wants them. One that failed is read again when the window regains focus, and until it's answered the page says it couldn't be read, never as an action that didn't happen.
 - **Must abort a read that a newer read or an action's answer supersedes**, so a slow read can't undo an action.
 - **Must keep the objects of rows a new `BatchView` didn't change**, by story, hashes, and decision, so only a changed row re-renders.
@@ -132,7 +133,7 @@ What a page keeps between visits: its notes (`docs/specs/feedback.md`), which cr
 - **Must make each change from the key's value as the page has it, take effect on the page at once, and answer whether it was kept.** A change gives the same value whenever it's made on the same one, and the same again when made on its own value, since a change whose answer was lost may have been kept (rationale).
 - **Never send a local page's change before a read of the server has worked, trying one first**, since a key's value is sent whole and one made on nothing would replace what the server holds (rationale).
 - **Must send a local page's changes of one key one at a time, in the order they were made**, so the one the server ends with is the last.
-- **Must keep each change that couldn't be kept, and make it again on what every later read brings, until a later change of the same key is kept**, which carries it, so a note lasts as long as the page, the next change to its notes keeps it too, and nothing another tab kept is lost. A note's failure is said on the shelf (`docs/specs/feedback.md` → The shelf).
+- **Must keep each change that couldn't be kept, and make it again on what every later read brings, until a later change of the same key is kept**, which carries it, or a read finds them already in what the server holds, as when it kept one but its answer was lost, so a note lasts as long as the page, the next change to its notes keeps it too, and nothing another tab kept is lost. A note's failure is said on the shelf (`docs/specs/feedback.md` → The shelf).
 
 ## Which batch
 

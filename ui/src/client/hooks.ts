@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, StoriesView, BatchView, RenderProgress, RenderRow } from "../shared/api.ts";
-import { fetchApprovedSince, fetchSinceBase, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postRender, postDecision, RequestError } from "./api.ts";
+import { fetchApprovedSince, fetchSinceBase, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, mightPassLater, postRender, postDecision, RequestError } from "./api.ts";
 import type { HunkGroup } from "../shared/hunks.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { replacingReads } from "./replacingReads.ts";
@@ -23,7 +23,7 @@ export interface BatchState {
   readonly readErrors: { readonly unchanged: RequestError | null; readonly approvedSince: RequestError | null; readonly sinceBase: RequestError | null };
   readonly loadUnchanged: () => void;
   readonly clearActionError: () => void;
-  /** True if the decision was recorded. */
+  /** True if the server holds the decision, as it does when it kept one whose answer was lost. */
   readonly decide: (decision: DecisionKind, targets: readonly DecisionTarget[]) => Promise<boolean>;
 }
 
@@ -101,20 +101,30 @@ export function useBatch(batchId: string): BatchState {
     setLoadError(null);
   }, []);
 
-  const read = useCallback(() => {
+  /** What the batch is now, or null if it couldn't be read or a newer read or an action's answer replaced this one. */
+  const read = useCallback((): Promise<BatchView | null> => {
     reading.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
-    fetchBatch(batchId, controller.signal).then(apply, (error: unknown) => {
-      if (!controller.signal.aborted) setLoadError(asRequestError(error));
-    });
+    return fetchBatch(batchId, controller.signal).then(
+      (next) => {
+        if (controller.signal.aborted) return null;
+        apply(next);
+        return next;
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) setLoadError(asRequestError(error));
+        return null;
+      },
+    );
   }, [batchId, apply]);
 
   useEffect(() => {
-    read();
-    window.addEventListener("focus", read);
+    const onFocus = () => void read();
+    onFocus();
+    window.addEventListener("focus", onFocus);
     return () => {
-      window.removeEventListener("focus", read);
+      window.removeEventListener("focus", onFocus);
       reading.current?.abort();
     };
   }, [read]);
@@ -143,7 +153,12 @@ export function useBatch(batchId: string): BatchState {
   // Read once, and kept up to date with decisions from what every action answers, so it costs no reads.
   const sinceBase = useMemo(() => (sinceBaseRead.data === null ? null : { ...sinceBaseRead.data, rows: withDecisionsOf(sinceBaseRead.data.rows, view?.rows ?? []) }), [sinceBaseRead.data, view?.rows]);
 
-  const act = async <T,>(work: () => Promise<T>): Promise<T | null> => {
+  /**
+   * Does `work`, and on a failure reads the batch again, since whatever was refused, the screen may be out of date,
+   * which may be why. One whose answer may have been lost after the server acted, which `done` finds in what the
+   * read brings, is done.
+   */
+  const act = async (work: () => Promise<BatchView>, done: (now: BatchView) => boolean): Promise<BatchView | null> => {
     setBusy(true);
     setActionError(null);
     try {
@@ -151,9 +166,9 @@ export function useBatch(batchId: string): BatchState {
       reading.current?.abort();
       return answer;
     } catch (error) {
+      const now = await read();
+      if (now !== null && mightPassLater(error) && done(now)) return now;
       setActionError(asRequestError(error));
-      // Whatever was refused, the screen may be out of date, which may be why.
-      read();
       return null;
     } finally {
       setBusy(false);
@@ -172,7 +187,10 @@ export function useBatch(batchId: string): BatchState {
     loadUnchanged: once.unchanged.ask,
     clearActionError: useCallback(() => setActionError(null), []),
     decide: async (decision, targets) => {
-      const next = await act(() => postDecision(batchId, decision, targets));
+      const next = await act(
+        () => postDecision(batchId, decision, targets),
+        (now) => targets.every((target) => now.rows.some((row) => row.story === target.story && row.imageHash === target.imageHash && (row.decision?.decision === "approved") === (decision === "approved"))),
+      );
       if (next !== null) apply(next);
       return next !== null;
     },

@@ -6,7 +6,7 @@ import { describeNote } from "../shared/notes.ts";
 import { plural } from "../shared/plural.ts";
 import type { RequestError } from "./api.ts";
 import { BASE, isHosted } from "./base.ts";
-import { kept, useKept, useSession } from "./kept.ts";
+import { kept, useKept, useSession, useUnkept } from "./kept.ts";
 
 export interface FeedbackState {
   /** Every note this page keeps, oldest first. */
@@ -69,7 +69,7 @@ export const removing =
 export function notesOf(text: string | null): readonly Note[] {
   try {
     const held = JSON.parse(text ?? "[]") as unknown;
-    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ renderedHash: note.imageHash, removed: false, ...note })) : [];
+    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ ...note, renderedHash: note.renderedHash === undefined ? note.imageHash : note.renderedHash, removed: note.removed ?? false })) : [];
   } catch {
     return [];
   }
@@ -99,6 +99,8 @@ export function useFeedback(place: NotesPlace | null): FeedbackState {
   const notes = useMemo(() => notesOf(text), [text]);
   const { folder } = useSession();
   const [error, setError] = useState<RequestError | null>(null);
+  // Said only while the server hasn't been seen to keep it, since a change whose answer was lost may have been kept.
+  const unkept = useUnkept(key);
 
   const change = async (next: (notes: readonly Note[]) => readonly Note[]): Promise<void> => {
     if (key === null) return;
@@ -107,7 +109,7 @@ export function useFeedback(place: NotesPlace | null): FeedbackState {
 
   return {
     notes,
-    error,
+    error: unkept ? error : null,
     clearError: useCallback(() => setError(null), []),
     add: (note: NewNote) => change(adding({ ...note, at: Date.now() }, nextId(notes))),
     remove: (note) => change(removing(note)),
