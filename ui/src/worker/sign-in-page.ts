@@ -3,20 +3,20 @@
 import { html, raw } from "hono/html";
 
 /**
- * The review page's look, in Primer's colors for day and night, written out here: the page's policy lets it load
- * nothing, so its styles, its mark, and GitHub's are all in the document.
+ * The sign-in page's styles, in the review page's Primer colors for day and night, written out here: the page's
+ * policy lets it load nothing, so its styles, its mark, and GitHub's are all in the document.
  */
 const STYLE = raw(`<style>
   :root {
     color-scheme: light dark;
     --canvas: #f6f8fa; --card: #fff; --line: #d1d9e0; --ink: #1f2328; --muted: #59636e;
-    --button: #1f2328; --button-hover: #32383f; --on-button: #fff; --focus: #0969da;
+    --button-hover: #32383f; --on-button: #fff; --focus: #0969da;
     --warn: #fff8c5; --warn-line: #d4a72c66;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --canvas: #010409; --card: #0d1117; --line: #3d444d; --ink: #f0f6fc; --muted: #9198a1;
-      --button: #f0f6fc; --button-hover: #d1d9e0; --on-button: #1f2328; --focus: #1f6feb;
+      --button-hover: #d1d9e0; --on-button: #1f2328; --focus: #1f6feb;
       --warn: #bb800926; --warn-line: #bb800966;
     }
   }
@@ -29,27 +29,29 @@ const STYLE = raw(`<style>
   main { width: min(340px, 100%); margin-bottom: 12vh; text-align: center; }
   .mark { width: 56px; height: 56px; }
   h1 { margin: 12px 0 20px; font-size: 24px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; }
-  .card { padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  form { padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
   .failed { margin: 0 0 16px; padding: 8px 12px; background: var(--warn); border: 1px solid var(--warn-line); border-radius: 6px; text-align: left; }
   button {
-    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px; padding: 0 16px;
-    background: var(--button); color: var(--on-button); border: 0; border-radius: 6px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px;
+    /* A border forced colors can paint, where they replace the fill with the page's own. */
+    background: var(--ink); color: var(--on-button); border: 1px solid transparent; border-radius: 6px; cursor: pointer;
     font: inherit; font-weight: 600;
-    /* It starts fast, so the press answers at once. */
-    transition: transform 100ms cubic-bezier(0.23, 1, 0.32, 1), background-color 80ms cubic-bezier(0.23, 1, 0.32, 1);
   }
   button svg { width: 16px; height: 16px; fill: currentColor; }
   /* A hover is a mouse's. On a touch screen it would stay on after the tap. */
   @media (hover: hover) and (pointer: fine) { button:hover { background: var(--button-hover); } }
-  button:active { transform: scale(0.97); }
+  @media (prefers-reduced-motion: no-preference) {
+    /* It starts fast, so the press answers at once. */
+    button { transition: 100ms cubic-bezier(0.23, 1, 0.32, 1); transition-property: transform, background-color; }
+    button:active { transform: scale(0.97); }
+  }
   button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .about { margin: 16px 0 0; color: var(--muted); font-size: 12px; }
   .about a { color: inherit; }
-  @media (prefers-reduced-motion: reduce) { button { transition: none; } button:active { transform: none; } }
 </style>`);
 
-/** `branding/logo-icon.svg`, whose rim follows the page's color as its file's does. */
-const MARK = raw(`<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true">
+/** A copy of `branding/logo-icon.svg`. Its rim is the page's text color, which turns it light at night as the file's own rule does. */
+const MARK = raw(`<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
   <defs><clipPath id="screen"><rect x="17.8" y="4.8" width="28.4" height="54.4" rx="5.2"/></clipPath></defs>
   <g transform="rotate(-8 32 32)">
     <g clip-path="url(#screen)">
@@ -64,7 +66,7 @@ const MARK = raw(`<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="
       <rect x="16" y="46.6" width="32" height="14.4" fill="#16191e"/>
       <circle cx="32" cy="53.1" r="3.3" fill="#fff"/>
     </g>
-    <circle cx="32" cy="8.8" r="1.5" fill="currentColor"/>
+    <circle cx="32" cy="8.8" r="1.5" fill="#1f2328"/>
     <rect x="16.5" y="3.5" width="31" height="57" rx="6.5" fill="none" stroke="currentColor" stroke-width="3"/>
   </g>
 </svg>`);
@@ -84,13 +86,11 @@ export const signInPage = (next: string, failed: boolean, code: string | null) =
       <main>
         ${MARK}
         <h1>Sign in to Selfie</h1>
-        <div class="card">
+        <form method="post">
           ${failed ? html`<p class="failed" role="alert">GitHub didn't sign you in. Try again.${code === null ? "" : html`<br />Error code: ${code}`}</p>` : ""}
-          <form method="post">
-            <input type="hidden" name="next" value="${next}" />
-            <button>${GITHUB}Sign in with GitHub</button>
-          </form>
-        </div>
+          <input type="hidden" name="next" value="${next}" />
+          <button>${GITHUB}Sign in with GitHub</button>
+        </form>
         <p class="about"><a href="https://selfie.dev">selfie.dev</a></p>
       </main>
     </body>
