@@ -20,7 +20,7 @@ A name is two strings: `story` and `environment`.
 
 Source of truth: `store/src/core/render-batches.ts`; the contract suite is `store/test/contract/render-batches-contract.ts`.
 
-A batch is one recording of a set of renders against one full Git SHA in one environment. A SHA may have any number of batches, and each stays separate. A batch keeps its `id` and times in every store that receives it, and **must refuse with `batch-conflict` a different batch under an ID already held**, since a batch never changes.
+A batch is one recording of a set of renders against one full Git SHA in one environment. A SHA may have any number of batches, and each stays separate. A batch keeps its `id` and times in every store that receives it, and **must refuse with `batch-conflict` a different batch under an ID already held**, one that differs in anything it's told when it begins, since a batch never changes.
 
 | Status | Meaning | Compare | Accept |
 |---|---|---|---|
@@ -98,7 +98,7 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory` i
 - **Must count an image's decision only if it's no older than the reference's approval**, so a bug that brings back an image approved long ago asks again, and an undo on an older image doesn't stick to a newer reference (rationale).
 - **Must let an undo leave the reference alone, unless it replaces the approval of that image at that commit**, which is what undoing an approval is ([Decisions](#decisions)). Otherwise it only says who undid it.
 - **Must make a removal a decision like any other.** Once approved, the story has no reference for later batches, and reads as `added` if it comes back.
-- **Never read a story that a batch's filter left out as gone.** It's for `summarizeBatch` to set these apart (`docs/specs/cli.md` → What blocks), and they take no decision.
+- **Never read a story that a batch's filter left out as gone.** A comparison lists it as `removed`, and `leftOutByFilter` tells it apart, for `summarizeBatch` (`docs/specs/cli.md` → What blocks) and [Changed since a base](#changed-since-a-base). It takes no decision.
 - **Must let a batch recorded on a dirty tree take approvals**, which count from its commit.
 - **Must read one commit list as one statement**, however long, so that history isn't a statement per commit (rationale).
 
@@ -122,7 +122,9 @@ What differs from what's approved isn't what a commit changed: a default branch 
 
 - **Must take the same base as [Approved since a base](#approved-since-a-base)**, and with none, list nothing.
 - **Must compare with the base's own images, not its approvals**, by `compareWithBatch`, and list what isn't `unchanged`, with `goldenBatchId` the base.
+- **Never list a story the batch's filter left out** ([Approvals](#approvals)).
 - **Must give each the decision on exactly its image as the batch's comparison with approvals has it, whatever its state there**, and `approvedIn`, the batch whose approval made it the reference, when it reads as unchanged there because it was approved on another batch.
+- **Must give a removal approved on another batch, which the comparison with approvals doesn't list, that approval's `decision`, and its batch as `approvedIn`.**
 - **Never take a decision of its own.** One on a row here is a decision on the same image as the batch compares it with approvals, which `decide` takes only if that's decidable there.
 
 ## Schema
