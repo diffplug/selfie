@@ -1,6 +1,6 @@
 // app.selfie.dev's release steps, for .github/workflows/app-production.yml and for an operator:
 //
-//   node scripts/production.mjs preflight   the Hyperdrive is uncached, every Worker secret is set, and no bucket has a public URL
+//   node scripts/production.mjs preflight   the Hyperdrive is uncached, every Worker secret is set, each project's upload token among them, and no bucket has a public URL
 //   node scripts/production.mjs deploy      builds, and deploys with the real Hyperdrive ID
 //   node scripts/production.mjs smoke       the live origins answer as docs/specs/cloud.md says
 //
@@ -13,13 +13,12 @@ const APP = "https://app.selfie.dev";
 const STORYBOOKS = "https://selfieusercontent.com";
 const FORMER = "https://hackathon.selfie.dev";
 const PLACEHOLDER = "00000000000000000000000000000000";
-/** Every secret `ui/src/worker/index.ts` reads. A missing one would fail on the first request that needs it. */
+/** Every secret `ui/src/worker/index.ts` reads but the projects' upload tokens. A missing one would fail on the first request that needs it. */
 const SECRETS = [
   "AUTH_SECRET",
   "GITHUB_CLIENT_ID",
   "GITHUB_CLIENT_SECRET",
   "SELFIE_WRITER_TOKEN",
-  "SELFIE_UPLOAD_TOKEN",
   "GITHUB_APP_ID",
   "GITHUB_APP_PRIVATE_KEY",
 ];
@@ -45,19 +44,28 @@ async function cloudflare(path) {
   return body.result;
 }
 
-/** Every R2 bucket `wrangler.toml` binds. */
-function bucketNames() {
-  const names = [...readFileSync("wrangler.toml", "utf8").matchAll(/^\s*bucket_name\s*=\s*["']([^"']+)["']/gm)].map(([, name]) => name);
-  if (names.length === 0) throw new Error("wrangler.toml binds no R2 bucket.");
-  return names;
+/** What each of `wrangler.toml`'s `key = "<prefix><value>"` lines binds, and at least one. */
+function bound(key, prefix, what) {
+  const pattern = new RegExp(`^\\s*${key}\\s*=\\s*["']${prefix}([^"']+)["']`, "gm");
+  const values = [...readFileSync("wrangler.toml", "utf8").matchAll(pattern)].map(([, value]) => value);
+  if (values.length === 0) throw new Error(`wrangler.toml binds no ${what}.`);
+  return values;
 }
+
+/** Each project's upload token, by the repository ID in the name of the D1 database `wrangler.toml` binds for it. Without one, its CI can't upload. */
+const uploadTokenNames = () => bound("database_name", "selfie-project-", "project's D1 database").map((id) => `SELFIE_UPLOAD_TOKEN_${id}`);
+
+/** Every R2 bucket `wrangler.toml` binds. */
+const bucketNames = () => bound("bucket_name", "", "R2 bucket");
 
 async function preflight() {
   const hyperdrive = await cloudflare(`/hyperdrive/configs/${hyperdriveId()}`);
   // A cached read could keep a session alive after its sign-out.
   if (hyperdrive.caching?.disabled !== true) throw new Error(`Hyperdrive ${hyperdrive.name} caches queries; turn caching off.`);
+  // Cloudflare lists only their names, never a value.
   const present = new Set((await cloudflare(`/workers/scripts/${WORKER}/secrets`)).map(({ name }) => name));
-  const missing = SECRETS.filter((name) => !present.has(name));
+  const secrets = [...SECRETS, ...uploadTokenNames()];
+  const missing = secrets.filter((name) => !present.has(name));
   if (missing.length > 0) throw new Error(`${WORKER} is missing secrets: ${missing.join(", ")}`);
   // Every image is served by the Worker after an access check (docs/specs/access.md -> Who can do what).
   const buckets = bucketNames();
@@ -68,7 +76,7 @@ async function preflight() {
     const domains = (await cloudflare(`/r2/buckets/${bucket}/domains/custom`)).domains.map(({ domain }) => domain);
     if (domains.length > 0) throw new Error(`R2 bucket ${bucket} has custom domains: ${domains.join(", ")}`);
   }
-  console.log(`Hyperdrive ${hyperdrive.name} is uncached, ${WORKER} has all ${SECRETS.length} secrets, and no R2 bucket (${buckets.join(", ")}) has a public URL.`);
+  console.log(`Hyperdrive ${hyperdrive.name} is uncached, ${WORKER} has all ${secrets.length} secrets, and no R2 bucket (${buckets.join(", ")}) has a public URL.`);
 }
 
 function deploy() {

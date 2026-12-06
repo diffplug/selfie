@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Changed
 
 - In the cloud, a page keeps notes for each pull request, by its branch, so notes written on one never show on another's shelf or reach its agent.
+- In the cloud, each repository uploads with a token of its own, which uploads to its project alone, and the quickstart skill sets a repository's secret from `~/.config/selfie-cloud/upload-tokens/<owner>-<name>`.
 - `selfie flakes` reports a story whose play function throws in every render, with `play` in its `kinds`, and exits 1, since `selfie review` blocks on it. It used to say nothing, as if the story passed. A play error in only some renders is still `errors`.
 - A story whose play function throws says `failed` in the render's progress, as `selfie review` counts it, rather than `ok`, and the manifest's `totals.failed` counts it too. Error messages are stored without terminal color codes, which the review page showed as text.
 

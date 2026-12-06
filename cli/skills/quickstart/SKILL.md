@@ -103,13 +103,13 @@ Say first what it asks of them, then go through these in order, and stop and say
 
 2. **Have the person install the GitHub App on this repository.** It's theirs to do, at <https://github.com/apps/selfie-dev/installations/new>. It writes statuses and reads commits, and when someone signs in, reads their email address. Wait until they say it's done.
 
-3. **Set the upload token as a repository secret**, which can upload and can't approve anything. It's kept in a file, so never print it:
+3. **Set this repository's upload token as its secret**, which uploads to this repository's project alone and can't approve anything. Each repository has its own, kept in a file named for it, so never print it:
 
    ```sh
-   gh secret set SELFIE_UPLOAD_TOKEN -R <owner>/<name> < ~/.config/selfie-cloud/upload-token
+   gh secret set SELFIE_UPLOAD_TOKEN -R <owner>/<name> < ~/.config/selfie-cloud/upload-tokens/<owner>-<name>
    ```
 
-   If that file isn't there, stop, and ask the person for the token.
+   If that file isn't there, stop, and ask the person for this repository's token. Whoever runs the service makes one for each repository it hosts, and another repository's won't work here.
 
 4. **Write `.github/workflows/selfie.yml`**, and fill in the step that installs the repository's dependencies, using its package manager at the version it pins:
 

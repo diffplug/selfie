@@ -27,7 +27,8 @@ interface Env {
   readonly GITHUB_CLIENT_ID: string;
   readonly GITHUB_CLIENT_SECRET: string;
   readonly SELFIE_WRITER_TOKEN: string;
-  readonly SELFIE_UPLOAD_TOKEN: string;
+  /** Each project's own upload token, by its repository's ID, which is missing if it was never set. */
+  readonly [uploadToken: `SELFIE_UPLOAD_TOKEN_${string}`]: string | undefined;
   readonly GITHUB_APP_ID: string;
   readonly GITHUB_APP_PRIVATE_KEY: string;
 }
@@ -69,7 +70,7 @@ export default {
         { id: "1445291541", owner: "diffplug", name: "selfie-sandbox", defaultBranch: "main", db: env.DB_1445291541 },
         { id: "1183663019", owner: "diffplug", name: "dormouse", defaultBranch: "main", db: env.DB_1183663019 },
         { id: "1447790929", owner: "diffplug", name: "pridm", defaultBranch: "main", db: env.DB_1447790929 },
-      ],
+      ].map((project) => ({ ...project, uploadToken: env[`SELFIE_UPLOAD_TOKEN_${project.id}`] })),
       bucket: env.BLOBS,
       reviewOrigin: env.APP_ORIGIN,
       storybookOrigin: env.STORYBOOK_ORIGIN,
@@ -83,7 +84,6 @@ export default {
         signupUrl: "https://selfie.dev/",
       }),
       writerToken: env.SELFIE_WRITER_TOKEN,
-      uploadToken: env.SELFIE_UPLOAD_TOKEN,
       github: githubApp({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }),
       assets: env.ASSETS,
     });
