@@ -121,13 +121,14 @@ Source of truth: `localReviewSource` in `cli/src/ui.ts`, `useBatch` in `ui/src/c
 
 ## Kept
 
-What a page keeps between visits: its notes (`docs/specs/feedback.md`), which crosscuts are accepted, and whether the shelf is open. Source of truth: `ui/src/client/kept.ts` and `cli/src/kept.ts`; tests in `cli/test/ui-kept.test.ts`.
+What a page keeps between visits: its notes (`docs/specs/feedback.md`), which crosscuts are accepted, and whether the shelf is open. Source of truth: `ui/src/client/kept.ts` and `cli/src/kept.ts`; tests in `ui/test/kept.test.ts` and `cli/test/ui-kept.test.ts`.
 
 - **Must keep it in this browser's `localStorage` in the cloud, shared by its tabs**, since nothing there keeps a page's things yet.
 - **Must keep it on someone's own machine in a file of the local server's, one for each worktree's top folder**, at `kept/<hash of the folder>.json` in the project's directory (`docs/specs/cli.md` → Local data), since each run of `selfie ui` is on a port of its own and a browser keeps storage by origin, and parallel worktrees mustn't share it, while a subfolder is the same as its worktree (rationale). It's beside the store, never in it.
 - **Must read it all before a local page first draws, and again every 2 seconds while the page is showing and no read is on its way, and when the window regains focus**, so another tab's change reaches this one, and never let a read that started before a change, or while one was on its way to the server, undo it.
 - **Must write one key at a time on the server, so two writes at once both stay**, and replace the file whole, so a crash never leaves half of one.
-- **Must say so when it couldn't keep a note**, since then the note lasts only as long as the page.
+- **Must send every change a local page makes to the server, whether or not a read has worked yet, and answer whether each was kept.**
+- **Must keep a change that couldn't be kept on the page, through every read, until a later change of the same key is kept**, so a note lasts as long as the page, and the next change to its notes keeps it too. A note's failure is said on the shelf (`docs/specs/feedback.md` → The shelf).
 
 ## Which batch
 

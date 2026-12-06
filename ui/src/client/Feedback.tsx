@@ -6,7 +6,7 @@ import type { Note } from "../shared/api.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { kept, useKept } from "./kept.ts";
 import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
-import { ActionFailedBanner } from "./ActionFailure.tsx";
+import { ErrorText } from "./ActionFailure.tsx";
 import { flashNote, NoteRow } from "./hoveredNote.tsx";
 
 /** What to paste into an agent, for when the browser wouldn't copy it, so someone can copy it themselves. */
@@ -129,7 +129,8 @@ function fly(from: DOMRect, text: string): void {
 
 /**
  * The notes waiting for an agent, on every screen: a toast at the bottom right, which opens to list them, and copies
- * them. Nothing at all with no notes, so a person who isn't using an agent never sees it.
+ * them. Open or not, it says when one wasn't kept. Nothing at all with no notes, so a person who isn't using an agent
+ * never sees it.
  */
 export function Shelf({
   feedback,
@@ -155,9 +156,9 @@ export function Shelf({
           {pending.length}
         </CounterLabel>
       </button>
-      {open && (
+      {(open || error !== null) && (
         <div className="selfie-shelf-body">
-          {pending.length > 0 && (
+          {open && pending.length > 0 && (
             <ul className="selfie-shelf-stories">
               {/* In the order each story was first written on, so the list doesn't jump about as notes come and go. */}
               {[...Map.groupBy(pending, ({ story }) => story)].map(([story, notes]) => {
@@ -200,10 +201,12 @@ export function Shelf({
               })}
             </ul>
           )}
-          {error !== null && <ActionFailedBanner error={error} onDismiss={clearError} />}
-          <Stack direction="horizontal" align="center" justify="end" gap="condensed">
-            <CopyAll pending={pending} textFor={textFor} />
-          </Stack>
+          {error !== null && <Banner variant="critical" title="That wasn't kept, so it lasts only as long as this page" description={<ErrorText error={error} />} onDismiss={clearError} />}
+          {open && (
+            <Stack direction="horizontal" align="center" justify="end" gap="condensed">
+              <CopyAll pending={pending} textFor={textFor} />
+            </Stack>
+          )}
         </div>
       )}
     </section>

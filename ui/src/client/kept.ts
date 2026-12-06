@@ -22,17 +22,25 @@ const subscribe = (listener: () => void) => {
 
 interface Backend {
   get(key: string): string | null;
-  /** Null if it was kept, or why not. Null as the value forgets the key. */
+  /**
+   * Null if it was kept, or why not, and the page has it either way, for as long as the page lasts. Null as the value
+   * forgets the key.
+   */
   set(key: string, value: string | null): Promise<RequestError | null>;
   /** Reads what's kept before the page first draws, so nothing kept flickers in, and goes on reading it. */
   start(): Promise<void>;
 }
 
-const STORAGE_REFUSED = new RequestError("storage-refused", "This browser wouldn't keep that, so it's gone. Is storage blocked, or is this a private window?");
+const STORAGE_REFUSED = new RequestError("storage-refused", "This browser wouldn't keep that. Is storage blocked, or is this a private window?");
+
+// What this browser refused, which the page has until the browser takes a later change of the same key.
+const refused = new Map<string, string | null>();
 
 /** In the cloud: this browser's, which says when another tab changes something. */
 const browser: Backend = {
   get(key) {
+    const held = refused.get(key);
+    if (held !== undefined) return held;
     try {
       return localStorage.getItem(key);
     } catch {
@@ -43,11 +51,12 @@ const browser: Backend = {
     try {
       if (value === null) localStorage.removeItem(key);
       else localStorage.setItem(key, value);
+      refused.delete(key);
     } catch {
-      return STORAGE_REFUSED;
+      refused.set(key, value);
     }
     changed();
-    return null;
+    return refused.has(key) ? STORAGE_REFUSED : null;
   },
   async start() {
     window.addEventListener("storage", changed);
@@ -55,9 +64,11 @@ const browser: Backend = {
 };
 
 let session: Session = { folder: isHosted ? BASE.slice(1) : "", latestBatchId: null };
-const values = new Map<string, string>();
-// Only once the page has the server's, so a page with none, such as a story in Storybook, keeps things in memory.
-let connected = false;
+let values = new Map<string, string>();
+// Whether the page has a server to keep things, which a story in Storybook hasn't, so it keeps them in memory.
+let started = false;
+// The keys whose last change the server didn't take, which stay as the page has them, whatever the server holds.
+const unkept = new Set<string>();
 // Each write counts as it starts and as it settles, and none may be on its way, so a read that overlaps one can't put
 // back what the server had before it.
 let writes = 0;
@@ -70,11 +81,15 @@ async function read(): Promise<void> {
   try {
     const next = await fetchSession();
     if (writes !== before || pending > 0) return;
-    connected = true;
-    const same = next.folder === session.folder && next.latestBatchId === session.latestBatchId && values.size === Object.keys(next.kept).length && Object.entries(next.kept).every(([key, value]) => values.get(key) === value);
+    const held = new Map(Object.entries(next.kept));
+    for (const key of unkept) {
+      const here = values.get(key);
+      if (here === undefined) held.delete(key);
+      else held.set(key, here);
+    }
+    const same = next.folder === session.folder && next.latestBatchId === session.latestBatchId && values.size === held.size && [...held].every(([key, value]) => values.get(key) === value);
     if (same) return;
-    values.clear();
-    for (const [key, value] of Object.entries(next.kept)) values.set(key, value);
+    values = held;
     session = { folder: next.folder, latestBatchId: next.latestBatchId };
     changed();
   } finally {
@@ -90,12 +105,15 @@ const server: Backend = {
     if (value === null) values.delete(key);
     else values.set(key, value);
     changed();
-    if (!connected) return null;
+    if (!started) return null;
     pending++;
     try {
       await putKept(key, value);
+      // A later change of this key, on its way or refused, says for itself whether it's kept.
+      if ((values.get(key) ?? null) === value) unkept.delete(key);
       return null;
     } catch (failure) {
+      unkept.add(key);
       return failure instanceof RequestError ? failure : new RequestError("unexpected", (failure as Error).message);
     } finally {
       pending--;
@@ -103,6 +121,7 @@ const server: Backend = {
     }
   },
   async start() {
+    started = true;
     // A missed read is made up by the next, and a change says for itself if the server is gone. Nobody's looking at a
     // hidden page, and coming back to it reads at once.
     const again = () => {

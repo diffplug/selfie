@@ -164,7 +164,7 @@ export function feedbackOf(notes: readonly Note[] = [], overrides: Partial<Feedb
     notes,
     error: null,
     clearError: fn(),
-    add: fn(async () => true),
+    add: fn(async () => undefined),
     remove: fn(async () => undefined),
     textFor: fn(() => "Feedback on the Storybook stories in the folder `selfie-hackathon`, as 1 note.\n\nNote 1, on components-button--primary:\nThis looks a bit quiet next to the heading."),
     ...overrides,

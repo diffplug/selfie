@@ -11,11 +11,10 @@ import { kept, useKept, useSession } from "./kept.ts";
 export interface FeedbackState {
   /** Every note this page keeps, oldest first. */
   readonly notes: readonly Note[];
-  /** Why the last change didn't happen. */
+  /** Why the last change wasn't kept, though the page has it. */
   readonly error: RequestError | null;
   readonly clearError: () => void;
-  /** True if the note was kept. */
-  readonly add: (note: NewNote) => Promise<boolean>;
+  readonly add: (note: NewNote) => Promise<void>;
   readonly remove: (id: number) => Promise<void>;
   /** What to paste into an agent for these notes, the ones this page lists as pending. */
   readonly textFor: (pending: readonly Note[]) => string;
@@ -67,11 +66,9 @@ export function useFeedback(place: NotesPlace | null): FeedbackState {
   const { folder } = useSession();
   const [error, setError] = useState<RequestError | null>(null);
 
-  const change = async (next: (notes: readonly Note[]) => readonly Note[]): Promise<boolean> => {
-    if (key === null) return false;
-    const failed = await kept.set(key, JSON.stringify(next(notesOf(kept.get(key)))));
-    setError(failed);
-    return failed === null;
+  const change = async (next: (notes: readonly Note[]) => readonly Note[]): Promise<void> => {
+    if (key === null) return;
+    setError(await kept.set(key, JSON.stringify(next(notesOf(kept.get(key))))));
   };
 
   return {
@@ -79,7 +76,7 @@ export function useFeedback(place: NotesPlace | null): FeedbackState {
     error,
     clearError: useCallback(() => setError(null), []),
     add: (note: NewNote) => change((all) => [...all, { ...note, id: Math.max(0, ...all.map(({ id }) => id)) + 1, at: Date.now() }]),
-    remove: async (id) => void (await change((all) => all.filter((note) => note.id !== id))),
+    remove: (id) => change((all) => all.filter((note) => note.id !== id)),
     textFor: (pending) => textForAgent(pending, { folder, remote: isHosted ? window.location.origin : null }),
   };
 }
