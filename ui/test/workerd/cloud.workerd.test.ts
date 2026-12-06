@@ -116,6 +116,7 @@ beforeAll(() => {
       { id: "43", owner: "diffplug", name: "other", defaultBranch: "main", db: env.DB as never, uploadToken: OTHER_UPLOAD },
       { id: "44", owner: "diffplug", name: "never-set", defaultBranch: "main", db: env.DB as never, uploadToken: undefined },
       { id: "45", owner: "diffplug", name: "set-empty", defaultBranch: "main", db: env.DB as never, uploadToken: "" },
+      { id: "46", owner: "DiffPlug", name: "Capitals", defaultBranch: "main", db: env.DB as never, uploadToken: undefined },
     ],
     bucket: env.BLOBS as R2BucketLike,
     reviewOrigin: ORIGIN,
@@ -305,6 +306,24 @@ describe("the cloud service", () => {
     const found = (await (await app.request(`${ORIGIN}/api/repositories/diffplug/selfie-hackathon`)).json()) as { project: string };
     expect(found.project).toBe("42");
     expect((await app.request("https://selfie-app.example.workers.dev/diffplug/selfie")).status).toBe(421);
+  });
+
+  it("finds a project however its owner and name are capitalized, and sends a page to the spelling it's listed under", async () => {
+    const projectOf = async (repository: string) => ((await (await app.request(`${ORIGIN}/api/repositories/${repository}`)).json()) as { project: string }).project;
+    expect(await projectOf("DiffPlug/Selfie")).toBe("42");
+    expect(await projectOf("DIFFPLUG/Selfie-Hackathon")).toBe("42");
+    // As `selfie push` asks, which says its origin's owner and name in lowercase.
+    expect(await projectOf("diffplug/capitals")).toBe("46");
+    for (const [asked, listed] of [
+      [`/DiffPlug/Selfie/batches/${FIRST}?x=1`, `/diffplug/selfie/batches/${FIRST}?x=1`],
+      ["/diffplug/SELFIE-hackathon", "/diffplug/selfie"],
+      [`/diffplug/capitals/api/batches/${FIRST}`, `/DiffPlug/Capitals/api/batches/${FIRST}`],
+    ]) {
+      const page = await app.request(`${ORIGIN}${asked}`);
+      expect(page.status, asked).toBe(308);
+      expect(page.headers.get("location")).toBe(listed);
+    }
+    expect((await app.request(`${ORIGIN}/DiffPlug/Capitals`)).status).toBe(200);
   });
 
   it("turns green when the writer approves, and yellow again while they take it back", async () => {

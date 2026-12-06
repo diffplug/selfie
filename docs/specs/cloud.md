@@ -10,7 +10,8 @@
 Source of truth: `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.toml`; tests in `ui/test/workerd/cloud.workerd.test.ts`, inside workerd, with a stand-in for GitHub.
 
 - **Must list the projects it hosts in the Worker's own code**, each with its repository's numeric ID, owner, name, default branch, and D1 binding (rationale), and its upload token (`docs/specs/access.md` → Who can do what). A repository not listed is 404, whatever the GitHub App can reach.
-- **Must answer a project's former names, listed with it**, a page or review route with a 308 to the same path under its name now, and `/api/repositories/:owner/:name` with the project, so a checkout whose `origin` still has the old name still pushes.
+- **Must find a project by its owner and name whatever their capitals**, as GitHub finds a repository, since `selfie push` asks for one with its origin's in lowercase (`docs/specs/sync.md` → Commands).
+- **Must answer a project's former names, listed with it, and its owner and name in other capitals**, a page or review route with a 308 to the same path under its owner and name as listed, and `/api/repositories/:owner/:name` with the project, so a checkout whose `origin` still has the old name still pushes.
 - **Must give each project a D1 database of its own, through a Worker binding, named `selfie-project-<id>`**, and its blobs a prefix of its own in one R2 bucket (`docs/specs/store.md` → R2 adapter).
 - **Must set up a project's schema on its first request in a Worker's life.**
 - **Never share work still under way from one request to another**, only what's finished, such as a kept built Storybook's stories once read, or knowing a schema is set up. A Worker's I/O belongs to the request that started it, so if that request is canceled, as a browser does on navigating away, anything else waiting on it hangs until the runtime gives up with a 503.

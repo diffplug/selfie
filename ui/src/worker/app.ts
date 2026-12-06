@@ -107,8 +107,10 @@ export function createCloudApp(config: CloudConfig): Hono {
   type Opened = ReturnType<typeof open>;
   const opened = projects.map(open);
   const byId = (id: string | undefined) => opened.find(({ project }) => project.id === id);
+  // Whatever their capitals, as GitHub finds a repository, and as `selfie push` asks, with its origin's in lowercase.
+  const sameName = (listed: string, asked: string | undefined) => listed.toLowerCase() === asked?.toLowerCase();
   const byName = (owner: string | undefined, name: string | undefined) =>
-    opened.find(({ project }) => project.owner === owner && (project.name === name || project.formerNames?.includes(name ?? "") === true));
+    opened.find(({ project }) => sameName(project.owner, owner) && [project.name, ...(project.formerNames ?? [])].some((listed) => sameName(listed, name)));
 
   /** Says what a commit reads as where people look. A person's decision stands whether or not GitHub hears of it. */
   const publish = async ({ project, hosted }: Opened, gitSha: string, environment: string, known?: Comparison) => {
@@ -217,9 +219,10 @@ export function createCloudApp(config: CloudConfig): Hono {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
     const found = byName(owner, repo);
     if (found === undefined) return context.text("No such project.", 404);
-    if (found.project.name !== repo) {
+    // Everything past here, and every link the client makes, has the one spelling the project is listed under.
+    if (found.project.owner !== owner || found.project.name !== repo) {
       const url = new URL(context.req.url);
-      return context.redirect(`/${owner}/${found.project.name}${url.pathname.slice(`/${owner}/${repo}`.length)}${url.search}`, 308);
+      return context.redirect(`/${found.project.owner}/${found.project.name}${url.pathname.slice(`/${owner}/${repo}`.length)}${url.search}`, 308);
     }
     return next();
   };
