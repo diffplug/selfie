@@ -30,9 +30,6 @@ import {
 import { commitStatusOf, type CommitStatus } from "../shared/commit-status.ts";
 import { batchViews, type BatchViews } from "./batch-view.ts";
 
-/** Nothing in the cloud reads a project's own config, so it groups hunks as a project does by default. */
-const HUNK_MERGE_DISTANCE = 12;
-
 const refusal = (code: string, message: string) => Object.assign(new Error(message), { code });
 
 export interface HostedProject {
@@ -63,7 +60,8 @@ export function hostedViews(project: HostedProject): BatchViews {
       const url = await keptStorybookUrl(batchId);
       return url === null ? null : { url, exactStorybook: true };
     },
-    hunkMergeDistance: async () => HUNK_MERGE_DISTANCE,
+    // Nothing in the cloud reads a project's own config, so it groups hunks as a project does by default.
+    hunkMergeDistance: async () => 12,
   });
 }
 

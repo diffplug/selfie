@@ -42,13 +42,6 @@ export interface SyncHost {
   readonly now?: () => number;
 }
 
-const DEFAULT_MAX_IMAGE_BYTES = 64 * 1024 * 1024;
-
-/** Each is a request to blob storage, and one invocation of a Worker may make as few as 1,000 of those and its SQL together. */
-const PAIRS_CHECKED_PER_REQUEST = 500;
-/** Where a page of pairs ended: its last pair, by both hashes. */
-const PAIR_KEY = /^[0-9a-f]{64}\/[0-9a-f]{64}$/;
-
 /** What a 413 says is too large, by its code. */
 const NOUNS = { image: "images", file: "files", derived: "derived blobs", body: "request bodies" } as const;
 
@@ -114,12 +107,6 @@ const readTexts = (value: unknown, what: string): readonly string[] => {
   return value;
 };
 
-/** Checked here, since a batch keeps it for good, and every page and status that reads the batch reads it. */
-function readStoryFilter(value: unknown): StoryFilter {
-  const { patterns, unmatched } = asRecord(value);
-  return { patterns: readTexts(patterns, "storyFilter.patterns"), unmatched: readTexts(unmatched, "storyFilter.unmatched") };
-}
-
 function readViewport(value: unknown): Viewport {
   const { width, height } = asRecord(value);
   const viewport = { width: width as number, height: height as number };
@@ -127,43 +114,11 @@ function readViewport(value: unknown): Viewport {
   return viewport;
 }
 
-function recordedRender(value: unknown): RecordedRender {
-  const { story, imageHash, failure, viewport } = asRecord(value);
-  const named = { story: readText(story, "story"), viewport: orNull(viewport, readViewport) ?? undefined };
-  if (imageHash === null || imageHash === undefined) return { ...named, failure: readText(failure, "failure") };
-  return { ...named, imageHash: readHash(imageHash), failure: orNull(failure, (present) => readText(present, "failure")) ?? undefined };
-}
-
-/** A batch's facts as a sender states them, whose times can't be later than now. */
-function receivedBatch(id: string, body: Record<string, unknown>, now: number): ReceivedBatch {
-  const { gitSha, environment, startedAt, dirty, storyFilter, reusedFromBatch, scale, viewport, branch } = body;
-  if (typeof dirty !== "boolean") throw badRequest("dirty must be true or false.");
-  if (typeof scale !== "number") throw badRequest("scale must be a number.");
-  return {
-    id,
-    gitSha: readSha(gitSha, "gitSha"),
-    environment: readText(environment, "environment"),
-    startedAt: Math.min(readWhole(startedAt, "startedAt"), now),
-    dirty,
-    storyFilter: orNull(storyFilter, readStoryFilter),
-    reusedFromBatch: orNull(reusedFromBatch, readBatchId),
-    scale,
-    viewport: readViewport(viewport),
-    branch: orNull(branch, (name) => readText(name, "branch")),
-  };
-}
-
-function receivedDecision(value: unknown, decider: string, now: number): PlacedDecision {
-  const { story, imageHash, decision, at, gitSha, batchId } = asRecord(value);
-  if (decision !== "approved" && decision !== "undone") throw badRequest('decision must be "approved" or "undone".');
-  return { story: readText(story, "story"), imageHash: imageHash === null ? null : readHash(imageHash), decision, actor: decider, at: Math.min(readWhole(at, "at"), now), gitSha: readSha(gitSha, "gitSha"), batchId: readBatchId(batchId) };
-}
-
 /** The routes, to mount under `/api`. */
 export function createSyncApi(host: SyncHost): Hono {
   const api = new Hono();
   const now = host.now ?? Date.now;
-  const maxImageBytes = host.maxImageBytes ?? DEFAULT_MAX_IMAGE_BYTES;
+  const maxImageBytes = host.maxImageBytes ?? 64 * 1024 * 1024;
 
   const tokenOf = (context: Context) => context.req.header("authorization")?.match(/^Bearer (.+)$/)?.[1] ?? null;
 
@@ -232,8 +187,27 @@ export function createSyncApi(host: SyncHost): Hono {
   api.put("/projects/:project/batches/:id", needing("upload", async (context, project) => {
     const { batches } = project;
     const id = readBatchId(context.req.param("id"));
-    const received = receivedBatch(id, await bodyOf(context, SYNC_LIMITS.jsonBytes), now());
-    if (received.dirty) throw new Refusal(409, "batch-dirty", "This batch is from a dirty tree, so it may show work that's in no commit.");
+    const { gitSha, environment, startedAt, dirty, storyFilter, reusedFromBatch, scale, viewport, branch } = await bodyOf(context, SYNC_LIMITS.jsonBytes);
+    if (typeof dirty !== "boolean") throw badRequest("dirty must be true or false.");
+    if (typeof scale !== "number") throw badRequest("scale must be a number.");
+    // A batch's facts as its sender states them, whose times can't be later than now.
+    const received: ReceivedBatch = {
+      id,
+      gitSha: readSha(gitSha, "gitSha"),
+      environment: readText(environment, "environment"),
+      startedAt: Math.min(readWhole(startedAt, "startedAt"), now()),
+      dirty,
+      // Checked here, since a batch keeps it for good, and every page and status that reads the batch reads it.
+      storyFilter: orNull(storyFilter, (filter): StoryFilter => {
+        const { patterns, unmatched } = asRecord(filter);
+        return { patterns: readTexts(patterns, "storyFilter.patterns"), unmatched: readTexts(unmatched, "storyFilter.unmatched") };
+      }),
+      reusedFromBatch: orNull(reusedFromBatch, readBatchId),
+      scale,
+      viewport: readViewport(viewport),
+      branch: orNull(branch, (name) => readText(name, "branch")),
+    };
+    if (dirty) throw new Refusal(409, "batch-dirty", "This batch is from a dirty tree, so it may show work that's in no commit.");
     const existing = await batches.getBatch(id);
     if (existing?.gitSha !== received.gitSha && !(await project.hasCommit(received.gitSha))) {
       throw new Refusal(409, "commit-not-pushed", `The repository doesn't have ${received.gitSha}. Push your commit, then this batch.`);
@@ -244,7 +218,12 @@ export function createSyncApi(host: SyncHost): Hono {
   }));
 
   api.post("/projects/:project/batches/:id/renders", needing("upload", async (context, { batches }) => {
-    const items = listOf((await bodyOf(context, SYNC_LIMITS.jsonBytes)).renders, SYNC_LIMITS.renders, "renders").map(recordedRender);
+    const items = listOf((await bodyOf(context, SYNC_LIMITS.jsonBytes)).renders, SYNC_LIMITS.renders, "renders").map((value): RecordedRender => {
+      const { story, imageHash, failure, viewport } = asRecord(value);
+      const named = { story: readText(story, "story"), viewport: orNull(viewport, readViewport) ?? undefined };
+      if (imageHash === null || imageHash === undefined) return { ...named, failure: readText(failure, "failure") };
+      return { ...named, imageHash: readHash(imageHash), failure: orNull(failure, (present) => readText(present, "failure")) ?? undefined };
+    });
     await batches.recordRenders(readBatchId(context.req.param("id")), items);
     return context.json({ recorded: items.length });
   }));
@@ -267,7 +246,11 @@ export function createSyncApi(host: SyncHost): Hono {
   api.post("/projects/:project/decisions", needing("decide", async (context, { batches, access }) => {
     const { environment, decisions } = await bodyOf(context, SYNC_LIMITS.jsonBytes);
     const at = now();
-    const received = listOf(decisions, SYNC_LIMITS.decisions, "decisions").map((decision) => receivedDecision(decision, access.decider!, at));
+    const received = listOf(decisions, SYNC_LIMITS.decisions, "decisions").map((value): PlacedDecision => {
+      const { story, imageHash, decision, at: decidedAt, gitSha, batchId } = asRecord(value);
+      if (decision !== "approved" && decision !== "undone") throw badRequest('decision must be "approved" or "undone".');
+      return { story: readText(story, "story"), imageHash: imageHash === null ? null : readHash(imageHash), decision, actor: access.decider!, at: Math.min(readWhole(decidedAt, "at"), at), gitSha: readSha(gitSha, "gitSha"), batchId: readBatchId(batchId) };
+    });
     await batches.mergeDecisions(readText(environment, "environment"), received);
     return context.json({ merged: received.length });
   }));
@@ -325,7 +308,8 @@ export function createSyncApi(host: SyncHost): Hono {
   api.get("/projects/:project/batches/:id/derived/needed", needing("upload", async (context, { batches, derived, defaultBranch }) => {
     const tag = readTag(context.req.query("tag"));
     const after = context.req.query("after") ?? "";
-    if (after !== "" && !PAIR_KEY.test(after)) throw badRequest("after must be where the last page ended.");
+    // Where the last page ended: its last pair, by both hashes.
+    if (after !== "" && !/^[0-9a-f]{64}\/[0-9a-f]{64}$/.test(after)) throw badRequest("after must be where the last page ended.");
     const batchId = readBatchId(context.req.param("id"));
     const { base, current, renders } = await batches.approvedSinceReached(batchId, defaultBranch);
     // And each against its base's image, which is what a page shows of what the branch changed.
@@ -337,7 +321,8 @@ export function createSyncApi(host: SyncHost): Hono {
     );
     // In the order of their hashes, so a page starts where the last ended, whatever was decided between them.
     const left = [...changed.keys()].filter((key) => key > after).sort();
-    const page = left.slice(0, PAIRS_CHECKED_PER_REQUEST).map((key) => changed.get(key)!);
+    // Each is a request to blob storage, and one invocation of a Worker may make as few as 1,000 of those and its SQL together.
+    const page = left.slice(0, 500).map((key) => changed.get(key)!);
     const isHeld = await derived.hasEach(page, tag);
     return context.json({ pairs: page.filter((_, i) => !isHeld[i]), next: left.length > page.length ? left[page.length - 1]! : null } satisfies NeededPairsPage);
   }));

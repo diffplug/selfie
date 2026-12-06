@@ -12,10 +12,6 @@ import { errorCodes } from "./http.ts";
 import { keptStorybookRoutes, storybookHeaders, type StorybookFileReader } from "./storybook.ts";
 
 const LOOPBACK = "127.0.0.1";
-const IMMUTABLE_ASSET = "public, max-age=31536000, immutable";
-
-/** Where `vite build` puts the client. */
-const CLIENT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist");
 
 /**
  * Refuses a request not addressed to this server by a loopback name, so a site that points its own
@@ -94,7 +90,7 @@ export function createLocalApp({
   app.use(loopbackHosts(port));
   app.use(sameOriginWrites((context) => `http://${context.req.header("host")}`));
   app.route("/api", createReviewApi(source));
-  app.use("/assets/*", cacheAs(IMMUTABLE_ASSET), serveStatic({ root: clientDir }));
+  app.use("/assets/*", cacheAs("public, max-age=31536000, immutable"), serveStatic({ root: clientDir }));
   // Vite names an asset by its content, so a missing one is never the page below.
   app.all("/assets/*", (context) => context.notFound());
   // The client routes for itself, so any other page is its one document.
@@ -112,7 +108,8 @@ export interface LocalServer {
 export async function serveLocal({
   source,
   port,
-  clientDir = CLIENT_DIR,
+  // Where `vite build` puts the client.
+  clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist"),
   storybookOrigin,
 }: {
   readonly source: ReviewSource;

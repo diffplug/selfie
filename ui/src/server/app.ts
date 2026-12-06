@@ -110,36 +110,6 @@ async function jsonBody(context: Context, most: number): Promise<Record<string, 
   return body as Record<string, unknown>;
 }
 
-function decisionTargets(value: unknown): DecisionTarget[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_DECISION_TARGETS) {
-    throw new BadRequest("renders must list the images to decide on.");
-  }
-  return value.map((target: unknown) => {
-    const { story, imageHash } = (target ?? {}) as Record<string, unknown>;
-    if (typeof story !== "string" || story === "" || (imageHash !== null && (typeof imageHash !== "string" || !isImageHash(imageHash)))) {
-      throw new BadRequest("Each render needs a story, and an image hash or null.");
-    }
-    return { story, imageHash };
-  });
-}
-
-function derivedPairs(value: unknown): ImagePair[] {
-  if (!Array.isArray(value) || value.length > MAX_DERIVED_PAIRS) throw new BadRequest(`pairs must be a list of at most ${MAX_DERIVED_PAIRS}.`);
-  return value.map((pair: unknown) => {
-    const { current, golden } = (pair ?? {}) as Record<string, unknown>;
-    if (typeof current !== "string" || !isImageHash(current) || typeof golden !== "string" || !isImageHash(golden)) {
-      throw new BadRequest("Each pair needs a current and a golden image hash.");
-    }
-    return { current, golden };
-  });
-}
-
-function keptValue(value: unknown): string | null {
-  if (value === null) return null;
-  if (typeof value !== "string" || value.length > MAX_KEPT_CHARACTERS) throw new BadRequest(`value must be text of at most ${MAX_KEPT_CHARACTERS} characters, or null.`);
-  return value;
-}
-
 export { failure };
 
 /**
@@ -184,18 +154,32 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     if (decision !== "approved" && decision !== "undone") {
       throw new BadRequest('decision must be "approved" or "undone".');
     }
-    return context.json(await (await sourceOf(context)).decide(context.req.param("batchId"), decision, decisionTargets(renders)));
+    const source = await sourceOf(context);
+    if (!Array.isArray(renders) || renders.length === 0 || renders.length > MAX_DECISION_TARGETS) {
+      throw new BadRequest("renders must list the images to decide on.");
+    }
+    const targets = renders.map((target: unknown): DecisionTarget => {
+      const { story, imageHash } = (target ?? {}) as Record<string, unknown>;
+      if (typeof story !== "string" || story === "" || (imageHash !== null && (typeof imageHash !== "string" || !isImageHash(imageHash)))) {
+        throw new BadRequest("Each render needs a story, and an image hash or null.");
+      }
+      return { story, imageHash };
+    });
+    return context.json(await source.decide(context.req.param("batchId"), decision, targets));
   });
 
   api.get("/session", async (context) => context.json(await (await sourceOf(context)).session()));
   api.put("/kept/:key", async (context) => {
     const key = context.req.param("key");
     if (!isKeptKey(key)) throw new BadRequest("That isn't a key this page keeps.");
+    const badValue = () => new BadRequest(`value must be text of at most ${MAX_KEPT_CHARACTERS} characters, or null.`);
     // Room for the longest value even with every character escaped, read no further than that.
-    const tooLarge = () => new BadRequest(`value must be text of at most ${MAX_KEPT_CHARACTERS} characters, or null.`);
-    const body = await boundedJson(context, MAX_KEPT_CHARACTERS * 6 + 64, tooLarge);
+    const body = await boundedJson(context, MAX_KEPT_CHARACTERS * 6 + 64, badValue);
     if (typeof body !== "object" || body === null || !("value" in body)) throw new BadRequest("The request body must be { value }.");
-    await (await sourceOf(context)).keep(key, keptValue(body.value));
+    const source = await sourceOf(context);
+    const { value } = body;
+    if (value !== null && (typeof value !== "string" || value.length > MAX_KEPT_CHARACTERS)) throw badValue();
+    await source.keep(key, value);
     return context.json({ kept: true });
   });
 
@@ -209,7 +193,14 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   // A POST only to carry a list, and it changes nothing. A page asks for a batch's records at once.
   api.post("/derived/read", async (context) => {
     const { tag, pairs } = await jsonBody(context, SYNC_LIMITS.hashesBytes);
-    const asked = derivedPairs(pairs);
+    if (!Array.isArray(pairs) || pairs.length > MAX_DERIVED_PAIRS) throw new BadRequest(`pairs must be a list of at most ${MAX_DERIVED_PAIRS}.`);
+    const asked = pairs.map((pair: unknown): ImagePair => {
+      const { current, golden } = (pair ?? {}) as Record<string, unknown>;
+      if (typeof current !== "string" || !isImageHash(current) || typeof golden !== "string" || !isImageHash(golden)) {
+        throw new BadRequest("Each pair needs a current and a golden image hash.");
+      }
+      return { current, golden };
+    });
     const found = await (await sourceOf(context)).derived(derivedTag(tag), asked);
     const decoder = new TextDecoder();
     const held = asked.flatMap((pair, at) => {

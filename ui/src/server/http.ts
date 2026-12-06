@@ -43,12 +43,10 @@ export async function boundedJson(context: Context, most: number, tooLarge: () =
 
 export const INTERNAL_ERROR = failure("internal", "Something went wrong in the Selfie server. Its log says what.");
 
-/** Crockford's base 32, which has no I, L, O, or U to misread or mishear. */
-const ERROR_ID_DIGITS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
 /** A new code for one error, which what a person sees and the log both carry, so one finds the other. */
 export function errorId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => ERROR_ID_DIGITS[byte % 32]).join("");
+  // Crockford's base 32, which has no I, L, O, or U to misread or mishear.
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[byte % 32]).join("");
 }
 
 /** Says what went wrong under its code, with the error behind it if there is one. */
