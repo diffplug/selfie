@@ -21,7 +21,6 @@ export const CREATE_BUILT_STORYBOOK_TABLES: readonly string[] = [
 ) STRICT`,
 ];
 
-
 /** A built Storybook's files by their path in it. Written last and whole, so that having one means having them all. */
 type StorybookManifest = Readonly<Record<string, string>>;
 

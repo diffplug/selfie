@@ -198,7 +198,6 @@ LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN stories s ON s.key = rs.story_key
 ${BATCH_PAGE_TAIL}`;
 
-// A commit at a time, each of which is a range of the primary key. A commit this store has never heard of finds nothing.
 // What `toPlacedDecision` reads, of a row of `d` and its commit `c`.
 const PLACED_DECISION = `SELECT s.id AS story, ${hexOrNull("i.hash")} AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha`;
 const NAMES_OF_DECISION = `CROSS JOIN actors a ON a.key = d.actor_key
@@ -998,12 +997,7 @@ function finishedBatch(rows: readonly SqlRow[], batchId: string): RenderBatch {
   const [row] = rows;
   if (row === undefined) throw new BatchError("unknown-batch", `No batch ${batchId}`);
   const batch = toBatch(row);
-  if (batch.status === "recording") {
-    throw new BatchError(
-      "batch-not-finished",
-      `Batch ${batchId} is still recording, so what it lacks can't be told from what was removed`,
-    );
-  }
+  if (batch.status === "recording") throw new BatchError("batch-not-finished", `Batch ${batchId} is still recording, so what it lacks can't be told from what was removed`);
   return batch;
 }
 
@@ -1182,16 +1176,12 @@ const decisionOf = (row: SqlRow): Decision | null =>
   row.decision === null ? null : { decision: row.decision as DecisionKind, actor: row.actor as string, at: row.decided_at as number };
 
 function assertGitSha(gitSha: string): void {
-  if (!GIT_SHA.test(gitSha)) {
-    throw new RangeError(`Not a full lowercase Git SHA: ${JSON.stringify(gitSha)}`);
-  }
+  if (!GIT_SHA.test(gitSha)) throw new RangeError(`Not a full lowercase Git SHA: ${JSON.stringify(gitSha)}`);
 }
 
 // NUL is refused because stores needn't agree on where such a string ends.
 function assertNamePart(part: string, what: string): void {
-  if (part === "" || part.includes("\0")) {
-    throw new RangeError(`A render's ${what} must be non-empty with no NUL: ${JSON.stringify(part)}`);
-  }
+  if (part === "" || part.includes("\0")) throw new RangeError(`A render's ${what} must be non-empty with no NUL: ${JSON.stringify(part)}`);
 }
 
 export function assertViewport({ width, height }: Viewport): void {

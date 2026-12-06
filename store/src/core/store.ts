@@ -154,9 +154,7 @@ export class ReceivingStore {
   async getImage(hash: string): Promise<Uint8Array | null> {
     if ((await this.lookupKey(hash)) === null) return null;
     const bytes = await this.blob.get(imageBlobKey(hash));
-    if (bytes === null) {
-      throw new Error(`Image ${hash} has a row but no bytes`);
-    }
+    if (bytes === null) throw new Error(`Image ${hash} has a row but no bytes`);
     return bytes;
   }
 }
