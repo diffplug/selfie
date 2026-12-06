@@ -414,6 +414,9 @@ describe("the cloud service", () => {
     for (const [asked, listed] of [
       [`/DiffPlug/Selfie/batches/${FIRST}?x=1`, `/diffplug/selfie/batches/${FIRST}?x=1`],
       ["/diffplug/SELFIE-hackathon", "/diffplug/selfie"],
+      // Spelled with an escape, which the path keeps and the name is read without.
+      [`/diffplug/Selfi%65/batches/${FIRST}?x=1`, `/diffplug/selfie/batches/${FIRST}?x=1`],
+      ["/diff%70lug/selfie%2Dhackathon/batches/a%2Fb", "/diffplug/selfie/batches/a%2Fb"],
       [`/diffplug/capitals/api/batches/${FIRST}`, `/DiffPlug/Capitals/api/batches/${FIRST}`],
     ]) {
       const page = await app.request(`${ORIGIN}${asked}`);

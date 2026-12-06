@@ -239,7 +239,8 @@ export function createCloudApp(config: CloudConfig): Hono {
     // Everything past here, and every link the client makes, has the one spelling the project is listed under.
     if (found.project.owner !== owner || found.project.name !== repo) {
       const url = new URL(context.req.url);
-      return context.redirect(`/${found.project.owner}/${found.project.name}${url.pathname.slice(`/${owner}/${repo}`.length)}${url.search}`, 308);
+      // The path's own first two segments, since the params are read without the escapes the path may spell them with.
+      return context.redirect(`${url.pathname.replace(/^\/[^/]*\/[^/]*/, `/${found.project.owner}/${found.project.name}`)}${url.search}`, 308);
     }
     return next();
   };
