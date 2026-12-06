@@ -51,20 +51,20 @@ export const BuiltBeforeThisCommit: Story = { args: { view: view(NOT_RENDERED, {
 export const DetachedHead: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, branch: null }), search: "", renders: rendering() } };
 export const NothingRendered: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null }), search: "", renders: rendering() } };
 // Rendering the first story opens its page, but not over another story someone opened while it rendered.
-let firstRendered: (rendered: boolean) => void = () => undefined;
+let firstRendered: (batchId: string | null) => void = () => undefined;
 export const FirstRenderedAfterOpeningAnother: Story = {
-  args: { view: view(NOT_RENDERED, { newestBatchId: null }), search: "", renders: rendering({ render: () => new Promise<boolean>((resolve) => (firstRendered = resolve)) }) },
+  args: { view: view(NOT_RENDERED, { newestBatchId: null }), search: "", renders: rendering({ render: () => new Promise<string | null>((resolve) => (firstRendered = resolve)) }) },
   play: async ({ canvasElement }) => {
     const renderFirst = within(canvasElement).getByRole("button", { name: "Render Components / Button / Primary" });
     const asked = window.location.href;
     await userEvent.click(renderFirst);
-    firstRendered(true);
+    firstRendered(BATCH_ID);
     await waitFor(() => expect(window.location.pathname).toBe(anyStoryPath("components-button--primary")));
     window.history.replaceState(null, "", asked);
     await userEvent.click(renderFirst);
     // As the list's link to it does.
     navigate(anyStoryPath("components-button--secondary"));
-    firstRendered(true);
+    firstRendered(BATCH_ID);
     await moveRendered();
     expect(window.location.pathname).toBe(anyStoryPath("components-button--secondary"));
     window.history.replaceState(null, "", asked);

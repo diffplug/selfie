@@ -136,7 +136,7 @@ function RendersItem({ view, setup, renders }: { view: StoriesView; setup: Story
   // A render can take minutes, so someone may have opened another page while it ran, and that one stays.
   const renderFirst = async () => {
     const asked = window.location.pathname;
-    if ((await renders.render([first.story])) && window.location.pathname === asked) navigate(anyStoryPath(first.story));
+    if ((await renders.render([first.story])) !== null && window.location.pathname === asked) navigate(anyStoryPath(first.story));
   };
   // The rest alone records a filtered batch, and this records a whole one.
   const renderAll = (
