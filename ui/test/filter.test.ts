@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { applyFilter, decidableIn, filterQuery, matchingStories, neighbors, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
+import { applyFilter, decidableIn, filterQuery, matchingStories, navigationThrough, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
 import { RequestError } from "../src/client/api.ts";
 import { notesKey, notesOf, textForAgent } from "../src/client/keptNotes.ts";
 import { batchLists, namesOf } from "../src/client/storyTree.ts";
@@ -66,11 +66,15 @@ test("a bulk decision targets only what can take a decision, which a removal can
 
 test("neighbors skip what's filtered out, and survive the current story leaving the filter", () => {
   const shown = applyFilter(rows, { text: "", show: "undecided" });
-  expect(neighbors(rows, shown, "button--large")).toEqual({ previous: null, next: shown[1] });
+  const neighbors = (story: string) => {
+    const { previous, next } = navigationThrough(rows, shown, story, (to) => to, "");
+    return { previous, next };
+  };
+  expect(neighbors("button--large")).toEqual({ previous: null, next: shown[1]!.story });
   // Approved a moment ago, so no longer shown, and next still means the one after it.
-  expect(neighbors(rows, shown, "button--small")).toEqual({ previous: shown[0], next: shown[1] });
-  expect(neighbors(rows, shown, "card--new")).toEqual({ previous: shown[0], next: shown[2] });
-  expect(neighbors(rows, shown, "gone")).toEqual({ previous: shown[1], next: null });
+  expect(neighbors("button--small")).toEqual({ previous: shown[0]!.story, next: shown[1]!.story });
+  expect(neighbors("card--new")).toEqual({ previous: shown[0]!.story, next: shown[2]!.story });
+  expect(neighbors("gone")).toEqual({ previous: shown[1]!.story, next: null });
 });
 
 test("a read keeps the objects of rows it didn't change, so only a changed row re-renders", () => {

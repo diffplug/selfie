@@ -20,7 +20,7 @@ export function HunkList({ groups, selection, onGo, outlined, onOutlined }: Hunk
   const { selected, focused, toggle, setSelected } = selection;
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    list.current?.querySelector("[data-focused]")?.scrollIntoView({ block: "nearest" });
+    list.current!.querySelector("[data-focused]")?.scrollIntoView({ block: "nearest" });
   }, [focused]);
   return (
     <section className="selfie-hunks" aria-label="Hunks">

@@ -8,12 +8,11 @@ import type { BatchView, RenderRow } from "../shared/api.ts";
 import { LAYER_WORDS } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
 
-const storyPageUrl = (build: string, story: string) => `${build}?path=/story/${encodeURIComponent(story)}`;
 export const storyFrameUrl = (build: string, story: string) => `${build}iframe.html?id=${encodeURIComponent(story)}&viewMode=story`;
 
 export function OpenInStorybook({ url, story }: { url: string; story: string }) {
   return (
-    <Link href={storyPageUrl(url, story)} target="_blank" rel="noreferrer noopener">
+    <Link href={`${url}?path=/story/${encodeURIComponent(story)}`} target="_blank" rel="noreferrer noopener">
       Open in Storybook <LinkExternalIcon />
     </Link>
   );
@@ -67,7 +66,8 @@ export function StoryFrame({ title, url, viewport }: { title: string; url: strin
       onPointerLeave={() => {
         pointerInside.current = false;
       }}
-      style={{ height: viewport.height * scale }}>
+      style={{ height: viewport.height * scale }}
+    >
       {/* A new element per story, since moving one frame along would add to the browser's history. */}
       <iframe
         key={url}
