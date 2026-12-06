@@ -81,11 +81,22 @@ describe("selfie flakes", () => {
   });
 
   test("says when the project's own error comes and goes, but not when it always happens", async () => {
-    const error = { source: "play" as const, message: "not visible" };
+    const error = { source: "console" as const, message: "deprecated" };
     renders = [[{ id: "always", errors: [error] }, { id: "sometimes", errors: [error] }], [{ id: "always", errors: [error] }, { id: "sometimes" }]];
     const { json } = await flakes("--times", "2");
     expect(json.flaky).toHaveLength(1);
-    expect(json.flaky[0]).toMatchObject({ story: "sometimes", kinds: ["errors"], errors: [{ source: "play", message: "not visible", renders: 1 }] });
+    expect(json.flaky[0]).toMatchObject({ story: "sometimes", kinds: ["errors"], errors: [{ source: "console", message: "deprecated", renders: 1 }] });
+  });
+
+  test("always says when a play function throws, since a review blocks on it, and whether it came and went", async () => {
+    const error = { source: "play" as const, message: "not visible" };
+    renders = [[{ id: "always", errors: [error] }, { id: "sometimes", errors: [error] }], [{ id: "always", errors: [error] }, { id: "sometimes" }]];
+    const { code, json } = await flakes("--times", "2");
+    expect(code).toBe(1);
+    expect(json.flaky).toEqual([
+      expect.objectContaining({ story: "always", kinds: ["play"], errors: [{ source: "play", message: "not visible", renders: 2 }] }),
+      expect.objectContaining({ story: "sometimes", kinds: ["errors"], errors: [{ source: "play", message: "not visible", renders: 1 }] }),
+    ]);
   });
 
   test("always says when a story waited on the network, since that's what makes a render unreliable", async () => {
