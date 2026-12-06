@@ -554,6 +554,15 @@ code {
 
 .selfie-shelf-stories,
 .selfie-shelf-notes,
+.selfie-feedback-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .selfie-shelf-stories {
   gap: var(--base-size-12);
 }
@@ -637,15 +646,6 @@ code {
   .selfie-shelf-count {
     animation: none;
   }
-}
-
-.selfie-feedback-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .selfie-feedback-list li {
