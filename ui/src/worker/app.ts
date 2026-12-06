@@ -54,12 +54,6 @@ const MAX_STATUS_POSTS = 3;
 const PULL_REQUESTS_KEPT_MS = 60 * 1000;
 const PULL_REQUESTS_REFUSED_MS = 15 * 1000;
 
-/**
- * For the sign-in page, and the page `/signed-in` answers. `form-action` governs where the sign-in page's one form
- * posts, and every redirect that follows until a page is answered, so each of those is to this site or to GitHub.
- */
-const SIGN_IN_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'";
-
 export function createCloudApp(config: CloudConfig): Hono {
   const { github, projects, bucket, login, writerToken, reviewOrigin, storybookOrigin } = config;
   const now = config.now ?? Date.now;
@@ -191,8 +185,10 @@ export function createCloudApp(config: CloudConfig): Hono {
 
   const signInPolicy = async (context: Context, next: () => Promise<void>) => {
     await next();
-    // On the answer itself, since `login` makes its own, which a header set ahead of it wouldn't reach.
-    context.res.headers.set("Content-Security-Policy", SIGN_IN_POLICY);
+    // On the answer itself, since `login` makes its own, which a header set ahead of it wouldn't reach. `form-action`
+    // governs where the sign-in page's one form posts, and every redirect that follows until a page is answered, so
+    // each of those is to this site or to GitHub.
+    context.res.headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'");
   };
   app.get("/sign-in", signInPolicy, (context) => {
     const failed = context.req.query("failed");
@@ -250,15 +246,11 @@ export function createCloudApp(config: CloudConfig): Hono {
   const reviewHeaders = pageHeaders(storybookOrigin);
 
   app.use("/:owner/:repo/api/*", knownProject, reviewHeaders, sameOriginWrites(() => reviewOrigin));
-  const readyProject = async (context: Context) => {
-    const found = byName(context.req.param("owner"), context.req.param("repo"))!;
-    await found.ready();
-    return found;
-  };
   app.route(
     "/:owner/:repo/api",
     createReviewApi(async (context) => {
-      const found = await readyProject(context);
+      const found = byName(context.req.param("owner"), context.req.param("repo"))!;
+      await found.ready();
       return hostedReviewSource(found.hosted, found.views, {
         actor: () => login.writerOf(context.req.raw),
         decided: (comparison) => afterResponse(context, publishDecided(found, comparison)),

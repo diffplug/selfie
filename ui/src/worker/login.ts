@@ -35,11 +35,6 @@ export interface LoginConfig {
 
 export const SUCCESS_PATH = "/signed-in";
 export const ERROR_PATH = "/sign-in?failed=1";
-/** Where a failed sign-in ends, followed by its error's code. */
-const FAILED_PATH = "/sign-in?failed=";
-
-const SECURE = (origin: string) => origin.startsWith("https:");
-const NEXT_COOKIE = (origin: string) => (SECURE(origin) ? "__Host-selfie-next" : "selfie-next");
 
 /**
  * Only somewhere on this site, so a link can't send someone off it after signing in. Resolved as the browser
@@ -58,9 +53,6 @@ function cookieValues(header: string | null): Map<string, string> {
   }
   return values;
 }
-
-/** The `name=value` of each cookie a response sets. */
-const setCookiePairs = (response: Response) => response.headers.getSetCookie().map((line) => line.split(";")[0]!.trim());
 
 /** Only what the adapter reads: the browser's cookies, and the address its rate limits count. */
 function forwarded(request: Request, extraCookies: readonly string[] = []): Headers {
@@ -94,29 +86,27 @@ const decoded = (value: string) => {
 const hasSession = (request: Request) => [...cookieValues(request.headers.get("cookie")).keys()].some((name) => name.endsWith(".session_token"));
 
 export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signupUrl }: LoginConfig): Login {
-  const nextCookie = NEXT_COOKIE(origin);
-  const secure = SECURE(origin) ? "; Secure" : "";
+  const https = origin.startsWith("https:");
+  const nextCookie = https ? "__Host-selfie-next" : "selfie-next";
+  const secure = https ? "; Secure" : "";
 
-  /** A write the adapter takes: from this origin, with its CSRF token, as JSON. */
-  async function write(request: Request, path: string, body: unknown): Promise<{ response: Response; csrf: Response }> {
+  /** A write the adapter takes: from this origin, with its CSRF token, as JSON. Both answers set cookies the browser keeps. */
+  async function write(request: Request, path: string, body: unknown): Promise<[csrf: Response, response: Response]> {
     const csrf = await auth(new Request(`${origin}/api/auth/csrf`, { headers: forwarded(request) }));
     if (!csrf.ok) throw new Error(`The adapter's CSRF token answered ${csrf.status}`);
     const { csrf: token } = (await csrf.json()) as { csrf: string };
-    const headers = forwarded(request, setCookiePairs(csrf));
+    // With the `name=value` of each cookie the CSRF answer sets.
+    const headers = forwarded(request, csrf.headers.getSetCookie().map((line) => line.split(";")[0]!.trim()));
     headers.set("origin", origin);
     headers.set("x-csrf-token", token);
     headers.set("content-type", "application/json");
     const response = await auth(new Request(`${origin}/api/auth${path}`, { method: "POST", headers, body: JSON.stringify(body) }));
     if (!response.ok) throw new Error(`The adapter's ${path} answered ${response.status}`);
-    return { response, csrf };
+    return [csrf, response];
   }
 
   /** What ends this browser's session, if it has one. */
-  async function signOutCookies(request: Request): Promise<Response[]> {
-    if (!hasSession(request)) return [];
-    const { response, csrf } = await write(request, "/sign-out", {});
-    return [csrf, response];
-  }
+  const signOutCookies = async (request: Request): Promise<Response[]> => (hasSession(request) ? write(request, "/sign-out", {}) : []);
 
   /** The session's verified email, or nothing for an account GitHub gave none, or a session that's gone. */
   async function emailOf(request: Request): Promise<string | null> {
@@ -139,7 +129,7 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
 
   return {
     async begin(request, next) {
-      const { response, csrf } = await write(request, "/sign-in/social", { provider: "github" });
+      const [csrf, response] = await write(request, "/sign-in/social", { provider: "github" });
       const { url } = (await response.json()) as { url: string };
       if (new URL(url).origin !== "https://github.com") throw new Error("The adapter sent sign-in somewhere other than GitHub");
       return redirect(url, [csrf, response], [`${nextCookie}=${encodeURIComponent(localPath(next, origin))}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${secure}`]);
@@ -154,7 +144,7 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
       const id = errorId();
       const said = to === null ? (await response.text()).slice(0, 500) : `to ${to.pathname}${to.search}`;
       logError(id, `GitHub's sign-in callback answered ${response.status}, ${said}`);
-      return redirect(`${FAILED_PATH}${id}`, [response]);
+      return redirect(`/sign-in?failed=${id}`, [response]);
     },
 
     async landed(request) {
