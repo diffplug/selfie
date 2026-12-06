@@ -70,7 +70,7 @@ Reserved: a fork's render pass must not upload through this (`docs/specs/access.
 
 Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between two machines on real Git and a store standing in for the cloud's.
 
-- **Must try a request up to three times if the server can't be reached, or answers 429 or 5xx**, since every step is safe to send again.
+- **Must try a request up to three times if the server can't be reached, its answer stops partway, or it answers 429 or 5xx**, since every step is safe to send again. **Must say why it couldn't reach the server**, as the network gives it, with `remote-unreachable`, and a refusal not in the shape of `SyncError` by its status, with `remote-failed`.
 - **Must push one batch at a time, in this order: the batch, what its commit reaches, its built Storybook if it's kept, its images, its renders, finishing it, its decisions, saying its status, and the records the remote asks for**, so that a refused batch costs nothing, and nothing refers to what hasn't arrived.
 - **Must send each record the remote asks for, by `derived/needed?tag=diff-1`, reusing one this store keeps, and keeping here one it works out** (`docs/specs/system.md` → A pair's record). It skips one larger than the remote takes, which a reader works out for itself.
 - **Must take `not-found` from `derived/needed` as a remote that keeps no records, and send it none, never failing the push**, since a remote from before records answers so (rationale).
@@ -98,7 +98,8 @@ A push defaults to the newest finished batch from a clean tree at HEAD. A pull d
 - **Must find a repository's project from its GitHub origin**, by the owner and name there, and use the numeric ID the server answers (`docs/specs/access.md` → GitHub App).
 - **Must take the remote's address only from `--remote` or `SELFIE_REMOTE`, and the token only from `SELFIE_TOKEN`, never from `selfie.config.json`**, since a checkout must not be able to send someone's token to another server (`docs/specs/cli.md` → Commands). Signing in replaces the token with **Scope: github-access**.
 - **Must refuse a remote that isn't https, unless it's this machine**, since a token goes to it.
-- **Must reach an https remote only under the post-quantum key exchange `X25519MLKEM768`**, since a token goes to it (rationale). **Must fail with `node-not-post-quantum` on a Node that can't do it, before anything else, and with `remote-not-post-quantum`, never trying again, on a server that won't**, or a proxy that inspects TLS.
+- **Must reach an https remote only under the post-quantum key exchange `X25519MLKEM768`, over TLS 1.3**, since a token goes to it (rationale). **Must fail with `node-not-post-quantum` on a Node that can't do it, before anything else, and with `remote-not-post-quantum`, never trying again, on a server that won't**, or a proxy that inspects TLS, including one that speaks only TLS 1.2.
+- **Never follow a redirect. Must fail with `remote-moved`, naming the origin it points to, never trying again**, since a token goes only to the remote named (rationale).
 
 ## Future
 
