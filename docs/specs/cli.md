@@ -167,7 +167,7 @@ Every path is absolute, and names a file that exists until it is pruned.
 | `batchId`, `gitSha` | The batch, and what it was recorded against |
 | `reusedFromBatch` | The batch that really rendered these images, or null if this one did ([Recording only if necessary](#recording-only-if-necessary)) |
 | `dirty` | Whether the tree had changes when the batch was recorded |
-| `dirtyPaths` | Up to 20 of those changes. Empty for a named batch, since only the fact is stored |
+| `dirtyPaths` | Up to 20 of those changes, each a path from the Git top level as it is, unquoted, and a rename as both its paths. Empty for a named batch, since only the fact is stored |
 | `comparedWith` | What this review compared with: `source`, one of `approvals` or `given`, and with `given` its `sha`, or its `batch` if it's a batch |
 | `environment` | Its ID |
 | `filter` | `patterns` and `notRendered`, or null with no `--story` |
