@@ -582,12 +582,10 @@ code {
   margin-top: 2px;
 }
 
-/* The story on screen, whose notes are drawn there. */
+/* The story on screen, whose notes are drawn there: a darker band from edge to edge of the shelf. */
 .selfie-shelf-stories > li[data-here] {
-  margin: calc(-1 * var(--base-size-8));
-  padding: var(--base-size-8);
-  border-left: var(--base-size-4) solid var(--fgColor-default);
-  border-radius: var(--borderRadius-small);
+  margin: calc(-1 * var(--base-size-8)) calc(-1 * var(--base-size-12));
+  padding: var(--base-size-8) var(--base-size-12);
   background: var(--bgColor-muted);
 }
 

@@ -181,11 +181,9 @@ export function Shelf({
               {[...Map.groupBy(pending, ({ story }) => story)].map(([story, notes]) => {
                 const here = story === current;
                 return (
-                  <li key={story} data-here={here || undefined}>
+                  <li key={story} data-here={here || undefined} aria-current={here || undefined}>
                     {here ? (
-                      <span>
-                        <strong>{story}</strong> <span className="selfie-muted selfie-small">on screen</span>
-                      </span>
+                      <strong>{story}</strong>
                     ) : (
                       <AppLink href={storyHref(story)}>{story}</AppLink>
                     )}
