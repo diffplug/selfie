@@ -45,7 +45,7 @@ Source of truth: `cli/src/index.ts`; tests in `cli/test/library.test.ts`.
 | `renderBatch(project, options)` | Returns a `RenderBatchResult`: the `batch`, `dirtyPaths`, `warnings`, and `timings`. `options.onProgress` is `render`'s (`docs/specs/render.md` → Render) |
 | `review(project, options)` | `options` is a `batch`, or what `renderBatch` takes. Returns a `ReviewResult`: the `comparison`, `given`, `dirtyPaths`, `differences`, `failures`, `hunkMergeDistance`, `warnings`, and `timings` |
 | `decide(project, { batchId, decision, actor, stories })` | `stories` is `"all"`, patterns, or `{ targets }`: exact stories and image hashes, for a caller that showed them, refused whole with `stale-decision` if any isn't a changed or added image the batch holds, or a removed story of it, with a null hash. Returns `decided`, `skipped`, `unmatchedPatterns`, and the `comparison` after it. It compares twice, and reads unchanged rows only for patterns |
-| `summarizeBatch(comparison)` | Returns `blockers`, `counts`, `inFilter`, `undecided`, `unapproved`, `failed`, `removed`, and `notRendered` |
+| `summarizeBatch(comparison)` | Returns `blockers`, `counts`, `inFilter`, `undecided`, `failed`, `removed`, and `notRendered` |
 | `isDecidable(state)` | Whether a render in this state can take a decision (`docs/specs/renders.md` → Compare). Defined in `selfie-store` |
 | `compareAsReviewed(project, batchId, options)` | A batch compared with what history has approved |
 | `resolveRenderSettings(repo, { native })`, `gitUserEmail(repo)` | What the commands use for these |
