@@ -58,8 +58,10 @@ let session: Session = { folder: isHosted ? BASE.slice(1) : "", latestBatchId: n
 const values = new Map<string, string>();
 // Only once the page has the server's, so a page with none, such as a story in Storybook, keeps things in memory.
 let connected = false;
-// Each write counts, so a read that started before one can't put back what it changed.
+// Each write counts as it starts and as it settles, and none may be on its way, so a read that overlaps one can't put
+// back what the server had before it.
 let writes = 0;
+let pending = 0;
 let reading = false;
 
 async function read(): Promise<void> {
@@ -67,7 +69,7 @@ async function read(): Promise<void> {
   reading = true;
   try {
     const next = await fetchSession();
-    if (writes !== before) return;
+    if (writes !== before || pending > 0) return;
     connected = true;
     const same = next.folder === session.folder && next.latestBatchId === session.latestBatchId && values.size === Object.keys(next.kept).length && Object.entries(next.kept).every(([key, value]) => values.get(key) === value);
     if (same) return;
@@ -89,11 +91,15 @@ const server: Backend = {
     else values.set(key, value);
     changed();
     if (!connected) return null;
+    pending++;
     try {
       await putKept(key, value);
       return null;
     } catch (failure) {
       return failure instanceof RequestError ? failure : new RequestError("unexpected", (failure as Error).message);
+    } finally {
+      pending--;
+      writes++;
     }
   },
   async start() {

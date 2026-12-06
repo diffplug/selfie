@@ -1,4 +1,5 @@
 // What a local page keeps past a restart of its server, and the folder it's on.
+import { chmod, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { createLocalApp } from "selfie-ui/local";
 import { describe, expect, test } from "vitest";
@@ -51,5 +52,15 @@ describe("the kept file", () => {
 
   test("reads as nothing kept when it's gone or isn't what it should be", async () => {
     expect(await keptIn(path.join(h.scratch, "missing.json")).read()).toEqual({});
+    expect(await keptIn(path.join(h.scratch, "not-yet", "kept.json")).read()).toEqual({});
+  });
+
+  test.skipIf(process.getuid === undefined)("refuses a folder others can change, since what's in it is pasted to an agent", async () => {
+    const folder = path.join(h.scratch, "shared");
+    await mkdir(folder);
+    await chmod(folder, 0o777);
+    const kept = keptIn(path.join(folder, "kept.json"));
+    await expect(kept.read()).rejects.toMatchObject({ code: "kept-not-ours" });
+    await expect(kept.write("selfie:notes:", "[1]")).rejects.toMatchObject({ code: "kept-not-ours" });
   });
 });

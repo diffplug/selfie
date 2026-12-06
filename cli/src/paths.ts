@@ -15,9 +15,13 @@ const shortHash = (value: string, characters: number) =>
 
 /**
  * Where a review page's things are kept for a worktree's top folder (`docs/specs/ui.md` -> Kept): temporary, and one
- * per folder, so parallel worktrees never share one.
+ * per folder, so parallel worktrees never share one. The folder is named for this user, since on Linux the temporary
+ * folder is everyone's.
  */
-export const keptFile = (root: string): string => path.join(tmpdir(), "selfie-kept", `${shortHash(root, 32)}.json`);
+export const keptFile = (root: string): string => {
+  const user = process.getuid?.();
+  return path.join(tmpdir(), user === undefined ? "selfie-kept" : `selfie-kept-${user}`, `${shortHash(root, 32)}.json`);
+};
 
 /**
  * The same text for every way of spelling one remote, with no credentials or port. An SSH and
