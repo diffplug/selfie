@@ -46,6 +46,12 @@ export function StoryPage({ row, others = [], view, notes = [], accepted, offers
   );
 }
 
+/**
+ * A task later, which is when React has rendered a pointer's move: it leaves those for a task of their own, where a
+ * click's or a key's is rendered before `fireEvent` returns.
+ */
+export const moveRendered = () => new Promise<void>((resolve) => setTimeout(resolve));
+
 export const press = (...keys: readonly string[]) => async () => {
   for (const key of keys) await userEvent.keyboard(key);
 };

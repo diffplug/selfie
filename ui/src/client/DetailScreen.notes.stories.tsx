@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fireEvent, userEvent, within } from "storybook/test";
 import { note, rows } from "./stories/fixtures.ts";
 import { HASHES } from "./stories/images.generated.ts";
-import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, press, stackedImagesLoaded, writeIn } from "./stories/storyPage.tsx";
+import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, moveRendered, press, stackedImagesLoaded, writeIn } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/Notes", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
@@ -83,10 +83,13 @@ export const DrawingABoxWithOnePointer: Story = {
     const [first, second] = [{ pointerId: 1, button: 0 }, { pointerId: 7, button: 0 }];
     await fireEvent.pointerDown(stack, { ...first, clientX: left + 100, clientY: top + 60 });
     await fireEvent.pointerMove(stack, { ...first, clientX: left + 300, clientY: top + 120 });
+    await moveRendered();
     await fireEvent.pointerDown(stack, { ...second, clientX: left + 500, clientY: top + 300 });
     await fireEvent.pointerUp(stack, second);
     await expect(within(canvasElement).queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
     await fireEvent.pointerMove(stack, { ...first, clientX: left + 400, clientY: top + 160 });
+    // A lift decides by the box as last rendered.
+    await moveRendered();
     await fireEvent.pointerUp(stack, first);
     await rejectionWindow(canvasElement);
     const drawn = canvasElement.querySelector<HTMLElement>(".selfie-note-box[data-drawing]")!.getBoundingClientRect();

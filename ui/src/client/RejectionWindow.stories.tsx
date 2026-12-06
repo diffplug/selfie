@@ -8,7 +8,7 @@ import { Keys } from "./Keys.tsx";
 import { useHotkeys } from "./hooks.ts";
 import { RejectionWindow } from "./RejectionWindow.tsx";
 import { note } from "./stories/fixtures.ts";
-import { BUTTON, StoryPage, writeIn } from "./stories/storyPage.tsx";
+import { BUTTON, StoryPage, moveRendered, writeIn } from "./stories/storyPage.tsx";
 
 interface Args {
   /** The first story's notes when Reject was pressed. */
@@ -169,13 +169,17 @@ export const DraggedByOnePointer: Story = {
     const [first, second] = [{ pointerId: 1, button: 0 }, { pointerId: 7, button: 0 }];
     await fireEvent.pointerDown(title, { ...first, clientX: x, clientY: y });
     await fireEvent.pointerMove(title, { ...first, clientX: x - 120, clientY: y + 100 });
+    await moveRendered();
     const { left: draggedLeft, top: draggedTop } = window.getBoundingClientRect();
     await fireEvent.pointerDown(title, { ...second, clientX: x + 200, clientY: y + 20 });
     await fireEvent.pointerMove(title, { ...second, clientX: x + 300, clientY: y + 300 });
+    // So a takeover would show before it's checked for.
+    await moveRendered();
     await fireEvent.pointerUp(title, second);
     await expect(window.getBoundingClientRect().left).toBe(draggedLeft);
     await expect(window.getBoundingClientRect().top).toBe(draggedTop);
     await fireEvent.pointerMove(title, { ...first, clientX: x - 120, clientY: y + 160 });
+    await moveRendered();
     await fireEvent.pointerUp(title, first);
     await expect(window.getBoundingClientRect().top).toBe(draggedTop + 60);
   },
