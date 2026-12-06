@@ -33,13 +33,13 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 | `GET /storybooks/:hash` | `{ kept }` | Upload |
 | `POST /storybooks/files/missing` | `{ hashes }`, at most 500, answers `{ missing }` | Upload |
 | `PUT /storybooks/files/:hash` | A file's bytes, gzipped, with `Content-Encoding: gzip`, which must hash to that once decompressed | Upload |
-| `PUT /storybooks/:hash` | `{ files }`, each `{ path, fileHash }`, once all are here, or `missing-files` | Upload |
+| `PUT /storybooks/:hash` | `{ files }`, at most 100,000, each `{ path, fileHash }`, once all are here, or `missing-files` | Upload |
 | `POST /batches/:id/storybook` | `{ build }`, which built Storybook rendered this batch | Upload |
-| `GET /batches/:id/derived/needed?tag=` | `{ pairs }`, each `{ current, golden }`, the changed pairs with no derived blob under that tag here, including those of what's been approved since its base (`docs/specs/renders.md` → Approved since a base) and of what's changed since it (`docs/specs/renders.md` → Changed since a base) | Upload |
+| `GET /batches/:id/derived/needed?tag=&after=` | `{ pairs, next }`, each pair `{ current, golden }`: the changed pairs with no derived blob under that tag here, including those of what's been approved since its base (`docs/specs/renders.md` → Approved since a base) and of what's changed since it (`docs/specs/renders.md` → Changed since a base), a page at a time; `next` is the next page's `after`, or null after the last | Upload |
 | `PUT /derived/:current/:golden/:tag` | Keeps the body as a derived blob (`docs/specs/store.md` → Derived blobs), as sent, at most `SYNC_LIMITS.derivedBytes`, 64 KiB | Upload |
 | `POST /decisions` | `{ environment, decisions }`, at most 1,000, each with its `gitSha` and `batchId`, and a null `imageHash` for a removal | Decide |
 | `POST /decisions/reached` | `{ environment, commits }`, at most 1,000, answers `{ decisions }`: what counts of those made at them, each with its `gitSha` and `batchId` | View |
-| `POST /batches/base` | `{ environment, branch, gitSha, commits }`, at most 1,000 commits, answers `{ batch }`: the newest finished batch of `branch` in `environment` at any of `commits` other than `gitSha`, which it may never have heard of, or null (`docs/specs/renders.md` → Approved since a base) | View |
+| `POST /batches/base` | `{ environment, branch, gitSha, commits }`, at most 1,000 commits, answers `{ batch }`: the newest finished batch of `branch` in `environment`, from a clean tree and of every story, at any of `commits` other than `gitSha`, which it may never have heard of, or null (`docs/specs/renders.md` → Approved since a base) | View |
 | `GET /batches/:id/renders?after=` | A finished batch, and its renders, `{ batch, renders, next }`, at most 1,000 to a page, each `{ story, imageHash, failure, viewport }` as it was sent; `next` is the next page's `after`, or null after the last | View |
 
 | Status | Code | When |
@@ -53,6 +53,7 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 - **Must answer 404, identical to a project that doesn't exist, to anyone who can do nothing there, before reading anything else about the request, and 403 to anyone who can do something, but not this** (`docs/specs/access.md` → Who can do what).
 - **Must take who's asking only from a bearer token**, never a cookie, so another site's page can't make these requests on someone's behalf.
 - **Must keep what decides access, and whether GitHub has a commit, behind a seam the routes are given**, so they run on any platform, and are tested without GitHub.
+- **Never ask blob storage about more in one request than a number the route fixes**, since one invocation of a Worker may make only so many requests (rationale). Whether an image or a built Storybook's file is here comes from SQL (`docs/specs/store.md` → Storage, Built Storybooks). `derived/needed` checks at most 500 pairs to a page, so a page may hold fewer pairs than that, or none, and still have a `next`.
 
 ### What a store takes
 
@@ -73,6 +74,7 @@ Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between tw
 - **Must try a request up to three times if the server can't be reached, or answers 429 or 5xx**, since every step is safe to send again.
 - **Must push one batch at a time, in this order: the batch, what its commit reaches, its built Storybook if it's kept, its images, its renders, finishing it, its decisions, saying its status, and the records the remote asks for**, so that a refused batch costs nothing, and nothing refers to what hasn't arrived.
 - **Must send each record the remote asks for, by `derived/needed?tag=diff-1`, reusing one this store keeps, and keeping here one it works out** (`docs/specs/system.md` → A pair's record). It skips one larger than the remote takes, which a reader works out for itself.
+- **Must ask `derived/needed` for every page, and take an answer with no `next` as the last**, since a remote from before pages answers with every pair at once.
 - **Must take `not-found` from `derived/needed` as a remote that keeps no records, and send it none, never failing the push**, since a remote from before records answers so (rationale).
 - **Must make every step safe to send again**, so a push or pull that dies is finished by running it again, with nothing to clean up. A partly received batch stays `recording`, which nothing can compare.
 - **Must send only the images the receiver lacks, and pull only those this store lacks, decoding each to check it's the image its hash names**, and stop with `corrupt-image` naming it if it isn't, leaving what's stored here as it was. A sender's check is the last that image gets, and a puller's is the only one that finds what another client sent wrongly.
@@ -95,7 +97,7 @@ Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between tw
 
 A push defaults to the newest finished batch from a clean tree at HEAD. A pull defaults to HEAD, and the base it takes is never at the commit pulled, so a push that follows doesn't send it.
 
-- **Must find a repository's project from its GitHub origin**, by the owner and name there, and use the numeric ID the server answers (`docs/specs/access.md` → GitHub App).
+- **Must find a repository's project from its GitHub origin**, by the owner and name there, sent in lowercase, and use the numeric ID the server answers (`docs/specs/access.md` → GitHub App).
 - **Must take the remote's address only from `--remote` or `SELFIE_REMOTE`, and the token only from `SELFIE_TOKEN`, never from `selfie.config.json`**, since a checkout must not be able to send someone's token to another server (`docs/specs/cli.md` → Commands). Signing in replaces the token with **Scope: github-access**.
 - **Must refuse a remote that isn't https, unless it's this machine**, since a token goes to it.
 - **Must reach an https remote only under the post-quantum key exchange `X25519MLKEM768`**, since a token goes to it (rationale). **Must fail with `node-not-post-quantum` on a Node that can't do it, before anything else, and with `remote-not-post-quantum`, never trying again, on a server that won't**, or a proxy that inspects TLS.

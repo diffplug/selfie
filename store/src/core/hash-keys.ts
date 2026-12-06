@@ -5,7 +5,7 @@ import type { Sql, SqlStatement } from "./sql.ts";
 // As one bound parameter.
 const HASHES_PER_STATEMENT = 1_000;
 
-type HashTable = "images" | "built_storybooks";
+type HashTable = "images" | "built_storybooks" | "built_storybook_files";
 
 // The caller joins the row at the hash prefix as 'candidate'. Only an occupied prefix or zero
 // can have a matching negative row. SQLite evaluates CASE lazily, so ordinary hits and misses
@@ -43,21 +43,21 @@ RETURNING key`,
   };
 }
 
-export function imageKeysStatement(hashes: readonly string[], missingOnly = false): SqlStatement {
-  const key = resolvedHashKey("images", "j.key", "j.value");
+export function hashKeysStatement(table: HashTable, hashes: readonly string[], missingOnly = false): SqlStatement {
+  const key = resolvedHashKey(table, "j.key", "j.value");
   return {
     sql: `SELECT j.key AS hash${missingOnly ? "" : `, ${key} AS key`}
-FROM json_each(?1) j LEFT JOIN images candidate ON candidate.key = j.value
+FROM json_each(?1) j LEFT JOIN ${table} candidate ON candidate.key = j.value
 ${missingOnly ? `WHERE (${key}) IS NULL` : ""}`,
     params: [JSON.stringify(Object.fromEntries(hashes.map((hash) => [hash, truncateHexHash(hash)])))],
     idempotent: true,
   };
 }
 
-/** Which of these images this store doesn't hold, each once, in the order given. */
-export async function missingImages(sql: Sql, hashes: readonly string[]): Promise<string[]> {
+/** Which of these hashes a table has no row for, each once, in the order given. */
+export async function missingHashes(sql: Sql, table: HashTable, hashes: readonly string[]): Promise<string[]> {
   const distinct = [...new Set(hashes)];
-  const statements = chunks(distinct, HASHES_PER_STATEMENT).map((group) => imageKeysStatement(group, true));
+  const statements = chunks(distinct, HASHES_PER_STATEMENT).map((group) => hashKeysStatement(table, group, true));
   const missing = new Set<string>();
   for (const request of chunks(statements, STATEMENTS_PER_REQUEST)) {
     for (const rows of await sql.batch(request)) for (const row of rows) missing.add(row.hash as string);

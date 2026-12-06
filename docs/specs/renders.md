@@ -37,6 +37,7 @@ A batch is one recording of a set of renders against one full Git SHA in one env
 - **Must let a batch's newest result for a name replace the older one until it is finished**, and refuse any change after that, since decisions and later batches read it. **May set `storybook_key` after that**, since it's only known once a built Storybook is kept, and changes nothing a comparison reads.
 - **Must mark a batch finished only in a statement that counts its rows against the number the caller expected.** A batch that never landed fails that count, and the batch stays `recording`.
 - **Must refuse to compare a `recording` batch**, since a render it doesn't hold yet would read as removed.
+- **Must take the newest of several batches to be the one that started last, and never the one a store was given last**, since a push or a pull brings them in any order.
 
 ### Crashes and retries
 
@@ -91,7 +92,7 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory` i
 **A story's reference at a commit is the image of its newest approval that commit's history reaches.** Nothing has to be accepted, promoted, or rendered again on the default branch.
 
 - **May assume a repository only ever merges with merge commits**, never a squash, or a rebase onto its default branch, so that what was approved on a pull request's commits stays in the merged commit's history (rationale).
-- **Must reach, from a batch: its commit's ancestors through every parent, up to 1,000 commits, and if it's on a branch other than the default, every commit its branch's batches were recorded at, from the earliest author time of the commits that branch has and the default doesn't, up to when this batch started** (rationale). A branch with no commits of its own reaches only its ancestors. A detached batch reaches only its ancestors. A commit this clone doesn't have reaches only itself.
+- **Must reach, from a batch: its commit's ancestors through every parent, up to 1,000 commits, and if it's on a branch other than the default, every commit its branch's batches were recorded at, from the earliest author time of the commits that branch has and the default doesn't, up to when this batch started** (rationale). A branch with no commits of its own reaches only its ancestors. A detached batch reaches only its ancestors, and so does every batch in a repository with no default branch (`docs/specs/cli.md` → Git). A commit this clone doesn't have reaches only itself.
 - **Must leave Git to the caller.** The store is told which commits are reachable, and runs no Git.
 - **Must leave out approvals made on the batch being compared**, or a story would read as unchanged the moment someone approved it, and vanish from its review. Later batches see them, including later ones at the same commit (rationale).
 - **Must count an image's decision only if it's no older than the reference's approval**, so a bug that brings back an image approved long ago asks again, and an undo on an older image doesn't stick to a newer reference (rationale).
@@ -107,7 +108,7 @@ Source of truth: `approvedSinceBase`, `RenderBatches.approvedSinceReached`, `com
 
 Once it's approved, a change is what later batches compare with, so they read it as unchanged. This is how they can still show it.
 
-- **Must take a batch's base to be the newest finished batch of the default branch, in its environment, at a commit it reaches other than its own**, by when they started (rationale). A batch that reaches none has no base, and every approval it reaches counts. With no default branch to go by, there's nothing to say. `baseAmong` may be asked for a commit the store has never heard of, which has no batch to leave out, as a remote is when a pull asks for the base of a commit not yet pushed (`docs/specs/sync.md` → Pushing and pulling).
+- **Must take a batch's base to be the newest finished batch of the default branch, in its environment, from a clean tree and of every story, at a commit it reaches other than its own**, by when they started (rationale). A batch that reaches none has no base, and every approval it reaches counts. With no default branch to go by, there's nothing to say. `baseAmong` may be asked for a commit the store has never heard of, which has no batch to leave out, as a remote is when a pull asks for the base of a commit not yet pushed (`docs/specs/sync.md` → Pushing and pulling).
 - **Must list each story that doesn't differ now and would by the base's approvals, as those compare it**, so `goldenHash` is what it replaced, with the newest approval's `decision` and the batch it was made on as `approvedIn`. That takes in what's been added, and a removal that's been approved.
 - **Must leave out what the batch still lists**, which is for it to decide on, including what was approved on this batch, which stays there as [Approvals](#approvals) says.
 - **Must compare a batch with its base's images as `compareWithBatch` does, against the same base**, which `docs/specs/cloud.md` → Commit status uses to tell what a branch changed from what it inherited.
@@ -163,7 +164,7 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 Source of truth: `store/src/core/render-batches.ts`; `store/test/render-batches.test.ts` measures these at 10,000 renders.
 
 - **Must send at most 400 statements per request, and at most 5,000 rows per page**, so that a batch under about 18,600 renders records in one request (rationale). A request also gives its stories their keys, in a statement per 1,000. A statement holds 49 renders, or 200 decisions, as one JSON parameter.
-- **Must run the model's contract against every SQL adapter.** `pnpm test` runs it on local SQLite with both parameter forms. In `store/`, `pnpm test:d1:render-batches` runs it on real D1 at about 90 requests, and `pnpm test:d1` runs it after the SQL contract (`docs/specs/store.md` → D1 REST adapter).
+- **Must run the model's contract against every SQL adapter.** `pnpm test` runs it on local SQLite with both parameter forms, and inside workerd on local D1 through the binding (`docs/specs/store.md` → D1 binding adapter). In `store/`, `pnpm test:d1:render-batches` runs it on real D1 at about 90 requests, and `pnpm test:d1` runs it after the SQL contract (`docs/specs/store.md` → D1 REST adapter).
 
 ## Future
 

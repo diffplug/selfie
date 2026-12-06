@@ -1,5 +1,11 @@
 # Sync: why
 
+## Routes
+
+**Why a request is bounded in what it asks blob storage.** Blob storage answers for one key at a time, and each answer is a request to R2. [Cloudflare's limits](https://developers.cloudflare.com/workers/platform/limits/) give one invocation of a Worker 1,000 requests of Cloudflare's own services on the free plan, R2 and D1 among them, and 10,000 by default on the paid one, read 2026-12 and not measured: local `workerd` doesn't enforce it. A request that asked about every file of a built Storybook, or every changed pair of a batch, would fail the push of a built Storybook of more than 1,000 files, or of a change to more than 1,000 stories, every time it was tried. 500 pairs to a page leaves room for the SQL that finds them. A page costs that SQL again, which a batch of fewer changed pairs than that never pays twice.
+
+**Why an old CLI still works.** One from before pages sends no `after` and reads no `next`, so it sends the records of the first page alone. The rest are worked out by whoever reads them, as any record nobody pushed is ([Pushing and pulling](#pushing-and-pulling)).
+
 ## What a store takes
 
 **Why the server takes a client's hash.** It first decoded every image to check its hash, so that a hash named one image everywhere. That guards against someone who can upload, and they're already trusted with more: approving and uploading both take write access (`docs/specs/access.md` → Who can do what), the server can't tell a real render from a forged one, and blobs are per project, so nothing crosses to another. The attack it stopped is someone with write access showing a reviewer a false picture under another image's hash. They could approve the real one themselves.

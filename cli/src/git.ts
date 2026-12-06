@@ -70,10 +70,7 @@ export async function openRepo(cwd: string): Promise<Repo> {
 }
 
 /** HEAD's full SHA, or null if the repository has no commits yet. */
-export async function headSha(repo: Repo): Promise<string | null> {
-  const sha = await ask(repo.root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
-  return sha !== null && isGitSha(sha) ? sha : null;
-}
+export const headSha = (repo: Repo): Promise<string | null> => resolveCommit(repo, "HEAD");
 
 /** The branch HEAD is on, even with no commits yet, or null if it's detached. */
 export const currentBranch = (repo: Repo): Promise<string | null> => ask(repo.root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
@@ -100,10 +97,11 @@ export async function gitUserEmail(repo: Repo): Promise<string | null> {
   return (await ask(repo.root, ["config", "user.email"])) || null;
 }
 
-/** The commit a name means here, or null. */
+/** The commit a name means here, or null. Git answers `^<ref>` with a negated SHA, which names no commit. */
 export async function resolveCommit(repo: Repo, ref: string): Promise<string | null> {
   if (ref.startsWith("-")) return null;
-  return ask(repo.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const sha = await ask(repo.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return sha !== null && isGitSha(sha) ? sha : null;
 }
 
 /** One process however many names it tries, since this is asked often. */
