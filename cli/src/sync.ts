@@ -83,13 +83,19 @@ export function requireRemote(flag: string | undefined, env: NodeJS.ProcessEnv, 
   } catch {
     throw new SelfieError("bad-remote", `"${given}" isn't the address of a server.`);
   }
-  const loopback = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+  // The URL parser writes every IPv4 address as four numbers, so a name can't pass for one.
+  const loopback = url.hostname === "localhost" || url.hostname === "[::1]" || /^127(\.\d+){3}$/.test(url.hostname);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
     throw new SelfieError("bad-remote", `A remote must be https, since a token goes to it, and "${given}" isn't.`);
   }
+  // Every request's URL is this address with its route after it, which a query or a fragment would swallow.
+  const address = url.origin + url.pathname.replace(/\/+$/, "");
+  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
+    throw new SelfieError("bad-remote", `A remote is a server's address alone, with no user, password, query, or fragment, such as ${address}.`);
+  }
   // One given is its own transport. Plain http reaches only this machine, so it has no key exchange to choose.
   const transport = fetchWith ?? (url.protocol === "https:" ? postQuantumFetch() : fetch);
-  return { url: given.replace(/\/+$/, ""), token: env.SELFIE_TOKEN || null, fetch: transport };
+  return { url: address, token: env.SELFIE_TOKEN || null, fetch: transport };
 }
 
 /** JSON's value, or undefined for what isn't JSON, since a proxy or a captive portal can answer anything at all. */
@@ -135,8 +141,10 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
     }
     const location = response.headers.get("location");
     if (response.status >= 300 && response.status < 400 && location !== null) {
-      const elsewhere = URL.parse(location, url)?.origin ?? location;
-      throw new RemoteError("remote-moved", `${remote.url} sends this on to ${elsewhere}, which a token isn't sent to. If that's the server you mean, set --remote or SELFIE_REMOTE to it.`);
+      const { origin, pathname } = new URL(url);
+      const to = URL.parse(location, url);
+      if (to?.origin === origin) throw new RemoteError("remote-moved", `${remote.url} sends ${pathname} on to ${to.pathname}, and a request is never sent on, since it can carry a token.`);
+      throw new RemoteError("remote-moved", `${remote.url} sends this on to ${to?.origin ?? location}, which a token isn't sent to. If that's the server you mean, set --remote or SELFIE_REMOTE to it.`);
     }
     const { error } = (jsonOf(bytes) ?? {}) as Partial<SyncError>;
     if (typeof error?.code !== "string" || typeof error.message !== "string") throw new RemoteError("remote-failed", `${remote.url} answered ${response.status}.`);
