@@ -402,11 +402,13 @@ async function takeBatch(project: Project, remote: Remote, route: string, id: st
   let batch: RenderBatch | null = null;
   for (let after: string | null = ""; after !== null; ) {
     const page: RendersPage = await askJson<RendersPage>(remote, `${route}/batches/${id}/renders?after=${after}`);
-    batch = page.batch;
+    // A remote older than this CLI sends no batch with its renders.
+    batch = page.batch ?? null;
     renders.push(...page.renders);
     after = page.next;
   }
-  if (batch === null || batch.id !== id || batch.finishedAt === null) throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the one asked for.`);
+  if (batch === null) throw new RemoteError("remote-failed", `${remote.url} didn't say what batch ${id} is, so it's older than this CLI, which can't take a batch from it.`);
+  if (batch.id !== id || batch.finishedAt === null) throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the one asked for.`);
   // Images first, so one that isn't what its hash names leaves no batch here.
   const hashes = hashesIn(renders);
   const missing = await store.missingImages(hashes);
