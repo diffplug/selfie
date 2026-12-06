@@ -24,6 +24,8 @@
 
 **Why only copying.** There used to be Send to agent as well, to an agent blocked in `selfie agent-await-feedback`, and `selfie notes`, which printed each note with a picture of it. Pasting does the same for any agent, with nothing left running and nothing kept in the store to say who's waiting. A batch and a hash name the image exactly, and `selfie review <batch>` gives it as a file beside the image it's compared with, which is all the picture was.
 
+**No paths in Copy all.** The cloud's page knows no one's paths, and a path from one machine is wrong in another worktree or for an agent elsewhere, while a batch and a hash name the same image everywhere.
+
 ## A new batch
 
 **Comparing with a note, with no golden.** The loop this exists for often starts on a story with no golden: someone looks at a live story, notes what's wrong, and an agent changes it. Without this, both images would read as added, with nothing to compare, which is the one moment a person most wants a diff.
@@ -36,4 +38,4 @@
 
 ## In the cloud
 
-**Hashes, not links.** An agent acting on a rejection has the repository and `selfie`, and a link to an image works only in a browser signed in to a private repository, which an agent's fetch isn't. A batch and a hash name the image exactly, `selfie pull <batch>` brings it, and `selfie review <batch>` gives it as a file, beside the image it's compared with. No paths either: the cloud's page knows no one's paths, and a path from one machine is wrong in another worktree or for an agent elsewhere, while a batch and a hash name the same image everywhere.
+**Hashes, not links.** An agent acting on a rejection has the repository and `selfie`, and a link to an image works only in a browser signed in to a private repository, which an agent's fetch isn't. A batch and a hash name the image exactly, `selfie pull <batch>` brings it, and `selfie review <batch>` gives it as a file, beside the image it's compared with.
