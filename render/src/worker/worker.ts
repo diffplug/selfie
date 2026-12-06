@@ -28,8 +28,12 @@ class TimeoutError extends Error {
   override name = "TimeoutError";
 }
 
-function emit(event: WorkerEvent): void {
-  process.stdout.write(`${JSON.stringify(event)}\n`);
+/**
+ * `written` runs once the kernel has the line and every one before it. Exiting must wait for that,
+ * since a pipe takes writes asynchronously on macOS, and exiting drops what it hasn't taken yet.
+ */
+function emit(event: WorkerEvent, written?: () => void): void {
+  process.stdout.write(`${JSON.stringify(event)}\n`, written);
 }
 
 function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
@@ -264,7 +268,7 @@ async function renderStory(
   story: WorkerStory,
 ): Promise<WorkerStoryResult> {
   const started = Date.now();
-  const errors: StoryError[] = [];
+  let errors: StoryError[] = [];
   // A limit for each source, since what reads these asks which sources a story had, and a page
   // that logs without end would otherwise leave no room for a play failure or why a story failed.
   const record = (error: StoryError) => {
@@ -273,10 +277,21 @@ async function renderStory(
   };
   let viewport = job.viewport;
   let context: BrowserContext | undefined;
+  // The timeout gives up on `work` without stopping it, and the `finally` closes only the context it
+  // finds then, so `open` closes one that opens after that, before it loads the story.
+  let ended = false;
+  const open = async () => {
+    const opened = await prepareContext(await browser(), job, files, viewport, record);
+    if (ended) {
+      await closeContext(opened);
+      throw new Error("the story ended while its context opened");
+    }
+    context = opened;
+    return openStory(opened, job, story, record);
+  };
   try {
     const work = async () => {
-      context = await prepareContext(await browser(), job, files, viewport, record);
-      let opened = await openStory(context, job, story, record);
+      let opened = await open();
       const declared = resolveViewport(await declaredViewport(opened.page));
       if (declared !== null && "problem" in declared) {
         record({ source: "viewport", message: `${declared.problem} It rendered at the environment's ${viewport.width}x${viewport.height}.` });
@@ -286,11 +301,11 @@ async function renderStory(
         // and its play function would run at the wrong size.
         viewport = declared.size;
         opened.page.removeAllListeners();
-        // Cleared once it's closed, since its WebSocket route records until then.
         await closeContext(context);
-        errors.length = 0;
-        context = await prepareContext(await browser(), job, files, viewport, record);
-        opened = await openStory(context, job, story, record);
+        // Replaced once it's closed, since its WebSocket route records until then. Replaced rather than
+        // emptied, since a story that timed out meanwhile has already reported these.
+        errors = [];
+        opened = await open();
       }
       return screenshotStory(opened, job, record);
     };
@@ -329,6 +344,7 @@ async function renderStory(
       durationMs: Date.now() - started,
     };
   } finally {
+    ended = true;
     await closeContext(context);
   }
 }
@@ -386,11 +402,9 @@ async function main(): Promise<void> {
     CLOSE_TIMEOUT_MS,
     "browser close",
   ).catch(() => {});
-  emit({ type: "done" });
-  process.exit(0);
+  emit({ type: "done" }, () => process.exit(0));
 }
 
 main().catch((error: unknown) => {
-  emit({ type: "fatal", message: error instanceof Error ? error.message : String(error) });
-  process.exit(1);
+  emit({ type: "fatal", message: error instanceof Error ? error.message : String(error) }, () => process.exit(1));
 });
