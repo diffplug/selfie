@@ -106,7 +106,10 @@ interface Crops {
 /** Each story these are in, with those in it, so its images are decoded once for all of them. */
 function byRow<Of extends Sample>(samples: readonly Of[]): readonly (readonly Of[])[] {
   const rows = new Map<string, Of[]>();
-  for (const sample of samples) (rows.get(pairOf(sample.row)) ?? rows.set(pairOf(sample.row), []).get(pairOf(sample.row))!).push(sample);
+  for (const sample of samples) {
+    const pair = pairOf(sample.row);
+    (rows.get(pair) ?? rows.set(pair, []).get(pair)!).push(sample);
+  }
   return [...rows.values()];
 }
 

@@ -359,7 +359,7 @@ export function useRenderProgress(running: boolean): { readonly progress: Render
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!running) return undefined;
+    if (!running) return;
     let reading = new AbortController();
     const tick = () => {
       setNow(Date.now());

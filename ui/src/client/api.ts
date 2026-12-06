@@ -53,7 +53,7 @@ const post = <T>(path: string, body: unknown) => send<T>("POST", path, body);
 const batchRoute = (batchId: string) => `/batches/${encodeURIComponent(batchId)}`;
 
 export const fetchBatch = (batchId: string, signal: AbortSignal) => request<BatchView>(batchRoute(batchId), { signal });
-export const fetchBatchContext = (batchId: string, signal: AbortSignal) => request<BatchContext>(`/batches/${encodeURIComponent(batchId)}/context`, { signal });
+export const fetchBatchContext = (batchId: string, signal: AbortSignal) => request<BatchContext>(`${batchRoute(batchId)}/context`, { signal });
 export const fetchUnchanged = async (batchId: string, signal: AbortSignal) => (await request<{ rows: readonly RenderRow[] }>(`${batchRoute(batchId)}/unchanged`, { signal })).rows;
 
 /**
