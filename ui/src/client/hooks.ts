@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, StoriesView, BatchView, RenderProgress, RenderRow } from "../shared/api.ts";
 import { fetchApprovedSince, fetchSinceBase, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, postRender, postDecision, RequestError } from "./api.ts";
+import type { HunkGroup } from "../shared/hunks.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { toggled } from "./selection.ts";
 
@@ -160,12 +161,14 @@ export interface HunkSelection {
   readonly setFocused: (focused: number) => void;
 }
 
-/** Hunks picked out by their place in a story's list, which last only as long as someone stays on `story`. */
-export function useHunkSelection(story: string): HunkSelection {
-  const nothing = () => ({ story, selected: new Set<number>() as ReadonlySet<number>, focused: null as number | null });
-  const [state, setState] = useState(nothing);
-  // Forgotten on leaving, and not just hidden, so coming back can't bring it back.
-  if (state.story !== story) setState(nothing());
+/** Hunks picked out by their place in `groups`, which last only as long as someone stays on `story` and that's its list. */
+export function useHunkSelection(story: string, groups: readonly HunkGroup[]): HunkSelection {
+  const nothing = () => ({ story, groups, selected: new Set<number>() as ReadonlySet<number>, focused: null as number | null });
+  const [held, setState] = useState(nothing);
+  // Forgotten on leaving, and not just hidden, so coming back can't bring it back. In this very render, since a
+  // place in one list says nothing of another, and a story's list changes with what its image is compared with.
+  const state = held.story === story && held.groups === groups ? held : nothing();
+  if (state !== held) setState(state);
   return {
     selected: state.selected,
     focused: state.focused,
@@ -174,6 +177,13 @@ export function useHunkSelection(story: string): HunkSelection {
     setSelected: (selected) => setState((latest) => ({ ...latest, selected })),
     setFocused: (focused) => setState((latest) => ({ ...latest, focused })),
   };
+}
+
+/** The story the rejection window is open on, which closes on leaving `story`, so coming back doesn't open it again. */
+export function useRejecting(story: string): readonly [string | null, (story: string | null) => void] {
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  if (rejecting !== null && rejecting !== story) setRejecting(null);
+  return [rejecting, setRejecting];
 }
 
 export function useTitle(title: string): void {

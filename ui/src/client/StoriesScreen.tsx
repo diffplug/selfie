@@ -8,7 +8,7 @@ import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.
 import { DetailScreen, StoryPager } from "./DetailScreen.tsx";
 import { Shelf } from "./Feedback.tsx";
 import { navigationThrough, parseFilter, type StoryNavigation } from "./filter.ts";
-import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
+import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useRejecting, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
 import { useFeedback, type FeedbackState } from "./keptNotes.ts";
 import { useSession } from "./kept.ts";
 import { Keys } from "./Keys.tsx";
@@ -127,12 +127,13 @@ interface RenderedStoryProps {
   readonly liveStories: readonly [boolean, (open: boolean) => void];
   readonly renders: RenderingState;
   readonly entry: ListedStory;
-  readonly startNote: boolean;
+  /** The story the rejection window is open on, and what opens or closes it. */
+  readonly rejecting: readonly [string | null, (story: string | null) => void];
   readonly onDecided: () => void;
 }
 
 /** A story's page, which is its batch's, moving through every story rather than that batch's. */
-export function RenderedStory({ state, view, story, feedback, navigation, liveStories, renders, entry, startNote, onDecided }: RenderedStoryProps & { readonly state: BatchState; readonly view: BatchView }) {
+export function RenderedStory({ state, view, story, feedback, navigation, liveStories, renders, entry, rejecting, onDecided }: RenderedStoryProps & { readonly state: BatchState; readonly view: BatchView }) {
   const deciding: BatchState = {
     ...state,
     decide: async (...args) => {
@@ -158,7 +159,7 @@ export function RenderedStory({ state, view, story, feedback, navigation, liveSt
       )}
       {/* From the batch's own rows, as its review has it, since the list only hears of a decision made here once it's read again. */}
       <RejectedContext.Provider value={rejectedStories(feedback.notes, view.rows)}>
-        <DetailScreen state={deciding} view={view} story={story} search="" feedback={feedback} navigation={navigation} liveStories={liveStories} startNote={startNote} />
+        <DetailScreen state={deciding} view={view} story={story} search="" feedback={feedback} navigation={navigation} liveStories={liveStories} rejecting={rejecting} />
       </RejectedContext.Provider>
     </Stack>
   );
@@ -241,14 +242,14 @@ function OneStory({
   renders: RenderingState;
   onDecided: () => void;
 }) {
-  // Which story someone asked to write on, whose note box opens once it's been rendered.
-  const [noteOn, setNoteOn] = useState<string | null>(null);
-  // Only until someone moves to another story, so coming back to this one doesn't focus its note box again.
-  if (noteOn !== null && noteOn !== story) setNoteOn(null);
+  // The story the rejection window is open on. Here, so that asking on a story with no render opens it once that's
+  // rendered, and a render after it's closed doesn't.
+  const rejecting = useRejecting(story);
+  const [, setRejecting] = rejecting;
   const navigation = useMemo(() => navigationIn(view, story, search), [view, story, search]);
   const entry = view.stories.find((candidate) => candidate.story === story);
   if (entry === undefined) return <Banner variant="warning" title="This Storybook has no such story" description="Pick one from the list." />;
-  if (entry.render === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setNoteOn(story)} />;
+  if (entry.render === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setRejecting(story)} />;
   return (
     <LiveRenderedStory
       key={entry.render.batchId}
@@ -259,7 +260,7 @@ function OneStory({
       liveStories={liveStories}
       renders={renders}
       entry={entry}
-      startNote={noteOn === story}
+      rejecting={rejecting}
       onDecided={onDecided}
     />
   );

@@ -2,7 +2,7 @@
 // all three layers stay stacked and loaded, so switching costs no scroll and no flash. How someone
 // is looking stays the same from story to story, since this stays mounted across them.
 import { Button, SegmentedControl, Stack, Text } from "@primer/react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactEventHandler, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactEventHandler, type ReactNode, type RefObject } from "react";
 import type { BoundingBox, Note, PixelDiff, RenderRow } from "../shared/api.ts";
 import { comparedImage, newestNotedImage } from "../shared/notes.ts";
 import { hull, type HunkGroup } from "../shared/hunks.ts";
@@ -59,8 +59,8 @@ function sourcesOf({ imageHash, goldenHash }: RenderRow, highlight: Highlight | 
   return sources;
 }
 
-/** How many images a story has to look at, and so whether there's anything to compare. */
-export const imageCount = (row: RenderRow, noted: string | null) => sourcesOf(row, null, noted, null).length;
+/** The images a story has to look at, by layer, and so whether there's anything to compare. */
+export const imagesOf = (row: RenderRow, noted: string | null): readonly Layer[] => sourcesOf(row, null, noted, null).map(({ name }) => name);
 
 /**
  * Where a hunk is in whichever image is showing, where the diff is drawn on the current one. A
@@ -184,17 +184,20 @@ interface ImageCompareProps {
   readonly selection: HunkSelection;
   readonly batchId: string;
   readonly feedback: FeedbackState;
-  /** Opens the rejection window from the start, someone having just asked to write a note. */
-  readonly startNote?: boolean;
-  /** Changes each time the page's Reject is pressed, which opens the rejection window as `r` does. */
-  readonly rejectAsked?: number;
+  /** The rejection window is open on this story. */
+  readonly rejecting: boolean;
+  /** The rejection window's box, for whoever opens it to give the keyboard to. */
+  readonly writing: RefObject<HTMLTextAreaElement | null>;
+  /** Opens the rejection window, as `r` and a box drawn here ask for. */
+  readonly onReject: () => void;
+  readonly onStopRejecting: () => void;
   /** There's a next change to go to once this story's rejected. */
   readonly movesOn: boolean;
   /** Done rejecting this story, with at least one note, which a page may move on from. */
   readonly onRejected?: () => void;
 }
 
-export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, startNote = false, rejectAsked = 0, movesOn, onRejected }: ImageCompareProps) {
+export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, rejecting, writing, onReject, onStopRejecting, movesOn, onRejected }: ImageCompareProps) {
   const { story, imageHash, goldenHash } = row;
   const allNotes = feedback.notes;
   const storyNotes = allNotes.filter((note) => note.story === story);
@@ -202,8 +205,12 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   const compared = comparedImage(row, notedImage);
   const highlight = useHighlight(diff === null ? null : imageHash, compared?.hash ?? null);
   const sources = sourcesOf(row, diff === null ? null : highlight, notedImage, compared?.hash ?? null, patched);
+  const sourceOn = (on: Layer) => sources.find(({ name }) => name === on);
   const oneImage = sources.length === 1;
-  const canFlip = sources.length > 1 && compared !== null;
+  // What `f` flips between: the story's image here, and its golden, or where that's no other image, the one a note is on.
+  const flipFrom = sourceOn("current") ?? sourceOn("golden");
+  const flipTo = (flipFrom?.name === "current" ? sourceOn("golden") : undefined) ?? sourceOn("noted");
+  const canFlip = flipFrom !== undefined && flipTo !== undefined;
   // A failed story's one image may be its render or its golden, so it has to say which it is.
   const captioned = !oneImage || row.state === "failed";
   // Hunks are between the current image and what it's compared with, whichever image that is.
@@ -213,8 +220,8 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
 
   const [mode, setMode] = useState<"side" | "flip">("side");
   const [wantedLayer, setLayer] = useState<Layer>("current");
-  // The layer someone asked for, or, in a story without it, the one it has.
-  const shown = sources.find(({ name }) => name === wantedLayer) ?? sources.find(({ name }) => name === "current") ?? sources[0];
+  // The layer someone asked for, or, in a story without it, the story's image here.
+  const shown = sourceOn(wantedLayer) ?? flipFrom ?? sources[0];
   const layer = shown?.name ?? "current";
   const shownWords = shown?.words ?? LAYER_WORDS.current;
   const [zoom, setZoom] = useState<Zoom>("size");
@@ -230,21 +237,6 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   const cssPixels = devicePixels / deviceRatio;
   const [outlined, setOutlined] = useState(true);
   const { selected, focused, toggle, setSelected, setFocused } = selection;
-  const writing = useRef<HTMLTextAreaElement>(null);
-  // The story the rejection window is open on, which closes on leaving it.
-  const [rejectingStory, setRejectingStory] = useState<string | null>(null);
-  const rejecting = rejectingStory === story;
-  const reject = () => {
-    setRejectingStory(story);
-    writing.current?.focus();
-  };
-  useEffect(() => {
-    if (rejectAsked > 0) reject();
-    // Only a new press, and not a new story, asks again.
-  }, [rejectAsked]);
-  useEffect(() => {
-    if (startNote) reject();
-  }, [startNote]);
   const [sizes, setSizes] = useState<Readonly<Record<string, Size>>>({});
   const viewport = useRef<HTMLDivElement>(null);
   const section = useRef<HTMLDivElement>(null);
@@ -257,12 +249,12 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     };
 
   const shownSize = shown === undefined ? undefined : sizes[shown.sized];
-  const { drawn, clear: clearDrawn, handlers: drawing } = useDrawnBox({ story, cssPixels, size: shownSize, onDrawn: reject });
+  const { drawn, clear: clearDrawn, handlers: drawing } = useDrawnBox({ story, cssPixels, size: shownSize, onDrawn: onReject });
   // Every image, since flipping between different heights moves what scrolling can reach, so
   // otherwise where this lands depends on which one loaded first.
   const allSized = sources.every(({ sized }) => sizes[sized] !== undefined);
 
-  const focusedGroup = focused === null ? null : (groups[focused] ?? null);
+  const focusedGroup = focused === null ? null : groups[focused]!;
 
   const fits = ({ width, height }: BoundingBox) => {
     const element = viewport.current;
@@ -314,7 +306,6 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     } else section.current?.querySelector(`[data-hunk="${index}"]`)?.scrollIntoView({ block: "center" });
   };
 
-  const sourceOn = (on: Layer) => sources.find(({ name }) => name === on);
   const hashOn = (on: Layer) => sourceOn(on)?.hash ?? null;
 
   const outlinesOn = (on: Layer, size: Size | undefined) =>
@@ -338,7 +329,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     setSelected(new Set());
   };
   const stopRejecting = () => {
-    setRejectingStory(null);
+    onStopRejecting();
     clearDrawn();
   };
 
@@ -352,7 +343,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     f: () => {
       if (!canFlip) return;
       if (mode === "side") setMode("flip");
-      else setLayer(layer === "current" ? compared!.layer : "current");
+      else setLayer(layer === flipFrom.name ? flipTo.name : flipFrom.name);
     },
     d: () => {
       if (!hasDiffLayer) return;
@@ -364,7 +355,7 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
       pickZoom(zoomOptions[(zoomOptions.indexOf(oneImage ? zoomShown : zoom) + 1) % zoomOptions.length]!);
     },
     c: center,
-    r: reject,
+    r: onReject,
     w: () => {
       if (!hasNotedLayer) return;
       setMode("flip");
@@ -445,7 +436,10 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
             {zoom === "size" ? "at its actual size." : `with one image pixel ${zoom} device ${zoom === 1 ? "pixel" : "pixels"} wide.`}{" "}
             {canFlip && (
               <>
-                <Keys keys="f" /> flips current and {sourceOn(compared!.layer)?.words.toLowerCase()}.{" "}
+                {/* One text node up to the second image's name: a node boundary inside the words moves the glyphs after it by a fraction of a pixel. */}
+                <Keys keys="f" />
+                {` flips ${flipFrom.words.toLowerCase()} and `}
+                {flipTo.words.toLowerCase()}.{" "}
               </>
             )}
             {hasDiffLayer && (
