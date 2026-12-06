@@ -162,11 +162,18 @@ describe("rejections", () => {
   test("a story reads as rejected while a note is on its very image, and it isn't approved", () => {
     const notes = [noteOn("button--large", "a".repeat(64)), noteOn("button--small", "a".repeat(64)), noteOn("card--new", "c".repeat(64))];
     expect([...rejectedStories(notes, rows)]).toEqual(["button--large"]);
-    expect([...rejectedStories([noteOn("gone", null)], rows)]).toEqual(["gone"]);
+  });
+
+  test("a removed story reads as rejected while a note written when it had no image is on its golden", () => {
+    // B is the removed story's golden, which its page shows as its image.
+    expect([...rejectedStories([noteOn("gone", B, 10, null)], rows)]).toEqual(["gone"]);
+    // Not by a note on its golden from while it had an image, nor by one with no image, as a story that failed has.
+    expect([...rejectedStories([noteOn("gone", B, 10, A)], rows)]).toEqual([]);
+    expect([...rejectedStories([noteOn("gone", null)], rows)]).toEqual([]);
   });
 
   test("the list of every story reads one as rejected from its newest render, as its batch does", () => {
-    const listed = (story: string, decision: RenderRow["decision"] = null) => ({ story, state: "changed" as const, decision, imageHash: A });
+    const listed = (story: string, decision: RenderRow["decision"] = null) => ({ story, state: "changed" as const, decision, imageHash: A, goldenHash: null });
     const notes = [noteOn("button--large", A), noteOn("button--small", A), noteOn("card--new", B)];
     expect([...rejectedStories(notes, [listed("button--large"), listed("button--small", approved), listed("card--new")])]).toEqual(["button--large"]);
   });

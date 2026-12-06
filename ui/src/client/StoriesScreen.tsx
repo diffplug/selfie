@@ -30,7 +30,8 @@ import { LoadFailure, Loading } from "./Status.tsx";
 export function StoriesLayout({ view, stale, notes, story, search, children }: { view: StoriesView; stale: RequestError | null; notes: readonly Note[]; story: string | null; search: string; children: ReactNode }) {
   const { head, branch, storybookUrl, setup, stories } = view;
   usePageFacts({ kind: "view", view: { head, branch, storybookUrl, setup } });
-  const rejected = useMemo(() => rejectedStories(notes, stories.flatMap((entry) => (entry.render === null ? [] : { ...entry.render, story: entry.story }))), [notes, stories]);
+  // The list has no removed story, the only one a note on its golden rejects, so no golden is needed.
+  const rejected = useMemo(() => rejectedStories(notes, stories.flatMap((entry) => (entry.render === null ? [] : { ...entry.render, story: entry.story, goldenHash: null }))), [notes, stories]);
   return (
     <RejectedContext.Provider value={rejected}>
       <StoryNavLayout

@@ -48,6 +48,7 @@ Reject, or `r`, on a story's page opens the rejection window: notes on the image
 - **Must open the window when a box is drawn**, and keep the box for the next note saved.
 - **Must open the window once for each time someone asks**, by Reject, `r`, a drawn box, or rejecting a story with no render, and never by itself: not on another story, not while a story is found, not on coming back to a story it was left open on, and not on a new render of the same one, or on going to it from every story's offer of the newest.
 - **Must read a story as rejected while a note is on its very image, and that image isn't approved**, on every page of a batch and of every story: the Rejected label and filter, and out of Needs a decision and the way to the undecided. Approving the image ends it, and so does a new image, which the note isn't on.
+- **Must take the very image of a story with no image here, such as a removed one, to be its golden, for a note written while the story had no image** (`isOnImageOf`), since that's what its page shows and what Reject writes a note on. A note on no image, such as one on a story that failed with nothing rendered and had no golden, never rejects a removal.
 - **Never store a rejection as a decision**, so it never turns a commit red, blocks a review, or reaches another store (`docs/specs/renders.rationale.md` → A rejection isn't a decision).
 
 ## Starting from a Storybook

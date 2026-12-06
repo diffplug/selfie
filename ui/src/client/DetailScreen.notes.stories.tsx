@@ -63,6 +63,19 @@ export const RejectingAStoryAlreadyRejected: Story = {
     await expect(within(await rejectionWindow(canvasElement)).getByRole("button", { name: /^Go to next change/ })).toBeEnabled();
   },
 };
+/** A story that's gone, rejected with a note on its golden, which is what it shows. */
+export const RejectingARemovedStory: Story = {
+  args: { row: rows.removed("components-legacy--old"), others: NEIGHBORS },
+  play: async ({ canvasElement }) => {
+    await press("r")();
+    const rejecting = await rejectionWindow(canvasElement);
+    writeIn(rejecting, "Keep this story");
+    await userEvent.click(within(rejecting).getByRole("button", { name: /^Save note/ }));
+    await expect(await within(rejecting).findByRole("button", { name: /^Go to next change/ })).toBeEnabled();
+    // The page's own label, in the innermost main.
+    await expect(within(within(canvasElement).getAllByRole("main").at(-1)!).getAllByText("Rejected")[0]).toBeVisible();
+  },
+};
 export const RejectingSelectedHunks: Story = {
   args: { row: SEVERAL },
   play: async ({ canvasElement }) => {
