@@ -299,8 +299,9 @@ async function renderStory(
         // and its play function would run at the wrong size.
         viewport = declared.size;
         opened.page.removeAllListeners();
-        errors.length = 0;
+        // Cleared once it's closed, since its WebSocket route records until then.
         await closeContext(context);
+        errors.length = 0;
         context = await prepareContext(await browser(), job, files, viewport, record);
         opened = await openStory(context, job, story, record);
       }

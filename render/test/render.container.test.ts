@@ -94,13 +94,13 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     });
 
     test("says a story whose play function threw failed, as the store will count it", () => {
-      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/23 failed play--fails$/));
-      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/23 ok basic--serving$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/24 failed play--fails$/));
+      expect(lines).toContainEqual(expect.stringMatching(/^render \d+\/24 ok basic--serving$/));
     });
 
     test("renders every story and leaves out docs", () => {
       expect(manifest.stories.map((entry) => entry.id)).not.toContain("guide--docs");
-      expect(manifest.totals.stories).toBe(23);
+      expect(manifest.totals.stories).toBe(24);
     });
 
     test("applies the page conditions before story code runs", () => {
@@ -247,6 +247,10 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
 
     test("still lets a tall story grow past it", () => {
       expect(story(manifest, "viewport--tall")).toMatchObject({ status: "ok", errors: [], width: 414, height: 2000, viewport: { width: 414, height: 896 } });
+    });
+
+    test("reports only what its render at the declared size did", () => {
+      expect(story(manifest, "viewport--sockets").errors).toEqual([{ source: "request", message: "ws://example.invalid/414 WebSocket refused" }]);
     });
 
     test("leaves a story that declares nothing at the environment's size", () => {
