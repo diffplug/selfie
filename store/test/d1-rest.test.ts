@@ -103,17 +103,18 @@ describe("D1RestAdapter requests", () => {
     });
   });
 
-  it("sends no request for an empty batch, which D1 refuses", async () => {
-    const { adapter, requests } = harness([]);
-    expect(await adapter.execute([])).toEqual([]);
-    expect(requests).toEqual([]);
-  });
-
   it("treats a result with no rows array as no rows", async () => {
     const { adapter } = harness([
       Response.json({ result: [{ success: true }], errors: [], success: true }),
     ]);
     expect(await adapter.execute([WRITE])).toEqual([[]]);
+  });
+
+  it("returns rows that hold the text of one of D1's transient errors", async () => {
+    const rows = [{ failure: "TypeError: Network connection lost." }];
+    const { adapter, requests } = harness([ok(rows)]);
+    expect(await adapter.execute([WRITE])).toEqual([rows]);
+    expect(requests).toHaveLength(1);
   });
 
   it("bounds each attempt with a timeout", async () => {

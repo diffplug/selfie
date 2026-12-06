@@ -4,7 +4,7 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { assertViewport, decisionsThatCount, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type DerivedBlobs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
-import { SYNC_LIMITS, type BaseAnswer, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
+import { SYNC_LIMITS, type BaseAnswer, type NeededPairsPage, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
 import { afterResponse, boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { sha256OfGzipped, TooLargeError } from "./gzipped-hash.ts";
 
@@ -43,6 +43,11 @@ export interface SyncHost {
 }
 
 const DEFAULT_MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+
+/** Each is a request to blob storage, and one invocation of a Worker may make as few as 1,000 of those and its SQL together. */
+const PAIRS_CHECKED_PER_REQUEST = 500;
+/** Where a page of pairs ended: its last pair, by both hashes. */
+const PAIR_KEY = /^[0-9a-f]{64}\/[0-9a-f]{64}$/;
 
 /** What a 413 says is too large, by its code. */
 const NOUNS = { image: "images", file: "files", derived: "derived blobs" } as const;
@@ -345,18 +350,26 @@ export function createSyncApi(host: SyncHost): Hono {
     return context.json({ build });
   });
 
-  // The changed pairs a batch's pages show, which this server can't compare for itself, that it holds nothing of under this tag.
+  // A page of the changed pairs a batch's pages show, which this server can't compare for itself, that it holds nothing of under this tag.
   api.get("/projects/:project/batches/:id/derived/needed", async (context) => {
     const tag = readTag(context.req.query("tag"));
+    const after = context.req.query("after") ?? "";
+    if (after !== "" && !PAIR_KEY.test(after)) throw badRequest("after must be where the last page ended.");
     const { batches, derived, defaultBranch } = await uploadable(context);
     const batchId = readBatchId(context.req.param("id"));
     const { base, current, renders } = await batches.approvedSinceReached(batchId, defaultBranch);
     // And each against its base's image, which is what a page shows of what the branch changed.
     const sinceBase = base === null ? [] : (await batches.compareWithBatch(batchId, base.id)).renders;
-    const unique = new Map([...current.renders, ...renders, ...sinceBase].map((render) => [`${render.imageHash}/${render.goldenHash}`, render]));
-    const pairs = [...unique.values()].flatMap(({ state, imageHash, goldenHash }) => (state === "changed" && imageHash !== null && goldenHash !== null ? [{ current: imageHash, golden: goldenHash }] : []));
-    const isHeld = await derived.hasEach(pairs, tag);
-    return context.json({ pairs: pairs.filter((_, i) => !isHeld[i]) });
+    const changed = new Map(
+      [...current.renders, ...renders, ...sinceBase].flatMap(({ state, imageHash, goldenHash }) =>
+        state === "changed" && imageHash !== null && goldenHash !== null ? [[`${imageHash}/${goldenHash}`, { current: imageHash, golden: goldenHash }] as const] : [],
+      ),
+    );
+    // In the order of their hashes, so a page starts where the last ended, whatever was decided between them.
+    const left = [...changed.keys()].filter((key) => key > after).sort();
+    const page = left.slice(0, PAIRS_CHECKED_PER_REQUEST).map((key) => changed.get(key)!);
+    const isHeld = await derived.hasEach(page, tag);
+    return context.json({ pairs: page.filter((_, i) => !isHeld[i]), next: left.length > page.length ? left[page.length - 1]! : null } satisfies NeededPairsPage);
   });
 
   // Kept as it's sent, and never read here: whoever reads it checks it, and works it out again if it can't use it.

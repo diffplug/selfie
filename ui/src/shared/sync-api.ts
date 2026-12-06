@@ -1,6 +1,6 @@
 // What crosses between a store's client and the sync routes. Types only, so the CLI can use them
 // without loading the server. See docs/specs/sync.md.
-import type { PlacedDecision, RecordedRender, RenderBatch } from "selfie-store";
+import type { ImagePair, PlacedDecision, RecordedRender, RenderBatch } from "selfie-store";
 
 export interface ProjectAccess {
   readonly view: boolean;
@@ -42,6 +42,13 @@ export interface BaseRequest {
 export interface BaseAnswer {
   /** The finished batch, or null if those commits reach none. */
   readonly batch: RenderBatch | null;
+}
+
+/** A page of the pairs a batch's pages show that have no derived blob under a tag, and where the next starts, or null after the last. */
+export interface NeededPairsPage {
+  /** Those the page checked that have none, which may be none of them. */
+  readonly pairs: readonly ImagePair[];
+  readonly next: string | null;
 }
 
 /** A page of a finished batch's renders, and where the next starts, or null after the last. */

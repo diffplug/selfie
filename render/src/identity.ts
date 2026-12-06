@@ -26,24 +26,32 @@ function withoutVolatileText(file: string, bytes: Buffer): Uint8Array {
   return volatile === undefined ? bytes : Buffer.from(bytes.toString("latin1").replace(volatile, ""), "latin1");
 }
 
+/** Null for a path that isn't there, which a build being rewritten can cause anywhere in its tree. */
+function nullIfMissing(error: NodeJS.ErrnoException): null {
+  if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+  throw error;
+}
+
 /**
  * A SHA-256 of every file's relative path and bytes, whatever their sizes and times. Null if the
- * directory holds anything but files and directories, since what a symlink reaches isn't hashed.
+ * directory is missing or loses a file while it's read, or holds anything but files and
+ * directories, since what a symlink reaches isn't hashed. Any other failure rejects, `onFile`'s too.
  */
 async function hashTree(
   root: string,
   bytesToHash: (file: string, bytes: Buffer) => Uint8Array = (_, bytes) => bytes,
   onFile?: (file: string, bytes: Buffer) => Promise<void>,
 ): Promise<string | null> {
-  const entries = await readdir(root, { recursive: true, withFileTypes: true });
-  if (entries.some((entry) => !entry.isFile() && !entry.isDirectory())) return null;
+  const entries = await readdir(root, { recursive: true, withFileTypes: true }).catch(nullIfMissing);
+  if (entries === null || entries.some((entry) => !entry.isFile() && !entry.isDirectory())) return null;
   const files = entries
     .filter((entry) => entry.isFile())
     .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
     .sort();
   const hash = createHash("sha256");
   for (const file of files) {
-    const whole = await readFile(path.join(root, file));
+    const whole = await readFile(path.join(root, file)).catch(nullIfMissing);
+    if (whole === null) return null;
     await onFile?.(file, whole);
     const bytes = bytesToHash(file, whole);
     // The length keeps one file's end from reading as the next one's start.
@@ -54,14 +62,15 @@ async function hashTree(
 
 /**
  * A build's own files, however it came to be built: what the same build always hashes to. Null
- * if it's missing, or holds a symlink. `onFile` sees each file's bytes as read for the hash, before its
- * volatile text is ignored, so keeping them can't disagree with it, however the directory changes.
+ * if it's missing, loses a file while it's read, or holds a symlink. `onFile` sees each file's
+ * bytes as read for the hash, before its volatile text is ignored, so keeping them can't disagree
+ * with it, however the directory changes.
  */
 export function storybookHash(
   storybookDir: string,
   onFile?: (file: string, bytes: Uint8Array) => Promise<void>,
 ): Promise<string | null> {
-  return hashTree(storybookDir, withoutVolatileText, onFile).catch(() => null);
+  return hashTree(storybookDir, withoutVolatileText, onFile);
 }
 
 /**

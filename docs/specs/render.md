@@ -19,6 +19,7 @@ A `RenderEnvironment` is a typed object:
 | `scale` | 1 |
 
 - **Must refuse a container image that isn't exactly `name@sha256:<digest>`**, including one that also has a tag.
+- **Must refuse a container platform that isn't exactly `os/arch`**, such as `linux/arm64/v8`, since the runner check compares only those two ([Render](#render)).
 - **Must keep one ID format:** `container-<os>-<arch>-<hash>` or `native-<os>-<arch>-<hash>`, where the hash is 16 hex digits and the prefix is only for reading. `environmentId()` is what a render's name carries (`docs/specs/renders.md` → Render names).
 - **Must hash the image digest and platform, or the native OS, OS release, and architecture; the browser flags; viewport; scale; `recipe`; and the Playwright version.**
 - **Never hash an image's registry, the order of flags, or the order of properties**, since they can't change pixels.
@@ -39,7 +40,8 @@ A `RenderEnvironment` is a typed object:
 | `screenshot` | `{ animations: "disabled", caret: "hide", scale: "device", fullPage: true }` |
 
 - **Must let a project set any of those, and start over by changing one**, since they're hashed like the rest (rationale).
-- **Must refuse a recipe setting it doesn't have, or a value it can't use**, so a typo can't quietly render the default.
+- **Must refuse overrides holding a setting the environment doesn't have, at any depth, anything but an object where settings go, or a value it can't use**, so a typo can't quietly render the default.
+- **Must refuse a locale not in its canonical spelling**, like `DE-de` or `de_DE` for `de-DE`, so one locale can't be two environments.
 - **Never let a project set `waitSequence`, `headless`, or `serviceWorkers`.** The first says what the worker does, a container has no display, and a service worker could answer requests that the worker has to (rationale).
 - **Must bump `waitSequence` when the order of waits changes.**
 - **Must pass `--use-mock-keychain --password-store=basic` on every browser launch, and keep them out of the environment and its ID** (rationale).
@@ -60,7 +62,7 @@ Source of truth: `render/src/render.ts`, `render/src/runners.ts`, `render/src/wo
 - **Must not treat Storybook's `errored` phase as final.** A play failure passes through it on the way to `completed`, so the error display, `aborted`, and the timeout are what fail a story (rationale).
 - **Must bound every wait.** `storyTimeoutMs` (default 60 s) bounds a story from context to screenshot. The network wait alone is soft and independent of it: it records an error after 15 s and renders anyway. The worker exits on its own at a deadline derived from the story count, so a container outlives no host process.
 - **Must treat a story's failure as data.** A thrown render, Storybook's error display, or a timeout marks that story `failed` and the batch continues. A browser crash relaunches the browser for later stories. A worker crash marks the unreported stories `failed`.
-- **Must throw a `RenderError` only when no story could be attempted**, such as a missing `index.json`, a runner that can't run, or a browser that won't launch.
+- **Must throw a `RenderError` only when no story could be attempted**, such as a missing `index.json`, a runner that can't run, a browser that won't launch, or a locale or time zone the browser refuses.
 - **Must call `onProgress` with `started` once, as the first story starts, and with `finished` as each story finishes, failed or not.** Each carries `finished` and `total`. Preparing the runner, pulling an image, and launching the browser all come before `started`, which the worker reports in its own event. With no stories to render it's never called, and a worker crash ends the calls early.
 - **Must say `failed` in a story's line of human progress whenever `failureOf` gives it a failure** ([Manifest](#manifest)) (rationale).
 - **Must clear only `manifest.json` and `stories/` in the output directory.**
@@ -90,7 +92,7 @@ Browser options don't stop a project's own JavaScript timers. A project freezes 
 
 ## Manifest
 
-Source of truth: `render/src/manifest.ts`, and `storyError` in `render/src/worker/protocol.ts`; tests in `render/test/manifest.test.ts`, `render/test/protocol.test.ts`.
+Source of truth: `render/src/manifest.ts`, `storyError` in `render/src/worker/protocol.ts`, and `renderStory` in `render/src/worker/worker.ts`; tests in `render/test/manifest.test.ts`, `render/test/protocol.test.ts`, `render/test/render.container.test.ts`.
 
 `manifest.json`, written atomically once render finishes:
 
@@ -106,10 +108,11 @@ Source of truth: `render/src/manifest.ts`, and `storyError` in `render/src/worke
 
 - **Must write file paths relative to the manifest.** `file` is null on a failed story.
 - **Must say in a story's `viewport` the window it laid out in, in CSS pixels:** what it declared, or else the environment's. It's null only if the worker never reported that story. `width` and `height` are its image's, which full-page and the scale make different.
-- **Must name a story's file `encodeURIComponent(id) + ".png"`**, since an ID comes from the built Storybook and may hold `/`.
+- **Must name a story's file `storyPathName(id) + ".png"`, where `storyPathName` is only `[A-Za-z0-9_-]`, cut to 80 characters, then a hyphen and 10 hex digits of the ID's SHA256**, since an ID comes from the built Storybook: the name can't climb out of its directory or outgrow a filesystem's limit, and IDs differing only by case or punctuation stay apart on any filesystem.
 - **`pngSha256` is not the image hash**, which `docs/specs/store.md` → Image identity defines over decoded pixels.
 - **Must report a play function failure under the source `play`, from Storybook's `playFunctionThrewException` channel event, and keep `status: "ok"`**, since the story still rendered and has an image. The console error it also logs stays under `console`.
-- **May report other `errors` on an `ok` story:** console errors, page errors, and failed requests that didn't stop the render. Each has a `source`: `render`, `timeout`, `play`, `page`, `console`, `request`, `viewport`, or `worker`. A story keeps at most 20.
+- **May report other `errors` on an `ok` story:** console errors, page errors, and failed requests that didn't stop the render. Each has a `source`: `render`, `timeout`, `play`, `page`, `console`, `request`, `viewport`, or `worker`.
+- **Must keep a story's first 20 errors of each source, and drop only the rest of that source**, so its errors name every source it had, however much its page logs (rationale).
 - **Must strip terminal escape sequences from an error's message, and then cut it to 400 characters** (rationale).
 - **`failureOf(story)` is what says a story failed**, and the message `selfie review` records for it (`docs/specs/cli.md` → What blocks): every error of a `failed` story, the `play` errors of an `ok` one, and nothing for an `ok` story without one.
 
@@ -117,7 +120,7 @@ Source of truth: `render/src/manifest.ts`, and `storyError` in `render/src/worke
 
 Source of truth: `render/src/identity.ts`; tests in `render/test/identity.test.ts`.
 
-`storybookHash(storybookDir, onFile?)` returns a SHA256 of a built Storybook alone, or null if it's missing or holds a symlink, for naming the built Storybook that rendered a batch. `onFile` sees the bytes it hashes. `renderIdentity({ storybookDir, environment, initScript })` returns one string that changes whenever a render of that built Storybook could change, for `docs/specs/cli.md` → Recording only if necessary to recognize it by. It lives beside `render`, so a new render option that can change pixels sits next to what it has to update.
+`storybookHash(storybookDir, onFile?)` returns a SHA256 of a built Storybook alone, or null if it's missing, loses a file while it's read, or holds a symlink, for naming the built Storybook that rendered a batch. `onFile` sees the bytes it hashes. **Must reject, never give null, when `onFile` rejects or the build can't be read for another reason.** `renderIdentity({ storybookDir, environment, initScript })` returns one string that changes whenever a render of that built Storybook could change, for `docs/specs/cli.md` → Recording only if necessary to recognize it by. It lives beside `render`, so a new render option that can change pixels sits next to what it has to update.
 
 - **Must depend on all of these, so that any one changing changes the identity:**
 
@@ -142,7 +145,7 @@ Source of truth: `render/src/identity.ts`; tests in `render/test/identity.test.t
 
 Source of truth: `render/src/index.ts`.
 
-`selfie-render` is a library, and `docs/specs/cli.md` is its CLI. It exports `render(options)`, `renderIdentity(options)`, `defineEnvironment(overrides)`, `environmentId(environment)`, `filterStories(stories, patterns)`, which keeps whatever it is given that has an `id`, `unmatchedPatternWarning(pattern)`, `failureOf(story)`, `MANIFEST_FILE`, `RenderError`, `EnvironmentError`, and the types above, with `RenderProgressEvent` for `onProgress`. `selfie-render/testing` exports what a stand-in for `render` needs in another package's tests, so that it can't drift from what `render` writes. A native runner is `defineEnvironment({ runner: { kind: "native" } })`. `render` writes human progress to its `log` option, which defaults to stderr.
+`selfie-render` is a library, and `docs/specs/cli.md` is its CLI. It exports `render(options)`, `renderIdentity(options)`, `defineEnvironment(overrides)`, `environmentId(environment)`, `filterStories(stories, patterns)`, which keeps whatever it is given that has an `id`, `unmatchedPatternWarning(pattern)`, `failureOf(story)`, `storyPathName(id)`, `MANIFEST_FILE`, `RenderError`, `EnvironmentError`, and the types above, with `RenderProgressEvent` for `onProgress`. `selfie-render/testing` exports what a stand-in for `render` needs in another package's tests, so that it can't drift from what `render` writes. A native runner is `defineEnvironment({ runner: { kind: "native" } })`. `render` writes human progress to its `log` option, which defaults to stderr.
 
 ## Future
 

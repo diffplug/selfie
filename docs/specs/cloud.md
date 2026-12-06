@@ -10,7 +10,7 @@
 Source of truth: `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.toml`; tests in `ui/test/workerd/cloud.workerd.test.ts`, inside workerd, with a stand-in for GitHub.
 
 - **Must list the projects it hosts in the Worker's own code**, each with its repository's numeric ID, owner, name, default branch, and D1 binding (rationale), and its upload token (`docs/specs/access.md` → Who can do what). A repository not listed is 404, whatever the GitHub App can reach.
-- **Must answer a project's former names, listed with it**, a page or review route with a 308 to the same path under its name now, and `/api/repositories/:owner/:name` with the project, so a checkout whose `origin` still has the old name still pushes.
+- **Must answer a project's former names, listed with it, and its owner and name in any capitals, as GitHub does**, a page or review route with a 308 to the same path under its owner and name as listed, and `/api/repositories/:owner/:name` with the project, so a checkout whose `origin` still has the old name still pushes, and so does one for a project listed in capitals, since `selfie push` asks in lowercase (`docs/specs/sync.md` → Commands).
 - **Must give each project a D1 database of its own, through a Worker binding, named `selfie-project-<id>`**, and its blobs a prefix of its own in one R2 bucket (`docs/specs/store.md` → R2 adapter).
 - **Must set up a project's schema on its first request in a Worker's life.**
 - **Never share work still under way from one request to another**, only what's finished, such as a kept built Storybook's stories once read, or knowing a schema is set up. A Worker's I/O belongs to the request that started it, so if that request is canceled, as a browser does on navigating away, anything else waiting on it hangs until the runtime gives up with a 503.
@@ -30,7 +30,7 @@ Source of truth: `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.
 | `/` | Redirects to the first project |
 | `/sign-in` | A button that starts signing in through GitHub (`docs/specs/access.md` → Who can do what) |
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
-| `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going for the writer, and anyone else signed out and on to the mailing list (`docs/specs/access.md` → Who can do what) |
+| `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going for the writer, and anyone else signed out, with a page that sends them on to the mailing list (`docs/specs/access.md` → Who can do what) |
 | `/sign-out` | Ends the session |
 | `/api/…` | The sync routes (`docs/specs/sync.md` → Routes) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
@@ -40,7 +40,7 @@ Source of truth: `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.
 - **Must show a project's page from the newest finished batch on its default branch, or else the newest anywhere**, since there's no checkout to have a HEAD.
 - **Must say what's up for review on a project's page, in place of where a checkout stands** (`docs/specs/ui.md` → Screens): the default branch, then each open pull request, most recently updated first, up to 30, each with its number, title, and branch, and its branch's newest finished batch, linked, with its commit and what that commit's status says, from the same rule as [Commit status](#commit-status) (rationale). It says when a pull request's newest commit isn't that batch's, when there's no batch, and when it's from a fork, whose branch name says nothing about this repository's. Source of truth: `statusOfBatch` and `reviews` in `ui/src/server/hosted.ts`, `openPullRequests` in `ui/src/worker/github.ts`, `ui/src/client/Reviews.tsx`.
 - **Must give a batch's context the open pull request from its branch**, from the same list, and never a fork's, so its pages can send someone on to it once every image has a decision (`docs/specs/ui.md` → Screens).
-- **Must keep a project's open pull requests for a minute, and GitHub's refusal to list them for 15 seconds, sharing one request among whoever asks meanwhile, and give up on GitHub after 5 seconds**, listing only the default branch then, so looking at the page doesn't ask GitHub each time, and GitHub being down or slow doesn't take the page with it.
+- **Must keep a project's open pull requests for a minute, and GitHub's refusal to list them for 15 seconds, and give up on GitHub after 5 seconds**, listing only the default branch then, so looking at the page doesn't ask GitHub each time, and GitHub being down or slow doesn't take the page with it.
 - **Never offer rendering or notes here.** `hostedReviewSource` answers `read-only`, and the client leaves them out, since they belong to a person's own machine (**Scope: remote-notes** in `docs/specs/feedback.md`).
 - **Must show someone signed out everything but the controls that decide**, in their place a link to sign in.
 
@@ -65,12 +65,14 @@ Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish`
 
 - **Must post one status per commit, in the context `selfie`, linking to its batch's page.**
 - **Must post it from the newest finished batch at that commit, at the end of a push and on every decision made here, after answering**, so nobody waits on GitHub to see their decision.
+- **Must read a commit again after posting its status, and post again if it reads differently, up to three posts in all**, so the status GitHub ends on is what the commit reads as, whichever post reached it last (rationale).
 - **Must tell apart, in a yellow status, what a commit's branch changed from what it inherited**, unless the commit has a batch of the default branch or its batch has no base (`docs/specs/renders.md` → Approved since a base), when it counts each state alone (rationale). A story waiting for approval is inherited when the base has the very same image, or, for a removal, lacks it too, and the branch's own otherwise. The state and what blocks never depend on it.
 - **Must keep a description within GitHub's 140 characters**, naming the default branch as "the default branch" if its own name would go past them.
 - **Must, on a decision made here, after its own commit's, post it again for each later commit whose history reaches that commit, by `commit_parents`, and has a finished batch in the same environment**, so a stack of pull requests turns green when one low in it is approved (rationale). It walks up to 1,000 commits from the decided one, as [Without Git or a decoder](#without-git-or-a-decoder) does the other way, and posts at most 50 of these, newest batch first. **May post a state a commit already has.** A later commit beyond those keeps its status until its next push, or a decision on it.
 - **Must keep a decision if GitHub can't take its status**, and log why, and go on to the next commit. The next decision or push says it again.
 - **Must leave a repository's own tools alone in that action**, installing Selfie's dependencies with its own pnpm, since a repository may pin another for its build.
-- **Must render on every pushed branch, through `.github/actions/selfie` on an arm64 runner, with all of a commit's history**, so what's pinned matches (`docs/specs/render.md`) and what it reaches is known. A failed story is a result the status says, and only a push that fails fails the job.
+- **Must render on every pushed branch, through `.github/actions/selfie` on an arm64 runner, with all of a commit's history**, so what's pinned matches (`docs/specs/render.md`) and what it reaches is known. A failed story is a result the status says, and only a push that fails fails the action.
+- **Must give how many stories failed as the action's `failed-count` output.**
 - **Never make a commit's status required from here.** Whether `selfie` blocks a merge is the repository owner's choice, in branch protection.
 
 ## Releases
