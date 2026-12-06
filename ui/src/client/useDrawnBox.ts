@@ -32,7 +32,9 @@ export function useDrawnBox({
   readonly onDrawn: () => void;
 }) {
   const [drawnOn, setDrawnOn] = useState<{ readonly story: string; readonly box: BoundingBox } | null>(null);
-  // Where the one pointer drawing it went down, so a second finger put down meanwhile neither restarts the box nor ends it.
+  // Where the one pointer drawing it went down, so a second finger put down meanwhile neither restarts the box nor ends
+  // it. Only a second finger is refused: a lone press always starts a box, even if the last one's end never came, as
+  // when a key takes the image away with the button still down.
   const from = useRef<(Point & { readonly pointer: number }) | null>(null);
   const drawn = drawnOn?.story === story ? drawnOn.box : null;
 
@@ -47,7 +49,7 @@ export function useDrawnBox({
     handlers: {
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
         // A hunk's outline is for selecting it.
-        if (from.current !== null || event.button !== 0 || (event.target as Element).closest(".selfie-hunk") !== null) return;
+        if ((from.current !== null && !event.isPrimary) || event.button !== 0 || (event.target as Element).closest(".selfie-hunk") !== null) return;
         from.current = { ...pointOn(event), pointer: event.pointerId };
         event.currentTarget.setPointerCapture(event.pointerId);
       },

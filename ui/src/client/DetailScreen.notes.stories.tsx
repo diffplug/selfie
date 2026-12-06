@@ -78,7 +78,8 @@ export const DrawingABoxWithOnePointer: Story = {
     await stackedImagesLoaded(canvasElement);
     const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
     const { left, top } = stack.getBoundingClientRect();
-    // 1 is the mouse, and 7 a finger there's no telling the browser about, which only the first of two may capture.
+    // 1 is the mouse, which the browser lets an element capture. 7 is a made-up finger it would refuse, so it only
+    // comes second, where nothing captures it.
     const [first, second] = [{ pointerId: 1, button: 0 }, { pointerId: 7, button: 0 }];
     await fireEvent.pointerDown(stack, { ...first, clientX: left + 100, clientY: top + 60 });
     await fireEvent.pointerMove(stack, { ...first, clientX: left + 300, clientY: top + 120 });

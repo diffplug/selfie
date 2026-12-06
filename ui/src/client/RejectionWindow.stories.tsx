@@ -164,18 +164,20 @@ export const DraggedByOnePointer: Story = {
     const title = window.querySelector<HTMLElement>(".selfie-rejection-window-title")!;
     const { left, top } = title.getBoundingClientRect();
     const [x, y] = [left + 40, top + 12];
-    // 1 is the mouse, and 7 a finger there's no telling the browser about, which only the first of two may capture.
+    // 1 is the mouse, which the browser lets an element capture. 7 is a made-up finger it would refuse, so it only
+    // comes second, where nothing captures it.
     const [first, second] = [{ pointerId: 1, button: 0 }, { pointerId: 7, button: 0 }];
     await fireEvent.pointerDown(title, { ...first, clientX: x, clientY: y });
     await fireEvent.pointerMove(title, { ...first, clientX: x - 120, clientY: y + 100 });
-    const dragged = window.getBoundingClientRect();
+    const { left: draggedLeft, top: draggedTop } = window.getBoundingClientRect();
     await fireEvent.pointerDown(title, { ...second, clientX: x + 200, clientY: y + 20 });
     await fireEvent.pointerMove(title, { ...second, clientX: x + 300, clientY: y + 300 });
     await fireEvent.pointerUp(title, second);
-    await expect(window.getBoundingClientRect()).toEqual(dragged);
+    await expect(window.getBoundingClientRect().left).toBe(draggedLeft);
+    await expect(window.getBoundingClientRect().top).toBe(draggedTop);
     await fireEvent.pointerMove(title, { ...first, clientX: x - 120, clientY: y + 160 });
     await fireEvent.pointerUp(title, first);
-    await expect(window.getBoundingClientRect().top).toBe(dragged.top + 60);
+    await expect(window.getBoundingClientRect().top).toBe(draggedTop + 60);
   },
 };
 

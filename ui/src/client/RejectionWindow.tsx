@@ -24,10 +24,11 @@ function clamp({ left, top }: Place, width: number): Place {
 function useDragged() {
   const [place, setPlace] = useState<Place | null>(null);
   // The one pointer dragging it, so a second finger put down meanwhile neither takes it over nor drops it.
+  // Only a second finger is refused: a lone press always starts a drag, even if the last one's end never came.
   const from = useRef<{ readonly pointer: number; readonly x: number; readonly y: number; readonly at: Place; readonly width: number } | null>(null);
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     // The title's own buttons still click.
-    if (from.current !== null || event.button !== 0 || (event.target as HTMLElement).closest("button") !== null) return;
+    if ((from.current !== null && !event.isPrimary) || event.button !== 0 || (event.target as HTMLElement).closest("button") !== null) return;
     const window = event.currentTarget.parentElement!.getBoundingClientRect();
     from.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, at: { left: window.left, top: window.top }, width: window.width };
     event.currentTarget.setPointerCapture(event.pointerId);
