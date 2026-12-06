@@ -168,8 +168,7 @@ export class D1RestAdapter implements SqlAdapter {
     const errors = Array.isArray(payload?.errors) ? payload.errors.filter(isRecord) : [];
     const codes = errors.flatMap(({ code }) => (typeof code === "number" ? [code] : []));
     const status = response.status;
-    const messages = errors.map(({ code, message }) => `[${String(code)}] ${String(message)}`).join("; ");
-    const detail = messages || snippet(text);
+    const detail = errors.map(({ code, message }) => `[${String(code)}] ${String(message)}`).join("; ") || snippet(text);
     const fail = (kind: Failure["kind"], reason = detail, retryAfterMs?: number): Failure => ({
       kind,
       detail: reason,
@@ -185,8 +184,8 @@ export class D1RestAdapter implements SqlAdapter {
       return fail("rejected", detail, retryAfterMs);
     }
     if (!response.ok || payload?.success === false) {
-      // The whole body, not the snippet, since a page may hold D1's message past its start.
-      const transient = status >= 500 || TRANSIENT_D1_MESSAGES.some((message) => (messages || text).includes(message));
+      // The whole body, since a page may hold D1's message past the start that `detail` keeps.
+      const transient = status >= 500 || TRANSIENT_D1_MESSAGES.some((message) => text.includes(message));
       return fail(transient ? "unknown" : "final");
     }
     const results = payload?.result;
@@ -231,7 +230,7 @@ export class D1RestAdapter implements SqlAdapter {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The start of a response that isn't D1's JSON, such as a gateway's HTML page. */

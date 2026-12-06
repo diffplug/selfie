@@ -207,6 +207,7 @@ describe("D1RestAdapter when the outcome is unknown", () => {
     ["an unreadable 200", () => new Response("not json")],
     ["a 200 with no results", () => Response.json({ success: true })],
     ["a 200 with a result that isn't an object", () => Response.json({ success: true, result: [null] })],
+    ["a 200 with a result that is a list", () => Response.json({ success: true, result: [[]] })],
     ["a 200 whose rows aren't an array", () => Response.json({ success: true, result: [{ results: 1 }] })],
     ["a 200 with a row that isn't an object", () => Response.json({ success: true, result: [{ results: [7] }] })],
     ["D1's transient error past the start of a page", () =>
