@@ -881,8 +881,17 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /** The newest finished batch here, as `batchesAt` orders them, on this branch if one is given, or null. */
   async newestFinished(branch?: string): Promise<RenderBatch | null> {
+    return this.#newestFinished(branch, "");
+  }
+
+  /** As `newestFinished`, but one of every story if there's one, since a filtered batch says nothing of the stories it left out. */
+  async newestFinishedWhole(branch?: string): Promise<RenderBatch | null> {
+    return this.#newestFinished(branch, "story_filter IS NOT NULL, ");
+  }
+
+  async #newestFinished(branch: string | undefined, firstBy: string): Promise<RenderBatch | null> {
     const [row] = await this.#sql.run({
-      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY started_at DESC, id DESC LIMIT 1`,
+      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY ${firstBy}started_at DESC, id DESC LIMIT 1`,
       ...(branch === undefined ? {} : { params: [branch] }),
       idempotent: true,
     });
