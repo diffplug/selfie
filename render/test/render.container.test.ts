@@ -1,7 +1,7 @@
 // Real Chromium in the real pinned container, against a tiny Storybook-like fixture.
 // vitest.config.ts decides whether these run, and says why if they don't.
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -296,6 +296,18 @@ test("a build directory that isn't a Storybook is refused", async () => {
   await expect(
     render({ storybookDir: path.join(STORYBOOK, "missing"), outDir: newOutDir(), log: quiet }),
   ).rejects.toThrow(/index/);
+});
+
+test("a render that's already aborted clears nothing", async () => {
+  const outDir = newOutDir();
+  await mkdir(path.join(outDir, "stories"), { recursive: true });
+  await writeFile(path.join(outDir, "stories", "old.png"), "");
+  const aborted = run(
+    { environment: defineEnvironment({ runner: { kind: "native" } }), signal: AbortSignal.abort() },
+    outDir,
+  );
+  await expect(aborted).rejects.toThrow("Render aborted.");
+  expect(await readdir(path.join(outDir, "stories"))).toEqual(["old.png"]);
 });
 
 test("a native runner warns, and its environment never names the container", async (context) => {

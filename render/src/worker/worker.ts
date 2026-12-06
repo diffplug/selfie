@@ -352,15 +352,19 @@ async function main(): Promise<void> {
   for await (const chunk of process.stdin) input += chunk;
   const job = JSON.parse(input) as WorkerJob;
   setTimeout(() => process.exit(3), job.runTimeoutMs).unref();
+  // Playwright answers SIGTERM by closing its browsers and leaving the process up, which reads below as
+  // a crash to recover from. Exiting has it kill the browser and remove its profile on the way out.
+  process.once("SIGTERM", () => process.exit(143));
 
   const launch = () =>
     chromium.launch({ headless: job.recipe.headless, args: job.launchArgs, timeout: LAUNCH_TIMEOUT_MS });
   let launched = launch();
   const first = await launched;
-  // A crash takes out the stories in flight, not the ones still queued.
+  // A crash takes out the stories in flight, not the ones still queued, and so does a relaunch that fails.
   const liveBrowser = async (): Promise<Browser> => {
     const held = launched;
-    if ((await held).isConnected()) return held;
+    const browser = await held.catch(() => null);
+    if (browser?.isConnected()) return browser;
     if (launched === held) launched = launch();
     return launched;
   };
