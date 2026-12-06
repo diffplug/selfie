@@ -26,8 +26,9 @@ const png = fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4
 const hash = "6fc35503986a1b85896ca807408798a0bbbf1ad557fd91ee6d19f5ba0469e636";
 
 const statuses: { sha: string; status: CommitStatus; url: string }[] = [];
-/** What GitHub says is open, or why it won't say. */
-let openPulls: readonly OpenPullRequest[] | Error = [];
+/** What GitHub says is open, or why it won't say, or an answer that never comes. */
+let openPulls: readonly OpenPullRequest[] | Error | Promise<never> = [];
+let pullsAsked = 0;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
@@ -129,8 +130,10 @@ beforeAll(() => {
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
       postStatus: async (_repository, sha, status, url) => void statuses.push({ sha, status, url }),
       openPullRequests: async () => {
-        if (openPulls instanceof Error) throw openPulls;
-        return openPulls;
+        pullsAsked++;
+        const open = await openPulls;
+        if (open instanceof Error) throw open;
+        return open;
       },
     },
     assets: { fetch: async () => new Response("<!doctype html><html><head><title>Selfie</title></head></html>", { headers: { "content-type": "text/html" } }) },
@@ -412,6 +415,26 @@ describe("the cloud service", () => {
     expect((await reviews()).pullRequests).toHaveLength(3);
     clock += 61_000;
     expect((await reviews()).pullRequests).toEqual([]);
+  });
+
+  it("asks GitHub for itself when someone else's asking never ends, and keeps only an answer", async () => {
+    const open: OpenPullRequest = { number: 7, title: "Pull 7", url: "https://github.test/pull/7", branch: "topic", headSha: "9".repeat(40), fromFork: false, draft: false };
+    const numbers = async () => ((await (await review("GET", "/reviews")).json()) as { reviews: ReviewsView }).reviews.pullRequests?.map(({ pullRequest }) => pullRequest.number);
+    clock += 61_000;
+    const asked = pullsAsked;
+    // What a request canceled while it asks leaves behind: an asking that never settles.
+    openPulls = new Promise<never>(() => undefined);
+    void review("GET", "/reviews");
+    await vi.waitFor(() => expect(pullsAsked).toBe(asked + 1));
+    openPulls = [open];
+    expect(await numbers()).toEqual([7]);
+    expect(pullsAsked).toBe(asked + 2);
+    // Kept from then on, for the project's page and a batch's.
+    openPulls = [];
+    expect(await numbers()).toEqual([7]);
+    const context = (await (await review("GET", "/batches/55555555-5555-4555-8555-555555555555/context")).json()) as BatchContext;
+    expect(context.pullRequest?.number).toBe(7);
+    expect(pullsAsked).toBe(asked + 2);
   });
 
   it("turns every later commit in a stack green when one low in it is approved", async () => {

@@ -63,21 +63,21 @@ export function createCloudApp(config: CloudConfig): Hono {
   const open = (project: CloudProject) => {
     const sql = new Sql(new D1BindingAdapter(project.db));
     const blob = new Blobs(new R2BlobStorage({ bucket, project: project.id }));
-    // Kept for a while, so each look at the page doesn't ask GitHub, and one ask is shared by whoever looks meanwhile.
-    let pulls: { readonly open: Promise<readonly OpenPullRequest[] | null>; readonly until: number } | null = null;
-    const pullRequests = () => {
+    // Kept for a while, so each look at the page doesn't ask GitHub. Only an answer is, and never the asking, since a
+    // request waiting on another's would wait forever if that one were canceled. Whoever looks meanwhile asks too.
+    let pulls: { readonly open: readonly OpenPullRequest[] | null; readonly until: number } | null = null;
+    const pullRequests = async () => {
       if (pulls !== null && pulls.until > now()) return pulls.open;
-      const asked = github.openPullRequests(project).then(
-        (open) => open,
-        (error: unknown) => {
-          console.error(error);
-          // Not as long as an answer, so GitHub coming back is seen soon.
-          pulls = { open: asked, until: now() + PULL_REQUESTS_REFUSED_MS };
-          return null;
-        },
-      );
-      pulls = { open: asked, until: now() + PULL_REQUESTS_KEPT_MS };
-      return asked;
+      try {
+        const open = await github.openPullRequests(project);
+        pulls = { open, until: now() + PULL_REQUESTS_KEPT_MS };
+        return open;
+      } catch (error) {
+        console.error(error);
+        // Not as long as an answer, so GitHub coming back is seen soon.
+        pulls = { open: null, until: now() + PULL_REQUESTS_REFUSED_MS };
+        return null;
+      }
     };
     const hosted: HostedProject = {
       batches: new RenderBatches({ sql }),
