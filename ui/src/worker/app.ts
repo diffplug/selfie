@@ -179,7 +179,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.use("*", async (context, next) => {
     const url = new URL(context.req.url);
     if (url.host === storybookHost) return storybooks.fetch(context.req.raw);
-    // 308, so a `selfie push` still pointed at an old origin sends its body again.
+    // 308, so a link to an old origin still lands. It can't carry a `selfie push`, since fetch drops the token on the way.
     if (formerHosts.has(url.host)) return context.redirect(`${reviewOrigin}${url.pathname}${url.search}`, 308);
     // Any other name for this Worker, such as its workers.dev one, is never an alias for the review origin.
     if (url.host !== reviewHost) return context.text("Unknown origin.", 421);
