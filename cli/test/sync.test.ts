@@ -654,6 +654,35 @@ describe("a remote that fails", () => {
     expect(asked).toBe(tries);
   });
 
+  test.each([429, 503])("answering %i with a Retry-After is asked again once that wait is over", async (status) => {
+    let busyUntil: number | null = null;
+    const pulled = await pullFrom(async (url, init) => {
+      // Busy for less than the second it asks for, and too long for three tries at once.
+      busyUntil ??= Date.now() + 900;
+      return Date.now() < busyUntil ? new Response("busy", { status, headers: { "retry-after": "1" } }) : toCloud(url, init);
+    });
+    expect(pulled).toMatchObject({ decisions: 2, images: { received: 2 } });
+  });
+
+  test("a 429 asking to wait longer than a push waits fails at once, saying how long it asked", async () => {
+    let asked = 0;
+    await expect(pullFrom(async () => (asked++, new Response("busy", { status: 429, headers: { "retry-after": "300" } })))).rejects.toMatchObject({
+      code: "remote-failed",
+      message: `${REMOTE} answered 429, and asked to wait 300 s before trying again.`,
+    });
+    expect(asked).toBe(1);
+  });
+
+  test("a 429 asking to wait until a date is tried again at its own pace, as one that asked nothing", async () => {
+    let asked = 0;
+    const until = new Date(Date.now() + 300_000).toUTCString();
+    await expect(pullFrom(async () => (asked++, new Response("busy", { status: 429, headers: { "retry-after": until } })))).rejects.toMatchObject({
+      code: "remote-failed",
+      message: `${REMOTE} answered 429.`,
+    });
+    expect(asked).toBe(3);
+  });
+
   test.each([429, 503])("answering %i twice, and then not, is no failure", async (status) => {
     let refusals = 2;
     const pulled = await pullFrom(async (url, init) => (refusals-- > 0 ? new Response("busy", { status }) : toCloud(url, init)));

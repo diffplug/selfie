@@ -107,6 +107,16 @@ function jsonOf(bytes: Uint8Array): unknown {
   }
 }
 
+/** The longest a remote may ask a request to wait before it's tried again. One asking longer fails at once, saying so. */
+const LONGEST_WAIT_MS = 30_000;
+
+/** How long an answer's `Retry-After` asks to wait, or undefined if it doesn't say in whole seconds. */
+function waitAsked(response: Response): number | undefined {
+  // Never a date: docs/specs/sync.rationale.md -> Retry-After.
+  const header = response.headers.get("retry-after")?.trim();
+  return header !== undefined && /^\d+$/.test(header) ? Number(header) * 1_000 : undefined;
+}
+
 /** A whole answer's body, read before it's taken as an answer, so one cut off partway is tried again like one that never came. */
 async function ask(remote: Remote, route: string, init: RequestInit = {}): Promise<Uint8Array> {
   const headers = new Headers(init.headers);
@@ -135,8 +145,9 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
       throw new RemoteError("remote-unreachable", `Can't reach ${remote.url}: ${cause?.message || cause?.code || (error as Error).message}`);
     }
     if (response.ok) return bytes;
-    if (delay !== undefined && (response.status >= 500 || response.status === 429)) {
-      await sleep(delay);
+    const asked = waitAsked(response);
+    if (delay !== undefined && (response.status >= 500 || response.status === 429) && (asked ?? 0) <= LONGEST_WAIT_MS) {
+      await sleep(Math.max(delay, asked ?? 0));
       continue;
     }
     const location = response.headers.get("location");
@@ -147,7 +158,10 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
       throw new RemoteError("remote-moved", `${remote.url} sends this on to ${to?.origin ?? location}, which a token isn't sent to. If that's the server you mean, set --remote or SELFIE_REMOTE to it.`);
     }
     const { error } = (jsonOf(bytes) ?? {}) as Partial<SyncError>;
-    if (typeof error?.code !== "string" || typeof error.message !== "string") throw new RemoteError("remote-failed", `${remote.url} answered ${response.status}.`);
+    if (typeof error?.code !== "string" || typeof error.message !== "string") {
+      const wait = asked === undefined ? "" : `, and asked to wait ${Math.ceil(asked / 1_000)} s before trying again`;
+      throw new RemoteError("remote-failed", `${remote.url} answered ${response.status}${wait}.`);
+    }
     throw new RemoteError(error.code, error.message, typeof error.id === "string" ? error.id : null);
   }
 }

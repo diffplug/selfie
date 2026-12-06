@@ -73,6 +73,7 @@ Reserved: a fork's render pass must not upload through this (`docs/specs/access.
 Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between two machines on real Git and a store standing in for the cloud's.
 
 - **Must try a request up to three times if the server can't be reached, its answer stops partway, or it answers 429 or 5xx**, since every step is safe to send again.
+- **Must wait before trying again at least as long as an answer's `Retry-After` asks in whole seconds, up to 30 s, and fail at once with `remote-failed`, saying how long it asked, on one asking longer**, never waiting out a block (rationale).
 - **Must fail with `remote-unreachable` on a server it still can't reach, saying why as the network gives it, and with `remote-failed`, naming the status, on a refusal not in the shape of `SyncError`**, as a gateway in front of the remote can answer.
 - **Must push one batch at a time, in this order: the batch, what its commit reaches, its built Storybook if it's kept, its images, its renders, finishing it, its decisions, saying its status, and the records the remote asks for**, so that a refused batch costs nothing, and nothing refers to what hasn't arrived.
 - **Must push a batch without its built Storybook when the remote refuses one of its files with `file-too-large`, never failing the push, and say `storybook: false`**, since nothing else of a batch needs it (rationale).
