@@ -1,6 +1,6 @@
 // Finding crosscuts, and drawing what accepting them leaves. All of it happens here: which are accepted
 // is this browser's, for this batch, and what reaches the server is only an approval of a whole image.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mapConcurrently, type RawImage } from "selfie-store";
 import { kept, useKept } from "./kept.ts";
 import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
@@ -133,6 +133,15 @@ async function cropsIn(samples: readonly Sample[]): Promise<readonly Crops[]> {
 let grown: { readonly id: string; readonly joins: Joins; readonly whole: boolean } | null = null;
 const NO_JOINS: Joins = new Map();
 
+/** What one look found, once it's finished, which is all that's offered: its joins are only of the pairs it looked through. */
+interface Found {
+  /** The pairs whose records it had. */
+  readonly looked: ReadonlySet<string>;
+  readonly joins: Joins;
+  /** How many changed stories it couldn't look at. */
+  readonly missed: number;
+}
+
 /** What each of a story's hunks holds, for saying which are accepted. */
 export const hunkKeysOfRow = async (row: RenderRow): Promise<readonly (string | null)[]> => (isComparable(row) ? (await recordOfRow(row)).keys : []);
 
@@ -244,8 +253,7 @@ const scannedId = (scans: readonly ScannedRow[]) => scans.map(({ row }) => pairO
  */
 export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean, showing: boolean): CrosscutState {
   const [accepted, setAccepted] = useAcceptedKeys(batchId);
-  // How many times it's finished looking, since what it found is in what's known.
-  const [looked, setLooked] = useState(0);
+  const [found, setFound] = useState<Found | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   // How far along it is, whether or not that's shown, so the batch's page has it right on arriving.
   const latest = useRef<number | null>(null);
@@ -258,8 +266,8 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
   useEffect(() => {
     if (showing) setProgress(latest.current);
   }, [showing]);
-  const [missed, setMissed] = useState(0);
   const [tries, setTries] = useState(0);
+  const retry = () => setTries((times) => times + 1);
   const [lookingThrough, lookThrough] = useState<string | null>(null);
   const pairs = useMemo(() => (rows ?? []).filter(isComparable), [rows]);
   const pairsId = useMemo(() => pairs.map(pairOf).join(), [pairs]);
@@ -312,9 +320,8 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
         if (stopped) return;
         grown = { id: scannedId(scanned), joins, whole: missedPairs.size === missedBefore };
       }
-      setLooked((times) => times + 1);
-      // By story, since stories that look the same share a pair.
-      setMissed(pairs.filter((row) => missedPairs.has(pairOf(row))).length);
+      // Missed by story, since stories that look the same share a pair.
+      setFound({ looked: new Set(scanned.map(({ row }) => pairOf(row))), joins: grown.joins, missed: pairs.filter((row) => missedPairs.has(pairOf(row))).length });
       report(null);
     })();
     return () => {
@@ -322,15 +329,21 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
     };
   }, [looking, pairsId, tries]);
 
-  const scanned = useMemo(() => scansOf(pairs), [pairs, looked]);
-  const joins = useMemo(() => (grown?.id === scannedId(scanned) ? grown.joins : NO_JOINS), [scanned]);
-  const scans = useMemo(() => joinedScans(scanned, joins), [scanned, joins]);
+  // A pair it couldn't look at whose record has come since, as its story's own page asks again, is reason to look again.
+  const late = useSyncExternalStore(records.subscribe, () => (found === null ? "" : pairs.filter((row) => !found.looked.has(pairOf(row)) && knownRecord(row) !== undefined).map(pairOf).join()));
+  useEffect(() => {
+    if (late !== "") retry();
+  }, [late]);
+
+  const joins = found?.joins ?? NO_JOINS;
+  // Of the pairs the look went through and no others, whatever records have come since, so every join is of a scan here.
+  const scans = useMemo(() => (found === null ? [] : joinedScans(scansOf(pairs.filter((row) => found.looked.has(pairOf(row)))), found.joins)), [pairs, found]);
   const offers = useMemo(() => offeredCrosscuts(scans, accepted), [scans, accepted]);
   const taken = useMemo(() => acceptedCrosscuts(scans, accepted), [scans, accepted]);
   return {
     progress,
-    missed,
-    retry: () => setTries((times) => times + 1),
+    missed: found?.missed ?? 0,
+    retry,
     accepted,
     offers,
     taken,
