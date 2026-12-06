@@ -1,7 +1,7 @@
 // Finding crosscuts, and drawing what accepting them leaves. All of it happens here: which are accepted
 // is this browser's, for this batch, and what reaches the server is only an approval of a whole image.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { mapConcurrently, type RawImage } from "selfie-store";
+import { mapConcurrently } from "selfie-store";
 import { kept, useKept } from "./kept.ts";
 import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
 import {
@@ -18,7 +18,6 @@ import {
   stragglersOf,
   type Comparable,
   type Crosscut,
-  type GoldenPatch,
   type Joins,
   type Sample,
   type ScannedRow,
@@ -37,8 +36,6 @@ const PATCHES_KEPT = 16;
 /** How long to wait before each further try at what might pass later, after which it's given up on. */
 const RETRY_AFTER_MS = [500, 2_000];
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /**
  * Does `work` to each item, a few at a time, trying again whatever might pass later, and gives back each it never
  * could, so nothing is left out without a word. Once `stopped`, it starts nothing more. `done` hears what share is through.
@@ -46,7 +43,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export async function workThrough<Item>(
   items: readonly Item[],
   work: (item: Item) => Promise<unknown>,
-  { stopped = () => false, done = () => undefined, wait = sleep }: { readonly stopped?: () => boolean; readonly done?: (share: number) => void; readonly wait?: (ms: number) => Promise<void> } = {},
+  { stopped = () => false, done = () => undefined, wait = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)) }: { readonly stopped?: () => boolean; readonly done?: (share: number) => void; readonly wait?: (ms: number) => Promise<void> } = {},
 ): Promise<readonly Item[]> {
   const failed: Item[] = [];
   let through = 0;
@@ -86,12 +83,6 @@ const knownPatches = new Known<PatchedGolden>(PATCHES_KEPT, ({ images }) => {
   URL.revokeObjectURL(images.diff);
 });
 
-/** Decoded here only to fit a straggler, since a pair's record has its keys. */
-const withPixels = async <T>({ imageHash, goldenHash }: Comparable, work: (current: RawImage, golden: RawImage) => T | Promise<T>): Promise<T> => {
-  const [current, golden] = await Promise.all([pixelsOf(imageUrl(imageHash), imageHash, fetchImage), pixelsOf(imageUrl(goldenHash), goldenHash, fetchImage)]);
-  return work(current, golden);
-};
-
 async function withImages<T>({ imageHash, goldenHash }: Comparable, work: (current: ImageBitmap, golden: ImageBitmap) => Promise<T>): Promise<T> {
   const [current, golden] = await Promise.all([decoded(imageUrl(imageHash), fetchImage), decoded(imageUrl(goldenHash), fetchImage)]);
   try {
@@ -123,7 +114,9 @@ function byRow<Of extends Sample>(samples: readonly Of[]): readonly (readonly Of
 async function cropsIn(samples: readonly Sample[]): Promise<readonly Crops[]> {
   const { row } = samples[0]!;
   const { hunks } = (await recordOfRow(row)).diff;
-  return withPixels(row, (current, golden) => samples.map(({ index }) => ({ golden: cropOf(golden, hunks[index]!.golden), current: cropOf(current, hunks[index]!.current) })));
+  // Decoded here only to fit a straggler, since a pair's record has its keys.
+  const [current, golden] = await Promise.all([pixelsOf(imageUrl(row.imageHash), row.imageHash, fetchImage), pixelsOf(imageUrl(row.goldenHash), row.goldenHash, fetchImage)]);
+  return samples.map(({ index }) => ({ golden: cropOf(golden, hunks[index]!.golden), current: cropOf(current, hunks[index]!.current) }));
 }
 
 /**
@@ -145,23 +138,6 @@ interface Found {
 /** What each of a story's hunks holds, for saying which are accepted. */
 export const hunkKeysOfRow = async (row: RenderRow): Promise<readonly (string | null)[]> => (isComparable(row) ? (await recordOfRow(row)).keys : []);
 
-/** Asks for the diff image first, so it's posted as soon as the patch starts, and `hurry` can find it from then on. */
-async function drawPatch(row: Comparable, patch: GoldenPatch, ahead: boolean): Promise<PatchedGolden> {
-  const [{ highlight, diff }, goldenBlob] = await Promise.all([
-    highlightOf(row.imageHash, row.goldenHash, { patch, ahead }),
-    withImages(row, (current, golden) => {
-      const canvas = new OffscreenCanvas(patch.golden.width, patch.golden.height);
-      const context = canvas.getContext("2d")!;
-      context.imageSmoothingEnabled = false;
-      for (const { from, box, toX, toY } of patch.blits) {
-        context.drawImage(from === "golden" ? golden : current, box.x, box.y, box.width, box.height, toX, toY, box.width, box.height);
-      }
-      return canvas.convertToBlob({ type: "image/png" });
-    }),
-  ]);
-  return { images: { golden: URL.createObjectURL(goldenBlob), diff: URL.createObjectURL(highlight) }, diff };
-}
-
 const patchId = (row: Comparable, hunks: readonly number[]) => `${pairOf(row)}:${hunks.join()}`;
 
 /** `ahead` is for a story nobody's looking at yet. */
@@ -171,13 +147,22 @@ async function patchFor(row: Comparable, accepted: ReadonlySet<string>, ahead = 
   if (hunks.length === 0) return null;
   const patch = patchGolden(diff, hunks);
   if (!ahead) hurry(row.imageHash, row.goldenHash, { kind: "highlight", patch });
-  return knownPatches.of(patchId(row, hunks), () => drawPatch(row, patch, ahead));
-}
-
-/** Already drawn, so moving to a story that has been shown or got ready never shows what it looked like before. */
-function patchKnown(row: Comparable, accepted: ReadonlySet<string>): PatchedGolden | null {
-  const record = knownRecord(row);
-  return record === undefined ? null : (knownPatches.peek(patchId(row, hunksAccepted(record.keys, accepted))) ?? null);
+  return knownPatches.of(patchId(row, hunks), async () => {
+    // The diff image is asked for first, so it's posted as soon as the patch starts, and `hurry` can find it from then on.
+    const [{ highlight, diff: left }, goldenBlob] = await Promise.all([
+      highlightOf(row.imageHash, row.goldenHash, { patch, ahead }),
+      withImages(row, (current, golden) => {
+        const canvas = new OffscreenCanvas(patch.golden.width, patch.golden.height);
+        const context = canvas.getContext("2d")!;
+        context.imageSmoothingEnabled = false;
+        for (const { from, box, toX, toY } of patch.blits) {
+          context.drawImage(from === "golden" ? golden : current, box.x, box.y, box.width, box.height, toX, toY, box.width, box.height);
+        }
+        return canvas.convertToBlob({ type: "image/png" });
+      }),
+    ]);
+    return { images: { golden: URL.createObjectURL(goldenBlob), diff: URL.createObjectURL(highlight) }, diff: left };
+  });
 }
 
 /** A story's golden with what's been accepted drawn onto it, or null with nothing to draw, or until it's drawn. */
@@ -185,7 +170,12 @@ export function usePatchedGolden(row: RenderRow | null, accepted: ReadonlySet<st
   const comparable = row !== null && accepted.size > 0 && isComparable(row) ? row : null;
   const id = comparable === null ? null : `${pairOf(comparable)}:${[...accepted].sort().join()}`;
   const { data } = useFetched(id, () => patchFor(comparable!, accepted));
-  return useMemo(() => data ?? (comparable === null ? null : patchKnown(comparable, accepted)), [data, id]);
+  return useMemo(() => {
+    if (data !== null || comparable === null) return data;
+    // Already drawn, so moving to a story that has been shown or got ready never shows what it looked like before.
+    const record = knownRecord(comparable);
+    return record === undefined ? null : (knownPatches.peek(patchId(comparable, hunksAccepted(record.keys, accepted))) ?? null);
+  }, [data, id]);
 }
 
 /** Has the story after this one drawn before someone gets to it. */
@@ -214,9 +204,6 @@ export interface CrosscutState {
   readonly lookThrough: (key: string) => void;
 }
 
-// Still says deltas, their old name, so a browser keeps what it accepted before the rename.
-const storageKey = (batchId: string) => `selfie:accepted-deltas:${batchId}`;
-
 function acceptedIn(text: string | null): ReadonlySet<string> {
   try {
     const held: unknown = JSON.parse(text ?? "[]");
@@ -224,17 +211,6 @@ function acceptedIn(text: string | null): ReadonlySet<string> {
   } catch {
     return new Set();
   }
-}
-
-/**
- * Which crosscuts are accepted on this batch, kept for the page, and the same in all its tabs. A change is to what's
- * kept as it's made, since an accept waits on its approval, and an undo or another tab may have changed it by then.
- */
-function useAcceptedKeys(batchId: string) {
-  const text = useKept(storageKey(batchId));
-  const accepted = useMemo(() => acceptedIn(text), [text]);
-  const change = (next: (accepted: ReadonlySet<string>) => ReadonlySet<string>) => void kept.change(storageKey(batchId), (now) => JSON.stringify([...next(acceptedIn(now))]));
-  return [accepted, change] as const;
 }
 
 const scansOf = (pairs: readonly Comparable[]) =>
@@ -252,7 +228,13 @@ const scannedId = (scans: readonly ScannedRow[]) => scans.map(({ row }) => pairO
  * no other page draws again for each percent.
  */
 export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean, showing: boolean): CrosscutState {
-  const [accepted, changeAccepted] = useAcceptedKeys(batchId);
+  // Which crosscuts are accepted on this batch, kept for the page, and the same in all its tabs. A change is to what's
+  // kept as it's made, since an accept waits on its approval, and an undo or another tab may have changed it by then.
+  // The key still says deltas, their old name, so a browser keeps what it accepted before the rename.
+  const acceptedKey = `selfie:accepted-deltas:${batchId}`;
+  const acceptedText = useKept(acceptedKey);
+  const accepted = useMemo(() => acceptedIn(acceptedText), [acceptedText]);
+  const changeAccepted = (next: (accepted: ReadonlySet<string>) => ReadonlySet<string>) => void kept.change(acceptedKey, (now) => JSON.stringify([...next(acceptedIn(now))]));
   const [found, setFound] = useState<Found | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   // How far along it is, whether or not that's shown, so the batch's page has it right on arriving.
