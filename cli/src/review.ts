@@ -223,8 +223,9 @@ async function exportDifference(project: Project, batchDir: string, render: Comp
   const golden = goldenHash === null ? null : await exportImage(project, directory, "golden.png", goldenHash);
 
   let pixelDiff: PixelDiff | null = null;
-  if (render.state === "changed" && current !== null && golden !== null) {
-    const images = async () => ({ current: current.image, golden: golden.image });
+  // A changed render always has both images.
+  if (render.state === "changed") {
+    const images = async () => ({ current: current!.image, golden: golden!.image });
     pixelDiff = (await keptRecord(project.derived, { current: imageHash!, golden: goldenHash! }, images)).record.diff;
   }
   return {
