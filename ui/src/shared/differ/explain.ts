@@ -224,25 +224,6 @@ function pairUp(heres: readonly Block[], theres: readonly Block[]): readonly Pai
   return pairs;
 }
 
-/** Joins a block to the one above it if they moved together, so a shifted panel is one entry, not one per row. */
-function addMoved(moved: BoxPair[], block: BoxPair): void {
-  const last = moved.at(-1);
-  const joins =
-    last !== undefined &&
-    last.current.x === block.current.x &&
-    last.current.width === block.current.width &&
-    last.current.y + last.current.height === block.current.y &&
-    last.golden.x === block.golden.x &&
-    last.golden.width === block.golden.width &&
-    last.golden.y + last.golden.height === block.golden.y;
-  if (!joins) {
-    moved.push(block);
-    return;
-  }
-  const grow = ({ height, ...rest }: BoundingBox, by: number): BoundingBox => ({ ...rest, height: height + by });
-  moved[moved.length - 1] = { current: grow(last.current, block.current.height), golden: grow(last.golden, block.current.height) };
-}
-
 /** A golden box where it would be in the current image's side of a hunk, as far as that's in the hunk. */
 function inCurrent(box: BoundingBox, { current: here, golden: there }: BoxPair): BoundingBox {
   const x = Math.max(box.x + here.x - there.x, here.x);
@@ -257,7 +238,24 @@ function movesOf(hunk: BoxPair, index: number, pairs: readonly Pair[], theres: r
   const paired = new Set(pairs.map(({ there }) => there));
   const landed = pairs.filter(({ here, how }) => how === "moved" && here.hunk === index).sort((p, q) => inReadingOrder(p.here.box, q.here.box));
   const moved: BoxPair[] = [];
-  for (const { here, there } of landed) addMoved(moved, { current: here.box, golden: there.box });
+  for (const { here: { box: current }, there: { box: golden } } of landed) {
+    const last = moved.at(-1);
+    // A block joins the one above it if they moved together, so a shifted panel is one entry, not one per row.
+    const joins =
+      last !== undefined &&
+      last.current.x === current.x &&
+      last.current.width === current.width &&
+      last.current.y + last.current.height === current.y &&
+      last.golden.x === golden.x &&
+      last.golden.width === golden.width &&
+      last.golden.y + last.golden.height === golden.y;
+    if (!joins) {
+      moved.push({ current, golden });
+      continue;
+    }
+    const grow = ({ height, ...rest }: BoundingBox): BoundingBox => ({ ...rest, height: height + current.height });
+    moved[moved.length - 1] = { current: grow(last.current), golden: grow(last.golden) };
+  }
   const movedOut = pairs.filter(({ here, there, how }) => how === "moved" && here.hunk !== index && there.hunk === index).map(({ there }) => inCurrent(there.box, hunk));
   let goldenOnly = 0;
   for (const there of theres) if (!paired.has(there)) goldenOnly += there.box.width * there.box.height;

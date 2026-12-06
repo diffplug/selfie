@@ -37,21 +37,6 @@ export function isFlat(row: Uint8Array): boolean {
 /** Each row's key within one `findHunks`, in either image: the same exactly when its pixels are. */
 type KeysOfRows = (image: RawImage, box: BoundingBox) => number[];
 
-/** Keeps each image's row keys by the columns they cover, since a cut across rows keeps those, so nothing hashes twice. */
-function rowKeys(): KeysOfRows {
-  const ids = new ContentIds();
-  const byImage = new Map<RawImage, Map<string, number[]>>();
-  return (image, { x, y: top, width, height }) => {
-    let byColumns = byImage.get(image);
-    if (byColumns === undefined) byImage.set(image, (byColumns = new Map()));
-    const columns = `${x},${width}`;
-    let keys = byColumns.get(columns);
-    if (keys === undefined) byColumns.set(columns, (keys = []));
-    const known = keys;
-    return Array.from({ length: height }, (_, row) => (known[top + row] ??= ids.idOf(image, { x, y: top + row, width, height: 1 })));
-  };
-}
-
 /** Trims both boxes in place, for as long as anything matches on any side. */
 function trimMatching(a: RawImage, aBox: Box, b: RawImage, bBox: Box): void {
   let moved = true;
@@ -158,8 +143,17 @@ function slice(keysOf: KeysOfRows, a: RawImage, aFrom: BoundingBox, b: RawImage,
  * order. Two images of different widths, whose rows can't compare, are cut no further.
  */
 export function findHunks(current: RawImage, golden: RawImage): readonly BoxPair[] {
+  // Each image's row keys by the columns they cover, since a cut across rows keeps those, so nothing hashes twice.
+  const ids = new ContentIds();
+  const byImage = new Map<RawImage, Map<string, number[]>>();
+  const keysOf: KeysOfRows = (image, { x, y: top, width, height }) => {
+    const byColumns = byImage.get(image) ?? byImage.set(image, new Map()).get(image)!;
+    const columns = `${x},${width}`;
+    const known = byColumns.get(columns) ?? byColumns.set(columns, []).get(columns)!;
+    return Array.from({ length: height }, (_, row) => (known[top + row] ??= ids.idOf(image, { x, y: top + row, width, height: 1 })));
+  };
   const found: BoxPair[] = [];
   const whole = ({ width, height }: RawImage) => ({ x: 0, y: 0, width, height });
-  slice(rowKeys(), current, whole(current), golden, whole(golden), 0, found);
+  slice(keysOf, current, whole(current), golden, whole(golden), 0, found);
   return found.sort((p, q) => p.current.y - q.current.y || p.current.x - q.current.x);
 }

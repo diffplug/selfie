@@ -7,22 +7,18 @@ type ComparedRow = Pick<ComparedRender, "story" | "state" | "imageHash" | "golde
 
 const wordsOf = (story: string) => new Set(story.split(/-+/));
 
-/** How many words two story IDs share, which picks between stories that all render the same image. */
-function closeness(a: string, b: string): number {
-  const theirs = wordsOf(b);
-  return [...wordsOf(a)].filter((word) => theirs.has(word)).length;
-}
-
 /** Each added story that took over from a removed one, with what it was, one to one. */
 export function findRenames(rows: readonly ComparedRow[]): ReadonlyMap<string, string> {
   const removedByImage = new Map<string, string[]>();
   for (const { state, story, goldenHash } of rows) {
     if (state === "removed" && goldenHash !== null) removedByImage.set(goldenHash, [...(removedByImage.get(goldenHash) ?? []), story]);
   }
-  const candidates = rows.flatMap(({ state, story, imageHash }) =>
-    state !== "added" || imageHash === null ? [] : (removedByImage.get(imageHash) ?? []).map((from) => ({ to: story, from, closeness: closeness(story, from) })),
-  );
-  // Closest first, then by name, so the same rows always pair the same way.
+  const candidates = rows.flatMap(({ state, story, imageHash }) => {
+    if (state !== "added" || imageHash === null) return [];
+    const words = wordsOf(story);
+    return (removedByImage.get(imageHash) ?? []).map((from) => ({ to: story, from, closeness: [...wordsOf(from)].filter((word) => words.has(word)).length }));
+  });
+  // Closest first, by how many words the two story IDs share, then by name, so the same rows always pair the same way.
   candidates.sort((a, b) => b.closeness - a.closeness || a.to.localeCompare(b.to) || a.from.localeCompare(b.from));
   const renames = new Map<string, string>();
   const taken = new Set<string>();

@@ -18,8 +18,6 @@ export interface SinceBase {
   readonly comparison: Comparison;
 }
 
-const MAX_DESCRIPTION = 140;
-
 /**
  * Red if someone has to change the code, yellow if someone has to look, and green if neither. Given its base, what waits
  * for approval is told apart: what the branch changed, and what it inherited, where the base has the very same image.
@@ -39,7 +37,7 @@ export function commitStatusOf(comparison: Comparison, base?: SinceBase): Commit
           ? `${byState(own)} by this branch, waiting for approval`
           : `${byState(own)} by this branch, and ${inherited} inherited from ${branch}, waiting for approval`;
     const named = description(base.branch);
-    return { state: "pending", description: named.length <= MAX_DESCRIPTION ? named : description("the default branch") };
+    return { state: "pending", description: named.length <= 140 ? named : description("the default branch") };
   }
   return { state: "success", description: counts.stories === 1 ? "1 story matches what's approved" : `${plural(counts.stories, "story", "stories")} match what's approved` };
 }

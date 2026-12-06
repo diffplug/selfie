@@ -12,8 +12,6 @@ export interface HunkGroup extends BoxPair {
 /** Nothing changed but where things are, which a person still decides is right. */
 export const isLayoutOnly = ({ changedPixels, hunks }: PixelDiff) => changedPixels === 0 && hunks.length > 0;
 
-const strongest = (p: HunkKind, q: HunkKind): HunkKind => (p === "changed" || q === "changed" ? "changed" : p === "moved" || q === "moved" ? "moved" : "spacing");
-
 export const describeBox = ({ x, y, width, height }: BoundingBox) => `${width}×${height} at ${x}, ${y}`;
 
 /** A side of a hunk that only the other image has. */
@@ -27,16 +25,14 @@ export function hull(p: BoundingBox, q: BoundingBox): BoundingBox {
   return { x, y, width: Math.max(p.x + p.width, q.x + q.width) - x, height: Math.max(p.y + p.height, q.y + q.height) - y };
 }
 
-function within(p: BoundingBox, q: BoundingBox, distance: number): boolean {
-  const across = Math.max(p.x, q.x) - Math.min(p.x + p.width, q.x + q.width);
-  const down = Math.max(p.y, q.y) - Math.min(p.y + p.height, q.y + q.height);
-  return across <= distance && down <= distance;
-}
-
 function closePair(groups: readonly HunkGroup[], distance: number): readonly [number, number] | null {
   for (let i = 0; i < groups.length; i++) {
     for (let j = i + 1; j < groups.length; j++) {
-      if (within(groups[i]!.current, groups[j]!.current, distance)) return [i, j];
+      const p = groups[i]!.current;
+      const q = groups[j]!.current;
+      const across = Math.max(p.x, q.x) - Math.min(p.x + p.width, q.x + q.width);
+      const down = Math.max(p.y, q.y) - Math.min(p.y + p.height, q.y + q.height);
+      if (across <= distance && down <= distance) return [i, j];
     }
   }
   return null;
@@ -48,7 +44,12 @@ export function groupHunks(hunks: readonly ChangedHunk[], distance: number): rea
   for (let pair = closePair(groups, distance); pair !== null; pair = closePair(groups, distance)) {
     const [i, j] = pair;
     const [p, q] = [groups[i]!, groups[j]!];
-    groups[i] = { current: hull(p.current, q.current), golden: hull(p.golden, q.golden), kind: strongest(p.kind, q.kind), hunks: [...p.hunks, ...q.hunks] };
+    groups[i] = {
+      current: hull(p.current, q.current),
+      golden: hull(p.golden, q.golden),
+      kind: p.kind === "changed" || q.kind === "changed" ? "changed" : p.kind === "moved" || q.kind === "moved" ? "moved" : "spacing",
+      hunks: [...p.hunks, ...q.hunks],
+    };
     groups.splice(j, 1);
   }
   return groups.sort((p, q) => p.current.y - q.current.y || p.current.x - q.current.x);

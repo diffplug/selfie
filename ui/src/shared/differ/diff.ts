@@ -2,7 +2,7 @@
 // Node or DOM, so the same code runs in Node, a browser's Web Worker, and a Worker.
 import type { RawImage } from "selfie-store";
 import type { BoundingBox, BoxPair, ChangedHunk, PixelDiff } from "../api.ts";
-import { PAINTED, seamOf, TINTED } from "../diff-image.ts";
+import { PAINTED, TINTED } from "../diff-image.ts";
 import { explainHunks, forEachUnexplained } from "./explain.ts";
 import { findHunks } from "./hunks.ts";
 
@@ -67,10 +67,12 @@ export function describeHunks(current: RawImage, golden: RawImage, found: readon
     spacingPixels += spacing.size * here.width + goldenSpacingRows * there.width;
     changedPixels += explanation.changedPixels;
     if (explanation.changedPixels === goldenOnly && moved.length === 0 && (kind !== "spacing" || goldenSpacingRows > 0)) {
-      // Nothing here is different, since something was only taken away, so mark the seam it left.
-      const seam = seamOf(here, current);
-      if (kind === "changed") for (let x = seam.x; x < seam.x + seam.width; x++) mark(x, seam.y);
-      mask.fill(PAINTED[kind], seam.y * width + seam.x, seam.y * width + seam.x + seam.width);
+      // Nothing here is different, since something was only taken away, so mark the seam it left: one row
+      // where it was, across the whole image if the hunk has no width here.
+      const seamY = Math.min(here.y, height - 1);
+      const [seamX, seamWidth] = here.width === 0 ? [0, width] : [here.x, here.width];
+      if (kind === "changed") for (let x = seamX; x < seamX + seamWidth; x++) mark(x, seamY);
+      mask.fill(PAINTED[kind], seamY * width + seamX, seamY * width + seamX + seamWidth);
     }
     return { ...hunk, kind, changedPixels: explanation.changedPixels, moved };
   });
