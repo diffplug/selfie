@@ -229,12 +229,15 @@ function acceptedIn(text: string | null): ReadonlySet<string> {
   }
 }
 
-/** Which crosscuts are accepted on this batch, kept for the page, and the same in all its tabs. */
+/**
+ * Which crosscuts are accepted on this batch, kept for the page, and the same in all its tabs. A change is to what's
+ * kept as it's made, since an accept waits on its approval, and an undo or another tab may have changed it by then.
+ */
 function useAcceptedKeys(batchId: string) {
   const text = useKept(storageKey(batchId));
   const accepted = useMemo(() => acceptedIn(text), [text]);
-  const save = (next: ReadonlySet<string>) => void kept.set(storageKey(batchId), JSON.stringify([...next]));
-  return [accepted, save] as const;
+  const change = (next: (held: ReadonlySet<string>) => Iterable<string>) => void kept.set(storageKey(batchId), JSON.stringify([...next(acceptedIn(kept.get(storageKey(batchId))))]));
+  return [accepted, change] as const;
 }
 
 const scansOf = (pairs: readonly Comparable[]) =>
@@ -252,7 +255,7 @@ const scannedId = (scans: readonly ScannedRow[]) => scans.map(({ row }) => pairO
  * no other page draws again for each percent.
  */
 export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean, showing: boolean): CrosscutState {
-  const [accepted, setAccepted] = useAcceptedKeys(batchId);
+  const [accepted, changeAccepted] = useAcceptedKeys(batchId);
   const [found, setFound] = useState<Found | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   // How far along it is, whether or not that's shown, so the batch's page has it right on arriving.
@@ -348,10 +351,10 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
     offers,
     taken,
     finishes: ({ key }) => finishedBy(scans, new Set([...accepted, key])),
-    accept: (crosscut) => setAccepted(new Set([...accepted, ...keysOf(crosscut, joins)])),
+    accept: (crosscut) => changeAccepted((held) => new Set([...held, ...keysOf(crosscut, joins)])),
     undo: (crosscut) => {
       const keys = new Set(keysOf(crosscut, joins));
-      setAccepted(new Set([...accepted].filter((key) => !keys.has(key))));
+      changeAccepted((held) => [...held].filter((key) => !keys.has(key)));
     },
     lookingThrough,
     lookThrough,

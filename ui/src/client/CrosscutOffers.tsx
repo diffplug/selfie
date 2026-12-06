@@ -216,12 +216,14 @@ export function CrosscutOffers({ crosscuts, state, batchId, undecided }: { cross
   }
   if (offers.length === 0 && taken.length === 0 && missed === 0) return null;
 
-  // Accepting is the decision, so it approves what it leaves nothing different in without asking again.
+  // Accepting is the decision, so it approves what it leaves nothing different in without asking again. The approval
+  // goes first, so one that's refused leaves the crosscut offered, to accept again.
   const accept = async (crosscut: Crosscut) => {
     // A rejected image waits on the agent, so a crosscut never approves it.
     const rows = crosscuts.finishes(crosscut).filter(({ story }) => !rejected.has(story));
+    if (rows.length > 0 && !(await state.decide("approved", targetsOf(rows)))) return;
     crosscuts.accept(crosscut);
-    if (rows.length === 0 || (await state.decide("approved", targetsOf(rows)))) setMovingOn(true);
+    setMovingOn(true);
   };
 
   return (
