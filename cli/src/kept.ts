@@ -20,6 +20,33 @@ export function keptIn(file: string): Kept {
   // One write at a time, so two can't each read the file and lose the other's key. A lock on the disk, not in this
   // process, since every `selfie ui` on the same folder writes this file.
   const lock = `${file}.lock`;
+  // Held by whichever waiting write takes over a dead server's lock, so no other one removes the lock it then takes.
+  const breaking = `${lock}.breaking`;
+  const isStale = (held: string) => stat(held).then((it) => Date.now() - it.mtimeMs > STALE_LOCK_MS, () => false);
+  const tryLock = (held: string) =>
+    mkdir(held).then(
+      () => true,
+      (failure: NodeJS.ErrnoException) => {
+        if (failure.code === "EEXIST") return false;
+        throw failure;
+      },
+    );
+
+  const takeOverStale = async () => {
+    if (!(await tryLock(breaking))) {
+      // A write that died taking one over leaves this too. Clearing it can race as clearing the lock did, but only
+      // after a write died in the moment it holds this.
+      if (await isStale(breaking)) await rm(breaking, { recursive: true, force: true });
+      else await sleep(5);
+      return;
+    }
+    try {
+      // Again, with no other write able to take it over, since another may have done so since this one looked.
+      if (await isStale(lock)) await rm(lock, { recursive: true, force: true });
+    } finally {
+      await rm(breaking, { recursive: true, force: true });
+    }
+  };
 
   const read = async (): Promise<Record<string, string>> => {
     try {
@@ -37,16 +64,9 @@ export function keptIn(file: string): Kept {
     async write(key, value) {
       // Only this person's, since it holds what they wrote about a private repository.
       await mkdir(folder, { recursive: true, mode: 0o700 });
-      for (;;) {
-        try {
-          await mkdir(lock);
-          break;
-        } catch (failure) {
-          if ((failure as NodeJS.ErrnoException).code !== "EEXIST") throw failure;
-          const since = await stat(lock).then((held) => Date.now() - held.mtimeMs, () => 0);
-          if (since > STALE_LOCK_MS) await rm(lock, { recursive: true, force: true });
-          else await sleep(5);
-        }
+      while (!(await tryLock(lock))) {
+        if (await isStale(lock)) await takeOverStale();
+        else await sleep(5);
       }
       try {
         const all = await read();

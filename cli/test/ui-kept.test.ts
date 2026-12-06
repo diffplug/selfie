@@ -66,6 +66,19 @@ describe("the kept file", () => {
     expect(await keptIn(keptPath()).read()).toEqual({ "selfie:a": "1" });
   });
 
+  test("lets only one of the writes waiting on a dead server's lock take it over", async () => {
+    // Each round is a race that the old takeover lost about one time in six, so fifty all but always catch it.
+    for (let round = 0; round < 50; round++) {
+      const file = path.join(h.scratch, `taken-over-${round}.json`);
+      await mkdir(`${file}.lock`, { recursive: true });
+      const died = new Date(Date.now() - 60_000);
+      await utimes(`${file}.lock`, died, died);
+      const servers = [keptIn(file), keptIn(file)];
+      await Promise.all(Array.from({ length: 20 }, (_, at) => servers[at % 2]!.write(`selfie:${at}`, String(at))));
+      expect(Object.keys(await servers[0]!.read())).toHaveLength(20);
+    }
+  });
+
   test("reads as nothing kept when it's gone or isn't what it should be", async () => {
     expect(await keptIn(path.join(h.scratch, "missing.json")).read()).toEqual({});
     expect(await keptIn(path.join(h.scratch, "not-yet", "kept.json")).read()).toEqual({});
