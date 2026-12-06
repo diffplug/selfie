@@ -8,6 +8,7 @@ import {
   failureOf,
   filterStories,
   storybookHash,
+  storyPathName,
   renderIdentity,
   type Manifest,
   type RenderOptions,
@@ -33,7 +34,7 @@ import { resolveRenderSettings, resolveHunkMergeDistance, type RenderSettings } 
 import { diffToPng, keptRecord, type PixelDiff } from "./diff.ts";
 import { SelfieError } from "./errors.ts";
 import { ancestorsOf, currentBranch, dirtyPaths, headSha, resolveCommit } from "./git.ts";
-import { isBatchId, regularFileInside, storyDirName } from "./paths.ts";
+import { isBatchId, regularFileInside } from "./paths.ts";
 import { encodePng } from "./png.ts";
 import {
   renderDirectory,
@@ -220,7 +221,7 @@ async function exportImage(
 }
 
 async function storyDirectory(batchDir: string, story: string): Promise<string> {
-  const directory = path.join(batchDir, "stories", storyDirName(story));
+  const directory = path.join(batchDir, "stories", storyPathName(story));
   await mkdir(directory, { recursive: true });
   return directory;
 }

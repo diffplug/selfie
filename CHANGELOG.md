@@ -8,11 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- The `fix-flakes` and `quickstart` skills look for freezes a Storybook already has for Argos, Chromatic, Percy, or Loki, which a Selfie render doesn't turn on, and say how to reach them, often with an `initScript` and no change to the project.
 - In the cloud, a page keeps notes for each pull request, by its branch, so notes written on one never show on another's shelf or reach its agent.
 - In the cloud, each repository uploads with a token of its own, which uploads to its project alone, and the quickstart skill sets a repository's secret from `~/.config/selfie-cloud/upload-tokens/<owner>-<name>`.
 - `selfie flakes` reports a story whose play function throws in every render, with `play` in its `kinds`, and exits 1, since `selfie review` blocks on it. It used to say nothing, as if the story passed. A play error in only some renders is still `errors`.
 - `selfie flakes` reports a story whose renders differ only by something that moved or by blank space, as `selfie review` shows it changed, and ranks stories by changed, moved, and spacing pixels together. It fails with `no-stories` and exit 2 when `--story` matches no story, or there are none, as `selfie render` does. Each run renders into a directory of its own, `<project>/flakes/<uuid>/`, kept for a day, so two runs for one repository can't spoil each other's report.
 - A story whose play function throws says `failed` in the render's progress, as `selfie review` counts it, rather than `ok`, and the manifest's `totals.failed` counts it too. Error messages are stored without terminal color codes, which the review page showed as text.
+
+### Fixed
+
+- In the cloud, a push of a built Storybook with more than about 1,000 files, or of a batch with more than about 1,000 changed pairs, succeeds. The cloud asked blob storage about each file and each pair in one request, past what a Worker may make, so such a push failed every time. A table says which files are here, and `selfie push` asks for the records the cloud wants a page at a time.
 
 ## [0.2.0] - 2026-12-05
 

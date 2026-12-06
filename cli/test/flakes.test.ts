@@ -258,6 +258,11 @@ describe("a project's recipe and timings", () => {
   test.each([
     [{ environment: { recipe: { colourScheme: "dark" } } }, "colourScheme"],
     [{ environment: { recipe: { headless: false } } }, "headless"],
+    [{ environment: { colorScheme: "dark" } }, "colorScheme"],
+    [{ environment: { viewPort: { width: 400, height: 300 } } }, "viewPort"],
+    [{ environment: { viewport: { widht: 400 } } }, "widht"],
+    [{ environment: "container" }, "environment"],
+    [{ environment: 5 }, "environment"],
     [{ settleMs: -1 }, "settleMs"],
     [{ storyTimeoutMs: "soon" }, "storyTimeoutMs"],
   ])("refuses %j as a bad config", async (settings, named) => {
@@ -265,5 +270,16 @@ describe("a project's recipe and timings", () => {
     const { code, json } = await h.cli("render");
     expect(code).toBe(2);
     expect(json.error).toMatchObject({ code: "bad-config", message: expect.stringContaining(named) });
+  });
+
+  test("--native wins over the runner, and still refuses an environment that isn't an object", async () => {
+    await config({ environment: { runner: { kind: "container", image: "playwright:latest", platform: "linux/arm64" } } });
+    expect((await h.cli("render", "--native")).code).toBe(0);
+    expect(seen[0]).toMatchObject({ environment: { runner: { kind: "native" } } });
+
+    await config({ environment: 5 });
+    const { code, json } = await h.cli("render", "--native");
+    expect(code).toBe(2);
+    expect(json.error).toMatchObject({ code: "bad-config", message: expect.stringContaining("environment") });
   });
 });

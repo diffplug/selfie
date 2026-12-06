@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { render as realRender, type Manifest, type ManifestStory, type RenderProgressEvent, type StoryError } from "selfie-render";
+import { render as realRender, storyPathName, type Manifest, type ManifestStory, type RenderProgressEvent, type StoryError } from "selfie-render";
 import { decodeImage, type RawImage } from "selfie-store";
 import { sharpCodec } from "selfie-store/adapters/sharp-codec";
 import type { RenderProgress } from "selfie-ui/app";
@@ -12,7 +12,7 @@ import { diffImages } from "selfie-ui/differ";
 import { advanceRenderProgress, describeRenderProgress } from "selfie-ui/render-progress";
 import { resolveRenderSettings } from "./config.ts";
 import type { PixelDiff } from "./diff.ts";
-import { regularFileInside, storyDirName } from "./paths.ts";
+import { regularFileInside } from "./paths.ts";
 import { newFlakesDirectory, type Project } from "./project.ts";
 import { encodePng } from "./png.ts";
 import { assertStoriesRendered, renderInput, runBuild, type RenderBatchOptions } from "./review.ts";
@@ -124,7 +124,7 @@ async function compare(
     if (worst === null || differing(compared.diff) > differing(worst.diff)) worst = { ...compared, other: other.file, pixels };
   }
   if (worst === null) return { distinctImages: distinct.length, worst: null, images: null };
-  const diffFile = path.join(directory, "diffs", `${storyDirName(id)}.png`);
+  const diffFile = path.join(directory, "diffs", `${storyPathName(id)}.png`);
   await mkdir(path.dirname(diffFile), { recursive: true });
   await writeFile(diffFile, await encodePng(paintDiff(worst.pixels, worst.mask)));
   const { hunks: _hunks, ...summary } = worst.diff;

@@ -103,7 +103,8 @@ export async function reachableCommits(project: Project, { gitSha, branch, envir
   const ancestors = await ancestorsOf(project.repo, gitSha);
   if (branch === null) return ancestors;
   const { defaultBranch, mergeBase } = await defaultBranchOf(project.repo, gitSha);
-  if (branch === defaultBranch) return ancestors;
+  // With no default branch, there's no telling where a branch's own work began.
+  if (defaultBranch === null || branch === defaultBranch) return ancestors;
   const began = await earliestAuthoredSince(project.repo, mergeBase, gitSha);
   if (began === null) return ancestors;
   return [...new Set([...ancestors, ...(await project.batches.commitsOfBranch(branch, environment, began, startedAt))])];

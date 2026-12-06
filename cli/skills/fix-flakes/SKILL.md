@@ -11,6 +11,17 @@ Fix what's wrong, and don't change how the product really works to suit a screen
 
 Always work from a built Storybook, and rebuild after every change. `selfie flakes` renders what's on disk, so without a rebuild it re-measures your old code.
 
+## Freezes made for another tool
+
+A Storybook that's been through Argos, Chromatic, Percy, or Loki usually freezes what flakes already, such as a blinking cursor, a canvas renderer, a spinner, or a timer, but only when that tool's run says so. Selfie renders the plain `storybook build`, so none of it is on, and those stories flake here. Before measuring, find the switch: grep `.storybook/`, the Storybook's Vitest config, and the stories for `argos`, `chromatic`, `percy`, `loki`, and `SNAPSHOT`, looking for a `define`, a global, or a call such as `isChromatic()`.
+
+- **It reads a global, or a compile-time constant through `typeof`:** a build that doesn't define the constant leaves it to the page, so set it with an `initScript`, and change no project code. That's a file holding `window.__ARGOS_SNAPSHOT__ = true;`, named by `"initScript"` in `selfie.config.json`.
+- **It checks something else, such as the user agent or the URL:** add `|| window.__SELFIE_RENDER__` to it.
+
+Dormouse's freezes were on only under `__ARGOS_SNAPSHOT__`, which its Vitest config alone defined, and 15 of its terminal stories caught a blinking cursor on or off.
+
+Two more differences from those tools: a play function run through Vitest runs inside React's `act()`, and one in a built Storybook doesn't ([Diagnose by symptom](#3-diagnose-by-symptom)), and a story that tool skips, such as by `chromatic: { disableSnapshot: true }`, still renders here.
+
 ## 1. Measure
 
 ```sh
@@ -54,7 +65,8 @@ Most flakes in one Storybook share a few causes, and fixing the biggest usually 
 | Huge box inside something a play function opened | The wait ended before it had content | In the play function, wait for the thing itself, such as an iframe's document having content, not a sleep |
 | A few pixels, delta 1 or 2, exactly at the corners of something | A background showing through the antialiased edge of a rounded border, around something that covers it | Remove the background, which nothing sees once the content's there. Don't square the corner |
 | Text, a date, or a number differs | The current time, a random value, or an ID generated at render | A fixed value in the story's args. The renderer already fixes the page's clock, so look for a server's time or a seeded generator |
-| Something's caught part way through moving | A JavaScript animation or a timer. CSS animations are already stopped | Have the code test `window.__SELFIE_RENDER__`, which is true before story code runs. `recipe.renderGlobal` can rename it, to reach a freeze the project already has |
+| Something's caught part way through moving | A JavaScript animation or a timer. CSS animations are already stopped | Have the code test `window.__SELFIE_RENDER__`, which is true before story code runs, or reach a freeze the project already has ([Freezes made for another tool](#freezes-made-for-another-tool)) |
+| A cursor or caret differs, in a terminal or an editor | It blinks on a JavaScript timer, which the renderer's CSS freeze can't stop | Turn the blink off under `window.__SELFIE_RENDER__`, or reach a freeze the project already has |
 | `errors` with a play message like "not visible" | An assertion that only checks once, while something's still opening | Retry it: `await waitFor(() => expect(canvas.getByRole(...)).toBeVisible())`. `findBy*` retries finding it, and not what you then assert about it |
 | `play`, though the play function passes under Vitest or another runner | Selfie renders a production `storybook build`, where Storybook runs nothing inside React's `act()`. So a `useEffect`, such as one setting the first focus, or the state update from a `fireEvent`, hasn't run when the next line checks | Wait for it: `await waitFor(...)` or `findBy*`, not `getBy*` or `expect` straight after mounting or an event |
 | A play function that expects motion finds no animation | Selfie renders with `prefers-reduced-motion: reduce` by default | In that story's play, stub `matchMedia` for that query, and restore it afterward. Don't change `recipe.reducedMotion`, which starts new goldens and animates every story |
