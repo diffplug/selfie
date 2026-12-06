@@ -26,11 +26,12 @@ afterEach(() => {
 });
 
 /**
- * A local server that keeps what it's sent, and answers 500 while told to, each change once `slow` lets it. `readAgain`
- * is the page's own read, as its timer would start it, and waits for the answer.
+ * A local server that keeps what it's sent, and answers 500 while told to, or keeps it and drops the connection before
+ * answering, each change once `slow` lets it. `readAgain` is the page's own read, as its timer would start it, and waits
+ * for the answer.
  */
 function localServer(held: Record<string, string> = {}) {
-  const server = { held, sessionFails: false, keepFails: false, slow: Promise.resolve(), puts: [] as string[], readAgain: async () => undefined as void };
+  const server = { held, sessionFails: false, keepFails: false, answerLost: false, slow: Promise.resolve(), puts: [] as string[], readAgain: async () => undefined as void };
   const answer = (fails: boolean, body: unknown) =>
     new Response(JSON.stringify(fails ? { error: { code: "internal", message: "Something went wrong." } } : body), { status: fails ? 500 : 200, headers: { "content-type": "application/json" } });
   let reads = 0;
@@ -52,6 +53,7 @@ function localServer(held: Record<string, string> = {}) {
       const { value } = JSON.parse(init!.body as string) as { value: string | null };
       if (value === null) delete server.held[key];
       else server.held[key] = value;
+      if (server.answerLost) throw new TypeError("Failed to fetch");
       return answer(false, { kept: true });
     }),
   );
@@ -67,11 +69,13 @@ function localServer(held: Record<string, string> = {}) {
   return server;
 }
 
-/** A change that adds `n` to a kept list of numbers, as a note is added to a kept list of notes. */
+/** A change that adds `n` to a kept list of numbers unless it's there, as a note is added to a kept list of notes. */
 const add =
   (n: number) =>
-  (now: string | null): string =>
-    JSON.stringify([...(JSON.parse(now ?? "[]") as number[]), n]);
+  (now: string | null): string => {
+    const held = JSON.parse(now ?? "[]") as number[];
+    return JSON.stringify(held.includes(n) ? held : [...held, n]);
+  };
 const to = (value: string | null) => () => value;
 
 describe("what a local page keeps", () => {
@@ -216,6 +220,19 @@ describe("notes a local page keeps", () => {
     server.held[KEY] = JSON.stringify([note("another tab", 1, 1), note("another tab", 3, 3)]);
     await server.readAgain();
     expect(said(JSON.stringify(page.notes()))).toEqual(["1: From another tab.", "3: From another tab.", "4: From this tab."]);
+  });
+
+  test("kept by the server though its answer was lost, is listed once, and kept once by the next change", async () => {
+    const server = localServer({ [KEY]: "[]" });
+    const page = await notesPage();
+    server.answerLost = true;
+    expect(await page.add("this tab", 10)).toMatchObject({ code: "unreachable" });
+    expect(said(server.held[KEY]!)).toEqual(["1: From this tab."]);
+    await server.readAgain();
+    expect(said(JSON.stringify(page.notes()))).toEqual(["1: From this tab."]);
+    server.answerLost = false;
+    expect(await page.add("this tab again", 20)).toBeNull();
+    expect(said(server.held[KEY]!)).toEqual(["1: From this tab.", "2: From this tab again."]);
   });
 });
 

@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { type ContainerRunner, currentNativeRunner, type RenderEnvironment } from "./environment.ts";
 import { RenderError } from "./storybook.ts";
-import type { WorkerEvent, WorkerJob, WorkerRuntime, WorkerStoryResult } from "./worker/protocol.ts";
+import { MAX_TIMER_MS, type WorkerEvent, type WorkerJob, type WorkerRuntime, type WorkerStoryResult } from "./worker/protocol.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 // `worker.ts` from source, and `worker.js` as published: `docs/specs/cli.md` -> Package.
@@ -186,7 +186,7 @@ export function runWorker(run: WorkerRun): Promise<WorkerOutcome> {
         fatal = `worker passed its ${job.runTimeoutMs}ms run timeout`;
         stop();
       },
-      job.runTimeoutMs + 2 * KILL_GRACE_MS,
+      Math.min(MAX_TIMER_MS, job.runTimeoutMs + 2 * KILL_GRACE_MS),
     );
     run.signal?.addEventListener("abort", stop, { once: true });
     if (run.signal?.aborted) stop();
