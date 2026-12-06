@@ -8,7 +8,7 @@ import {
   type HashFunction,
 } from "./image-hash.ts";
 import { checkImageFile, decodeImage, webpToKeep, type ImageCodec } from "./image-file.ts";
-import { imageKeysStatement, insertHashKeyStatement, lookupHashKeyStatement, missingImages } from "./hash-keys.ts";
+import { hashKeysStatement, insertHashKeyStatement, lookupHashKeyStatement, missingHashes } from "./hash-keys.ts";
 import { encodePam, type RawImage } from "./pam.ts";
 import { CREATE_BATCH_TABLES } from "./render-batches.ts";
 import { CREATE_BUILT_STORYBOOK_TABLES } from "./built-storybooks.ts";
@@ -136,7 +136,7 @@ export class ReceivingStore {
   /** Which of these images this store doesn't hold, so another store need only send those. */
   async missingImages(hashes: readonly string[]): Promise<readonly string[]> {
     for (const hash of hashes) assertImageHash(hash);
-    return missingImages(this.sql, hashes);
+    return missingHashes(this.sql, "images", hashes);
   }
 
   /** This store's key for an image hash, or null if the image is not stored. */
@@ -244,7 +244,7 @@ export class Store extends ReceivingStore {
 
   /** The key of each of these distinct hashes that has a row. */
   async #findKeys(hashes: readonly string[]): Promise<Map<string, number>> {
-    const rows = await this.sql.run(imageKeysStatement(hashes));
+    const rows = await this.sql.run(hashKeysStatement("images", hashes));
     return new Map(rows.filter((row) => row.key !== null).map((row) => [row.hash as string, checkedKey(row.key)]));
   }
 

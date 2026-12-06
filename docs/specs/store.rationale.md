@@ -73,6 +73,8 @@ All 1,623 of those images came back from `sharp` with exactly the same pixels, i
 
 **Why a table says what's kept.** Asking blob storage costs a request to R2 for each check, and a sender deciding whether to upload a built Storybook shouldn't need one. A row in a table answers in the same place as everything else about a batch. It works as `images` does, so a batch holds an integer rather than a 64-character hash, and a built Storybook rendered many times is one row.
 
+**Why a file has a row too.** A sender asks which files to upload, and a built Storybook's row is only written once every file it lists is here. Both asked blob storage about each file, which is a request to R2 apiece, and one invocation of a Worker may make as few as 1,000 requests of Cloudflare's own services, so a built Storybook with more files than that could never be listed. A row per file answers for all of them in one SQL request, as `images` does. It's one row for each distinct file, written when the file is first kept, and not one for each file of each built Storybook, which is what the list is for. A file kept before the table has bytes and no row, so it's sent once more, and a local store finds its bytes and only writes the row.
+
 **Why the first list stays.** A built Storybook's hash ignores what can't change a pixel (`docs/specs/render.md`), so two builds with one hash can differ in `project.json`. Either answer is fine, and keeping the first means a kept built Storybook never changes, which a browser's cache relies on.
 
 ## Derived blobs

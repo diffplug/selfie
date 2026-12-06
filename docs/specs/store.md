@@ -42,7 +42,7 @@ Source of truth: `store/src/core/hash-keys.ts` and `store/src/core/store.ts`.
 - **Never give an image the key 0**, which `decisions.image_key` holds for a story being gone.
 - **Must return the existing key when the same image is inserted again**, including an image holding a negative key.
 - **Must look up the hash by integer primary key and confirm the full hash.** Only a zero prefix or a prefix held by another hash needs a search among negative keys. **Never maintain a separate index on the full hash** (rationale).
-- **Must keep the full hash as its 32 bytes, in `images(key, hash)` and `built_storybooks(key, hash)`, and take and return it as lowercase hex**, as a commit's SHA is (`docs/specs/renders.md` → Schema).
+- **Must keep the full hash as its 32 bytes, in `images(key, hash)`, `built_storybooks(key, hash)`, and `built_storybook_files(key, hash)`, and take and return it as lowercase hex**, as a commit's SHA is (`docs/specs/renders.md` → Schema).
 - **Never reuse or reassign an image key within a store.** The store has no delete. The next negative key derives from the lowest key present, so a delete must not let that key be reused.
 - **Must insert each image in a single SQL statement, with no read-then-write across statements**, so concurrent inserts of the same or colliding images leave one key per image, without relying on batch atomicity.
 
@@ -75,8 +75,10 @@ Source of truth: `store/src/core/built-storybooks.ts`; tests in `store/test/buil
 
 - **Must keep a built Storybook's files by the hash of their exact bytes as built**, at `built-storybook-files-gzip/<sha256>`, so builds that share a file share its bytes, and a rebuilt directory costs only what changed (rationale).
 - **Must keep each file gzipped, never naming it by its gzip**, so a file goes from a sender to a browser as it's kept, and two senders' gzip of the same file, which can differ, still share one name (rationale). `BuiltStorybooks.putGzippedFile` keeps what a sender gzipped as it came, under the hash its caller's hashing finds of what it holds, since a browser can't hash a stream (`docs/specs/sync.md` → What a store takes).
+- **Must write a file's bytes before its row in `built_storybook_files(key, hash)`, and treat bytes with no row as not kept**, as [Storage](#storage) does an image's, so a row always means the bytes exist. `putFile` writes neither for a file with a row.
+- **Must say which of a set of files it lacks, with `BuiltStorybooks.missingFiles`, from that table alone, never blob storage, each once, in the order given**, so asking about every file of a built Storybook is one SQL request, where blob storage takes a request for each (rationale).
 - **Must write a built Storybook's files, then one blob listing them, at `built-storybooks/<hash>`, then its row in `built_storybooks(key, hash)`**, so a built Storybook with that row is whole, and nothing serves one that's only partly written. `BuiltStorybooks.has` reads the table alone, and never blob storage (rationale). **The first list stays** (rationale).
-- **Must give a built Storybook its key by the rules of [Image keys](#image-keys)**, with one statement shared by both tables.
+- **Must give a built Storybook, and each file, its key by the rules of [Image keys](#image-keys)**, with one statement shared by all three tables.
 - **Must look up a file only by its whole path within a built Storybook**, never reaching a file system, so nothing in a path can climb out of it.
 - **Must say which kept built Storybook rendered a batch, in `render_batches.storybook_key`, set once it's kept, and null if it never was**, since that's a fact about what was rendered, and nothing about a batch may depend on a file outside the store. Reserved: it's in the store rather than the CLI's local tables for **Scope: cloud-deploy** (`docs/specs/ui.md` → Not built).
 
