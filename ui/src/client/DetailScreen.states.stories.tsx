@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
-import { MIXED, rendering } from "./stories/everyStory.ts";
-import { navigationIn, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
-import { approved, batchOf, crosscutFrom, note, OTHER_BATCH_ID, PULL_REQUEST, rows, viewOf, undone } from "./stories/fixtures.ts";
+import { MIXED, rendered, rendering, view } from "./stories/everyStory.ts";
+import { navigationIn, RenderedStory, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
+import { approved, batchOf, crosscutFrom, feedbackOf, note, OTHER_BATCH_ID, PULL_REQUEST, rows, stateOf, viewOf, undone } from "./stories/fixtures.ts";
 import { BUTTON, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/States", component: StoryPage } satisfies Meta<typeof StoryPage>;
@@ -143,10 +143,46 @@ const unrenderedStory = (canRender: boolean) => {
   const shown = canRender ? MIXED : { ...MIXED, canRender: false };
   const story = "pages-home--default";
   return (
-    <StoriesLayout view={shown} story={story} search="">
+    <StoriesLayout view={shown} notes={[]} story={story} search="">
       <UnrenderedStory view={shown} story={story} navigation={navigationIn(shown, story, "")} renders={rendering({ can: canRender })} onWriteNote={() => undefined} />
     </StoriesLayout>
   );
 };
 export const NotRendered: Story = { args: { row: BUTTON }, render: () => unrenderedStory(true) };
 export const NotRenderedAndCantBe: Story = { args: { row: BUTTON }, render: () => unrenderedStory(false) };
+
+// The same rejection reached from every story, as that route puts the page together, where the list and the page each say so.
+const REJECTED_NOTES = [note(3, { story: BUTTON.story, imageHash: BUTTON.imageHash, text: "The label's clipped on the right." })];
+const UNDECIDED = "components-button--secondary";
+const LISTED = view([rendered(BUTTON.story, { state: "changed", imageHash: BUTTON.imageHash }), rendered(UNDECIDED, { state: "changed", imageHash: BUTTON.imageHash })]);
+export const RejectedAmongEveryStory: Story = {
+  args: { row: BUTTON },
+  render: () => {
+    const batch = viewOf([BUTTON]);
+    return (
+      <StoriesLayout view={LISTED} notes={REJECTED_NOTES} story={BUTTON.story} search="">
+        <RenderedStory
+          state={stateOf(batch)}
+          view={batch}
+          story={BUTTON.story}
+          feedback={feedbackOf(REJECTED_NOTES)}
+          navigation={navigationIn(LISTED, BUTTON.story, "")}
+          liveStories={[false, () => undefined]}
+          renders={rendering()}
+          entry={LISTED.stories[0]!}
+          rejecting={[null, () => undefined]}
+          onDecided={() => undefined}
+        />
+      </StoriesLayout>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvas.getAllByRole("main").at(-1)!);
+    await expect(page.getAllByText("Rejected")[0]).toBeVisible();
+    // The list's own, which shows once it's dragged wide.
+    const listed = (story: string) => within(within(canvas.getByRole("navigation", { name: "Stories" })).getByTitle(story));
+    await expect(listed(BUTTON.story).getByText("Rejected")).toBeInTheDocument();
+    await expect(listed(UNDECIDED).getByText("Undecided")).toBeInTheDocument();
+  },
+};

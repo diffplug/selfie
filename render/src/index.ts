@@ -13,6 +13,7 @@ export { storybookHash, renderIdentity } from "./identity.ts";
 export {
   failureOf,
   MANIFEST_FILE,
+  storyPathName,
   type Manifest,
   type ManifestStory,
   type ManifestTotals,

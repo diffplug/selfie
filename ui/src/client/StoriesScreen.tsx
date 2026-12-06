@@ -2,8 +2,8 @@
 // A story's page is its batch's, so looking at one here and in that batch's review is the same screen.
 import { Banner, Button, Heading, RelativeTime, Stack, Text, VisuallyHidden } from "@primer/react";
 import { useMemo, useState, type ReactNode } from "react";
-import type { ListedStory, Note, RenderProgress, StoriesView } from "../shared/api.ts";
-import { isActedOn } from "../shared/notes.ts";
+import type { BatchView, ListedStory, Note, RenderProgress, StoriesView } from "../shared/api.ts";
+import { isActedOn, rejectedStories } from "../shared/notes.ts";
 import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.ts";
 import { DetailScreen, StoryPager } from "./DetailScreen.tsx";
 import { Shelf } from "./Feedback.tsx";
@@ -13,6 +13,7 @@ import { useFeedback, type FeedbackState } from "./keptNotes.ts";
 import { useSession } from "./kept.ts";
 import { Keys } from "./Keys.tsx";
 import { usePageFacts } from "./PageFacts.tsx";
+import { RejectedContext } from "./rejected.ts";
 import { OpenInStorybook, StoryFrame, storyFrameUrl } from "./LiveStories.tsx";
 import { plural } from "../shared/plural.ts";
 import { ActionFailedBanner } from "./ActionFailure.tsx";
@@ -24,26 +25,29 @@ import { LiveReviews } from "./Reviews.tsx";
 import { isHosted } from "./base.ts";
 import { LoadFailure, Loading } from "./Status.tsx";
 
-/** Every story at the left and whatever's being looked at on the right. */
-export function StoriesLayout({ view, story, search, children }: { view: StoriesView; story: string | null; search: string; children: ReactNode }) {
-  const { head, branch, storybookUrl, setup } = view;
+/** Every story at the left and whatever's being looked at on the right. The notes say which stories the list reads as rejected. */
+export function StoriesLayout({ view, notes, story, search, children }: { view: StoriesView; notes: readonly Note[]; story: string | null; search: string; children: ReactNode }) {
+  const { head, branch, storybookUrl, setup, stories } = view;
   usePageFacts({ kind: "view", view: { head, branch, storybookUrl, setup } });
+  const rejected = useMemo(() => rejectedStories(notes, stories.flatMap((entry) => (entry.render === null ? [] : { ...entry.render, story: entry.story }))), [notes, stories]);
   return (
-    <StoryNavLayout
-      stories={view.stories}
-      story={story}
-      search={search}
-      hrefOf={anyStoryPath}
-      more={({ render }) =>
-        render !== null && (
-          <span className="selfie-nav-col">
-            <RelativeTime date={new Date(render.renderedAt)} />
-          </span>
-        )
-      }
-    >
-      {children}
-    </StoryNavLayout>
+    <RejectedContext.Provider value={rejected}>
+      <StoryNavLayout
+        stories={stories}
+        story={story}
+        search={search}
+        hrefOf={anyStoryPath}
+        more={({ render }) =>
+          render !== null && (
+            <span className="selfie-nav-col">
+              <RelativeTime date={new Date(render.renderedAt)} />
+            </span>
+          )
+        }
+      >
+        {children}
+      </StoryNavLayout>
+    </RejectedContext.Provider>
   );
 }
 
@@ -116,30 +120,20 @@ export function navigationIn(view: StoriesView, story: string, search: string): 
   return navigationThrough(ordered, matchingStories(ordered, parseFilter(search).text), story, (name) => anyStoryPath(name, search), storiesPath(search));
 }
 
+interface RenderedStoryProps {
+  readonly story: string;
+  readonly feedback: FeedbackState;
+  readonly navigation: StoryNavigation;
+  readonly liveStories: readonly [boolean, (open: boolean) => void];
+  readonly renders: RenderingState;
+  readonly entry: ListedStory;
+  /** The story the rejection window is open on, and what opens or closes it. */
+  readonly rejecting: readonly [string | null, (story: string | null) => void];
+  readonly onDecided: () => void;
+}
+
 /** A story's page, which is its batch's, moving through every story rather than that batch's. */
-function RenderedStory({
-  batchId,
-  story,
-  feedback,
-  navigation,
-  liveStories,
-  renders,
-  entry,
-  rejecting,
-  onDecided,
-}: {
-  batchId: string;
-  story: string;
-  feedback: FeedbackState;
-  navigation: StoryNavigation;
-  liveStories: readonly [boolean, (open: boolean) => void];
-  renders: RenderingState;
-  entry: ListedStory;
-  rejecting: readonly [string | null, (story: string | null) => void];
-  onDecided: () => void;
-}) {
-  const state = useBatch(batchId);
-  if (state.view === null) return state.loadError !== null ? <LoadFailure error={state.loadError} /> : <Loading label="Reading this story" />;
+export function RenderedStory({ state, view, story, feedback, navigation, liveStories, renders, entry, rejecting, onDecided }: RenderedStoryProps & { readonly state: BatchState; readonly view: BatchView }) {
   const deciding: BatchState = {
     ...state,
     decide: async (...args) => {
@@ -163,9 +157,19 @@ function RenderedStory({
           )}
         </Stack>
       )}
-      <DetailScreen state={deciding} view={state.view} story={story} search="" feedback={feedback} navigation={navigation} liveStories={liveStories} rejecting={rejecting} />
+      {/* From the batch's own rows, as its review has it, since the list only hears of a decision made here once it's read again. */}
+      <RejectedContext.Provider value={rejectedStories(feedback.notes, view.rows)}>
+        <DetailScreen state={deciding} view={view} story={story} search="" feedback={feedback} navigation={navigation} liveStories={liveStories} rejecting={rejecting} />
+      </RejectedContext.Provider>
     </Stack>
   );
+}
+
+/** Reads the batch a story's newest render is from. */
+function LiveRenderedStory({ batchId, ...shown }: RenderedStoryProps & { readonly batchId: string }) {
+  const state = useBatch(batchId);
+  if (state.view === null) return state.loadError !== null ? <LoadFailure error={state.loadError} /> : <Loading label="Reading this story" />;
+  return <RenderedStory state={state} view={state.view} {...shown} />;
 }
 
 /** A story with no image yet, which is still a real story to look at. */
@@ -247,7 +251,7 @@ function OneStory({
   if (entry === undefined) return <Banner variant="warning" title="This Storybook has no such story" description="Pick one from the list." />;
   if (entry.render === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setRejecting(story)} />;
   return (
-    <RenderedStory
+    <LiveRenderedStory
       key={entry.render.batchId}
       batchId={entry.render.batchId}
       story={story}
@@ -282,7 +286,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
   const pending = useMemo(() => pendingAmong(notes, listed ?? []), [notes, listed]);
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
-    <StoriesLayout view={stories.view} story={story} search={search}>
+    <StoriesLayout view={stories.view} notes={notes} story={story} search={search}>
       <Shelf feedback={feedback} pending={pending} current={story} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
       {story === null ? (

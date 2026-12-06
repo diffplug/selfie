@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import type { ApprovedRow, Note, BatchView, OpenPullRequest, RenderRow, SinceBaseView } from "../../shared/api.ts";
+import type { FeedbackState } from "../keptNotes.ts";
 import type { Crosscut } from "../../shared/crosscuts.ts";
 import { DetailScreen } from "../DetailScreen.tsx";
 import { crosscutsOf, feedbackOf, note, rows, stateOf, viewOf } from "./fixtures.ts";
@@ -17,6 +18,8 @@ export interface StoryPageArgs {
   readonly others?: readonly RenderRow[];
   readonly view?: BatchView;
   readonly notes?: readonly Note[];
+  /** What keeps a note, for a story that checks what one holds. */
+  readonly add?: FeedbackState["add"];
   readonly accepted?: ReadonlySet<string>;
   /** The crosscuts offered on the batch. */
   readonly offers?: readonly Crosscut[];
@@ -30,14 +33,17 @@ export interface StoryPageArgs {
   readonly pullRequest?: OpenPullRequest;
 }
 
-export function StoryPage({ row, others = [], view, notes: written = [], accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest }: StoryPageArgs) {
-  // A note saved here is kept while the story's up, as a page keeps one, so what it changes on the page shows.
+export function StoryPage({ row, others = [], view, notes: written = [], add, accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest }: StoryPageArgs) {
+  // A note saved here is kept while the story's up, as a page keeps one, so what it changes on the page shows,
+  // unless the story keeps notes itself to check what one holds.
   const [notes, setNotes] = useState(written);
   const feedback = feedbackOf(notes, {
-    add: async (added) => {
-      setNotes((all) => [...all, note(Math.max(0, ...all.map(({ id }) => id)) + 1, added)]);
-      return true;
-    },
+    add:
+      add ??
+      (async (added) => {
+        setNotes((all) => [...all, note(Math.max(0, ...all.map(({ id }) => id)) + 1, added)]);
+        return true;
+      }),
   });
   const shown = view ?? viewOf(approvedEarlier === undefined && sinceBase === undefined ? [row, ...others] : others);
   const state = stateOf(shown, {
