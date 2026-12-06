@@ -178,7 +178,8 @@ describe("validation", () => {
   });
 
   test.each([
-    ["a bad platform", { runner: { kind: "container", image: DEFAULT_IMAGE, platform: "arm64" } }],    ["a flag with no dashes", { browserFlags: ["disable-lcd-text"] }],
+    ["a bad platform", { runner: { kind: "container", image: DEFAULT_IMAGE, platform: "arm64" } }],
+    ["a flag with no dashes", { browserFlags: ["disable-lcd-text"] }],
     ["a repeated flag", { browserFlags: ["--font-render-hinting=none", "--font-render-hinting=full"] }],
     ["a housekeeping flag", { browserFlags: ["--use-mock-keychain"] }],
     ["a fractional viewport", { viewport: { width: 1.5, height: 900 } }],
