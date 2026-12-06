@@ -116,6 +116,7 @@ async function prepareContext(
   job: WorkerJob,
   files: ReadonlySet<string>,
   viewport: Viewport,
+  record: (error: StoryError) => void,
 ): Promise<BrowserContext> {
   const { recipe } = job;
   const context = await browser.newContext({
@@ -134,6 +135,12 @@ async function prepareContext(
   await context.addInitScript(watchPlayFailures);
   if (job.initScript !== null) await context.addInitScript({ content: job.initScript });
   await context.route("**/*", (route) => answerFromStorybook(route, job, files));
+  // `route` never sees a WebSocket, and no server listens on the origin, so every one is closed
+  // before it connects, with the code a page sees of a socket that never could.
+  await context.routeWebSocket(/.*/, async (socket) => {
+    record({ source: "request", message: `${socket.url()} WebSocket refused` });
+    await socket.close({ code: 1006 });
+  });
   return context;
 }
 
@@ -281,7 +288,7 @@ async function renderStory(
   let context: BrowserContext | undefined;
   try {
     const work = async () => {
-      context = await prepareContext(await browser(), job, files, viewport);
+      context = await prepareContext(await browser(), job, files, viewport, record);
       let opened = await openStory(context, job, story, record);
       const declared = resolveViewport(await declaredViewport(opened.page));
       if (declared !== null && "problem" in declared) {
@@ -294,7 +301,7 @@ async function renderStory(
         opened.page.removeAllListeners();
         errors.length = 0;
         await closeContext(context);
-        context = await prepareContext(await browser(), job, files, viewport);
+        context = await prepareContext(await browser(), job, files, viewport, record);
         opened = await openStory(context, job, story, record);
       }
       return screenshotStory(opened, job, record);

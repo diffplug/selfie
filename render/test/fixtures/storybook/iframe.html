@@ -82,6 +82,15 @@
         },
         async "basic--external-request"() {
           await fetch("https://example.invalid/never").catch(() => {});
+          // A WebSocket isn't a request `route` sees, and no server listens on the origin either.
+          const sockets = ["ws://example.invalid/never", `${location.origin.replace(/^http/, "ws")}/socket`];
+          await Promise.all(
+            sockets.map((url) => new Promise((resolve) => {
+              const socket = new WebSocket(url);
+              socket.onopen = () => resolve(console.error(`${url} opened`));
+              socket.onclose = resolve;
+            })),
+          );
           root.textContent = "rendered after a blocked request";
         },
         "timers--frozen-by-selfie"() {

@@ -142,10 +142,14 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
       expect(blocked.durationMs).toBeLessThan(15_000);
     });
 
-    test("blocks external requests and reports them without failing the story", () => {
+    test("blocks external requests and every WebSocket, and reports them without failing the story", () => {
       const external = story(manifest, "basic--external-request");
       expect(external.status).toBe("ok");
-      expect(external.errors.map((error) => error.message).join()).toContain("example.invalid");
+      const requests = external.errors.filter((error) => error.source === "request").map((error) => error.message);
+      expect(requests).toContainEqual(expect.stringContaining("https://example.invalid/never"));
+      expect(requests).toContainEqual(expect.stringContaining("ws://example.invalid/never"));
+      expect(requests).toContainEqual(expect.stringContaining("ws://127.0.0.1:6199/socket"));
+      expect(external.errors.map((error) => error.message).join()).not.toContain("opened");
     });
 
     test("writes only what it owns", async () => {
