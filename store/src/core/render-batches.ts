@@ -414,7 +414,7 @@ export const isDecidable = (state: RenderState): boolean => state === "changed" 
 export const isApproved = ({ decision }: { readonly decision: Decision | null }): boolean => decision?.decision === "approved";
 
 /** Whether a render still waits for someone: it takes a decision, and isn't approved. */
-export const isUndecided = (render: ComparedRender): boolean => isDecidable(render.state) && !isApproved(render);
+export const isUndecided = (render: Pick<ComparedRender, "state" | "decision">): boolean => isDecidable(render.state) && !isApproved(render);
 
 /** Whether a render takes this decision. Taking back what isn't approved would only say it's still undecided. */
 export const takesDecision = (decision: DecisionKind, render: ComparedRender): boolean => isDecidable(render.state) && (decision === "approved" || isApproved(render));

@@ -33,10 +33,14 @@ export function notesKey(base: string, { branch, gitSha }: NotesPlace): string {
   return branch !== null ? `selfie:notes:${base}:branch:${branch}` : `selfie:notes:${base}:commit:${gitSha}`;
 }
 
-function notesOf(text: string | null): readonly Note[] {
+/** A note as a page kept it, which has no `renderedHash` if it was kept before notes held one. */
+type KeptNote = Omit<Note, "renderedHash"> & Partial<Pick<Note, "renderedHash">>;
+
+/** The notes kept as this text. One with no `renderedHash` reads as written on the story's own image, as most are. */
+export function notesOf(text: string | null): readonly Note[] {
   try {
     const held = JSON.parse(text ?? "[]") as unknown;
-    return Array.isArray(held) ? (held as Note[]) : [];
+    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ renderedHash: note.imageHash, ...note })) : [];
   } catch {
     return [];
   }
