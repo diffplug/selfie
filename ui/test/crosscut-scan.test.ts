@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
-import { RequestError } from "../src/client/api.ts";
+import { describe, expect, test, vi } from "vitest";
+import { DIFF_TAG } from "../src/shared/derived.ts";
+import { fetchDerived, RequestError } from "../src/client/api.ts";
 import { workThrough } from "../src/client/crosscuts.ts";
 
 const answered = (status: number) => new RequestError("bad-response", `The server answered ${status}.`, null, status);
@@ -25,6 +26,36 @@ describe("workThrough", () => {
     expect(failed).toEqual([]);
     expect(tries.filter((item) => item === "broken")).toHaveLength(3);
     expect(waits.sort((a, b) => a - b)).toEqual([500, 500, 500, 2_000]);
+  });
+
+  test("tries again a read whose answer was cut off part way, as the connection dropping", async () => {
+    const pair = { current: "a".repeat(64), golden: "b".repeat(64) };
+    const whole = JSON.stringify({ held: [{ ...pair, text: "kept" }] });
+    let asked = 0;
+    // The first two answers end with half their bytes sent.
+    const answer = () => {
+      const cut = ++asked <= 2;
+      let sent = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (!sent) controller.enqueue(new TextEncoder().encode(cut ? whole.slice(0, whole.length / 2) : whole));
+          else if (cut) controller.error(new TypeError("terminated"));
+          else controller.close();
+          sent = true;
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => answer()));
+    try {
+      const read: unknown[] = [];
+      const failed = await workThrough([pair], async (one) => void read.push(...(await fetchDerived(DIFF_TAG, [one]))), { wait: noWait });
+      expect(failed).toEqual([]);
+      expect(asked).toBe(3);
+      expect(read).toEqual([{ ...pair, text: "kept" }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test("gives back what never worked, after a few tries, and what can't work later, at once", async () => {
