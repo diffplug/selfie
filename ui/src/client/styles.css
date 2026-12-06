@@ -78,7 +78,6 @@ body {
 
 /* How much of a render is done. It fills by scaling, which a browser can do without laying the page out again. */
 .selfie-render-bar {
-  display: block;
   /* Its own width, so it doesn't grow and shrink with the words above it. */
   width: 24rem;
   max-width: 100%;
@@ -89,17 +88,16 @@ body {
   background: var(--borderColor-accent-muted);
 }
 
-.selfie-render-bar > span {
-  display: block;
+.selfie-render-bar > div {
   height: 100%;
   background: var(--bgColor-accent-emphasis);
   transform-origin: left;
-  /* Each story's step eases out, so the bar keeps moving between them and never jumps. */
+  /* Eases to each new length, so the bar never jumps. */
   transition: transform 400ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .selfie-render-bar > span {
+  .selfie-render-bar > div {
     transition: none;
   }
 }

@@ -73,10 +73,12 @@ export function RenderingStatus({ renders, progress, now }: { renders: Rendering
           description={
             <>
               <span className="selfie-render-progress">{description}</span>
-              {/* A picture of what's said above it, so nothing reads it out. */}
-              <span className="selfie-render-bar" aria-hidden>
-                <span style={{ transform: `scaleX(${shown.total === 0 ? 0 : shown.finished / shown.total})` }} />
-              </span>
+              {/* Only for the eye, since a screen reader follows the status below. One story has no part way to show. */}
+              {shown.total > 1 && (
+                <div className="selfie-render-bar" aria-hidden="true">
+                  <div style={{ transform: `scaleX(${shown.finished / shown.total})` }} />
+                </div>
+              )}
             </>
           }
         />
