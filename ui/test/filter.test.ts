@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { applyFilter, decidableIn, filterQuery, neighbors, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
+import { applyFilter, decidableIn, filterQuery, matchingStories, neighbors, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
 import { RequestError } from "../src/client/api.ts";
 import { notesKey, notesOf, textForAgent } from "../src/client/keptNotes.ts";
+import { batchLists, namesOf } from "../src/client/storyTree.ts";
 import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
 import { isActedOn, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
 
@@ -40,6 +41,23 @@ test("each option shows what it names", () => {
 test("every word must appear, in any order, ignoring case", () => {
   expect(stories(applyFilter(rows, { text: "LARGE button", show: "all" }))).toEqual(["button--large"]);
   expect(applyFilter(rows, { text: "button nothing", show: "all" })).toEqual([]);
+});
+
+test("the text matches a story's title and name too, so Differences shows what the list beside it does", () => {
+  const batch = { id: "r", startedAt: 1 } as never;
+  const storyNames = [
+    { story: "components-button--hover", title: "Components/Button", name: "Hover state" },
+    { story: "design-system-date-picker--default", title: "Design System/Date Picker", name: "Default" },
+  ];
+  const changed = [row("components-button--hover"), row("design-system-date-picker--default"), row("components-card--plain")];
+  const shown = (text: string, named = storyNames) => stories(applyFilter(changed, { text, show: "all" }, { names: namesOf(named) }));
+  expect(shown("state")).toEqual(["components-button--hover"]);
+  expect(shown("system/date")).toEqual(["design-system-date-picker--default"]);
+  for (const named of [storyNames, []]) {
+    for (const text of ["state", "system/date", "button", "HOVER components", "card plain", "nothing"]) {
+      expect(shown(text, named), text).toEqual(matchingStories(batchLists({ batch, storyNames: named }, changed, changed, new Map()).stories, text).map(({ story }) => story));
+    }
+  }
 });
 
 test("a bulk decision targets only what can take a decision, which a removal can", () => {
