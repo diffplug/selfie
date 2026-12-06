@@ -10,11 +10,9 @@ import { Known } from "./known.ts";
 /** Each holds one compressed diff image, and this is plenty for what's on screen, what's next, and going back a little. */
 const HIGHLIGHTS_KEPT = 16;
 
-type Answer = Exclude<DifferReply, DifferFailure>;
-
 let worker: Worker | null = null;
 let asked = 0;
-const waiting = new Map<number, { readonly resolve: (reply: Answer) => void; readonly reject: (error: Error) => void }>();
+const waiting = new Map<number, { readonly resolve: (reply: Exclude<DifferReply, DifferFailure>) => void; readonly reject: (error: Error) => void }>();
 /** What's been asked for ahead of anyone seeing it, by what it is, so it can be hurried once someone does, and back. */
 const aheadIds = new Map<string, number>();
 const aheadKeys = new Map<number, string>();
@@ -26,9 +24,6 @@ const forgetAhead = (id: number) => {
   aheadIds.delete(key);
 };
 
-/** As the Web Worker's failure was: a `RequestError` whenever an image didn't come, and for good otherwise, as when this browser decodes an image as other pixels. */
-const failure = ({ error, request }: DifferFailure): Error => (request === undefined ? new Error(error) : new RequestError(request.code, error, null, request.status));
-
 function differ(): Worker {
   if (worker !== null) return worker;
   const started = new Worker(new URL("./differ.worker.ts", import.meta.url), { type: "module" });
@@ -36,7 +31,9 @@ function differ(): Worker {
     const waiter = waiting.get(data.id);
     waiting.delete(data.id);
     forgetAhead(data.id);
-    if ("error" in data) waiter?.reject(failure(data));
+    // As the Web Worker's failure was: a `RequestError` whenever an image didn't come, and for good otherwise, as when
+    // this browser decodes an image as other pixels.
+    if ("error" in data) waiter?.reject(data.request === undefined ? new Error(data.error) : new RequestError(data.request.code, data.error, null, data.request.status));
     else waiter?.resolve(data);
   });
   // Only for one that couldn't load, since it answers every failure itself. The next ask starts another.

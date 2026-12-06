@@ -30,14 +30,12 @@ export function parseRoute(fullPathname: string): Route {
   const [, batches, batchId, section, story, ...rest] = pathname.split("/");
   if (batches !== "batches" || batchId === undefined || batchId === "" || rest.length > 0) return { kind: "missing" };
   if (section === undefined) return { kind: "batch", batchId };
-  if (section === "stories" && story !== undefined && story !== "") {
-    try {
-      return { kind: "story", batchId, story: decodeURIComponent(story) };
-    } catch {
-      return { kind: "missing" };
-    }
+  if (section !== "stories" || story === undefined || story === "") return { kind: "missing" };
+  try {
+    return { kind: "story", batchId, story: decodeURIComponent(story) };
+  } catch {
+    return { kind: "missing" };
   }
-  return { kind: "missing" };
 }
 
 const CHANGED = "selfie:navigate";
