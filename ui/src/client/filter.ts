@@ -93,6 +93,10 @@ export const decidableIn = (rows: readonly RenderRow[], rejected: ReadonlySet<st
 export const rowsFor = (show: Show, rows: readonly RenderRow[], { unchanged, approvedSince, sinceBase }: Pick<BatchState, "unchanged" | "approvedSince" | "sinceBase">): readonly RenderRow[] | null =>
   show === "unchanged" ? unchanged : show === "approved-earlier" ? (approvedSince?.rows ?? null) : show === "since-base" ? (sinceBase?.rows ?? null) : rows;
 
+/** Why `rowsFor` has none for a Show, if what it asks for couldn't be read. */
+export const readErrorFor = (show: Show, { readErrors }: Pick<BatchState, "readErrors">) =>
+  show === "unchanged" ? readErrors.unchanged : show === "approved-earlier" ? readErrors.approvedSince : show === "since-base" ? readErrors.sinceBase : null;
+
 /**
  * The batch's own row for the very image a row from another comparison shows, which is what a decision on it
  * goes to, or null if this batch has none to decide on, as when it was approved on another batch.

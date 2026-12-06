@@ -11,7 +11,7 @@ import { useRecord } from "./records.ts";
 import { prepareNext, usePatchedGolden, type CrosscutState, type PatchedGolden } from "./crosscuts.ts";
 import { prepareHighlight } from "./differ.ts";
 import { canDecide, signInHref } from "./base.ts";
-import { decisionRowOf, parseFilter, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
+import { decisionRowOf, parseFilter, readErrorFor, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
 import { useHotkeys, useHunkSelection, useTitle, type BatchState } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { imageCount, ImageCompare } from "./ImageCompare.tsx";
@@ -305,7 +305,10 @@ export function DetailScreen({
   });
 
   if (row === null) {
-    if (source === null || unchanged === null) return state.actionError !== null ? <LoadFailure error={state.actionError} /> : <Loading label="Finding this story" />;
+    if (source === null || unchanged === null) {
+      const unread = readErrorFor(source === null ? filter.show : "unchanged", state);
+      return unread !== null ? <LoadFailure error={unread} /> : <Loading label="Finding this story" />;
+    }
     return <Banner variant="warning" title="This batch has no such story" description={<AppLink href={listHref}>Back to the batch</AppLink>} />;
   }
 

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 import { MIXED, rendering } from "./stories/everyStory.ts";
 import { navigationIn, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
-import { approved, batchOf, crosscutFrom, note, OTHER_BATCH_ID, PULL_REQUEST, rows, viewOf, undone } from "./stories/fixtures.ts";
+import { approved, batchOf, crosscutFrom, failure, note, OTHER_BATCH_ID, PULL_REQUEST, rows, viewOf, undone } from "./stories/fixtures.ts";
 import { BUTTON, StoryPage, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/States", component: StoryPage } satisfies Meta<typeof StoryPage>;
@@ -62,6 +62,18 @@ export const ChangedSinceBaseApprovedEarlier: Story = {
     const canvas = within(canvasElement);
     expect(canvas.getByRole("link", { name: "See it on the batch it was approved on" })).toBeVisible();
     expect(canvas.queryByRole("button", { name: /Approve/ })).toBeNull();
+  },
+};
+
+// What changed since the base is read apart from the batch, so it can fail when the batch didn't.
+export const ChangedSinceBaseNotRead: Story = {
+  args: { row: OWN, search: "?show=since-base", readErrors: { sinceBase: failure("bad-response", "The server answered 503.") } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("heading", { name: "That didn't load" })).toBeVisible();
+    await expect(canvas.getByText("The server answered 503.")).toBeVisible();
+    expect(canvas.queryByText(/Finding this story/)).toBeNull();
+    expect(canvas.queryByText("That didn't happen")).toBeNull();
   },
 };
 

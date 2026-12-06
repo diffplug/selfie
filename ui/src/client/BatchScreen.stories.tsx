@@ -7,7 +7,7 @@ import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
 import { RejectedContext } from "./rejected.ts";
-import { approved, crosscutFrom, crosscutsOf, failure, OTHER_BATCH_ID, PULL_REQUEST, rows, batchOf, stateOf, viewOf, undone } from "./stories/fixtures.ts";
+import { approved, crosscutFrom, crosscutsOf, failure, NO_READ_ERRORS, OTHER_BATCH_ID, PULL_REQUEST, rows, batchOf, stateOf, viewOf, undone } from "./stories/fixtures.ts";
 
 interface Args {
   readonly view: BatchView;
@@ -188,4 +188,16 @@ export const ChangedSinceBase: Story = {
   args: { view: viewOf([...INHERITED, OWN]), state: { sinceBase: { base: BASE, rows: [...sinceBase(OWN).rows, { ...rows.spaced("pages-home--with-more-space", approved()), goldenBatchId: OTHER_BATCH_ID, approvedIn: OTHER_BATCH_ID }] } } },
 };
 export const ChangedSinceBaseListed: Story = { ...ChangedSinceBase, args: { ...ChangedSinceBase.args, search: "?show=since-base" } };
+// What changed since the base is read apart from the batch, so it can fail when the batch didn't.
+export const ChangedSinceBaseNotRead: Story = {
+  args: { view: viewOf(SOME_CHANGES), state: { readErrors: { ...NO_READ_ERRORS, sinceBase: failure("bad-response", "The server answered 503.") } }, search: "?show=since-base" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Some of this batch didn't load")).toBeVisible();
+    await expect(canvas.getByText("The server answered 503.")).toBeVisible();
+    await expect(canvas.getByText(/These stories couldn't be read\./)).toBeVisible();
+    expect(canvas.queryByText(/Reading these stories/)).toBeNull();
+    expect(canvas.queryByText("That didn't happen")).toBeNull();
+  },
+};
 export const NoBase: Story = { args: { view: viewOf(SOME_CHANGES), state: { sinceBase: { base: null, rows: [] } }, search: "?show=since-base" } };

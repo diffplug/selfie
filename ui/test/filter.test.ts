@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { applyFilter, decidableIn, filterQuery, neighbors, NO_FILTER, parseFilter, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
+import { applyFilter, decidableIn, filterQuery, neighbors, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
+import { RequestError } from "../src/client/api.ts";
 import { notesKey, textForAgent } from "../src/client/keptNotes.ts";
 import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
 import { isActedOn, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
@@ -92,6 +93,16 @@ test("what's read separately is null until it's been read, and otherwise a Show 
   expect(applyFilter([earlier], { text: "", show: "approved-earlier" })).toEqual([earlier]);
   expect(rowsFor("since-base", [differs], read)).toBeNull();
   expect(rowsFor("since-base", [differs], { ...read, sinceBase: { base: null, rows: [{ ...earlier, approvedIn: null }] } })).toHaveLength(1);
+});
+
+test("a Show that asks for what's read separately fails as that read did, and no other", () => {
+  const [unchanged, approvedSince, sinceBase] = ["unchanged", "approved since", "since base"].map((what) => new RequestError("bad-response", `Reading what's ${what} was answered 503.`, null, 503));
+  const failed = { readErrors: { unchanged: unchanged!, approvedSince: approvedSince!, sinceBase: sinceBase! } };
+  expect(readErrorFor("unchanged", failed)).toBe(unchanged);
+  expect(readErrorFor("approved-earlier", failed)).toBe(approvedSince);
+  expect(readErrorFor("since-base", failed)).toBe(sinceBase);
+  expect(readErrorFor("all", failed)).toBeNull();
+  expect(readErrorFor("since-base", { readErrors: { ...failed.readErrors, sinceBase: null } })).toBeNull();
 });
 
 describe("what's changed since a base", () => {

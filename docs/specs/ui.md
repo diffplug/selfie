@@ -116,6 +116,7 @@ Source of truth: `localReviewSource` in `cli/src/ui.ts`, `useBatch` in `ui/src/c
 
 - **Must answer every action with a `BatchView` computed afresh through `summarizeBatch`, from the comparison made after it, and show only that.** The client holds no verdict of its own.
 - **Must read the batch once when the window regains focus**, since the CLI or another tab may have decided, and say so if the server can't be reached.
+- **Must read what's approved since a batch's base, what it changed since then, and its unchanged rows apart from the batch, each until it's answered once**, the unchanged rows only once something on the page wants them. One that failed is read again when the window regains focus, and until it's answered the page says it couldn't be read, never as an action that didn't happen.
 - **Must abort a read that a newer read or an action's answer supersedes**, so a slow read can't undo an action.
 - **Must keep the objects of rows a new `BatchView` didn't change**, by story, hashes, and decision, so only a changed row re-renders.
 

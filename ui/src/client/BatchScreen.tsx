@@ -21,7 +21,7 @@ import { BulkDialog } from "./BulkDialog.tsx";
 import { CrosscutOffers } from "./CrosscutOffers.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
 import { useRejected } from "./rejected.ts";
-import { applyFilter, decidableIn, diffOfFor, NO_ROWS, filterQuery, inheritedFrom, NO_FILTER, parseFilter, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
+import { applyFilter, decidableIn, diffOfFor, NO_ROWS, filterQuery, inheritedFrom, NO_FILTER, parseFilter, readErrorFor, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
 import { useStoryFocusKeys, useTitle, type BatchState } from "./hooks.ts";
 import { useRowDiffs } from "./records.ts";
 import { Keys } from "./Keys.tsx";
@@ -305,7 +305,7 @@ function Differences({
         )}
       </Stack>
       <Text as="p" className="selfie-muted" role="status">
-        {source === null ? "Reading these stories…" : `Showing ${shown.length.toLocaleString()} of ${source.length.toLocaleString()}.`}{" "}
+        {source !== null ? `Showing ${shown.length.toLocaleString()} of ${source.length.toLocaleString()}.` : readErrorFor(filter.show, state) !== null ? "These stories couldn't be read." : "Reading these stories…"}{" "}
         <Keys keys="j" /> and <Keys keys="k" /> move through the list, <Keys keys="/" /> searches.
       </Text>
       {filter.show === "approved-earlier" && state.approvedSince !== null && <Text as="p" className="selfie-muted">{approvedBaseWords(state.approvedSince)} Each was approved on another batch, so there's nothing to decide on here.</Text>}

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { RequestError } from "../src/client/api.ts";
-import { loading, type Read } from "../src/client/hooks.ts";
+import { loading, readOnce, type Read } from "../src/client/hooks.ts";
 
 /** A load that settles when it's told to, and never heeds the signal, as one from a shared cache doesn't. */
 function deferred<T>() {
@@ -63,5 +63,78 @@ describe("loading", () => {
     expect(given!.aborted).toBe(false);
     callOff();
     expect(given!.aborted).toBe(true);
+  });
+});
+
+describe("readOnce", () => {
+  /** A read whose every ask is answered by hand, in the order they were made. */
+  function asked() {
+    const asks: ReturnType<typeof deferred<string>>[] = [];
+    const heard: Read<string>[] = [];
+    const read = readOnce(
+      () => {
+        asks.push(deferred<string>());
+        return asks.at(-1)!.load();
+      },
+      (said) => heard.push(said),
+    );
+    return { asks, heard, read };
+  }
+  const busy = new RequestError("bad-response", "The server answered 503.", null, 503);
+
+  test("says why a read failed, and asks again when it's retried, until it answers", async () => {
+    const { asks, heard, read } = asked();
+    read.ask();
+    asks[0]!.reject(busy);
+    await settled();
+    expect(heard).toEqual([{ data: null, error: busy }]);
+    read.retry();
+    expect(asks).toHaveLength(2);
+    asks[1]!.resolve("rows");
+    await settled();
+    expect(heard.at(-1)).toEqual({ data: "rows", error: null });
+  });
+
+  test("asks no more once it has answered", async () => {
+    const { asks, read } = asked();
+    read.ask();
+    asks[0]!.resolve("rows");
+    await settled();
+    read.ask();
+    read.retry();
+    expect(asks).toHaveLength(1);
+  });
+
+  test("asks once while an answer is on its way, a retry's too", async () => {
+    const { asks, read } = asked();
+    read.ask();
+    read.ask();
+    read.retry();
+    expect(asks).toHaveLength(1);
+    asks[0]!.reject(busy);
+    await settled();
+    read.retry();
+    read.retry();
+    read.ask();
+    expect(asks).toHaveLength(2);
+  });
+
+  test("retries nothing that was never asked for", () => {
+    const { asks, read } = asked();
+    read.retry();
+    expect(asks).toHaveLength(0);
+  });
+
+  test("says nothing once stopped, and can be asked afresh", async () => {
+    const { asks, heard, read } = asked();
+    read.ask();
+    read.stop();
+    asks[0]!.resolve("late");
+    await settled();
+    expect(heard).toEqual([]);
+    read.ask();
+    asks[1]!.resolve("rows");
+    await settled();
+    expect(heard).toEqual([{ data: "rows", error: null }]);
   });
 });

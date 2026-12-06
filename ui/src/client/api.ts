@@ -58,7 +58,7 @@ const batchRoute = (batchId: string) => `/batches/${encodeURIComponent(batchId)}
 
 export const fetchBatch = (batchId: string, signal: AbortSignal) => request<BatchView>(batchRoute(batchId), { signal });
 export const fetchBatchContext = (batchId: string, signal: AbortSignal) => request<BatchContext>(`/batches/${encodeURIComponent(batchId)}/context`, { signal });
-export const fetchUnchanged = async (batchId: string) => (await request<{ rows: readonly RenderRow[] }>(`${batchRoute(batchId)}/unchanged`)).rows;
+export const fetchUnchanged = async (batchId: string, signal: AbortSignal) => (await request<{ rows: readonly RenderRow[] }>(`${batchRoute(batchId)}/unchanged`, { signal })).rows;
 
 /**
  * What's kept under a tag of each pair, such as `DIFF_TAG`'s records, as the text it was sent as, for

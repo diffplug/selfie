@@ -3,7 +3,8 @@ import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import type { ApprovedRow, Note, BatchView, OpenPullRequest, RenderRow, SinceBaseView } from "../../shared/api.ts";
 import type { Crosscut } from "../../shared/crosscuts.ts";
 import { DetailScreen } from "../DetailScreen.tsx";
-import { crosscutsOf, feedbackOf, rows, stateOf, viewOf } from "./fixtures.ts";
+import { crosscutsOf, feedbackOf, NO_READ_ERRORS, rows, stateOf, viewOf } from "./fixtures.ts";
+import type { BatchState } from "../hooks.ts";
 import { BatchFrame } from "./BatchFrame.tsx";
 import { rejectedStories } from "../../shared/notes.ts";
 import { RejectedContext } from "../rejected.ts";
@@ -23,17 +24,20 @@ export interface StoryPageArgs {
   readonly approvedEarlier?: readonly ApprovedRow[];
   /** What's changed since this batch's base, and that it's being looked at, with `row` among its rows. */
   readonly sinceBase?: SinceBaseView;
+  /** Why what's read apart from the batch couldn't be. */
+  readonly readErrors?: Partial<BatchState["readErrors"]>;
   /** The list it's in, if not every difference. */
   readonly search?: string;
   /** In the cloud, the batch's branch's open pull request. */
   readonly pullRequest?: OpenPullRequest;
 }
 
-export function StoryPage({ row, others = [], view, notes = [], accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest }: StoryPageArgs) {
+export function StoryPage({ row, others = [], view, notes = [], accepted, offers, approvedEarlier, sinceBase, readErrors, search: asked, pullRequest }: StoryPageArgs) {
   const shown = view ?? viewOf(approvedEarlier === undefined && sinceBase === undefined ? [row, ...others] : others);
   const state = stateOf(shown, {
     ...(approvedEarlier === undefined ? {} : { approvedSince: { base: null, rows: approvedEarlier } }),
     ...(sinceBase === undefined ? {} : { sinceBase }),
+    readErrors: { ...NO_READ_ERRORS, ...readErrors },
   });
   const search = asked ?? (approvedEarlier !== undefined ? "?show=approved-earlier" : sinceBase !== undefined ? "?show=since-base" : "");
   // As the page works it out, from the notes and the rows.

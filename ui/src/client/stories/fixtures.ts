@@ -171,6 +171,9 @@ export function feedbackOf(notes: readonly Note[] = [], overrides: Partial<Feedb
   };
 }
 
+/** Everything a batch's page reads apart from the batch itself, with none of it failing. */
+export const NO_READ_ERRORS: BatchState["readErrors"] = { unchanged: null, approvedSince: null, sinceBase: null };
+
 /** A batch's state, with actions that are recorded but change nothing. */
 export function stateOf(view: BatchView, overrides: Partial<BatchState> = {}): BatchState {
   return {
@@ -181,6 +184,7 @@ export function stateOf(view: BatchView, overrides: Partial<BatchState> = {}): B
     unchanged: null,
     approvedSince: null,
     sinceBase: null,
+    readErrors: NO_READ_ERRORS,
     loadUnchanged: fn(),
     clearActionError: fn(),
     decide: fn(async () => true),

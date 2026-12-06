@@ -29,8 +29,10 @@ export function OutOfDateBanner({ error }: { readonly error: Error }) {
 }
 
 export function ActionFailure({ state }: { readonly state: BatchState }) {
-  const { actionError, clearActionError, loadError } = state;
+  const { actionError, clearActionError, loadError, readErrors } = state;
   if (actionError !== null) return <ActionFailedBanner error={actionError} onDismiss={clearActionError} />;
   if (loadError !== null) return <OutOfDateBanner error={loadError} />;
+  const unread = readErrors.approvedSince ?? readErrors.sinceBase ?? readErrors.unchanged;
+  if (unread !== null) return <Banner variant="warning" title="Some of this batch didn't load" description={<ErrorText error={unread} />} />;
   return null;
 }
