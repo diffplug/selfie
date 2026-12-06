@@ -27,11 +27,7 @@ export interface NotesPlace {
   readonly gitSha: string | null;
 }
 
-/**
- * Where a page keeps its notes. On someone's own machine, the worktree's, since its file is already the folder's. In
- * the cloud, one pull request's, which is its branch, as the cloud finds a batch's pull request by its branch, so
- * notes on one never reach another's agent (`docs/specs/feedback.md` -> Where notes are kept).
- */
+/** Where a page keeps its notes: `docs/specs/feedback.md` -> Where notes are kept. */
 export function notesKey(base: string, { branch, gitSha }: NotesPlace): string {
   if (base === "") return "selfie:notes:";
   return branch !== null ? `selfie:notes:${base}:branch:${branch}` : `selfie:notes:${base}:commit:${gitSha}`;
@@ -63,15 +59,16 @@ export function textForAgent(notes: readonly Note[], { folder, remote }: { reado
   return [header, ...bodies].join("\n\n");
 }
 
-/** The notes kept for this place, the same in all its tabs. */
-export function useFeedback(place: NotesPlace): FeedbackState {
-  const key = notesKey(BASE, place);
+/** The notes kept for this place, the same in all its tabs, and none, keeping nothing, until the place is known. */
+export function useFeedback(place: NotesPlace | null): FeedbackState {
+  const key = place === null ? null : notesKey(BASE, place);
   const text = useKept(key);
   const notes = useMemo(() => notesOf(text), [text]);
   const { folder } = useSession();
   const [error, setError] = useState<RequestError | null>(null);
 
   const change = async (next: (notes: readonly Note[]) => readonly Note[]): Promise<boolean> => {
+    if (key === null) return false;
     const failed = await kept.set(key, JSON.stringify(next(notesOf(kept.get(key)))));
     setError(failed);
     return failed === null;
