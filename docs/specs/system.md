@@ -145,7 +145,7 @@ flowchart LR
 | Crosscuts: one change repeated across stories (`docs/specs/ui.md` → Screens, Repeated changes) | A browser, on a batch's page, for someone who may decide | Every changed pair's record, with each hunk's key, read all at once, or worked out in the Web Worker. Then the images of each straggler and of each crosscut it could join, decoded on the page, to fit it within a level | What's found, in memory, for the tab. What's accepted, in `localStorage`, by batch |
 
 - What a key fits is worked out only in a browser, and kept nowhere.
-- Accepting a crosscut redraws a story's golden and diff image in the browser, from both images, with the diff image drawn again in the Web Worker with what's accepted as unchanged, and its `PixelDiff` from the hunks left (`docs/specs/ui.md` → Screens, Repeated changes).
+- Accepting a crosscut redraws a story's golden and diff image in the browser, from both images, with the hunks left explained again in the Web Worker against the redrawn golden, which gives the diff image and its `PixelDiff` (`docs/specs/ui.md` → Screens, Repeated changes).
 
 ## Future
 
