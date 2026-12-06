@@ -40,6 +40,7 @@ let cookie = "";
 /**
  * pgstencil's adapter, as far as the Worker uses it: a CSRF token, GitHub's authorization URL, a session from
  * GitHub's callback (whose `code` here says whose account it is), the session's accounts, and signing out.
+ * It can't list a `broken` session's accounts, and can't sign a `stuck` one out.
  */
 const signedOut: string[] = [];
 const fakeAuth: AuthFetch = async (request) => {
@@ -71,11 +72,12 @@ const fakeAuth: AuthFetch = async (request) => {
       return json(null);
     case "GET /api/auth/list-accounts":
       if (session === "writer") return json([{ providerId: "github", accountId: "2924992" }]);
-      if (session === "stranger" || session === "unverified") return json([{ providerId: "github", accountId: "1" }]);
+      if (session === "stranger" || session === "unverified" || session === "stuck") return json([{ providerId: "github", accountId: "1" }]);
       if (session === "broken") return new Response(null, { status: 500 });
       return Response.json({ message: "Unauthorized" }, { status: 401 });
     case "POST /api/auth/sign-out":
       if (!csrfOk()) return new Response(null, { status: 403 });
+      if (session === "stuck") return Response.json({ message: "Authentication failed; please try again" }, { status: 500 });
       signedOut.push(session ?? "");
       return json({ success: true }, "__Host-pgstencil.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
     default:
@@ -228,7 +230,9 @@ describe("the cloud service", () => {
     const set = started.headers.getSetCookie();
     expect(set.map((line) => line.split("=")[0])).toEqual(["__Host-pgstencil.csrf", "__Host-pgstencil.state", "__Host-selfie-next"]);
     expect(set[2]).toBe("__Host-selfie-next=%2Fdiffplug%2Fselfie; Path=/; Max-Age=600; HttpOnly; SameSite=Lax; Secure");
-    expect((await begin("//evil.test/")).headers.getSetCookie()[2]).toMatch(/^__Host-selfie-next=%2F;/);
+    // As a browser resolves it, which drops a tab or a newline, and reads a backslash as a slash.
+    for (const elsewhere of ["//evil.test/", "/\\evil.test", "/\t/evil.test", "/\t\\evil.test", "/\n/evil.test", "https://evil.test"])
+      expect((await begin(elsewhere)).headers.getSetCookie()[2], JSON.stringify(elsewhere)).toMatch(/^__Host-selfie-next=%2F;/);
 
     const back = await app.request(`${ORIGIN}/api/auth/callback/github?code=writer&state=s`);
     expect(back.headers.get("location")).toBe(`${ORIGIN}/signed-in`);
@@ -236,10 +240,14 @@ describe("the cloud service", () => {
     const landed = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: `${cookie}; __Host-selfie-next=%2Fdiffplug%2Fselfie` } });
     expect(landed.headers.get("location")).toBe("/diffplug/selfie");
     expect(landed.headers.getSetCookie()).toEqual(["__Host-selfie-next=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure"]);
-    const sneaky = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: `${cookie}; __Host-selfie-next=https%3A%2F%2Fevil.test` } });
-    expect(sneaky.headers.get("location")).toBe("/");
-    const garbled = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: `${cookie}; __Host-selfie-next=%E0%A4%A` } });
-    expect(garbled.headers.get("location")).toBe("/");
+    // A cookie someone planted never went through the form, and one that doesn't decode is no path.
+    for (const planted of ["https%3A%2F%2Fevil.test", "%2F%09%2Fevil.test", "%2F%09%5Cevil.test", "%2F%0A%2Fevil.test", "%E0%A4%A"]) {
+      const sneaky = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: `${cookie}; __Host-selfie-next=${planted}` } });
+      expect(sneaky.status, planted).toBe(303);
+      expect(sneaky.headers.get("location"), planted).toBe("/");
+    }
+    const odd = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: `${cookie}; __Host-selfie-next=%2F%0Adiffplug%2Fselfie%3Fa%3D1%23b` } });
+    expect(odd.headers.get("location")).toBe("/diffplug/selfie?a=1#b");
 
     const anonymous = await review("GET", `/batches/${FIRST}`, { signedIn: false });
     expect(((await anonymous.json()) as { actor: string | null }).actor).toBeNull();
@@ -247,11 +255,40 @@ describe("the cloud service", () => {
     expect(((await view.json()) as { actor: string | null }).actor).toBe("nedtwigg");
   });
 
+  it("reads a sign-in's form no further than a sign-in needs, whether or not it says its length", async () => {
+    // Sent in pieces with nothing saying how many, counting how many were read.
+    const unsized = (form: string, padding: number) => {
+      const pieces = [new TextEncoder().encode(form), ...Array.from({ length: padding }, () => new Uint8Array(16 * 1024).fill(0x26))];
+      let read = 0;
+      const body = new ReadableStream<Uint8Array>({ pull: (controller) => (read < pieces.length ? controller.enqueue(pieces[read++]!) : controller.close()) }, { highWaterMark: 0 });
+      return { request: app.request(`${ORIGIN}/sign-in`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body, duplex: "half" } as RequestInit), read: () => read };
+    };
+    const large = unsized("next=%2Fdiffplug%2Fselfie", 64);
+    const refused = await large.request;
+    expect(refused.status).toBe(413);
+    expect(await refused.text()).toMatch(/^A sign-in form is never this large\./);
+    expect(large.read()).toBeLessThanOrEqual(3);
+    const small = unsized("next=%2Fdiffplug%2Fselfie", 0);
+    const started = await small.request;
+    expect(started.status).toBe(303);
+    expect(started.headers.getSetCookie()[2]).toMatch(/^__Host-selfie-next=%2Fdiffplug%2Fselfie;/);
+  });
+
   it("signs anyone but the writer straight back out, offers them the mailing list, and never lets them decide", async () => {
     const stranger = "__Host-pgstencil.session_token=stranger";
     const landed = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: `${stranger}; __Host-selfie-next=%2Fdiffplug%2Fselfie` } });
+    /** Where a page sends its reader on to. Never a redirect, which the sign-in page's `form-action` would stop, being off this site. */
+    const sentOnTo = async (response: Response) => {
+      expect(response.status).toBe(200);
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+      const [, to, link] = /<meta http-equiv="refresh" content="0; url=([^"]*)" \/>[^]*<a href="([^"]*)">/.exec(await response.text())!;
+      expect(link).toBe(to);
+      return to;
+    };
     // In the fragment, which the browser never sends to a server.
-    expect(landed.headers.get("location")).toBe("https://landing.test/#join=new.person%2Bselfie%40example.com");
+    expect(await sentOnTo(landed)).toBe("https://landing.test/#join=new.person%2Bselfie%40example.com");
     expect(landed.headers.getSetCookie()).toContain("__Host-pgstencil.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
     expect(landed.headers.getSetCookie()).toContain("__Host-selfie-next=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
     expect(signedOut).toEqual(["stranger"]);
@@ -259,9 +296,35 @@ describe("the cloud service", () => {
     expect(((await view.json()) as { actor: string | null }).actor).toBeNull();
 
     const unverified = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: "__Host-pgstencil.session_token=unverified" } });
-    expect(unverified.headers.get("location")).toBe("https://landing.test/#join=");
+    expect(await sentOnTo(unverified)).toBe("https://landing.test/#join=");
     expect(signedOut).toEqual(["stranger", "unverified"]);
-    expect((await app.request(`${ORIGIN}/signed-in`)).headers.get("location")).toBe("https://landing.test/#join=");
+    expect(await sentOnTo(await app.request(`${ORIGIN}/signed-in`))).toBe("https://landing.test/#join=");
+  });
+
+  it("answers a sign-out the adapter failed as an error, and never as if the session had ended", async () => {
+    const stuck = "__Host-pgstencil.session_token=stuck";
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      for (const leaving of [
+        app.request(`${ORIGIN}/sign-out`, { method: "POST", headers: { origin: ORIGIN, cookie: stuck } }),
+        app.request(`${ORIGIN}/signed-in`, { headers: { cookie: stuck } }),
+      ]) {
+        const answer = await leaving;
+        expect(answer.status).toBe(500);
+        expect(answer.headers.get("location")).toBeNull();
+        expect(await answer.text()).toMatch(/\nError code: [0-9A-Z]{8}$/);
+      }
+      expect(logged.mock.calls.filter(([, cause]) => (cause as Error | undefined)?.message === "The adapter's /sign-out answered 500")).toHaveLength(2);
+      expect(signedOut).not.toContain("stuck");
+    } finally {
+      logged.mockRestore();
+    }
+    // One the adapter does end goes back to the first page.
+    const left = await app.request(`${ORIGIN}/sign-out`, { method: "POST", headers: { origin: ORIGIN, cookie: "__Host-pgstencil.session_token=stranger" } });
+    expect(left.status).toBe(303);
+    expect(left.headers.get("location")).toBe("/");
+    expect(left.headers.getSetCookie()).toContain("__Host-pgstencil.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
+    expect(signedOut).toEqual(["stranger", "unverified", "stranger"]);
   });
 
   it("reaches the auth adapter from outside only through GitHub's callback", async () => {
@@ -286,7 +349,7 @@ describe("the cloud service", () => {
       expect(error.id).toMatch(/^[0-9A-Z]{8}$/);
       expect(lineOf(error.id)?.[0]).toBe(`Error ${error.id}: 401 for POST /diffplug/selfie/api/batches/${FIRST}/decisions, not-signed-in: Sign in to approve.`);
 
-      const broken = await app.request(`${ORIGIN}/diffplug/selfie/api/batches/${FIRST}`, { headers: { origin: ORIGIN, cookie: "__Host-pgstencil.session_token=broken" } });
+      const broken = await review("POST", `/batches/${FIRST}/decisions`, { session: "__Host-pgstencil.session_token=broken", body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } });
       expect(broken.status).toBe(500);
       const internal = ((await broken.json()) as { error: { code: string; id: string } }).error;
       expect(internal.code).toBe("internal");
@@ -308,6 +371,23 @@ describe("the cloud service", () => {
       const forged = await (await app.request(`${ORIGIN}/sign-in?failed=%3Cb%3Ehi`)).text();
       expect(forged).toContain("GitHub didn't sign you in.");
       expect(forged).not.toContain("Error code");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("shows a batch as to someone signed out when the adapter can't say who's asking, and takes no decision from them", async () => {
+    const session = "__Host-pgstencil.session_token=broken";
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const anonymous = await (await review("GET", `/batches/${FIRST}`)).json();
+      const view = await review("GET", `/batches/${FIRST}`, { session });
+      expect(view.status).toBe(200);
+      expect(await view.json()).toEqual(anonymous);
+      expect(logged.mock.calls.map(([first]) => (first as Error).message)).toEqual(["The adapter's account list answered 500"]);
+      const decided = await review("POST", `/batches/${FIRST}/decisions`, { session, body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } });
+      expect(decided.status).toBe(500);
+      expect(await (await review("GET", `/batches/${FIRST}`)).json()).toEqual(anonymous);
     } finally {
       logged.mockRestore();
     }
@@ -533,10 +613,10 @@ describe("the cloud service", () => {
   });
 
   it("never asks the auth adapter who's looking at an image or a record, since a page asks for hundreds at once", async () => {
-    // A session the adapter can't answer for fails any route that does ask.
+    // A session the adapter can't answer for fails a decision, which has to ask.
     const session = "__Host-pgstencil.session_token=broken";
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect((await review("GET", `/batches/${FIRST}`, { session })).status).toBe(500);
+    expect((await review("POST", `/batches/${FIRST}/decisions`, { session, body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } })).status).toBe(500);
     logged.mockRestore();
     expect((await review("GET", `/images/${hash}`, { session })).status).toBe(200);
     expect((await review("POST", "/derived/read", { session, body: { tag: "diff-1", pairs: [{ current: hash, golden: "9".repeat(64) }] } })).status).toBe(200);

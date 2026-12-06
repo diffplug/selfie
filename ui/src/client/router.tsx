@@ -51,10 +51,11 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-const render = () => `${window.location.pathname}${window.location.search}`;
+/** Where the page is, path and query. */
+export const here = () => `${window.location.pathname}${window.location.search}`;
 
 export function useLocation(): { readonly pathname: string; readonly search: string } {
-  const href = useSyncExternalStore(subscribe, render);
+  const href = useSyncExternalStore(subscribe, here);
   const at = href.indexOf("?");
   return at === -1 ? { pathname: href, search: "" } : { pathname: href.slice(0, at), search: href.slice(at) };
 }

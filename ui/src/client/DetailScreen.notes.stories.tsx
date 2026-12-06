@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fireEvent, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 import { note, rows } from "./stories/fixtures.ts";
 import { HASHES } from "./stories/images.generated.ts";
 import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, moveRendered, press, stackedImagesLoaded, writeIn } from "./stories/storyPage.tsx";
@@ -52,6 +52,17 @@ export const RejectingSelectedHunks: Story = {
   play: async ({ canvasElement }) => {
     await press("x", "r")();
     await rejectionWindow(canvasElement);
+  },
+};
+/** A note on the golden also holds the story's own image, which is the one a later render is told apart from. */
+export const ANoteOnTheGoldenHoldsTheStorysOwnImage: Story = {
+  args: { row: BUTTON, add: fn(async () => true) },
+  play: async ({ args, canvasElement }) => {
+    await press("f", "f", "r")();
+    const window = await rejectionWindow(canvasElement);
+    writeIn(window, "The old label was clipped too");
+    await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
+    await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ imageHash: BUTTON.goldenHash, renderedHash: BUTTON.imageHash }));
   },
 };
 export const DrawingABox: Story = {
