@@ -165,10 +165,7 @@ WHERE rs.batch_key = ${BATCH_KEY}${and} AND rs.image_key = gs.image_key AND rs.f
 });
 
 /** A comparison's statements, against the finished batch named by ?2. */
-const AGAINST_BATCH = {
-  baseline: `SELECT ${NAMED_BATCH_KEY} AS batch_key`,
-  ...againstBatch(NAMED_BATCH_KEY),
-};
+const AGAINST_BATCH = againstBatch(NAMED_BATCH_KEY);
 
 // Counted in the statement that marks the batch, so statements that never landed can't be
 // marked finished. Running it again changes nothing, since a finished batch takes no rows.
@@ -224,15 +221,13 @@ const REACH_OF_BATCH = `WITH RECURSIVE reach(key) AS (
 )`;
 
 // The commits whose history reaches the one named by ?1, itself first, walked by key as `REACH_OF_BATCH` is, the other way.
-const DESCENDANTS_OF_COMMIT = `WITH RECURSIVE descendants(key) AS (
+// At each of those but the commit itself, its newest finished batch in the environment named by ?2, as `batchesAt` orders them.
+const BATCHES_REACHING = `WITH RECURSIVE descendants(key) AS (
   SELECT ${commitKey("?1")}
   UNION
   SELECT p.commit_key FROM descendants CROSS JOIN commit_parents p ON p.parent_key = descendants.key
   LIMIT ${MAX_REACHED_COMMITS}
-)`;
-
-// At each of those but the commit itself, its newest finished batch in the environment named by ?2, as `batchesAt` orders them.
-const BATCHES_REACHING = `${DESCENDANTS_OF_COMMIT}
+)
 SELECT ${BATCH_COLUMNS} FROM render_batches
 WHERE key IN (
   SELECT (SELECT b.key FROM render_batches b
@@ -605,25 +600,43 @@ export class RenderBatches {
    * Each image must already be stored, by `Store.putImages`.
    */
   async recordRenders(batchId: string, renders: readonly RecordedRender[]): Promise<void> {
-    const statements = recordStatements(batchId, renders);
+    const names = new Set<string>();
+    for (const { story, imageHash, viewport } of renders) {
+      assertNamePart(story, "story");
+      if (imageHash !== undefined) assertImageHash(imageHash);
+      if (viewport !== undefined) assertViewport(viewport);
+      if (names.has(story)) throw new RangeError(`Story recorded twice in one call: ${story}`);
+      names.add(story);
+    }
+
+    // Each with how many rows it must return, one for each render it wrote.
+    const statements = [
+      ...nameStatements("stories", [...names]).map((statement) => ({ statement, rows: 0 })),
+      ...chunks(renders, RENDERS_PER_STATEMENT).map((group) => ({
+        statement: {
+          sql: RECORD_RENDERS,
+          params: [batchId, JSON.stringify(group.map(({ story, imageHash, failure, viewport }) => [
+            story, imageHash ?? null, imageHash === undefined ? null : truncateHexHash(imageHash),
+            // Cut by code point, so a cut never splits a surrogate pair.
+            failure === undefined ? null : Array.from(failure.replaceAll("\0", "")).slice(0, MAX_MESSAGE_CHARACTERS).join(""),
+            viewport?.width ?? null, viewport?.height ?? null,
+          ]))],
+          idempotent: true,
+        },
+        rows: group.length,
+      })),
+    ];
     for (const group of chunks(statements, STATEMENTS_PER_REQUEST)) {
       const results = await this.#sql.batch(group.map(({ statement }) => statement));
       const written = results.reduce((sum, rows) => sum + rows.length, 0);
       const sent = group.reduce((sum, { rows }) => sum + rows, 0);
-      if (written < sent) await this.#explainUnrecorded(batchId, sent - written);
+      if (written < sent) {
+        const batch = await this.getBatch(batchId);
+        if (batch === null) throw new BatchError("unknown-batch", `No batch ${batchId}`);
+        if (batch.status !== "recording") throw new BatchError("batch-finished", `Batch ${batchId} is finished and takes no more renders`);
+        throw new BatchError("unknown-image", `${sent - written} renders were not recorded, since their images are not stored`);
+      }
     }
-  }
-
-  async #explainUnrecorded(batchId: string, missing: number): Promise<never> {
-    const batch = await this.getBatch(batchId);
-    if (batch === null) throw new BatchError("unknown-batch", `No batch ${batchId}`);
-    if (batch.status !== "recording") {
-      throw new BatchError("batch-finished", `Batch ${batchId} is finished and takes no more renders`);
-    }
-    throw new BatchError(
-      "unknown-image",
-      `${missing} renders were not recorded, since their images are not stored`,
-    );
   }
 
   /** Those of a batch's stories that laid out in a window other than the batch's. */
@@ -689,7 +702,7 @@ ORDER BY started_at DESC, key DESC`,
     const [batchRows, baselineRows, unchangedRows, firstCompared, firstRemoved] =
       (await this.#sql.batch([
         { sql: SELECT_BATCH, params: [batchId], idempotent: true },
-        { sql: AGAINST_BATCH.baseline, params: [batchId, baselineBatchId], idempotent: true },
+        { sql: `SELECT ${NAMED_BATCH_KEY} AS batch_key`, params: [batchId, baselineBatchId], idempotent: true },
         { sql: AGAINST_BATCH.unchangedCount, params: [batchId, baselineBatchId], idempotent: true },
         comparedPage(AGAINST_BATCH, batchId, baselineBatchId, START, includeUnchanged),
         removedPage(AGAINST_BATCH, batchId, baselineBatchId, START),
@@ -729,7 +742,20 @@ ORDER BY started_at DESC, key DESC`,
     const removed = await this.#remainingPages(firstRemoved, (after) => removedPage(AGAINST_BATCH, batch.id, baselineBatchId, after));
     return {
       batch,
-      renders: [...compared.map(toComparedRender).sort(byStory), ...removed.map(toRemovedRender).sort(byStory)],
+      renders: [
+        ...compared
+          .map((row): ComparedRender => {
+            const imageHash = row.image_hash as string | null;
+            const goldenHash = row.golden_hash as string | null;
+            const failure = row.failure as string | null;
+            const state = stateOf(imageHash, goldenHash, failure);
+            return { story: row.story as string, state, imageHash, goldenHash, failure, decision: state === "failed" ? null : decisionOf(row) };
+          })
+          .sort(byStory),
+        ...removed
+          .map((row): ComparedRender => ({ story: row.story as string, state: "removed", imageHash: null, goldenHash: row.golden_hash as string, failure: null, decision: decisionOf(row) }))
+          .sort(byStory),
+      ],
       unchangedCount: unchangedRows[0]?.total as number,
     };
   }
@@ -970,43 +996,6 @@ const START = "";
 /** As a comparison lists them, whatever order a story first came to this store in. */
 const byStory = (a: { readonly story: string }, b: { readonly story: string }) => (a.story < b.story ? -1 : a.story > b.story ? 1 : 0);
 
-interface RecordStatement {
-  readonly statement: SqlStatement;
-  /** How many rows it must return, one for each render it wrote. */
-  readonly rows: number;
-}
-
-function recordStatements(batchId: string, renders: readonly RecordedRender[]): RecordStatement[] {
-  const names = new Set<string>();
-  for (const { story, imageHash, viewport } of renders) {
-    assertNamePart(story, "story");
-    if (imageHash !== undefined) assertImageHash(imageHash);
-    if (viewport !== undefined) assertViewport(viewport);
-    if (names.has(story)) throw new RangeError(`Story recorded twice in one call: ${story}`);
-    names.add(story);
-  }
-
-  return [
-    ...nameStatements("stories", [...names]).map((statement) => ({ statement, rows: 0 })),
-    ...chunks(renders, RENDERS_PER_STATEMENT).map((group) => ({
-      statement: {
-        sql: RECORD_RENDERS,
-        params: [batchId, JSON.stringify(group.map(({ story, imageHash, failure, viewport }) => [
-          story, imageHash ?? null, imageHash === undefined ? null : truncateHexHash(imageHash),
-          failure === undefined ? null : cleanMessage(failure), viewport?.width ?? null, viewport?.height ?? null,
-        ]))],
-        idempotent: true,
-      },
-      rows: group.length,
-    })),
-  ];
-}
-
-/** Cut by code point, so a cut never splits a surrogate pair. */
-function cleanMessage(message: string): string {
-  return Array.from(message.replaceAll("\0", "")).slice(0, MAX_MESSAGE_CHARACTERS).join("");
-}
-
 function finishedBatch(rows: readonly SqlRow[], batchId: string): RenderBatch {
   const [row] = rows;
   if (row === undefined) throw new BatchError("unknown-batch", `No batch ${batchId}`);
@@ -1193,32 +1182,6 @@ const stateOf = (imageHash: string | null, goldenHash: string | null, failure: s
 /** The decision `newestDecisionOn` joined to a row, if it found one. */
 const decisionOf = (row: SqlRow): Decision | null =>
   row.decision === null ? null : { decision: row.decision as DecisionKind, actor: row.actor as string, at: row.decided_at as number };
-
-function toComparedRender(row: SqlRow): ComparedRender {
-  const imageHash = row.image_hash as string | null;
-  const goldenHash = row.golden_hash as string | null;
-  const failure = row.failure as string | null;
-  const state = stateOf(imageHash, goldenHash, failure);
-  return {
-    story: row.story as string,
-    state,
-    imageHash,
-    goldenHash,
-    failure,
-    decision: state === "failed" ? null : decisionOf(row),
-  };
-}
-
-function toRemovedRender(row: SqlRow): ComparedRender {
-  return {
-    story: row.story as string,
-    state: "removed",
-    imageHash: null,
-    goldenHash: row.golden_hash as string,
-    failure: null,
-    decision: decisionOf(row),
-  };
-}
 
 function assertGitSha(gitSha: string): void {
   if (!GIT_SHA.test(gitSha)) {

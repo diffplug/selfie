@@ -210,13 +210,18 @@ export class Store extends ReceivingStore {
     }
 
     // A row means the bytes exist, since they are always written first.
-    const keys = await this.#findKeys([...firstByHash.keys()]);
+    const rows = await this.sql.run(hashKeysStatement("images", [...firstByHash.keys()]));
+    const keys = new Map<string, number>(rows.filter((row) => row.key !== null).map((row) => [row.hash as string, checkedKey(row.key)]));
     const missing = [...firstByHash].filter(([hash]) => !keys.has(hash));
 
     // Bytes first: a failure here or later can orphan bytes, but can never leave a row without them.
     await mapConcurrently(missing, BLOBS_AT_ONCE, async ([hash, file]) => {
       const blobKey = imageBlobKey(hash);
-      if (!(await this.blob.has(blobKey))) await this.blob.put(blobKey, await this.#fileToKeep(file, hash));
+      if (await this.blob.has(blobKey)) return;
+      // Encoded only here, so an image already stored costs no encoding.
+      const encoded = await webpToKeep(file, this.#codec);
+      if (encoded !== null && toHex(await this.#digestOf(encoded)) !== hash) throw new Error("The WebP encoder changed an image's pixels");
+      await this.blob.put(blobKey, encoded ?? file);
     });
     const results = await this.sql.batch(missing.map(([hash]) => imageInsertStatement(hash)));
     results.forEach((rows, i) => keys.set(missing[i]![0], checkedKey(rows[0]?.key)));
@@ -229,20 +234,6 @@ export class Store extends ReceivingStore {
       throw new RangeError(`Image hash must be ${SHA256_BYTES} bytes, got ${digest.length}`);
     }
     return digest;
-  }
-
-  /** Only for an image not yet stored, so an unchanged image costs no encoding. */
-  async #fileToKeep(file: Uint8Array, hash: string): Promise<Uint8Array> {
-    const encoded = await webpToKeep(file, this.#codec);
-    if (encoded === null) return file;
-    if (toHex(await this.#digestOf(encoded)) !== hash) throw new Error("The WebP encoder changed an image's pixels");
-    return encoded;
-  }
-
-  /** The key of each of these distinct hashes that has a row. */
-  async #findKeys(hashes: readonly string[]): Promise<Map<string, number>> {
-    const rows = await this.sql.run(hashKeysStatement("images", hashes));
-    return new Map(rows.filter((row) => row.key !== null).map((row) => [row.hash as string, checkedKey(row.key)]));
   }
 
   /**
