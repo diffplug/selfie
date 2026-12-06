@@ -291,11 +291,9 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       const { values, positionals } = parse(args, { ...BUILD_OPTIONS, baseline: { type: "string" } });
       const [batch, ...extra] = positionals;
       if (extra.length > 0) throw new SelfieError("usage", "Expected at most one batch ID. A baseline goes in --baseline.");
-      if (batch !== undefined) {
-        const given = Object.keys(BUILD_OPTIONS).filter((flag) => values[flag as keyof typeof BUILD_OPTIONS] !== undefined);
-        if (given.length > 0) {
-          throw new SelfieError("usage", `${batch} is already recorded, so --${given.join(", --")} can't apply. Call selfie render first.`);
-        }
+      const given = Object.keys(BUILD_OPTIONS).filter((flag) => values[flag as keyof typeof BUILD_OPTIONS] !== undefined);
+      if (batch !== undefined && given.length > 0) {
+        throw new SelfieError("usage", `${batch} is already recorded, so --${given.join(", --")} can't apply. Call selfie render first.`);
       }
       return withProject(context, async (project) => {
         const baseline = values.baseline;
