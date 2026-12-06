@@ -72,6 +72,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
   render/<uuid>/                        One render's output, deleted when recording ends
   flakes/<uuid>/<n>/, flakes/<uuid>/diffs/    One run of selfie flakes: each render's output, and its diff images
   kept/<hash of a worktree's folder>.json     What a page of selfie ui keeps there, per docs/specs/ui.md -> Kept
+  kept/<hash of a worktree's folder>.json.lock/     Held by one write of it at a time, per docs/specs/ui.md -> Kept
 ```
 
 - **Must report a store `initStoreSchema` refuses as older, or whose CLI tables lack a column, as `old-store`, and point to the reset instructions** (`OPERATIONS.md` → Resetting a project store). **Must report one it refuses as newer as `newer-store`, and say to update Selfie.**

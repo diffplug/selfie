@@ -43,7 +43,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
 
   // So that a status needn't sign anything twice in the hour.
   const tokens = new Map<string, { readonly token: string; readonly until: number }>();
-  const tokenFor = async ({ owner, name }: Repository, signal: AbortSignal | null = null): Promise<string> => {
+  const tokenFor = async ({ owner, name }: Repository, signal: AbortSignal | null): Promise<string> => {
     const key = `${owner}/${name}`;
     const held = tokens.get(key);
     if (held !== undefined && held.until > Date.now()) return held.token;
@@ -59,17 +59,27 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
     tokens.set(key, { token, until: Date.now() + TOKEN_KEPT_MS });
     return token;
   };
+  /** Asks about a repository as its installation, once more with a new token if GitHub won't take the one kept. */
+  const askAbout = async (repository: Repository, path: string, init: RequestInit = {}) => {
+    const { owner, name } = repository;
+    const signal = init.signal ?? null;
+    const answer = await ask(`/repos/${owner}/${name}${path}`, await tokenFor(repository, signal), init);
+    if (answer.status !== 401) return answer;
+    // GitHub stops taking a token well before its hour is up when the App is reinstalled, or the token revoked.
+    tokens.delete(`${owner}/${name}`);
+    return ask(`/repos/${owner}/${name}${path}`, await tokenFor(repository, signal), init);
+  };
 
   return {
     async hasCommit(repository, sha) {
-      const response = await ask(`/repos/${repository.owner}/${repository.name}/commits/${sha}`, await tokenFor(repository));
+      const response = await askAbout(repository, `/commits/${sha}`);
       if (response.ok) return true;
       // GitHub answers 422 for a full SHA it doesn't have, and 404 for a repository's missing commit.
       if (response.status === 404 || response.status === 422) return false;
       throw new Error(`GitHub couldn't say whether it has ${sha}: ${response.status}`);
     },
     async postStatus(repository, sha, { state, description }, targetUrl) {
-      const response = await ask(`/repos/${repository.owner}/${repository.name}/statuses/${sha}`, await tokenFor(repository), {
+      const response = await askAbout(repository, `/statuses/${sha}`, {
         method: "POST",
         // One context per commit, so a new status replaces the last.
         body: JSON.stringify({ state, description: description.slice(0, 140), context: "selfie", target_url: targetUrl }),
@@ -80,7 +90,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
       const { owner, name } = repository;
       // One bound for all of it, since a token may need asking for first.
       const signal = AbortSignal.timeout(PULL_REQUESTS_TIMEOUT_MS);
-      const response = await ask(`/repos/${owner}/${name}/pulls?state=open&sort=updated&direction=desc&per_page=${MAX_PULL_REQUESTS}`, await tokenFor(repository, signal), { signal });
+      const response = await askAbout(repository, `/pulls?state=open&sort=updated&direction=desc&per_page=${MAX_PULL_REQUESTS}`, { signal });
       if (!response.ok) throw new Error(`GitHub wouldn't list ${owner}/${name}'s pull requests: ${response.status}`);
       const own = `${owner}/${name}`.toLowerCase();
       return ((await response.json()) as readonly GitHubPull[]).map(({ number, title, html_url, draft, head }) => ({

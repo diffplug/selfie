@@ -37,6 +37,7 @@ Source of truth: `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.
 | `/:owner/:repo`, `/:owner/:repo/…` | The client's one document, with `<meta name="selfie-base">` saying which project it's in |
 
 - **Must keep every client path and request under that base**, through `BASE` in `ui/src/client/base.ts`, which is empty for a local server, whose paths don't change.
+- **Must take a branch's or a commit's newest finished batch, wherever this spec names one, to be its newest of every story, and a filtered one only if it has none** (rationale). Source of truth: `RenderBatches.newestFinishedWhole` in `store/src/core/render-batches.ts`, `publish` in `ui/src/worker/app.ts`.
 - **Must show a project's page from the newest finished batch on its default branch, or else the newest anywhere**, since there's no checkout to have a HEAD.
 - **Must say what's up for review on a project's page, in place of where a checkout stands** (`docs/specs/ui.md` → Screens): the default branch, then each open pull request, most recently updated first, up to 30, each with its number, title, and branch, and its branch's newest finished batch, linked, with its commit and what that commit's status says, from the same rule as [Commit status](#commit-status) (rationale). It says when a pull request's newest commit isn't that batch's, when there's no batch, and when it's from a fork, whose branch name says nothing about this repository's. Source of truth: `statusOfBatch` and `reviews` in `ui/src/server/hosted.ts`, `openPullRequests` in `ui/src/worker/github.ts`, `ui/src/client/Reviews.tsx`.
 - **Must give a batch's context the open pull request from its branch**, from the same list, and never a fork's, so its pages can send someone on to it once every image has a decision (`docs/specs/ui.md` → Screens).
@@ -64,7 +65,7 @@ Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish`
 | `success`, green | Every story matches what its history approved | "145 stories match what's approved" |
 
 - **Must post one status per commit, in the context `selfie`, linking to its batch's page.**
-- **Must post it from the newest finished batch at that commit, at the end of a push and on every decision made here, after answering**, so nobody waits on GitHub to see their decision.
+- **Must post it from the newest finished batch at that commit, as [Pages](#pages) takes it, at the end of a push and on every decision made here, after answering**, so nobody waits on GitHub to see their decision.
 - **Must read a commit again after posting its status, and post again if it reads differently, up to three posts in all**, so the status GitHub ends on is what the commit reads as, whichever post reached it last (rationale).
 - **Must tell apart, in a yellow status, what a commit's branch changed from what it inherited**, unless the commit has a batch of the default branch or its batch has no base (`docs/specs/renders.md` → Approved since a base), when it counts each state alone (rationale). A story waiting for approval is inherited when the base has the very same image, or, for a removal, lacks it too, and the branch's own otherwise. The state and what blocks never depend on it.
 - **Must keep a description within GitHub's 140 characters**, naming the default branch as "the default branch" if its own name would go past them.

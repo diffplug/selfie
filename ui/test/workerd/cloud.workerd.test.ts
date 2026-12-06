@@ -111,9 +111,9 @@ const review = (method: string, route: string, { body, signedIn = false, session
 const facts = (gitSha: string, branch = "main") => ({ gitSha, environment: ENV, startedAt: 500, dirty: false, storyFilter: null, reusedFromBatch: null, scale: 1, viewport: { width: 1200, height: 900 }, branch });
 
 /** A push from CI: a batch of these stories' images on a branch, the writer's decisions synced, and then its status. */
-async function pushBatch(id: string, sha: string, { images = { a: hash } as Record<string, string>, branch = "main", approve = [] as string[] } = {}) {
+async function pushBatch(id: string, sha: string, { images = { a: hash } as Record<string, string>, branch = "main", approve = [] as string[], storyFilter = null as { patterns: string[]; unmatched: string[] } | null } = {}) {
   const renders = Object.entries(images).map(([story, imageHash]) => ({ story, imageHash }));
-  expect((await api("PUT", `/batches/${id}`, UPLOAD, facts(sha, branch))).status).toBe(200);
+  expect((await api("PUT", `/batches/${id}`, UPLOAD, { ...facts(sha, branch), storyFilter })).status).toBe(200);
   expect((await api("POST", `/batches/${id}/renders`, UPLOAD, { renders })).status).toBe(200);
   expect((await api("POST", `/batches/${id}/finish`, UPLOAD, { count: renders.length, finishedAt: 600 })).status).toBe(200);
   const decisions = approve.map((story) => ({ story, imageHash: images[story], decision: "approved", at: 900, gitSha: sha, batchId: id }));
@@ -600,6 +600,27 @@ describe("the cloud service", () => {
       [low, "success", `${ORIGIN}/diffplug/selfie/batches/${onLow}`],
       [high, "success", `${ORIGIN}/diffplug/selfie/batches/${onHigh}`],
     ]);
+  });
+
+  it("says what a commit and a branch read as from their newest batch of every story, and never from a filtered one pushed after it", async () => {
+    const [partialSha, mainSha] = ["4".repeat(40), "5".repeat(40)];
+    // Pushed after every other batch here, as their IDs order them at the same start.
+    const [whole, filtered, filteredOnMain] = ["88888888-8888-4888-8888-888888888888", "99999999-9999-4999-8999-999999999999", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"];
+    const only = (story: string) => ({ patterns: [story], unmatched: [] });
+    await pushBatch(whole, partialSha, { images: { kept: hash, waiting: hash }, branch: "partial", approve: ["kept"] });
+    await pushBatch(filtered, partialSha, { images: { kept: hash }, branch: "partial", storyFilter: only("kept") });
+    expect(statuses.at(-1)).toEqual({ sha: partialSha, status: { state: "pending", description: "1 added, waiting for approval" }, url: `${ORIGIN}/diffplug/selfie/batches/${whole}` });
+
+    clock += 61_000;
+    openPulls = [{ number: 11, title: "Pull 11", url: "https://github.test/pull/11", branch: "partial", headSha: partialSha, fromFork: false, draft: false }];
+    const reviews = ((await (await review("GET", "/reviews")).json()) as { reviews: ReviewsView }).reviews;
+    expect(reviews.pullRequests!.map(({ batch }) => batch?.id)).toEqual([whole]);
+
+    // A commit with only a filtered batch still reads as it, but the project's page stays on main's newest of every story, the stack's top.
+    await pushBatch(filteredOnMain, mainSha, { images: { a: hash }, storyFilter: only("a") });
+    expect(statuses.at(-1)).toMatchObject({ sha: mainSha, url: `${ORIGIN}/diffplug/selfie/batches/${filteredOnMain}` });
+    const stories = (await (await review("GET", "/stories")).json()) as { newestBatchId: string };
+    expect(stories.newestBatchId).toBe("77777777-7777-4777-8777-777777777777");
   });
 
   it("serves a kept built Storybook only from its own origin", async () => {
