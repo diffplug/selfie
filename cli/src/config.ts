@@ -69,10 +69,15 @@ export async function resolveRenderSettings(
   { native = false }: { readonly native?: boolean | undefined } = {},
 ): Promise<RenderSettings> {
   const config = await loadConfig(repo);
+  const { environment: overrides = {} } = config;
+  // Before it's spread, which would make an object of anything.
+  if (overrides === null || typeof overrides !== "object" || Array.isArray(overrides)) {
+    throw new SelfieError("bad-config", `The config's environment must be an object, got ${JSON.stringify(overrides)}.`);
+  }
   let environment: RenderEnvironment;
   try {
     environment = defineEnvironment({
-      ...config.environment,
+      ...overrides,
       ...(native ? { runner: { kind: "native" as const } } : {}),
     });
   } catch (error) {

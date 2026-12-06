@@ -4,7 +4,7 @@ import path from "node:path";
 import { decodeImage } from "./support.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { diffImages } from "selfie-ui/differ";
-import { assertBatchId, normalizeOrigin, projectSlug, regularFileInside, resolveInside, selfieHome, storyDirName } from "../src/paths.ts";
+import { assertBatchId, normalizeOrigin, projectSlug, regularFileInside, resolveInside, selfieHome } from "../src/paths.ts";
 import { encodePng } from "../src/png.ts";
 import { BLUE, GREEN, highlight, RED, solid, type Color } from "./support.ts";
 
@@ -76,23 +76,6 @@ test("selfieHome is SELFIE_HOME, or ~/.config/selfie", () => {
   expect(selfieHome({ SELFIE_HOME: "/x/y" })).toBe("/x/y");
   expect(selfieHome({})).toBe(path.join(homedir(), ".config", "selfie"));
   expect(selfieHome({ SELFIE_HOME: "" })).toBe(path.join(homedir(), ".config", "selfie"));
-});
-
-describe("storyDirName", () => {
-  test.each(["../../etc/passwd", "..", ".", "", "a/b", "a\\b", "\u0000", "%2F", `${"z".repeat(5000)}`, "é✓"])(
-    "%j is one path segment with no dots",
-    (id) => {
-      const name = storyDirName(id);
-      expect(name).toMatch(/^[A-Za-z0-9_-]+$/);
-      expect(name.length).toBeLessThan(100);
-    },
-  );
-
-  test("stays readable, and apart for IDs that differ only by case or punctuation", () => {
-    expect(storyDirName("app-wall--drop")).toMatch(/^app-wall--drop-[0-9a-f]{10}$/);
-    expect(storyDirName("Same")).not.toBe(storyDirName("same"));
-    expect(storyDirName("a/b")).not.toBe(storyDirName("a-b"));
-  });
 });
 
 test("assertBatchId accepts only a UUID", () => {

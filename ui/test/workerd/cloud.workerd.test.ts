@@ -3,6 +3,7 @@
 import { gzip } from "selfie-store";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { ExecutionContext } from "hono";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
@@ -26,8 +27,11 @@ const png = fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4
 const hash = "6fc35503986a1b85896ca807408798a0bbbf1ad557fd91ee6d19f5ba0469e636";
 
 const statuses: { sha: string; status: CommitStatus; url: string }[] = [];
-/** What GitHub says is open, or why it won't say. */
-let openPulls: readonly OpenPullRequest[] | Error = [];
+/** Makes the next status wait before it reaches GitHub, as a slow answer does, and says when it's waiting. */
+let holdStatus: { readonly waiting: () => void; readonly until: Promise<void> } | null = null;
+/** What GitHub says is open, or why it won't say, or an answer that never comes. */
+let openPulls: readonly OpenPullRequest[] | Error | Promise<never> = [];
+let pullsAsked = 0;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
@@ -88,12 +92,17 @@ const projectApi = (project: string) => (method: string, route: string, token: s
 const api = projectApi("42");
 
 /** As the review page asks: signed in, with a session the auth adapter can't answer for, or neither. */
-const review = (method: string, route: string, { body, signedIn = false, session }: { body?: unknown; signedIn?: boolean; session?: string } = {}) =>
-  app.request(`${ORIGIN}/diffplug/selfie/api${route}`, {
-    method,
-    headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(signedIn ? { cookie } : session === undefined ? {} : { cookie: session }) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+const review = (method: string, route: string, { body, signedIn = false, session, executionContext }: { body?: unknown; signedIn?: boolean; session?: string; executionContext?: ExecutionContext } = {}) =>
+  app.request(
+    `${ORIGIN}/diffplug/selfie/api${route}`,
+    {
+      method,
+      headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(signedIn ? { cookie } : session === undefined ? {} : { cookie: session }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    },
+    {},
+    executionContext,
+  );
 
 const facts = (gitSha: string, branch = "main") => ({ gitSha, environment: ENV, startedAt: 500, dirty: false, storyFilter: null, reusedFromBatch: null, scale: 1, viewport: { width: 1200, height: 900 }, branch });
 
@@ -116,6 +125,7 @@ beforeAll(() => {
       { id: "43", owner: "diffplug", name: "other", defaultBranch: "main", db: env.DB as never, uploadToken: OTHER_UPLOAD },
       { id: "44", owner: "diffplug", name: "never-set", defaultBranch: "main", db: env.DB as never, uploadToken: undefined },
       { id: "45", owner: "diffplug", name: "set-empty", defaultBranch: "main", db: env.DB as never, uploadToken: "" },
+      { id: "46", owner: "DiffPlug", name: "Capitals", defaultBranch: "main", db: env.DB as never, uploadToken: undefined },
     ],
     bucket: env.BLOBS as R2BucketLike,
     reviewOrigin: ORIGIN,
@@ -126,10 +136,18 @@ beforeAll(() => {
     now: () => clock,
     github: {
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
-      postStatus: async (_repository, sha, status, url) => void statuses.push({ sha, status, url }),
+      postStatus: async (_repository, sha, status, url) => {
+        const held = holdStatus;
+        holdStatus = null;
+        held?.waiting();
+        await held?.until;
+        statuses.push({ sha, status, url });
+      },
       openPullRequests: async () => {
-        if (openPulls instanceof Error) throw openPulls;
-        return openPulls;
+        pullsAsked++;
+        const open = await openPulls;
+        if (open instanceof Error) throw open;
+        return open;
       },
     },
     assets: { fetch: async () => new Response("<!doctype html><html><head><title>Selfie</title></head></html>", { headers: { "content-type": "text/html" } }) },
@@ -307,6 +325,24 @@ describe("the cloud service", () => {
     expect((await app.request("https://selfie-app.example.workers.dev/diffplug/selfie")).status).toBe(421);
   });
 
+  it("finds a project however its owner and name are capitalized, and sends a page to the spelling it's listed under", async () => {
+    const projectOf = async (repository: string) => ((await (await app.request(`${ORIGIN}/api/repositories/${repository}`)).json()) as { project: string }).project;
+    expect(await projectOf("DiffPlug/Selfie")).toBe("42");
+    expect(await projectOf("DIFFPLUG/Selfie-Hackathon")).toBe("42");
+    // As `selfie push` asks, which says its origin's owner and name in lowercase.
+    expect(await projectOf("diffplug/capitals")).toBe("46");
+    for (const [asked, listed] of [
+      [`/DiffPlug/Selfie/batches/${FIRST}?x=1`, `/diffplug/selfie/batches/${FIRST}?x=1`],
+      ["/diffplug/SELFIE-hackathon", "/diffplug/selfie"],
+      [`/diffplug/capitals/api/batches/${FIRST}`, `/DiffPlug/Capitals/api/batches/${FIRST}`],
+    ]) {
+      const page = await app.request(`${ORIGIN}${asked}`);
+      expect(page.status, asked).toBe(308);
+      expect(page.headers.get("location")).toBe(listed);
+    }
+    expect((await app.request(`${ORIGIN}/DiffPlug/Capitals`)).status).toBe(200);
+  });
+
   it("turns green when the writer approves, and yellow again while they take it back", async () => {
     const decide = (decision: string) => review("POST", `/batches/${FIRST}/decisions`, { signedIn: true, body: { decision, renders: [{ story: "a", imageHash: hash }] } });
     expect((await decide("approved")).status).toBe(200);
@@ -314,6 +350,35 @@ describe("the cloud service", () => {
     expect((await decide("undone")).status).toBe(200);
     expect(statuses.at(-1)!.status.state).toBe("pending");
     expect((await decide("approved")).status).toBe(200);
+    expect(statuses.at(-1)!.status.state).toBe("success");
+  });
+
+  it("ends on what a commit reads as last, when an earlier status reaches GitHub after a later one", async () => {
+    // As a Worker runs it: a status is posted after its decision is answered, so two of them can cross.
+    const background: Promise<unknown>[] = [];
+    const executionContext = { waitUntil: (work: Promise<unknown>) => void background.push(work), passThroughOnException: () => undefined, props: {} };
+    const decide = async (decision: string) => {
+      const body = { decision, renders: [{ story: "a", imageHash: hash }] };
+      expect((await review("POST", `/batches/${FIRST}/decisions`, { signedIn: true, body, executionContext })).status).toBe(200);
+    };
+    const crossed = async (slow: string, quick: string) => {
+      let release!: () => void;
+      const until = new Promise<void>((resolve) => (release = resolve));
+      const waiting = new Promise<void>((resolve) => (holdStatus = { waiting: resolve, until }));
+      await decide(slow);
+      await waiting;
+      await decide(quick);
+      await background.at(-1);
+      release();
+      await Promise.all(background);
+      return statuses.findLast(({ sha }) => sha === FIRST_SHA)!.status.state;
+    };
+    expect(await crossed("undone", "approved")).toBe("success");
+    await decide("undone");
+    await Promise.all(background);
+    expect(await crossed("approved", "undone")).toBe("pending");
+    await decide("approved");
+    await Promise.all(background);
     expect(statuses.at(-1)!.status.state).toBe("success");
   });
 
@@ -393,6 +458,26 @@ describe("the cloud service", () => {
     expect((await reviews()).pullRequests).toHaveLength(3);
     clock += 61_000;
     expect((await reviews()).pullRequests).toEqual([]);
+  });
+
+  it("asks GitHub for itself when someone else's asking never ends, and keeps only an answer", async () => {
+    const open: OpenPullRequest = { number: 7, title: "Pull 7", url: "https://github.test/pull/7", branch: "topic", headSha: "9".repeat(40), fromFork: false, draft: false };
+    const numbers = async () => ((await (await review("GET", "/reviews")).json()) as { reviews: ReviewsView }).reviews.pullRequests?.map(({ pullRequest }) => pullRequest.number);
+    clock += 61_000;
+    const asked = pullsAsked;
+    // What a request canceled while it asks leaves behind: an asking that never settles.
+    openPulls = new Promise<never>(() => undefined);
+    void review("GET", "/reviews");
+    await vi.waitFor(() => expect(pullsAsked).toBe(asked + 1));
+    openPulls = [open];
+    expect(await numbers()).toEqual([7]);
+    expect(pullsAsked).toBe(asked + 2);
+    // Kept from then on, for the project's page and a batch's.
+    openPulls = [];
+    expect(await numbers()).toEqual([7]);
+    const context = (await (await review("GET", "/batches/55555555-5555-4555-8555-555555555555/context")).json()) as BatchContext;
+    expect(context.pullRequest?.number).toBe(7);
+    expect(pullsAsked).toBe(asked + 2);
   });
 
   it("turns every later commit in a stack green when one low in it is approved", async () => {

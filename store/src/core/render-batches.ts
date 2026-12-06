@@ -1,5 +1,5 @@
 import { chunks, STATEMENTS_PER_REQUEST } from "./chunks.ts";
-import { missingImages, resolvedHashKey } from "./hash-keys.ts";
+import { missingHashes, resolvedHashKey } from "./hash-keys.ts";
 import { assertImageHash, truncateHexHash } from "./image-hash.ts";
 import type { Sql, SqlParam, SqlRow, SqlStatement } from "./sql.ts";
 import { hexOrNull, uuidBytes } from "./sql-bytes.ts";
@@ -250,9 +250,12 @@ CROSS JOIN decisions d ON d.environment_key = ${BATCH_ENVIRONMENT_KEY} AND d.com
 CROSS JOIN commits c ON c.key = d.commit_key
 ${NAMES_OF_DECISION}`;
 
-/** The newest finished batch of a branch among these commits, in another's environment, and never at that one's own commit. */
+/**
+ * The newest finished batch of a branch among these commits, in another's environment, and never at that one's own commit.
+ * Only one from a clean tree that rendered every story, since a base's images stand for all that its commit shows.
+ */
 const newestOfBranchWhere = (branch: string, environment: string, commit: string, commits: string, columns = BATCH_COLUMNS) => `SELECT ${columns} FROM render_batches
-WHERE branch = ${branch} AND finished_at IS NOT NULL AND environment_key = ${environment} AND commit_key != ${commit} AND commit_key IN (${commits})
+WHERE branch = ${branch} AND finished_at IS NOT NULL AND dirty = 0 AND story_filter IS NULL AND environment_key = ${environment} AND commit_key != ${commit} AND commit_key IN (${commits})
 ORDER BY started_at DESC LIMIT 1`;
 
 const baseReached = (columns?: string) =>
@@ -853,10 +856,10 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
     return rows.map(toBatch);
   }
 
-  /** The newest finished batch here, on this branch if one is given, or null. */
+  /** The newest finished batch here, as `batchesAt` orders them, on this branch if one is given, or null. */
   async newestFinished(branch?: string): Promise<RenderBatch | null> {
     const [row] = await this.#sql.run({
-      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY key DESC LIMIT 1`,
+      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY started_at DESC, key DESC LIMIT 1`,
       ...(branch === undefined ? {} : { params: [branch] }),
       idempotent: true,
     });
@@ -903,7 +906,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /** A decision names an image held here, as a render does, so that it can hold that image's key. Refuses them all if any isn't. */
   async #writeDecisions(environment: string, decisions: readonly PlacedDecision[], upsert: string): Promise<void> {
-    const missing = await missingImages(this.#sql, decisions.flatMap(({ imageHash }) => imageHash ?? []));
+    const missing = await missingHashes(this.#sql, "images", decisions.flatMap(({ imageHash }) => imageHash ?? []));
     if (missing.length > 0) throw new BatchError("unknown-image", `${missing.length} of these decisions are on images this store doesn't hold, so none were recorded`);
     const statements: SqlStatement[] = [
       ...nameStatements("environments", [environment]),

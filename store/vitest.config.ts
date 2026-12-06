@@ -45,7 +45,7 @@ export default defineConfig({
         extends: true,
         plugins: [
           cloudflareTest({
-            // Local R2 only. There is no Wrangler config, so no account or login is involved.
+            // Local R2 and D1 only. There is no Wrangler config, so no account or login is involved.
             remoteBindings: false,
             miniflare: {
               // The plugin's test runner needs nodejs_compat. `tsconfig.core.json` is
@@ -53,6 +53,7 @@ export default defineConfig({
               compatibilityDate: "2026-10-01",
               compatibilityFlags: ["nodejs_compat"],
               r2Buckets: ["BLOBS"],
+              d1Databases: ["DB"],
               // Otherwise Miniflare downloads request metadata when it starts.
               cf: false,
               bindings: realD1Bindings,
