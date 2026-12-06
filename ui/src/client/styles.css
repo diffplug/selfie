@@ -8,32 +8,32 @@
   --selfie-note: #bf00ff;
   /* Room for what's above the images, so they and the buttons fit on a screen together. */
   --selfie-images-height: max(360px, calc(100vh - 290px));
-  /* For whatever answers a pointer: it starts fast, so a short move reads as instant, where `ease-out` starts gently. */
+  /* An ease-out that starts faster than Primer's `--base-easing-easeOut`, so a short move reads as instant. */
   --selfie-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 /*
- * A button dips the moment a pointer presses it, before what it does has happened. Primer's buttons only: a row or an
- * image as wide as the page would lurch. A key that does the same thing moves nothing, since `:active` is the pointer's.
+ * A button dips the moment a pointer presses it, before what it does has happened. Primer's buttons only, by the class
+ * every kind of them has: a row or an image as wide as the page would lurch. A shortcut key that does the same thing
+ * moves nothing, since it never presses the button.
  */
-:is(button, a):is([data-component="Button"], [data-component="IconButton"]) {
-  /* With Primer's own four, which naming a transition here replaces. */
+:is(button, a)[class*="prc-Button-ButtonBase-"] {
+  /*
+   * For letting go, since Primer turns transitions off while a button is down, which makes the dip itself instant.
+   * With Primer's own four, which naming a transition here replaces.
+   */
   transition:
-    transform 100ms var(--selfie-ease-out),
+    transform 80ms var(--selfie-ease-out),
     color 80ms cubic-bezier(0.65, 0, 0.35, 1),
     fill 80ms cubic-bezier(0.65, 0, 0.35, 1),
     background-color 80ms cubic-bezier(0.65, 0, 0.35, 1),
     border-color 80ms cubic-bezier(0.65, 0, 0.35, 1);
 }
 
-:is(button, a):is([data-component="Button"], [data-component="IconButton"]):active:not(:disabled, [aria-disabled="true"]) {
-  transform: scale(0.97);
-}
-
-/* Primer's change of color still says it was pressed. */
-@media (prefers-reduced-motion: reduce) {
-  :is(button, a):is([data-component="Button"], [data-component="IconButton"]):active {
-    transform: none;
+/* Not for someone who asked for less motion, whom Primer's change of color still tells. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(button, a)[class*="prc-Button-ButtonBase-"]:active:not(:disabled, [aria-disabled="true"]) {
+    transform: scale(0.97);
   }
 }
 
