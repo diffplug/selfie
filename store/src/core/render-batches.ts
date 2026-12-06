@@ -231,10 +231,10 @@ SELECT ${BATCH_COLUMNS} FROM render_batches
 WHERE key IN (
   SELECT (SELECT b.key FROM render_batches b
     WHERE b.commit_key = descendants.key AND b.environment_key = ${environmentKey("?2")} AND b.finished_at IS NOT NULL
-    ORDER BY b.started_at DESC, b.key DESC LIMIT 1)
+    ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
   FROM descendants WHERE descendants.key != ${commitKey("?1")}
 )
-ORDER BY started_at DESC, key DESC
+ORDER BY started_at DESC, id DESC
 LIMIT CAST(?3 AS INTEGER)`;
 
 const decisionsReached = (batchId: string): SqlStatement => ({
@@ -249,12 +249,12 @@ ${NAMES_OF_DECISION}`,
 });
 
 /**
- * The newest finished batch of a branch among these commits, in another's environment, and never at that one's own commit.
+ * The newest finished batch of a branch among these commits, as `batchesAt` orders them, in another's environment, and never at that one's own commit.
  * Only one from a clean tree that rendered every story, since a base's images stand for all that its commit shows.
  */
 const newestOfBranchWhere = (branch: string, environment: string, commit: string, commits: string, columns = BATCH_COLUMNS) => `SELECT ${columns} FROM render_batches
 WHERE branch = ${branch} AND finished_at IS NOT NULL AND dirty = 0 AND story_filter IS NULL AND environment_key = ${environment} AND commit_key != ${commit} AND commit_key IN (${commits})
-ORDER BY started_at DESC LIMIT 1`;
+ORDER BY started_at DESC, id DESC LIMIT 1`;
 
 const baseReached = (columns?: string) =>
   newestOfBranchWhere("?2", BATCH_ENVIRONMENT_KEY, BATCH_COMMIT_KEY, "SELECT key FROM reach", columns);
@@ -693,7 +693,7 @@ WHERE r.id = ${uuidBytes("?1")} AND rs.viewport_width IS NOT NULL`,
     const rows = await this.#sql.run({
       sql: `SELECT ${BATCH_COLUMNS} FROM render_batches
 WHERE commit_key = ${commitKey("?1")} AND environment_key = ${environmentKey("?2")}
-ORDER BY started_at DESC, key DESC`,
+ORDER BY started_at DESC, id DESC`,
       params: [gitSha, environment],
       idempotent: true,
     });
@@ -882,7 +882,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
   /** The newest finished batch here, as `batchesAt` orders them, on this branch if one is given, or null. */
   async newestFinished(branch?: string): Promise<RenderBatch | null> {
     const [row] = await this.#sql.run({
-      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY started_at DESC, key DESC LIMIT 1`,
+      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY started_at DESC, id DESC LIMIT 1`,
       ...(branch === undefined ? {} : { params: [branch] }),
       idempotent: true,
     });
