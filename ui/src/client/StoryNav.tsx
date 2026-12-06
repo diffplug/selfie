@@ -99,15 +99,16 @@ export function StorySidebar({ emptyWords, stories, story, search, hrefOf, renam
   const entry = stories.find((candidate) => candidate.story === story);
   // Here, where it outlasts a search that matches nothing.
   const [chosen, setChosen] = useState(() => openedAround(new Map(), entry));
-  // Whatever moves to a story opens the way to it, during this render so it's there to scroll to.
+  // A filter means looking for something, so nothing it found stays folded away, but for a folder someone folded
+  // during this search, which leaves what they chose before it as it was.
+  const [chosenInSearch, setChosenInSearch] = useState<ReadonlyMap<string, boolean>>(new Map());
+  // Whatever moves to a story opens the way to it, during this render so it's there to scroll to, and in a search too.
   const [shownFor, setShownFor] = useState(story);
   if (shownFor !== story) {
     setShownFor(story);
     setChosen(openedAround(chosen, entry));
+    setChosenInSearch(openedAround(chosenInSearch, entry));
   }
-  // A filter means looking for something, so nothing it found stays folded away, but for a folder someone folded
-  // during this search, which leaves what they chose before it as it was.
-  const [chosenInSearch, setChosenInSearch] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [searchedFor, setSearchedFor] = useState(filter.text);
   if (searchedFor !== filter.text) {
     setSearchedFor(filter.text);
