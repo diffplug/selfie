@@ -1,9 +1,10 @@
 // What the stories of a story's page share.
+import { useState } from "react";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import type { ApprovedRow, Note, BatchView, OpenPullRequest, RenderRow, SinceBaseView } from "../../shared/api.ts";
 import type { Crosscut } from "../../shared/crosscuts.ts";
 import { DetailScreen } from "../DetailScreen.tsx";
-import { crosscutsOf, feedbackOf, rows, stateOf, viewOf } from "./fixtures.ts";
+import { crosscutsOf, feedbackOf, note, rows, stateOf, viewOf } from "./fixtures.ts";
 import { BatchFrame } from "./BatchFrame.tsx";
 import { rejectedStories } from "../../shared/notes.ts";
 import { RejectedContext } from "../rejected.ts";
@@ -29,7 +30,15 @@ export interface StoryPageArgs {
   readonly pullRequest?: OpenPullRequest;
 }
 
-export function StoryPage({ row, others = [], view, notes = [], accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest }: StoryPageArgs) {
+export function StoryPage({ row, others = [], view, notes: written = [], accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest }: StoryPageArgs) {
+  // A note saved here is kept while the story's up, as a page keeps one, so what it changes on the page shows.
+  const [notes, setNotes] = useState(written);
+  const feedback = feedbackOf(notes, {
+    add: async (added) => {
+      setNotes((all) => [...all, note(Math.max(0, ...all.map(({ id }) => id)) + 1, added)]);
+      return true;
+    },
+  });
   const shown = view ?? viewOf(approvedEarlier === undefined && sinceBase === undefined ? [row, ...others] : others);
   const state = stateOf(shown, {
     ...(approvedEarlier === undefined ? {} : { approvedSince: { base: null, rows: approvedEarlier } }),
@@ -40,7 +49,7 @@ export function StoryPage({ row, others = [], view, notes = [], accepted, offers
   return (
     <RejectedContext.Provider value={rejectedStories(notes, shown.rows)}>
       <BatchFrame view={shown} state={state} story={row.story} search={search}>
-        {(navigation) => navigation !== null && <DetailScreen state={state} view={shown} story={row.story} search={search} feedback={feedbackOf(notes)} navigation={navigation} pullRequest={pullRequest ?? null} crosscuts={crosscutsOf({ ...(accepted === undefined ? {} : { accepted }), ...(offers === undefined ? {} : { offers }) })} />}
+        {(navigation) => navigation !== null && <DetailScreen state={state} view={shown} story={row.story} search={search} feedback={feedback} navigation={navigation} pullRequest={pullRequest ?? null} crosscuts={crosscutsOf({ ...(accepted === undefined ? {} : { accepted }), ...(offers === undefined ? {} : { offers }) })} />}
       </BatchFrame>
     </RejectedContext.Provider>
   );

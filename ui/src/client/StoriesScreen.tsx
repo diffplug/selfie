@@ -125,7 +125,7 @@ function RenderedStory({
   liveStories,
   renders,
   entry,
-  startNote,
+  rejecting,
   onDecided,
 }: {
   batchId: string;
@@ -135,7 +135,7 @@ function RenderedStory({
   liveStories: readonly [boolean, (open: boolean) => void];
   renders: RenderingState;
   entry: ListedStory;
-  startNote: boolean;
+  rejecting: readonly [string | null, (story: string | null) => void];
   onDecided: () => void;
 }) {
   const state = useBatch(batchId);
@@ -163,7 +163,7 @@ function RenderedStory({
           )}
         </Stack>
       )}
-      <DetailScreen state={deciding} view={state.view} story={story} search="" feedback={feedback} navigation={navigation} liveStories={liveStories} startNote={startNote} />
+      <DetailScreen state={deciding} view={state.view} story={story} search="" feedback={feedback} navigation={navigation} liveStories={liveStories} rejecting={rejecting} />
     </Stack>
   );
 }
@@ -238,14 +238,16 @@ function OneStory({
   renders: RenderingState;
   onDecided: () => void;
 }) {
-  // Which story someone asked to write on, whose note box opens once it's been rendered.
-  const [noteOn, setNoteOn] = useState<string | null>(null);
-  // Only until someone moves to another story, so coming back to this one doesn't focus its note box again.
-  if (noteOn !== null && noteOn !== story) setNoteOn(null);
+  // The story the rejection window is open on. Here, so that asking on a story with no render opens it once that's
+  // rendered, and a render after it's closed doesn't.
+  const rejecting = useState<string | null>(null);
+  const [rejectingStory, setRejectingStory] = rejecting;
+  // Only until someone moves to another story, so coming back to this one doesn't open it again.
+  if (rejectingStory !== null && rejectingStory !== story) setRejectingStory(null);
   const navigation = useMemo(() => navigationIn(view, story, search), [view, story, search]);
   const entry = view.stories.find((candidate) => candidate.story === story);
   if (entry === undefined) return <Banner variant="warning" title="This Storybook has no such story" description="Pick one from the list." />;
-  if (entry.render === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setNoteOn(story)} />;
+  if (entry.render === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setRejectingStory(story)} />;
   return (
     <RenderedStory
       key={entry.render.batchId}
@@ -256,7 +258,7 @@ function OneStory({
       liveStories={liveStories}
       renders={renders}
       entry={entry}
-      startNote={noteOn === story}
+      rejecting={rejecting}
       onDecided={onDecided}
     />
   );
