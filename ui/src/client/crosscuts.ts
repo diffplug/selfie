@@ -329,11 +329,13 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
     };
   }, [looking, pairsId, tries]);
 
-  // A pair it couldn't look at whose record has come since, as its story's own page asks again, is reason to look again.
+  // A pair it couldn't look at whose record has come since, as its story's own page asks again, is reason to look again,
+  // once no look is running, so one that's under way finishes rather than starting over for each record that comes.
+  // A look's end sets `found` and clears `latest` together, so one whose record came while it ran is looked again then.
   const late = useSyncExternalStore(records.subscribe, () => (found === null ? "" : pairs.filter((row) => !found.looked.has(pairOf(row)) && knownRecord(row) !== undefined).map(pairOf).join()));
   useEffect(() => {
-    if (late !== "") retry();
-  }, [late]);
+    if (late !== "" && latest.current === null) retry();
+  }, [late, found]);
 
   const joins = found?.joins ?? NO_JOINS;
   // Of the pairs the look went through and no others, whatever records have come since, so every join is of a scan here.

@@ -1,5 +1,5 @@
 // `useCrosscuts` itself, under React with no page, with a server that refuses one pair's record, and
-// pixels handed over as the store has them, where a browser would decode them.
+// pixels handed over as the store has them, where a browser would decode them, as slowly as a test says.
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { imageHashOf, type RawImage } from "selfie-store";
@@ -12,7 +12,15 @@ import { kept } from "../src/client/kept.ts";
 import { pairOfRow, records } from "../src/client/records.ts";
 
 const images = vi.hoisted(() => new Map<string, unknown>());
-vi.mock("../src/client/pixels.ts", async (original) => ({ ...(await original<object>()), pixelsOf: async (_url: string, hash: string) => images.get(hash) }));
+/** Until this settles, no image is decoded. */
+const decoding = vi.hoisted(() => ({ held: null as Promise<void> | null }));
+vi.mock("../src/client/pixels.ts", async (original) => ({
+  ...(await original<object>()),
+  pixelsOf: async (_url: string, hash: string) => {
+    await decoding.held;
+    return images.get(hash);
+  },
+}));
 
 const SIZE = 60;
 /** A gray page, with a 6×6 square of one level on it. */
@@ -33,13 +41,13 @@ async function changed(story: string, current: RawImage) {
 }
 
 /** React with no page: a hook draws nothing, so all its root needs is a document to listen on. */
-function hookOf(rows: readonly RenderRow[]) {
+function hookOf(rows: readonly RenderRow[], batchId = "batch") {
   vi.stubGlobal("window", globalThis);
   vi.stubGlobal("HTMLIFrameElement", class {});
   const root = createRoot({ nodeType: 9, addEventListener: () => undefined } as unknown as Document);
   let state!: CrosscutState;
   const Probe = ({ rows }: { readonly rows: readonly RenderRow[] }) => {
-    state = useCrosscuts("batch", rows, true, true);
+    state = useCrosscuts(batchId, rows, true, true);
     return null;
   };
   const render = (next: readonly RenderRow[]) => root.render(createElement(Probe, { rows: next }));
@@ -84,4 +92,42 @@ test("what's offered is what one finished look found, and a record that comes la
   const [offer] = hook.now().offers;
   hook.now().accept(offer!);
   expect(JSON.parse(kept.get("selfie:accepted-deltas:batch")!)).toEqual([a.record.keys[0], fits.record.keys[0]]);
+});
+
+test("a record that comes while a look runs waits for it to finish, and is looked at then", async () => {
+  // A square of its own level, so what the test before accepted isn't this one.
+  const square = (x: number, y: number) => page({ x, y, level: 90 });
+  const a = await changed("a", square(5, 5));
+  const b = await changed("b", square(30, 10));
+  const fits = await changed("fits", page({ x: 12, y: 40, level: 91 }));
+  const seen = await changed("seen", square(44, 44));
+  const later = await changed("later", square(20, 25));
+  for (const { row, record } of [a, b, fits, seen]) records.hold(pairOfRow(row), record);
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 400 }));
+  // Every look asks twice for each pair's record ahead: all at once, and then a few at a time.
+  const asked = vi.spyOn(records, "recordOf");
+  const looks = () => asked.mock.calls.filter(([pair, options]) => pair.current === a.row.imageHash && options?.ahead === true).length / 2;
+
+  const hook = hookOf([a, b, fits, seen, later].map(({ row }) => row), "while-a-look-runs");
+  await vi.waitFor(() => expect(hook.now().progress).toBeNull());
+  expect(offered(hook.now())).toEqual([["a", "b", "seen", "fits, near"]]);
+  expect(hook.now().missed).toBe(1);
+
+  // `b` is decided, so the next look grows crosscuts again, and decoding for that waits.
+  let decode!: () => void;
+  decoding.held = new Promise((resolve) => (decode = resolve));
+  hook.render([a, fits, seen, later].map(({ row }) => row));
+  await vi.waitFor(() => expect(hook.now().progress).toBe(90));
+  records.hold(pairOfRow(later.row), later.record);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(looks()).toBe(2);
+  expect(hook.now().progress).toBe(90);
+
+  // It finishes without the record, which neither look had, and the one after has it.
+  decode();
+  decoding.held = null;
+  await vi.waitFor(() => expect(offered(hook.now())).toEqual([["a", "seen", "later", "fits, near"]]));
+  expect(hook.now().missed).toBe(0);
+  expect(looks()).toBe(3);
+  asked.mockRestore();
 });
