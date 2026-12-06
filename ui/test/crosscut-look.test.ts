@@ -109,8 +109,9 @@ test("a record that comes while a look runs waits for it to finish, and is looke
   const looks = () => asked.mock.calls.filter(([pair, options]) => pair.current === a.row.imageHash && options?.ahead === true).length / 2;
 
   const hook = hookOf([a, b, fits, seen, later].map(({ row }) => row), "while-a-look-runs");
-  await vi.waitFor(() => expect(hook.now().progress).toBeNull());
-  expect(offered(hook.now())).toEqual([["a", "b", "seen", "fits, near"]]);
+  // What's offered, since progress is null too before the first look starts, and only a finished look offers anything.
+  await vi.waitFor(() => expect(offered(hook.now())).toEqual([["a", "b", "seen", "fits, near"]]));
+  expect(hook.now().progress).toBeNull();
   expect(hook.now().missed).toBe(1);
 
   // `b` is decided, so the next look grows crosscuts again, and decoding for that waits.
