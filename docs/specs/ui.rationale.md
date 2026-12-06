@@ -39,6 +39,8 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 **Why it used to be tables.** Notes were in `store.db`, with tables for handing them to a waiting agent, and for a folder's newest batch. Copying replaced the handing over (`docs/specs/feedback.rationale.md` → The shelf), and the newest batch is the newest on the folder's branch, so what's left is what a page wants back after a reload.
 
+**Why a change is made again, never held whole.** A page's notes for a place are one key, so adding a note sends the whole list. A page whose first read failed has an empty list, and sending it with one note added would replace every note the server had for that place. A list the server refused, held whole over what each read brings, would do the same to whatever another tab added in the meantime, at the next change that's kept. Made again on each read, a change that isn't kept lands on what the server has, whatever that is.
+
 **Why the worktree's top folder.** Each worktree is one agent working on one thing, and two of them sharing a store is the normal case here, so what a page keeps can't be the store's. It isn't the exact working directory, so that running from `cli/` finds the same file, and that's also where `selfie.config.json` lives. Separate Selfie projects in subfolders of one repository would need more, and nobody has that yet.
 
 ## Screens

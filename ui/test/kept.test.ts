@@ -67,38 +67,54 @@ function localServer(held: Record<string, string> = {}) {
   return server;
 }
 
+/** A change that adds `n` to a kept list of numbers, as a note is added to a kept list of notes. */
+const add =
+  (n: number) =>
+  (now: string | null): string =>
+    JSON.stringify([...(JSON.parse(now ?? "[]") as number[]), n]);
+const to = (value: string | null) => () => value;
+
 describe("what a local page keeps", () => {
-  test("is sent to the server by a page whose first read failed, and is there after a read that works", async () => {
-    const server = localServer();
+  test("isn't sent by a page that hasn't read the server, and is made again on what a read that works brings", async () => {
+    const server = localServer({ [KEY]: "[1,2,3]" });
     server.sessionFails = true;
     const { kept, startKeeping } = await page({ hosted: false });
     await startKeeping();
-    expect(await kept.set(KEY, "a note")).toBeNull();
-    expect(server.held).toEqual({ [KEY]: "a note" });
+    expect(await kept.change(KEY, add(4))).toMatchObject({ status: 500 });
+    expect(kept.get(KEY)).toBe("[4]");
+    expect(server.puts).toEqual([]);
     server.sessionFails = false;
     await server.readAgain();
-    expect(kept.get(KEY)).toBe("a note");
-  });
-
-  test("says why when the server can't be read and doesn't take the change either", async () => {
-    const server = localServer();
-    server.sessionFails = true;
-    server.keepFails = true;
-    const { kept, startKeeping } = await page({ hosted: false });
-    await startKeeping();
-    expect(await kept.set(KEY, "a note")).toMatchObject({ status: 500 });
-    expect(server.puts).toEqual([KEY]);
-  });
-
-  test("stays on the page through later reads when the server didn't take it", async () => {
-    const server = localServer({ other: "kept before" });
-    const { kept, startKeeping } = await page({ hosted: false });
-    await startKeeping();
-    server.keepFails = true;
-    expect(await kept.set(KEY, "a note")).toMatchObject({ status: 500 });
+    expect(kept.get(KEY)).toBe("[1,2,3,4]");
+    expect(server.held[KEY]).toBe("[1,2,3]");
+    expect(await kept.change(KEY, add(5))).toBeNull();
+    expect(server.held[KEY]).toBe("[1,2,3,4,5]");
     await server.readAgain();
-    expect(kept.get(KEY)).toBe("a note");
+    expect(kept.get(KEY)).toBe("[1,2,3,4,5]");
+  });
+
+  test("is made on what the server holds when a page whose first read failed reads it first", async () => {
+    const server = localServer({ [KEY]: "[1,2,3]" });
+    server.sessionFails = true;
+    const { kept, startKeeping } = await page({ hosted: false });
+    await startKeeping();
+    server.sessionFails = false;
+    expect(await kept.change(KEY, add(4))).toBeNull();
+    expect(server.held[KEY]).toBe("[1,2,3,4]");
+  });
+
+  test("stays on the page through later reads when the server didn't take it, made again on what another tab kept", async () => {
+    const server = localServer({ [KEY]: "[1]", other: "kept before" });
+    const { kept, startKeeping } = await page({ hosted: false });
+    await startKeeping();
+    server.keepFails = true;
+    expect(await kept.change(KEY, add(2))).toMatchObject({ status: 500 });
+    await server.readAgain();
+    expect(kept.get(KEY)).toBe("[1,2]");
     expect(kept.get("other")).toBe("kept before");
+    server.held[KEY] = "[1,3]";
+    await server.readAgain();
+    expect(kept.get(KEY)).toBe("[1,3,2]");
   });
 
   test("stays forgotten through later reads when the server didn't take the forgetting", async () => {
@@ -106,44 +122,50 @@ describe("what a local page keeps", () => {
     const { kept, startKeeping } = await page({ hosted: false });
     await startKeeping();
     server.keepFails = true;
-    expect(await kept.set(KEY, null)).toMatchObject({ status: 500 });
+    expect(await kept.change(KEY, to(null))).toMatchObject({ status: 500 });
     await server.readAgain();
     expect(kept.get(KEY)).toBeNull();
   });
 
-  test("follows the server again once it takes a later change of the same key", async () => {
+  test("is carried, once, by the next change of the same key the server takes, which it then follows again", async () => {
     const server = localServer();
     const { kept, startKeeping } = await page({ hosted: false });
     await startKeeping();
     server.keepFails = true;
-    await kept.set(KEY, "a note");
+    await kept.change(KEY, add(1));
     server.keepFails = false;
-    expect(await kept.set(KEY, "two notes")).toBeNull();
+    expect(await kept.change(KEY, add(2))).toBeNull();
+    expect(server.held[KEY]).toBe("[1,2]");
+    await server.readAgain();
+    expect(kept.get(KEY)).toBe("[1,2]");
     server.held[KEY] = "another tab's";
     await server.readAgain();
     expect(kept.get(KEY)).toBe("another tab's");
   });
 
-  test("stays on the page when the server didn't take it, though an earlier change of the same key is taken after", async () => {
+  test("is sent after the change of the same key before it settles, so the server ends with the later", async () => {
     const server = localServer();
     const { kept, startKeeping } = await page({ hosted: false });
     await startKeeping();
     let arrive = () => undefined as void;
     server.slow = new Promise((resolve) => (arrive = resolve));
-    const earlier = kept.set(KEY, "a note");
+    const earlier = kept.change(KEY, add(1));
+    await vi.waitFor(() => expect(server.puts).toEqual([KEY]));
     server.slow = Promise.resolve();
-    server.keepFails = true;
-    expect(await kept.set(KEY, "two notes")).toMatchObject({ status: 500 });
+    const later = kept.change(KEY, add(2));
+    expect(kept.get(KEY)).toBe("[1,2]");
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(server.puts).toEqual([KEY]);
     arrive();
     expect(await earlier).toBeNull();
-    await server.readAgain();
-    expect(kept.get(KEY)).toBe("two notes");
+    expect(await later).toBeNull();
+    expect(server.held[KEY]).toBe("[1,2]");
   });
 
   test("is only in memory on a page that never started keeping, as a story in Storybook", async () => {
     const server = localServer();
     const { kept } = await page({ hosted: false });
-    expect(await kept.set(KEY, "a note")).toBeNull();
+    expect(await kept.change(KEY, to("a note"))).toBeNull();
     expect(kept.get(KEY)).toBe("a note");
     expect(server.puts).toEqual([]);
   });
@@ -168,18 +190,20 @@ describe("what a page in the cloud keeps", () => {
     storage({ reading: true });
     const { kept, useKept } = await page({ hosted: true });
     expect(useKept(KEY)).toBeNull();
-    expect(await kept.set(KEY, "a note")).toMatchObject({ code: "storage-refused" });
+    expect(await kept.change(KEY, to("a note"))).toMatchObject({ code: "storage-refused" });
     expect(kept.get(KEY)).toBe("a note");
     expect(heard).toBe(1);
-    expect(await kept.set(KEY, null)).toMatchObject({ code: "storage-refused" });
+    expect(await kept.change(KEY, to(null))).toMatchObject({ code: "storage-refused" });
     expect(kept.get(KEY)).toBeNull();
   });
 
-  test("stays on the page, over what the browser has, when its storage is full", async () => {
+  test("stays on the page when its storage is full, made again on what another tab kept", async () => {
     const held = storage({ reading: false });
-    held.set(KEY, "kept before");
+    held.set(KEY, "[1]");
     const { kept } = await page({ hosted: true });
-    expect(await kept.set(KEY, "a note")).toMatchObject({ code: "storage-refused" });
-    expect(kept.get(KEY)).toBe("a note");
+    expect(await kept.change(KEY, add(2))).toMatchObject({ code: "storage-refused" });
+    expect(kept.get(KEY)).toBe("[1,2]");
+    held.set(KEY, "[1,3]");
+    expect(kept.get(KEY)).toBe("[1,3,2]");
   });
 });

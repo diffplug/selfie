@@ -68,14 +68,17 @@ export function useFeedback(place: NotesPlace | null): FeedbackState {
 
   const change = async (next: (notes: readonly Note[]) => readonly Note[]): Promise<void> => {
     if (key === null) return;
-    setError(await kept.set(key, JSON.stringify(next(notesOf(kept.get(key))))));
+    setError(await kept.change(key, (now) => JSON.stringify(next(notesOf(now)))));
   };
 
   return {
     notes,
     error,
     clearError: useCallback(() => setError(null), []),
-    add: (note: NewNote) => change((all) => [...all, { ...note, id: Math.max(0, ...all.map(({ id }) => id)) + 1, at: Date.now() }]),
+    add: (note: NewNote) => {
+      const at = Date.now();
+      return change((all) => [...all, { ...note, id: Math.max(0, ...all.map(({ id }) => id)) + 1, at }]);
+    },
     remove: (id) => change((all) => all.filter((note) => note.id !== id)),
     textFor: (pending) => textForAgent(pending, { folder, remote: isHosted ? window.location.origin : null }),
   };

@@ -87,7 +87,7 @@ const OPEN_KEY = "selfie:notes-open";
 /** Whether the list was last left open, which is only a convenience, so one not kept is just closed next time. */
 function useOpen(): [boolean, (open: boolean) => void] {
   const open = useKept(OPEN_KEY) === "1";
-  return [open, (next) => void kept.set(OPEN_KEY, next ? "1" : null)];
+  return [open, (next) => void kept.change(OPEN_KEY, () => (next ? "1" : null))];
 }
 
 /** Where a note just saved goes, which a page shows it going to. */
