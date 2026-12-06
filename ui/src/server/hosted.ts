@@ -106,7 +106,14 @@ export function hostedReviewSource(
 
   return {
     async batchView(batchId): Promise<BatchView> {
-      const [comparison, who] = await Promise.all([batches.compareReached(batchId), actor()]);
+      // Anyone may look, so the auth adapter failing to say who's asking costs them only the controls that decide.
+      const [comparison, who] = await Promise.all([
+        batches.compareReached(batchId),
+        actor().catch((error: unknown) => {
+          console.error(error);
+          return null;
+        }),
+      ]);
       return views.viewOf(comparison, who);
     },
     async batchContext(batchId) {

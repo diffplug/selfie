@@ -51,7 +51,10 @@ const MAX_STATUSES_REACHING = 50;
 const PULL_REQUESTS_KEPT_MS = 60 * 1000;
 const PULL_REQUESTS_REFUSED_MS = 15 * 1000;
 
-/** Its one form posts here, and is answered with a redirect to GitHub, which `form-action` also governs. */
+/**
+ * For the sign-in page, and the page `/signed-in` answers. `form-action` governs where the sign-in page's one form
+ * posts, and every redirect that follows until a page is answered, so each of those is to this site or to GitHub.
+ */
 const SIGN_IN_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'";
 
 export function createCloudApp(config: CloudConfig): Hono {
@@ -169,22 +172,23 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.get("/", (context) => context.redirect(`/${projects[0]!.owner}/${projects[0]!.name}`));
 
   const signInPolicy = async (context: Context, next: () => Promise<void>) => {
-    context.header("Content-Security-Policy", SIGN_IN_POLICY);
     await next();
+    // On the answer itself, since `login` makes its own, which a header set ahead of it wouldn't reach.
+    context.res.headers.set("Content-Security-Policy", SIGN_IN_POLICY);
   };
   app.get("/sign-in", signInPolicy, (context) => {
     const failed = context.req.query("failed");
     // Only a code the callback could have made, since anyone can link here with anything after `failed=`.
     const code = failed !== undefined && /^[0-9A-Z]{8}$/.test(failed) ? failed : null;
-    return context.html(signInPage(localPath(context.req.query("next")), failed !== undefined, code), failed !== undefined ? 401 : 200);
+    return context.html(signInPage(localPath(context.req.query("next"), reviewOrigin), failed !== undefined, code), failed !== undefined ? 401 : 200);
   });
   app.post("/sign-in", signInPolicy, sameOrigin(() => reviewOrigin), async (context) => {
     const form = await context.req.parseBody();
-    return login.begin(context.req.raw, localPath(form.next));
+    return login.begin(context.req.raw, localPath(form.next, reviewOrigin));
   });
   // GitHub's redirect back is the one route of the auth adapter that anything outside the Worker reaches.
   app.get("/api/auth/callback/github", (context) => login.callback(context.req.raw));
-  app.get("/signed-in", (context) => login.landed(context.req.raw));
+  app.get("/signed-in", signInPolicy, (context) => login.landed(context.req.raw));
   app.post("/sign-out", sameOrigin(() => reviewOrigin), (context) => login.signOut(context.req.raw));
 
   app.route(
