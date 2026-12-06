@@ -44,7 +44,6 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 
 | Method | Returns |
 |---|---|
-| `current()` | HEAD, the newest finished batch there, and whether it has only unfinished ones |
 | `batchContext(batchId)` | HEAD and its branch, which a batch's commit is told apart from, and in the cloud, the open pull request from the batch's branch |
 | `storiesView()` | Every story of the hosted Storybook, each with its newest render at HEAD ([Every story](#screens)) |
 | `reviews()` | What's up for review in the cloud (`docs/specs/cloud.md` → Pages), or null on someone's own machine |
@@ -90,11 +89,13 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | Status | `error.code` | When |
 |---|---|---|
 | 400 | `bad-batch-id`, `bad-image-hash`, `bad-request` | The request can't mean anything |
+| 401 | `not-signed-in` | A decision in the cloud from someone who isn't signed in (`docs/specs/access.md` → Who can do what) |
 | 403 | `bad-host`, `bad-origin`, `bad-request-kind` | `docs/specs/access.md` → Local review server |
 | 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, keeping what a page worked out, and the session and what it keeps |
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |
 | 409 | `render-busy`, `render-failed`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
 | 413 | `derived-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes` |
+| 500 | `bad-config` | The repository's config can't be used as it stands (`docs/specs/cli.md` → Configuration) |
 
 On a hosted Storybook's own origin (`docs/specs/access.md` → Local review server), `selfie-ui/storybook` serves each kept built Storybook's files at `/built-storybooks/<hash>/`, and locally the directory as it stands is at `/`.
 
