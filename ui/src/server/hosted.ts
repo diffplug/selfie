@@ -20,7 +20,7 @@ import {
   keptStorybookPath,
   type BatchView,
   type DecisionTarget,
-  type FeedbackView,
+  type SessionView,
   type ListedStory,
   type OpenPullRequest,
   type ReviewedBatch,
@@ -98,9 +98,8 @@ export function hostedReviewSource(
   const { batches, storybooks, store, derived } = project;
 
   const notHere = (): never => {
-    throw refusal("read-only", "Notes and rendering are only in selfie ui, on your own machine.");
+    throw refusal("read-only", "Rendering is only in selfie ui, on your own machine, and a page in the cloud keeps its notes in the browser.");
   };
-  const feedback = async (): Promise<FeedbackView> => ({ folder: project.name, notes: [], agentWaiting: false, latestBatchId: null });
 
   /** A batch, and what its commit's status says, given every batch at its commit, which are found if not given. */
   const reviewed = async (batch: RenderBatch | null, atCommit?: readonly RenderBatch[]): Promise<ReviewedBatch> =>
@@ -185,10 +184,8 @@ export function hostedReviewSource(
     },
     render: async () => notHere(),
     renderProgress: async () => null,
-    feedback,
-    addNote: async () => notHere(),
-    removeNote: async () => notHere(),
-    sendNotes: async () => notHere(),
+    session: async (): Promise<SessionView> => ({ folder: project.name, latestBatchId: null, kept: {} }),
+    keep: async () => notHere(),
     image: (hash) => store.getImage(hash),
     derived: (tag, pairs) => derived.getEach(pairs, tag),
     // Not yet: a cloud page works out what it lacks every time, until this is opened to whoever may decide.

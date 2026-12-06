@@ -11,13 +11,10 @@ import { compareAsReviewed, openProject, type Project } from "./project.ts";
 import { diffStory, renderBatch, review, runBuild } from "./review.ts";
 import { isBatchId, StoreSchemaError, summarizeBatch } from "selfie-store";
 import { pull, pullBatch, push, requireRemote, type Fetch } from "./sync.ts";
-import { awaitFeedback, notesForAgent } from "./notes.ts";
 
 const EXIT_OK = 0;
 const EXIT_NEEDS_ATTENTION = 1;
 const EXIT_COULD_NOT_RUN = 2;
-const EXIT_TIMED_OUT = 3;
-const EXIT_STOPPED = 130;
 
 const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
        selfie <command>
@@ -66,17 +63,6 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       else every story, each with its newest render. It renders only when someone asks it to on
       the page. Opens no browser by itself. Hosts the built Storybook on a port of its own, so a
       story's page links to the real thing.
-
-  notes
-      Prints the notes a person wrote in this folder's review UI that are still to act on, each
-      with a picture of what it's about. A note is done once a batch rendered after it has a
-      different image for its story. Each worktree's folder has its own notes.
-
-  agent-await-feedback [--timeout <seconds>]
-      Blocks until a person presses Send to agent in this folder's review UI, and prints the notes
-      it handed over, as notes does. While it runs, the UI says an agent is waiting. Exits 0 with
-      notes, 3 if --timeout passed first so it's worth asking again, 130 if stopped by a signal, or
-      2 if another agent is already waiting here.
 
   push [<batch>] [--remote <url>] [--native]
       Sends a batch to the remote, by default the newest from a clean tree at HEAD, with its
@@ -164,7 +150,7 @@ async function withProject(context: Context, work: (project: Project) => Promise
     }
     // A missing column is one of the CLI's own tables from before a change to it.
     if (error instanceof StoreSchemaError || /no such column|has no column named/.test((error as Error).message)) {
-      throw new SelfieError("old-store", `${where} is from an older Selfie. To keep its batches and notes, follow https://github.com/diffplug/selfie/blob/main/OPERATIONS.md#resetting-a-project-store. If all local data is disposable, delete it and render again. (${(error as Error).message})`);
+      throw new SelfieError("old-store", `${where} is from an older Selfie. To keep its batches, follow https://github.com/diffplug/selfie/blob/main/OPERATIONS.md#resetting-a-project-store. If all local data is disposable, delete it and render again. (${(error as Error).message})`);
     }
     throw error;
   }
@@ -389,28 +375,6 @@ async function dispatch(command: string | undefined, args: string[], context: Co
         if (sha === null) throw new SelfieError("usage", `"${commit}" isn't a commit here.`);
         printJson(context, await pull(project, remote, { commit: sha, native: values.native }));
         return EXIT_OK;
-      });
-    }
-    case "notes": {
-      const { positionals } = parse(args, {});
-      noPositionals(command, positionals);
-      return withProject(context, async (project) => {
-        printJson(context, await notesForAgent(project));
-        return EXIT_OK;
-      });
-    }
-    case "agent-await-feedback": {
-      const { values, positionals } = parse(args, { timeout: { type: "string" } });
-      noPositionals(command, positionals);
-      const seconds = values.timeout === undefined ? Infinity : Number(values.timeout);
-      if (values.timeout !== undefined && !(Number.isFinite(seconds) && seconds >= 0)) {
-        throw new SelfieError("usage", `--timeout must be a number of seconds, got "${values.timeout}".`);
-      }
-      return withProject(context, async (project) => {
-        context.stderr("Waiting for feedback. The review UI now offers Send to agent.\n");
-        const result = await awaitFeedback(project, { timeoutMs: seconds * 1000, signal: context.signal });
-        printJson(context, result);
-        return result.outcome === "notes" ? EXIT_OK : result.outcome === "timed-out" ? EXIT_TIMED_OUT : EXIT_STOPPED;
       });
     }
     case "ui": {

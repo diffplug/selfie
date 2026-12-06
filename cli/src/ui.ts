@@ -7,13 +7,13 @@ import { isBuiltStorybook } from "selfie-ui/local";
 import { keptStorybookPath } from "selfie-ui/api";
 import { storybookHash, readStoriesInOrder, readStoryIndex, type RenderProgressEvent } from "selfie-render";
 import { batchViews } from "selfie-ui/batch-view";
-import type { DecisionTarget, FeedbackView, NewNote, RenderProgress, ReviewSource, StoriesView, StorybookLink } from "selfie-ui/app";
+import type { DecisionTarget, RenderProgress, ReviewSource, SessionView, StoriesView, StorybookLink } from "selfie-ui/app";
 import { resolveRenderSettings, resolveHunkMergeDistance } from "./config.ts";
 import { decide } from "./decisions.ts";
 import { SelfieError } from "./errors.ts";
 import { currentBranch, dirtyPaths, gitUserEmail, headMovedAt, headSha } from "./git.ts";
 import { advanceRenderProgress } from "selfie-ui/render-progress";
-import { textForAgent } from "./notes.ts";
+import { keptFile, keptIn, type Kept } from "./kept.ts";
 import { approvedSinceOf, sinceBaseOf, batchesAtHead, compareAsReviewed, reachableCommits, requireBatch, type Project } from "./project.ts";
 
 /** Records a batch from a hosted Storybook, of just these stories, or of every one, and says which batch. */
@@ -21,7 +21,15 @@ export type RenderStories = (stories: readonly string[] | undefined, onProgress:
 
 export function localReviewSource(
   project: Project,
-  { native, storybook }: { readonly native?: boolean | undefined; readonly storybook?: { readonly dir: string; readonly url: string; readonly renderStories?: RenderStories | undefined } | undefined } = {},
+  {
+    native,
+    storybook,
+    kept = keptIn(keptFile(project.repo.root)),
+  }: {
+    readonly native?: boolean | undefined;
+    readonly storybook?: { readonly dir: string; readonly url: string; readonly renderStories?: RenderStories | undefined } | undefined;
+    readonly kept?: Kept | undefined;
+  } = {},
 ): ReviewSource {
   const { batches, store, repo } = project;
 
@@ -70,9 +78,12 @@ export function localReviewSource(
     hunkMergeDistance: () => resolveHunkMergeDistance(repo),
   });
 
-  const feedback = async (): Promise<FeedbackView> => {
-    const [notes, agentWaiting, latestBatchId] = await Promise.all([project.notes.list(), project.notes.isWaiting(), project.notes.latestBatch()]);
-    return { folder: path.basename(repo.root), notes, agentWaiting, latestBatchId };
+  /** The newest batch recorded on this folder's branch, or at its commit with no branch, which is the one to look at. */
+  const latestBatchId = async (): Promise<string | null> => {
+    const branch = await currentBranch(repo);
+    if (branch !== null) return (await batches.newestFinished(branch))?.id ?? null;
+    const settings = await resolveRenderSettings(repo, { native });
+    return (await batchesAtHead(project, settings.environmentId)).batches.find(({ finishedAt }) => finishedAt !== null)?.id ?? null;
   };
 
   const requireActor = async (consequence: string) => {
@@ -82,27 +93,12 @@ export function localReviewSource(
   };
 
   return {
-    feedback,
-
-    async addNote(note: NewNote) {
-      await requireBatch(project, note.batchId);
-      await project.notes.add(note, await requireActor("this note wasn't saved"));
-      return feedback();
+    async session(): Promise<SessionView> {
+      const [latest, all] = await Promise.all([latestBatchId(), kept.read()]);
+      return { folder: path.basename(repo.root), latestBatchId: latest, kept: all };
     },
 
-    async removeNote(id: number) {
-      await project.notes.remove(id);
-      return feedback();
-    },
-
-    async sendNotes(via, ids) {
-      if (via === "agent" && !(await project.notes.handOver(ids))) {
-        throw new SelfieError("no-agent-waiting", "The agent stopped waiting, so nothing was sent. Copy these for an agent instead.");
-      }
-      const view = await feedback();
-      // A waiting agent reads its own, with their pictures.
-      return { feedback: view, text: via === "agent" ? "" : textForAgent(view.notes.filter(({ id }) => ids.includes(id)), view.folder) };
-    },
+    keep: (key, value) => kept.write(key, value),
 
     batchView: async (batchId) => viewOf(await compareAsReviewed(project, batchId), await gitUserEmail(repo)),
 

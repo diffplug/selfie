@@ -2,6 +2,7 @@
 // is this browser's, for this batch, and what reaches the server is only an approval of a whole image.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { mapConcurrently, type RawImage } from "selfie-store";
+import { kept, useKept } from "./kept.ts";
 import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
 import {
   acceptedCrosscuts,
@@ -210,29 +211,20 @@ export interface CrosscutState {
 // Still says deltas, their old name, so a browser keeps what it accepted before the rename.
 const storageKey = (batchId: string) => `selfie:accepted-deltas:${batchId}`;
 
-function readAccepted(batchId: string): ReadonlySet<string> {
+function acceptedIn(text: string | null): ReadonlySet<string> {
   try {
-    const held: unknown = JSON.parse(localStorage.getItem(storageKey(batchId)) ?? "[]");
+    const held: unknown = JSON.parse(text ?? "[]");
     return new Set(Array.isArray(held) ? held.filter((key) => typeof key === "string") : []);
   } catch {
     return new Set();
   }
 }
 
-/** Which crosscuts are accepted on this batch, kept in this browser, and the same in all its tabs. */
+/** Which crosscuts are accepted on this batch, kept for the page, and the same in all its tabs. */
 function useAcceptedKeys(batchId: string) {
-  const [accepted, setAccepted] = useState(() => readAccepted(batchId));
-  useEffect(() => {
-    const onStorage = ({ key }: StorageEvent) => {
-      if (key === storageKey(batchId)) setAccepted(readAccepted(batchId));
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [batchId]);
-  const save = (next: ReadonlySet<string>) => {
-    localStorage.setItem(storageKey(batchId), JSON.stringify([...next]));
-    setAccepted(next);
-  };
+  const text = useKept(storageKey(batchId));
+  const accepted = useMemo(() => acceptedIn(text), [text]);
+  const save = (next: ReadonlySet<string>) => void kept.set(storageKey(batchId), JSON.stringify([...next]));
   return [accepted, save] as const;
 }
 

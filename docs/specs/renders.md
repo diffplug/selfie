@@ -186,7 +186,7 @@ Open:
 **Scope: hunks** (`docs/specs/cli.md` → Future) adds a hunk approval beside an [approval of a render](#approvals), and these are different things. A render's approval is the durable judgment, on a story, an image's hash, and a commit. A hunk approval is short-lived work towards one:
 
 - Keyed by the content of both sides of a hunk, never by its position, so a shift doesn't orphan an approval, and a group's distance can't. A new image on either side, or a change to how hunks are found, can ask again, which fails safe.
-- Tied, locally, to a branch, a working folder, and a time, as a note's session is tied to its folder (`docs/specs/feedback.md`), so another worktree of the same branch doesn't share them. In the cloud, to a pull request and a time.
+- Tied, locally, to a branch, a working folder, and a time, as notes are kept for their folder (`docs/specs/feedback.md` → Where notes are kept), so another worktree of the same branch doesn't share them. In the cloud, to a pull request and a time.
 - Never crosses a merge or goes to another pull request. Whether the time expires one is open.
 - Goes up on a push, and never back down. A push converts a local one to the cloud's key: its branch becomes that branch's pull request, its folder is dropped, and its time stays. Before a pull request exists, it's held on the branch.
 - Takes any set of an image's hunks, and approves their union, so a person can undo a split the differ got wrong, with no special case for one hunk or for all of them. Each stands on its own, so if a later push changes one of them, only that one asks again.

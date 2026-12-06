@@ -9,6 +9,7 @@ import { NewerBatchBanner, Shelf } from "./Feedback.tsx";
 import { NOTHING_REJECTED, RejectedContext } from "./rejected.ts";
 import { useCrosscuts } from "./crosscuts.ts";
 import { useFeedback, useFetched, useBatch, type BatchState } from "./hooks.ts";
+import { useSession } from "./kept.ts";
 import type { Note } from "../shared/api.ts";
 import { StoriesRoutes } from "./StoriesScreen.tsx";
 import { AppLink, parseRoute, storyPath, useLocation, type Route, storiesPath } from "./router.tsx";
@@ -21,24 +22,25 @@ import { LoadFailure, Loading, NotFound } from "./Status.tsx";
  * The notes this batch hasn't shown to be acted on. An unchanged story isn't among the rows, so a note on one this batch
  * rendered after it was written waits on reading those.
  */
-function usePending(notes: readonly Note[] | undefined, { view, unchanged, loadUnchanged }: BatchState): readonly Note[] {
+function usePending(notes: readonly Note[], { view, unchanged, loadUnchanged }: BatchState): readonly Note[] {
   const images = useMemo(() => new Map([...(view?.rows ?? []), ...(unchanged ?? [])].map(({ story, imageHash }) => [story, imageHash])), [view, unchanged]);
   const batch = view?.batch ?? null;
-  const needsUnchanged = unchanged === null && batch !== null && (notes ?? []).some((note) => !images.has(note.story) && batch.startedAt > note.at);
+  const needsUnchanged = unchanged === null && batch !== null && notes.some((note) => !images.has(note.story) && batch.startedAt > note.at);
   useEffect(() => {
     if (needsUnchanged) loadUnchanged();
   }, [needsUnchanged, loadUnchanged]);
-  return useMemo(() => pendingNotes(notes ?? [], batch, (story) => images.get(story)), [notes, batch, images]);
+  return useMemo(() => pendingNotes(notes, batch, (story) => images.get(story)), [notes, batch, images]);
 }
 
 /** Holds the batch across its screens, so moving between them doesn't read it again. */
 function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route; search: string }) {
   const state = useBatch(batchId);
   const feedback = useFeedback();
+  const { latestBatchId } = useSession();
   const { data: context } = useFetched(batchId, (signal) => fetchBatchContext(batchId, signal));
-  const notes = feedback.view?.notes;
+  const { notes } = feedback;
   const rows = state.view?.rows;
-  const rejected = useMemo(() => (notes === undefined || rows === undefined ? NOTHING_REJECTED : rejectedStories(notes, rows)), [notes, rows]);
+  const rejected = useMemo(() => (rows === undefined ? NOTHING_REJECTED : rejectedStories(notes, rows)), [notes, rows]);
   const pending = usePending(notes, state);
   const tree = useBatchTree(state.view, state, search, route.kind === "story" ? route.story : null, rejected);
   const crosscuts = useCrosscuts(batchId, state.view?.rows, state.view !== null && canDecide(state.view), route.kind === "batch");
@@ -52,8 +54,8 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
     <RejectedContext.Provider value={rejected}>
     <BatchLayout view={state.view} tree={tree} story={route.kind === "story" ? route.story : null} search={search} context={context}>
       {/* The batch's screen has its own banner for the newest at its commit, so this one isn't said twice. */}
-      {(route.kind !== "batch" || feedback.view?.latestBatchId !== state.view.siblings.find(({ status }) => status !== "recording")?.id) && (
-        <NewerBatchBanner latestBatchId={feedback.view?.latestBatchId} batchId={batchId} story={route.kind === "story" ? route.story : null} />
+      {(route.kind !== "batch" || latestBatchId !== state.view.siblings.find(({ status }) => status !== "recording")?.id) && (
+        <NewerBatchBanner latestBatchId={latestBatchId} batchId={batchId} story={route.kind === "story" ? route.story : null} />
       )}
       <Shelf feedback={feedback} pending={pending} current={route.kind === "story" ? route.story : null} storyHref={(story) => storyPath(batchId, story, "")} />
       {route.kind === "story" && tree.navigation !== null ? (

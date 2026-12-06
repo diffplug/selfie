@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { applyFilter, decidableIn, filterQuery, neighbors, NO_FILTER, parseFilter, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
-import { textForAgentFromBrowser } from "../src/client/browserNotes.ts";
+import { textForAgent } from "../src/client/keptNotes.ts";
 import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
 import { isActedOn, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
 
@@ -121,7 +121,7 @@ describe("what's changed since a base", () => {
 });
 
 describe("rejections", () => {
-  const noteOn = (story: string, imageHash: string | null, at = 10): Note => ({ id: 1, story, batchId: "b", imageHash, box: null, text: "Too quiet.", author: "", at });
+  const noteOn = (story: string, imageHash: string | null, at = 10): Note => ({ id: 1, story, batchId: "b", imageHash, box: null, text: "Too quiet.", at });
 
   test("a story reads as rejected while a note is on its very image, and it isn't approved", () => {
     const notes = [noteOn("button--large", "a".repeat(64)), noteOn("button--small", "a".repeat(64)), noteOn("card--new", "c".repeat(64))];
@@ -159,11 +159,19 @@ describe("rejections", () => {
       { ...noteOn("button--large", "a".repeat(64)), box: { x: 1, y: 2, width: 3, height: 4 } },
       { ...noteOn("broken", null), id: 2, batchId: "c", text: "Fix this first." },
     ];
-    const text = textForAgentFromBrowser(notes, "diffplug/selfie", "https://app.selfie.dev");
+    const text = textForAgent(notes, { folder: "diffplug/selfie", remote: "https://app.selfie.dev" });
     expect(text).toContain("of diffplug/selfie, as 2 notes,");
     expect(text).toContain("`selfie pull --remote https://app.selfie.dev <batch>`");
     expect(text).toContain(`Render batch b:\n\nNote 1, on button--large, image ${"a".repeat(64)}, in the box 3×4 at 1, 2:\nToo quiet.`);
     expect(text).toContain("Render batch c:\n\nNote 2, on broken, which has no image:\nFix this first.");
     expect(text).not.toContain("/api/images/");
+  });
+
+  test("a local page's text names the folder, and each batch to review there, with no remote", () => {
+    const text = textForAgent([noteOn("button--large", "a".repeat(64))], { folder: "selfie", remote: null });
+    expect(text).toContain("in the folder `selfie`, as 1 note,");
+    expect(text).toContain("`selfie review <batch>`");
+    expect(text).not.toContain("selfie pull");
+    expect(text).toContain(`Render batch b:\n\nNote 1, on button--large, image ${"a".repeat(64)}:\nToo quiet.`);
   });
 });

@@ -12,13 +12,11 @@ import {
   type DecisionTarget,
   type DerivedReadAnswer,
   type DerivedReadRequest,
-  type FeedbackView,
   type HeldDerived,
-  type NewNote,
   type BatchView,
   type RenderProgress,
   type ReviewsView,
-  type SendVia,
+  type SessionView,
   type RenderRow,
   type StoriesView,
 } from "../shared/api.ts";
@@ -96,9 +94,8 @@ export const fetchStories = (signal: AbortSignal) => request<StoriesView>("/stor
 export const fetchReviews = async (signal: AbortSignal) => (await request<{ readonly reviews: ReviewsView | null }>("/reviews", { signal })).reviews;
 export const postRender = (stories: readonly string[]) => post<{ readonly batchId: string }>("/renders", { stories });
 export const fetchRenderProgress = (signal: AbortSignal) => request<{ readonly progress: RenderProgress | null }>("/renders/progress", { signal });
-export const fetchFeedback = (signal: AbortSignal) => request<FeedbackView>("/feedback", { signal });
-export const postNote = (note: NewNote) => post<FeedbackView>("/notes", note);
-export const postSendNotes = (via: SendVia, ids: readonly number[]) => post<{ readonly feedback: FeedbackView; readonly text: string }>("/notes/send", { via, ids });
-export const deleteNote = (id: number) => request<FeedbackView>(`/notes/${id}`, { method: "DELETE", headers: WRITE_HEADERS });
+export const fetchSession = () => request<SessionView>("/session");
+export const putKept = (key: string, value: string | null) =>
+  request<{ readonly kept: true }>(`/kept/${encodeURIComponent(key)}`, { method: "PUT", headers: WRITE_HEADERS, body: JSON.stringify({ value }) });
 
 export const imageUrl = (hash: string) => `${BASE}/api/images/${hash}`;

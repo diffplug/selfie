@@ -85,7 +85,8 @@ test("--help prints usage and exits 0", () => {
 });
 
 test("data lands under SELFIE_HOME only", async () => {
-  selfie(repo, "notes");
+  // Any command that opens the store, which an unknown batch then stops.
+  selfie(repo, "approve", "00000000-0000-4000-8000-000000000000");
   const entries = await readdir(home);
   expect(entries).toHaveLength(1);
   expect(await readdir(path.join(home, entries[0]!))).toContain("store.db");

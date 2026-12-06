@@ -151,7 +151,6 @@ export function note(id: number, overrides: Partial<Note> = {}): Note {
     imageHash: null,
     box: null,
     text: "This looks a bit quiet next to the heading.",
-    author: "ned@example.com",
     // Written on the batch shown, after it was rendered, so nothing here has acted on it.
     at: STARTED + 60_000 + id,
     ...overrides,
@@ -159,14 +158,14 @@ export function note(id: number, overrides: Partial<Note> = {}): Note {
 }
 
 /** A folder's notes, with actions that are recorded but change nothing. */
-export function feedbackOf(notes: readonly Note[] = [], overrides: Partial<FeedbackState> = {}, agentWaiting = false, latestBatchId: string | null = BATCH_ID): FeedbackState {
+export function feedbackOf(notes: readonly Note[] = [], overrides: Partial<FeedbackState> = {}): FeedbackState {
   return {
-    view: { folder: "selfie-hackathon", notes, agentWaiting, latestBatchId },
+    notes,
     error: null,
     clearError: fn(),
     add: fn(async () => true),
     remove: fn(async () => undefined),
-    send: fn(async () => "Feedback on the Storybook stories in the folder `selfie-hackathon`, as 1 note.\n\nNote 1, on components-button--primary:\nThis looks a bit quiet next to the heading."),
+    textFor: fn(() => "Feedback on the Storybook stories in the folder `selfie-hackathon`, as 1 note.\n\nNote 1, on components-button--primary:\nThis looks a bit quiet next to the heading."),
     ...overrides,
   };
 }

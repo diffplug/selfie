@@ -195,7 +195,7 @@ interface ImageCompareProps {
 
 export function ImageCompare({ row, diff, patched, scale, groups, selection, batchId, feedback, startNote = false, rejectAsked = 0, movesOn, onRejected }: ImageCompareProps) {
   const { story, imageHash, goldenHash } = row;
-  const allNotes = feedback.view?.notes ?? [];
+  const allNotes = feedback.notes;
   const storyNotes = allNotes.filter((note) => note.story === story);
   const notedImage = newestNotedImage(allNotes, story);
   const compared = comparedImage(row, notedImage);

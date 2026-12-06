@@ -335,17 +335,22 @@ describe("selfie diff", () => {
 describe("a store from before a schema change", () => {
   test("says to delete it, rather than only that a column is missing", async () => {
     h.stories = [{ id: "a--one" }];
+    // A built Storybook a render can be known by, so the next review looks up its render key, in the CLI's own table.
+    const build = path.join(h.repo, TEST_CONFIG.storybookDir);
+    await mkdir(build, { recursive: true });
+    await writeFile(path.join(build, "iframe.html"), "<html></html>");
+    await writeFile(path.join(build, "index.json"), '{"entries":{}}');
     await review();
     const [slug] = await readdir(h.home);
     const db = new DatabaseSync(path.join(h.home, slug!, "store.db"));
-    db.exec("ALTER TABLE note_sessions RENAME COLUMN latest_batch TO latest_run");
+    db.exec("ALTER TABLE render_keys RENAME COLUMN batch_id TO run_id");
     db.close();
     const { code, json } = await review();
     expect(code).toBe(2);
     expect(json.error).toMatchObject({ code: "old-store", message: expect.stringContaining("delete it") });
   });
 
-  test("points a store from before schema versions to the reset that preserves local notes", async () => {
+  test("points a store from before schema versions to the reset", async () => {
     h.stories = [{ id: "a--one" }];
     await review();
     const [slug] = await readdir(h.home);

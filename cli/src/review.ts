@@ -521,7 +521,6 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
     } else {
       log(`Batch ${batch.id} already describes this built Storybook at this commit, so nothing new was recorded. Run selfie render to render again.`);
     }
-    await project.notes.rememberBatch(batch.id);
     return {
       batch,
       dirtyPaths: dirty,

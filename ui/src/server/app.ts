@@ -6,9 +6,8 @@ import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
 import { boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
-import { isNoteId, isNoteText, MAX_NOTE_CHARACTERS } from "../shared/notes.ts";
 import { SYNC_LIMITS } from "../shared/sync-api.ts";
-import { MAX_DERIVED_PAIRS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type BoundingBox, type DecisionTarget, type DerivedReadAnswer, type NewNote, type ReviewSource } from "../shared/api.ts";
+import { isKeptKey, MAX_DERIVED_PAIRS, MAX_KEPT_CHARACTERS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type DecisionTarget, type DerivedReadAnswer, type ReviewSource } from "../shared/api.ts";
 
 export type * from "../shared/api.ts";
 export { REQUEST_HEADER_VALUE };
@@ -25,11 +24,9 @@ const ERROR_STATUS: Readonly<Record<string, ContentfulStatusCode>> = {
   "bad-request": 400,
   "bad-config": 500,
   "unknown-batch": 404,
-  "unknown-note": 404,
   "unknown-story": 404,
   "render-busy": 409,
   "render-failed": 409,
-  "no-agent-waiting": 409,
   "stale-decision": 409,
   "no-actor": 409,
   "not-signed-in": 401,
@@ -135,32 +132,10 @@ function derivedPairs(value: unknown): ImagePair[] {
   });
 }
 
-function noteBox(value: unknown): BoundingBox | null {
-  if (value === null || value === undefined) return null;
-  const { x, y, width, height } = value as Record<string, unknown>;
-  const whole = (part: unknown, least: number) => Number.isSafeInteger(part) && (part as number) >= least;
-  if (!whole(x, 0) || !whole(y, 0) || !whole(width, 1) || !whole(height, 1)) {
-    throw new BadRequest("box must have a whole x and y, and a width and height of at least 1.");
-  }
-  return { x, y, width, height } as BoundingBox;
-}
-
-function noteText(text: unknown): string {
-  if (!isNoteText(text)) throw new BadRequest(`text must say something, in at most ${MAX_NOTE_CHARACTERS} characters.`);
-  return text;
-}
-
-function newNote({ story, batchId, imageHash, box, text }: Record<string, unknown>): NewNote {
-  if (typeof story !== "string" || story === "") throw new BadRequest("story must name a story.");
-  if (typeof batchId !== "string") throw new BadRequest("batchId must name a batch.");
-  if (imageHash !== null && (typeof imageHash !== "string" || !isImageHash(imageHash))) throw new BadRequest("imageHash must be an image hash, or null.");
-  return { story, batchId, imageHash, box: noteBox(box), text: noteText(text) };
-}
-
-function noteId(value: string): number {
-  const id = Number(value);
-  if (!isNoteId(id)) throw new BadRequest("That isn't a note.");
-  return id;
+function keptValue(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || value.length > MAX_KEPT_CHARACTERS) throw new BadRequest(`value must be text of at most ${MAX_KEPT_CHARACTERS} characters, or null.`);
+  return value;
 }
 
 export { failure };
@@ -210,15 +185,13 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     return context.json(await (await sourceOf(context)).decide(context.req.param("batchId"), decision, decisionTargets(renders)));
   });
 
-  api.get("/feedback", async (context) => context.json(await (await sourceOf(context)).feedback()));
-  api.post("/notes", async (context) => context.json(await (await sourceOf(context)).addNote(newNote(await jsonBody(context)))));
-  api.post("/notes/send", async (context) => {
-    const { via, ids } = await jsonBody(context);
-    if (via !== "agent" && via !== "copy") throw new BadRequest('via must be "agent" or "copy".');
-    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "number" && isNoteId(id))) throw new BadRequest("ids must be the ids of the notes to send.");
-    return context.json(await (await sourceOf(context)).sendNotes(via, ids));
+  api.get("/session", async (context) => context.json(await (await sourceOf(context)).session()));
+  api.put("/kept/:key", async (context) => {
+    const key = context.req.param("key");
+    if (!isKeptKey(key)) throw new BadRequest("That isn't a key this page keeps.");
+    await (await sourceOf(context)).keep(key, keptValue((await jsonBody(context)).value));
+    return context.json({ kept: true });
   });
-  api.delete("/notes/:id", async (context) => context.json(await (await sourceOf(context)).removeNote(noteId(context.req.param("id")))));
 
   api.get("/images/:hash", async (context) => {
     const hash = context.req.param("hash");

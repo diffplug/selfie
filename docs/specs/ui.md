@@ -18,7 +18,7 @@ Source of truth: `ui/`.
 | `ui/src/client/differ.worker.ts`, `ui/src/client/differ.ts` | The browser's differ: a Vite module worker that decodes a pair through `ui/src/client/pixels.ts`, diffs it, and makes its record or paints its diff image, and how a page asks it for either ([Screens](#screens)) |
 | `ui/src/client/records.ts` | Where every page gets a pair's record ([Screens](#screens)); tests in `ui/test/records.test.ts` |
 | `ui/src/shared/crosscuts.ts`, exported as `selfie-ui/crosscuts` | What a [crosscut](#screens) is, each hunk's key, which to offer, and what redrawing one leaves; tests in `ui/test/crosscuts.test.ts`, in `cli/test/crosscuts.test.ts` against the real differ, and in `cli/test/hunk-keys.test.ts`, which pins a fixture's keys as `PartlyAccepted` in `ui/src/client/DetailScreen.crosscuts.stories.tsx` pins them from a browser |
-| `ui/src/shared/notes.ts`, exported as `selfie-ui/notes` | Shared note validation and open-note state (`docs/specs/feedback.md`) |
+| `ui/src/shared/notes.ts`, exported as `selfie-ui/notes` | What a note says, and whether it's pending (`docs/specs/feedback.md`) |
 | `ui/src/shared/renderProgress.ts`, exported as `selfie-ui/render-progress` | A render's estimate and how it's said, for the client and `selfie flakes`; tests in `ui/test/renderProgress.test.ts` |
 | `selfie-ui/sync`, `selfie-ui/sync-api` | `docs/specs/sync.md` → Routes |
 | `ui/src/server/app.ts`, exported as `selfie-ui/app` | The routes under `/api`, over a `ReviewSource`, on Hono, and `sameOriginWrites` and `pageHeaders`. It re-exports the wire types |
@@ -55,8 +55,8 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | `approvedSince(batchId)` | Its base, and its rows of what's been approved since that (`docs/specs/renders.md` → Approved since a base) |
 | `sinceBase(batchId)` | Its base, and its rows of what's changed since that, approved or not (`docs/specs/renders.md` → Changed since a base) |
 | `decide(batchId, decision, targets)` | The new `BatchView` |
-| `feedback()`, `addNote(note)`, `removeNote(id)` | This session's notes (`docs/specs/feedback.md`) |
-| `sendNotes(via, ids)` | The notes, after handing those the page lists as pending to a waiting agent, and the text to paste into an agent for a copy |
+| `session()` | The folder's name, the newest batch recorded on its branch, and what the page keeps there ([Kept](#kept)). In the cloud, the project's name, no batch, and nothing kept |
+| `keep(key, value)` | Keeps a value for the page, or forgets it with null, on someone's own machine, and refuses with `read-only` in the cloud |
 | `image(hash)` | Stored bytes, or null |
 | `derived(tag, pairs)` | Each pair's derived blob under that tag, as kept, in order, or null for one not held (`docs/specs/store.md` → Derived blobs) |
 | `keepDerived(pair, tag, bytes)` | Keeps what a page worked out of a pair under that tag, as sent, on someone's own machine, and refuses with `read-only` in the cloud |
@@ -81,10 +81,8 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | `GET /api/batches/:id/approved-since` | `{ base, rows }` |
 | `GET /api/batches/:id/since-base` | `{ base, rows }` |
 | `POST /api/batches/:id/decisions` | `{ decision, renders: [{ story, imageHash }] }` |
-| `GET /api/feedback` | `feedback` |
-| `POST /api/notes` | `{ story, batchId, imageHash, box, text }` |
-| `DELETE /api/notes/:id` | `removeNote` |
-| `POST /api/notes/send` | `{ via }`, where `via` is `agent` or `copy` |
+| `GET /api/session` | `session` |
+| `PUT /api/kept/:key` | `{ value }`, text of at most `MAX_KEPT_CHARACTERS`, a million, or null, for a key under `selfie:`, and answers `{ kept: true }` |
 | `GET /api/images/:hash` | The stored file, with its media type |
 | `POST /api/derived/read` | `{ tag, pairs }`, at most `MAX_DERIVED_PAIRS`, 200, each `{ current, golden }`, answers `{ held }`: each pair held under that tag, in the order asked, with its `text` as it was kept, for `readRecord` (`docs/specs/system.md` → A pair's record). `fetchDerived` in `ui/src/client/api.ts` sends as many as a list takes |
 | `PUT /api/derived/:current/:golden/:tag` | `keepDerived`, with the body as it's sent, at most `SYNC_LIMITS.derivedBytes`, 64 KiB, and answers `{ stored: true }` |
@@ -93,9 +91,9 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 |---|---|---|
 | 400 | `bad-batch-id`, `bad-image-hash`, `bad-request` | The request can't mean anything |
 | 403 | `bad-host`, `bad-origin`, `bad-request-kind` | `docs/specs/access.md` → Local review server |
-| 403 | `read-only` | What only `selfie ui` does, asked of the cloud: notes, rendering, and keeping what a page worked out |
+| 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, and keeping what a page worked out, or what it keeps |
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |
-| 409 | `render-busy`, `render-failed`, `no-agent-waiting`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
+| 409 | `render-busy`, `render-failed`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
 | 413 | `derived-too-large` | A derived blob past `SYNC_LIMITS.derivedBytes` |
 
 On a hosted Storybook's own origin (`docs/specs/access.md` → Local review server), `selfie-ui/storybook` serves each kept built Storybook's files at `/built-storybooks/<hash>/`, and locally the directory as it stands is at `/`.
@@ -119,6 +117,16 @@ Source of truth: `localReviewSource` in `cli/src/ui.ts`, `useBatch` in `ui/src/c
 - **Must read the batch once when the window regains focus**, since the CLI or another tab may have decided, and say so if the server can't be reached.
 - **Must abort a read that a newer read or an action's answer supersedes**, so a slow read can't undo an action.
 - **Must keep the objects of rows a new `BatchView` didn't change**, by story, hashes, and decision, so only a changed row re-renders.
+
+## Kept
+
+What a page keeps between visits: its notes (`docs/specs/feedback.md`), which crosscuts are accepted, and whether the shelf is open. Source of truth: `ui/src/client/kept.ts` and `cli/src/kept.ts`; tests in `cli/test/ui-kept.test.ts`.
+
+- **Must keep it in this browser's `localStorage` in the cloud, shared by its tabs**, since nothing there keeps a page's things yet.
+- **Must keep it on someone's own machine in a temporary file of the local server's, one for each worktree's top folder**, at `<temporary folder>/selfie-kept/<hash of the folder>.json`, readable only by its owner, since each run of `selfie ui` is on a port of its own and a browser keeps storage by origin, and parallel worktrees mustn't share it (rationale). It's never in the store.
+- **Must read it all before a local page first draws, and again every 2 seconds and when the window regains focus**, so another tab's change reaches this one, and never let a read that started before a change undo it.
+- **Must write one key at a time on the server, so two writes at once both stay**, and replace the file whole, so a crash never leaves half of one.
+- **Must say so when it couldn't keep a note**, since then the note lasts only as long as the page.
 
 ## Which batch
 
@@ -171,7 +179,7 @@ Source of truth: `ui/src/client/`.
 
 **Repeated changes:** a crosscut is one change repeated across stories (`docs/specs/glossary.md`). Source of truth: `ui/src/shared/crosscuts.ts`, `ui/src/client/crosscuts.ts`, `ui/src/client/CrosscutOffers.tsx`.
 
-- **Must keep all of this in the browser.** It adds no route and no table, and sends only approvals, through the same route any decision takes. Which crosscuts are accepted is held in `localStorage`, by batch, so a reload keeps them, and another browser, batch, or person doesn't have them (rationale).
+- **Must keep all of this out of the store.** It adds no route and no table, and sends only approvals, through the same route any decision takes. Which crosscuts are accepted is [kept](#kept), by batch, so a reload keeps them, and another batch, folder, or person doesn't have them (rationale).
 - **Must look for crosscuts only for someone who [may decide](#screens)**, since nothing else can come of it, and fitting stragglers decodes images.
 - **Must look for crosscuts on any of a batch's pages, and show how far along that is only on the batch's own** (rationale).
 - **Must find a crosscut from each changed pair's own record, with its hunks and their keys** ([Screens](#screens)), asked for all at once, so finding exact crosscuts decodes no image unless a record has to be worked out.

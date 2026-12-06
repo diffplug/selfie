@@ -231,7 +231,7 @@ export function DetailScreen({
   }, []);
 
   // The record of the very pair on screen, which may be with the image a note was written on.
-  const notedImage = newestNotedImage(feedback.view?.notes ?? [], story);
+  const notedImage = newestNotedImage(feedback.notes, story);
   const compared = row === null ? null : comparedImage(row, notedImage);
   const comparedWithNote = compared?.layer === "noted";
   const changedPair = row !== null && row.imageHash !== null && compared !== null && (row.state === "changed" || comparedWithNote);

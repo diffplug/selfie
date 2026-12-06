@@ -33,6 +33,12 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 - **Why only `focus`.** Returning to a tab fired both `visibilitychange` and `focus`, which was two reads each time, measured in a browser. `focus` alone fires for a tab and for a window.
 - **Why abort, and at an action's answer too.** A read sent while a decision is on its way can reflect the store before it, and arrive after it. Aborting it when the answer lands discards exactly that one.
 
+## Kept
+
+**Why the server keeps it, on someone's own machine.** A browser keeps `localStorage` by origin, and `selfie ui` takes a port the system gives it each run, so a restart left every note in an origin nothing would open again. A server is always there for a local page, so it keeps them for the folder instead, in a file named for the folder, which a restart of the server finds. It's in the temporary folder, not the store, since nothing in it is worth more than a restart of the machine, and the store is what every process and every push reads, where none of this belongs.
+
+**Why it used to be tables.** Notes were in `store.db`, with tables to hand them to an agent waiting in `selfie agent-await-feedback`, and to remember a session's newest batch. Copying the notes into any agent did the same job with nothing to wait on, so all that went, and what's left is what a page wants back after a reload.
+
 ## Screens
 
 **Repeated changes, in the browser.** A header that grew 15 rows made all 124 stories of one batch change, and each had to be looked at for whatever else was in it. Of 146 distinct hunks there, 28 were in at least 3 stories, the minimum then, and those accounted for all of 83 images. Whether accepting one should outlive a batch, or be something a team shares, is what **Scope: hunks** in `docs/specs/renders.md` is for. Nothing here narrows that, since a store only ever hears of an approval of a whole image.

@@ -4,7 +4,7 @@
   --selfie-kind-changed: #ff0050;
   --selfie-kind-moved: #0969da;
   --selfie-kind-spacing: #ffd666;
-  /* What `withBoxDrawn` in `cli/src/notes.ts` draws. */
+  /* A note's, on its box and wherever it's named. */
   --selfie-note: #bf00ff;
   /* Room for what's above the images, so they and the buttons fit on a screen together. */
   --selfie-images-height: max(360px, calc(100vh - 290px));
@@ -488,11 +488,6 @@ code {
   background: var(--fgColor-onEmphasis);
   color: var(--fgColor-default);
   font-weight: var(--base-text-weight-semibold);
-}
-
-.selfie-shelf-title .selfie-shelf-waiting {
-  font-size: var(--text-body-size-small);
-  opacity: 0.85;
 }
 
 .selfie-shelf-body {
