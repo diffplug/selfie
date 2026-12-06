@@ -70,7 +70,8 @@ Reserved: a fork's render pass must not upload through this (`docs/specs/access.
 
 Source of truth: `cli/src/sync.ts`; tests in `cli/test/sync.test.ts`, between two machines on real Git and a store standing in for the cloud's.
 
-- **Must try a request up to three times if the server can't be reached, its answer stops partway, or it answers 429 or 5xx**, since every step is safe to send again. **Must say why it couldn't reach the server**, as the network gives it, with `remote-unreachable`, and a refusal not in the shape of `SyncError` by its status, with `remote-failed`.
+- **Must try a request up to three times if the server can't be reached, its answer stops partway, or it answers 429 or 5xx**, since every step is safe to send again.
+- **Must fail with `remote-unreachable` on a server it still can't reach, saying why as the network gives it, and with `remote-failed`, naming the status, on a refusal not in the shape of `SyncError`**, as a gateway in front of the remote can answer.
 - **Must push one batch at a time, in this order: the batch, what its commit reaches, its built Storybook if it's kept, its images, its renders, finishing it, its decisions, saying its status, and the records the remote asks for**, so that a refused batch costs nothing, and nothing refers to what hasn't arrived.
 - **Must send each record the remote asks for, by `derived/needed?tag=diff-1`, reusing one this store keeps, and keeping here one it works out** (`docs/specs/system.md` → A pair's record). It skips one larger than the remote takes, which a reader works out for itself.
 - **Must take `not-found` from `derived/needed` as a remote that keeps no records, and send it none, never failing the push**, since a remote from before records answers so (rationale).
