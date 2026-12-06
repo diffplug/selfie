@@ -8,6 +8,9 @@ export const CONTENT_ADDRESSED = "private, max-age=31536000, immutable";
 
 export const failure = (code: string, message: string): ApiError => ({ error: { code, message } });
 
+/** An error a caller tells by its code, which the review routes answer with that code's status. */
+export const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
+
 /**
  * A body of at most `most` bytes, or `tooLarge()` thrown, before reading it where its length says so, and
  * otherwise once it's sent more, since a sender may say nothing of its length.

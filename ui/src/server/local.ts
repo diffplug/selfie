@@ -8,7 +8,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { ReviewSource } from "../shared/api.ts";
 import { createReviewApi, failure, pageHeaders, sameOriginWrites } from "./app.ts";
-import { errorCodes } from "./http.ts";
+import { coded, errorCodes } from "./http.ts";
 import { keptStorybookRoutes, storybookHeaders, type StorybookFileReader } from "./storybook.ts";
 
 const LOOPBACK = "127.0.0.1";
@@ -118,9 +118,7 @@ export async function serveLocal({
   readonly storybookOrigin?: string | undefined;
 }): Promise<LocalServer> {
   if (!existsSync(path.join(clientDir, "index.html"))) {
-    throw Object.assign(new Error("The review UI isn't built yet. Run: pnpm --filter selfie-ui build"), {
-      code: "ui-not-built",
-    });
+    throw coded("ui-not-built", "The review UI isn't built yet. Run: pnpm --filter selfie-ui build");
   }
   return listen(port, (actual) => createLocalApp({ source, port: actual, clientDir, storybookOrigin }));
 }

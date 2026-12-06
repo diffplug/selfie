@@ -5,7 +5,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
-import { boundedBody, boundedJson, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { boundedBody, boundedJson, coded, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { SYNC_LIMITS } from "../shared/sync-api.ts";
 import { isKeptKey, MAX_DERIVED_PAIRS, MAX_KEPT_CHARACTERS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type DecisionTarget, type DerivedReadAnswer, type ReviewSource } from "../shared/api.ts";
 
@@ -39,9 +39,6 @@ const ERROR_STATUS: Readonly<Record<string, ContentfulStatusCode>> = {
 class BadRequest extends Error {
   readonly code = "bad-request";
 }
-
-/** An error whose code says its status, through `ERROR_STATUS`. */
-const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
 
 function derivedTag(tag: unknown): string {
   if (typeof tag !== "string" || !isDerivedTag(tag)) throw new BadRequest("tag must name a kind of derived blob, such as diff-1.");
