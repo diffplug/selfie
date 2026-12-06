@@ -61,7 +61,6 @@ Every pending note, as a toast at the bottom right of every screen, titled "Note
 - **Must offer one button to hand them over: Send to agent while one is waiting, and otherwise Copy all**, which gives text with every pending note.
 - **Must copy straight to the clipboard, saying so on the button, and show the text only if the browser refuses**, so copying is one click.
 - **Must hand over exactly the notes the shelf lists**, by their ids, so what someone sees is what their agent gets, whichever batch the page goes by.
-- **Must show that text as well as copying it**, since a browser can refuse the clipboard.
 - **Must never name a path in that text**, since a response never does (`docs/specs/access.md`). It names the folder, and tells the agent to run `selfie notes` there.
 
 `selfie notes` prints `{ folder, notes[] }` of the pending notes, oldest first, where each note is as above, plus `image`.

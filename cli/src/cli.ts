@@ -73,8 +73,8 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       different image for its story. Each worktree's folder has its own notes.
 
   agent-await-feedback [--timeout <seconds>]
-      Blocks until a person presses Send to agent in this folder's review UI, and prints every
-      note still to act on, as notes does. While it runs, the UI says an agent is waiting. Exits 0 with
+      Blocks until a person presses Send to agent in this folder's review UI, and prints the notes
+      it handed over, as notes does. While it runs, the UI says an agent is waiting. Exits 0 with
       notes, 3 if --timeout passed first so it's worth asking again, 130 if stopped by a signal, or
       2 if another agent is already waiting here.
 

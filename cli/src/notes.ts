@@ -209,7 +209,7 @@ export interface AgentNotes {
   readonly notes: readonly (Note & { readonly image: string | null })[];
 }
 
-/** Blocks until a person hands this waiter the notes, or something stops it, and prints every pending note. */
+/** Blocks until a person hands this waiter the notes, or something stops it, and prints the notes handed over. */
 export async function awaitFeedback(
   project: Project,
   { timeoutMs, signal }: { readonly timeoutMs: number; readonly signal?: AbortSignal | undefined },
