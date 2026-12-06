@@ -27,7 +27,7 @@ a { color: inherit; text-underline-offset: 0.15em; }
 @media (hover: hover) and (pointer: fine) { a:hover { text-decoration-thickness: 2px; } }
 :focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; }
 ::selection { background: var(--yellow); color: var(--ink); }
-.icon-arrow { display: inline-block; width: 0.95em; height: 0.95em; margin-left: 0.15em; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s var(--ease-out); }
+.icon-arrow { display: inline-block; width: 0.95em; height: 0.95em; margin-left: 0.15em; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, monospace; }
 h1, h2 { margin: 0; font-weight: 700; letter-spacing: -0.015em; line-height: 1.08; text-wrap: balance; }
 h2 em { font-weight: 600; }
@@ -37,6 +37,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .strip { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0.25rem 1.25rem; padding: 0.7rem 1.25rem; background: var(--ink); color: #fff; font-size: 1.0625rem; line-height: 1.5; }
 .strip p { margin: 0; }
 .strip a { color: var(--yellow); font-weight: 600; white-space: nowrap; }
+.strip .icon-arrow { transition: transform 0.15s var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .strip a:hover .icon-arrow { transform: translateX(2px); } }
 
 .brand { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 1.875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; text-decoration: none; }
@@ -228,5 +229,5 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn, .shutter, .play, .icon-arrow { transition: none; }
+  * { transition: none; }
 }

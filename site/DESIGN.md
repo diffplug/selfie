@@ -199,10 +199,10 @@ Chunky and tactile, like a sticker with a shadow you can push.
 - **Primary:** Button Yellow with ink text, weight 600, padding 0.7rem 1.25rem. The hero version scales with the comp (33 units, weight 700, a 6-unit outline, 14-unit radius).
 - **Dark:** ink fill, white text, same outline and shadow.
 - **Secondary:** white fill, ink text.
-- **Hover / Focus / Active:** lifts 1px with a 5px shadow; presses 3px in with a 1px shadow; 0.12s on `cubic-bezier(0.23, 1, 0.32, 1)`, removed under reduced motion. Focus is a 3px Signal Pink outline offset 3px.
+- **Hover / Focus / Active:** lifts 1px with a 5px shadow; presses 3px in with a 1px shadow; timed as Motion says. Focus is a 3px Signal Pink outline offset 3px.
 
 ### Cards / Containers
-- **Video thumbnail:** 16:9 image in a 3px ink frame with 14px corners, no shadow. A Signal Pink play disc (3.5rem, ink outline, white triangle) sits 1rem in from the lower left. Title below at 1.375rem/600, underlining on hover; description in Primer Muted. The play disc grows to 1.06 on hover and dips to 0.97 on press, over 0.15s.
+- **Video thumbnail:** 16:9 image in a 3px ink frame with 14px corners, no shadow. A Signal Pink play disc (3.5rem, ink outline, white triangle) sits 1rem in from the lower left. Title below at 1.375rem/600, underlining on hover; description in Primer Muted. The play disc grows to 1.06 on hover and dips to 0.97 on press.
 - **Terminal:** Screen Black block on the ink band, 1px hairline at 14% white, 14px corners, monospace at 1.125rem/1.55, comments in Slate Note.
 
 ### Navigation
@@ -219,10 +219,10 @@ One key figure per screen can carry a Button Yellow highlighter band behind its 
 
 ### Motion
 Motion answers a press or a pointer, and nothing moves on its own after the hero's arrow has drawn.
-- **One curve:** `cubic-bezier(0.23, 1, 0.32, 1)`, an ease-out that starts fast, for every transition. Nothing eases in.
+- **One curve for what answers a pointer:** `cubic-bezier(0.23, 1, 0.32, 1)`, an ease-out that starts fast, on every transition. The animations that play by themselves keep their own: the arrow draws on `cubic-bezier(0.3, 0, 0.2, 1)`, and the note and the flash fade on `ease-out`.
 - **Short:** 0.12s for buttons and the shutter, 0.15s for the play disc and the notice strip's arrow, which slides 2px on hover.
 - **Hover is for a mouse:** every `:hover` rule sits inside `@media (hover: hover) and (pointer: fine)`, so a tap never leaves a button lifted. Press states apply everywhere.
-- **Reduced motion:** transitions are removed, states still change, and the arrow, the flash and the thumb don't play.
+- **Reduced motion:** every transition is removed, states still change, and the arrow, the flash and the thumb don't play.
 
 ## Do's and Don'ts
 
