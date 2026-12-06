@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { render as realRender, type Manifest, type ManifestStory, type RenderProgressEvent, type StoryError } from "selfie-render";
+import { render as realRender, storyPathName, type Manifest, type ManifestStory, type RenderProgressEvent, type StoryError } from "selfie-render";
 import { decodeImage, type RawImage } from "selfie-store";
 import { sharpCodec } from "selfie-store/adapters/sharp-codec";
 import type { RenderProgress } from "selfie-ui/app";
@@ -12,10 +12,10 @@ import { diffImages } from "selfie-ui/differ";
 import { advanceRenderProgress, describeRenderProgress } from "selfie-ui/render-progress";
 import { resolveRenderSettings } from "./config.ts";
 import type { PixelDiff } from "./diff.ts";
-import { regularFileInside, storyDirName } from "./paths.ts";
-import type { Project } from "./project.ts";
+import { regularFileInside } from "./paths.ts";
+import { newFlakesDirectory, type Project } from "./project.ts";
 import { encodePng } from "./png.ts";
-import { renderInput, runBuild, type RenderBatchOptions } from "./review.ts";
+import { assertStoriesRendered, renderInput, runBuild, type RenderBatchOptions } from "./review.ts";
 
 /** What can vary about a story from one render to the next, or shouldn't happen in any of them. */
 export type FlakeKind = "pixels" | "failed" | "timeout" | "request" | "play" | "errors";
@@ -25,7 +25,7 @@ export interface FlakyStory {
   readonly kinds: readonly FlakeKind[];
   /** How many different images the renders made. */
   readonly distinctImages: number;
-  /** The biggest difference from the first render, without its hunks. */
+  /** The biggest difference from the first render, without its hunks. Null if no render's pixels differ from the first's. */
   readonly worst: Omit<PixelDiff, "hunks"> | null;
   /** That pair, and a picture of what differs. */
   readonly images: { readonly first: string; readonly other: string; readonly diff: string } | null;
@@ -37,10 +37,10 @@ export interface FlakeReport {
   readonly environment: string;
   readonly renders: number;
   readonly stories: number;
-  /** Biggest pixel difference first, so what most likely has one big cause comes first. */
+  /** Biggest pixel difference first, counting what moved and what's spacing, so what most likely has one big cause comes first. */
   readonly flaky: readonly FlakyStory[];
   readonly warnings: readonly string[];
-  /** Holds every render's images until the next time this batches. */
+  /** This run's own, holding every render's images. */
   readonly directory: string;
 }
 
@@ -67,6 +67,9 @@ function progressLines(log: (line: string) => void, prefix: string): (progress: 
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+/** How different a pair is. What the differ calls moved or spacing still differs. */
+const differing = (diff: Omit<PixelDiff, "hunks"> | null) => (diff === null ? 0 : diff.changedPixels + diff.movedPixels + diff.spacingPixels);
 
 function kindsOfErrors(perRender: readonly (readonly StoryError[])[]): { kinds: FlakeKind[]; errors: (StoryError & { renders: number })[] } {
   const seen = new Map<string, StoryError & { renders: number }>();
@@ -116,13 +119,16 @@ async function compare(
   for (const other of distinct.slice(1)) {
     const pixels = await decodeImage(other.bytes, sharpCodec);
     const compared = diffImages(pixels, firstPixels);
-    if (worst === null || compared.diff.changedPixels > worst.diff.changedPixels) worst = { ...compared, other: other.file, pixels };
+    // Different bytes can hold the same pixels, which the differ finds no hunk in.
+    if (compared.diff.hunks.length === 0) continue;
+    if (worst === null || differing(compared.diff) > differing(worst.diff)) worst = { ...compared, other: other.file, pixels };
   }
-  const diffFile = path.join(directory, "diffs", `${storyDirName(id)}.png`);
+  if (worst === null) return { distinctImages: distinct.length, worst: null, images: null };
+  const diffFile = path.join(directory, "diffs", `${storyPathName(id)}.png`);
   await mkdir(path.dirname(diffFile), { recursive: true });
-  await writeFile(diffFile, await encodePng(paintDiff(worst!.pixels, worst!.mask)));
-  const { hunks: _hunks, ...summary } = worst!.diff;
-  return { distinctImages: distinct.length, worst: summary, images: { first: first.file, other: worst!.other, diff: diffFile } };
+  await writeFile(diffFile, await encodePng(paintDiff(worst.pixels, worst.mask)));
+  const { hunks: _hunks, ...summary } = worst.diff;
+  return { distinctImages: distinct.length, worst: summary, images: { first: first.file, other: worst.other, diff: diffFile } };
 }
 
 export async function findFlakes(project: Project, options: FlakeOptions): Promise<FlakeReport> {
@@ -132,33 +138,41 @@ export async function findFlakes(project: Project, options: FlakeOptions): Promi
   const settings = await resolveRenderSettings(repo, { native: options.native });
   if (options.build === true) await runBuild(project, settings, options.signal, log);
 
-  const directory = path.join(project.directory, "flakes");
-  await rm(directory, { recursive: true, force: true });
-  const manifests: Manifest[] = [];
-  for (let at = 0; at < options.times; at++) {
-    log(`Render ${at + 1} of ${options.times}`);
-    const onProgress = progressLines(log, `Render ${at + 1} of ${options.times}`);
-    const input = renderInput({ outDir: path.join(directory, String(at)), log: () => {} }, settings, { ...options, onProgress });
-    manifests.push(await render(options.concurrency === undefined ? input : { ...input, concurrency: options.concurrency }));
-  }
+  const directory = await newFlakesDirectory(project);
+  try {
+    const manifests: Manifest[] = [];
+    for (let at = 0; at < options.times; at++) {
+      log(`Render ${at + 1} of ${options.times}`);
+      const onProgress = progressLines(log, `Render ${at + 1} of ${options.times}`);
+      const input = renderInput({ outDir: path.join(directory, String(at)), log: () => {} }, settings, { ...options, onProgress });
+      const manifest = await render(options.concurrency === undefined ? input : { ...input, concurrency: options.concurrency });
+      // Before the other renders, which would select the same nothing.
+      if (at === 0) assertStoriesRendered(manifest.stories.length, settings.storybookDir, options.stories);
+      manifests.push(manifest);
+    }
 
-  const ids = new Set(manifests.flatMap(({ stories }) => stories.map(({ id }) => id)));
-  const flaky: FlakyStory[] = [];
-  for (const id of ids) {
-    const rendered = manifests.flatMap(({ stories }, at) => stories.filter((story) => story.id === id).map((story) => ({ at, story })));
-    const { kinds, errors } = kindsOfErrors(rendered.map(({ story }) => story.errors));
-    const compared = await compare(id, directory, rendered);
-    if (rendered.some(({ story }) => story.status === "failed")) kinds.unshift("failed");
-    if ((compared.worst?.changedPixels ?? 0) > 0) kinds.unshift("pixels");
-    if (kinds.length > 0) flaky.push({ story: id, kinds, ...compared, errors });
+    const ids = new Set(manifests.flatMap(({ stories }) => stories.map(({ id }) => id)));
+    const flaky: FlakyStory[] = [];
+    for (const id of ids) {
+      const rendered = manifests.flatMap(({ stories }, at) => stories.filter((story) => story.id === id).map((story) => ({ at, story })));
+      const { kinds, errors } = kindsOfErrors(rendered.map(({ story }) => story.errors));
+      const compared = await compare(id, directory, rendered);
+      if (rendered.some(({ story }) => story.status === "failed")) kinds.unshift("failed");
+      if (compared.worst !== null) kinds.unshift("pixels");
+      if (kinds.length > 0) flaky.push({ story: id, kinds, ...compared, errors });
+    }
+    flaky.sort((a, b) => differing(b.worst) - differing(a.worst) || a.story.localeCompare(b.story));
+    return {
+      environment: settings.environmentId,
+      renders: options.times,
+      stories: ids.size,
+      flaky,
+      warnings: [...new Set(manifests.flatMap(({ warnings }) => warnings))],
+      directory,
+    };
+  } catch (error) {
+    // No report names it, so nobody would look at it.
+    await rm(directory, { recursive: true, force: true });
+    throw error;
   }
-  flaky.sort((a, b) => (b.worst?.changedPixels ?? 0) - (a.worst?.changedPixels ?? 0) || a.story.localeCompare(b.story));
-  return {
-    environment: settings.environmentId,
-    renders: options.times,
-    stories: ids.size,
-    flaky,
-    warnings: [...new Set(manifests.flatMap(({ warnings }) => warnings))],
-    directory,
-  };
 }

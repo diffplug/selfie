@@ -133,8 +133,10 @@ function RendersItem({ view, setup, renders }: { view: StoriesView; setup: Story
   const first = view.stories[0];
   const stale = view.stories.filter(({ render }) => render?.fromHostedStorybook === false).length;
   if (first === undefined || view.head === null) return <Item mark="later" title="No renders yet" />;
+  // A render can take minutes, so someone may have opened another page while it ran, and that one stays.
   const renderFirst = async () => {
-    if (await renders.render([first.story])) navigate(anyStoryPath(first.story));
+    const asked = window.location.pathname;
+    if ((await renders.render([first.story])) !== null && window.location.pathname === asked) navigate(anyStoryPath(first.story));
   };
   // The rest alone records a filtered batch, and this records a whole one.
   const renderAll = (

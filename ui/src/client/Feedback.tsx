@@ -6,7 +6,7 @@ import type { Note } from "../shared/api.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { kept, useKept } from "./kept.ts";
 import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
-import { ActionFailedBanner } from "./ActionFailure.tsx";
+import { ErrorText } from "./ActionFailure.tsx";
 import { flashNote, NoteRow } from "./hoveredNote.tsx";
 
 /** What to paste into an agent, for when the browser wouldn't copy it, so someone can copy it themselves. */
@@ -87,7 +87,7 @@ const OPEN_KEY = "selfie:notes-open";
 /** Whether the list was last left open, which is only a convenience, so one not kept is just closed next time. */
 function useOpen(): [boolean, (open: boolean) => void] {
   const open = useKept(OPEN_KEY) === "1";
-  return [open, (next) => void kept.set(OPEN_KEY, next ? "1" : null)];
+  return [open, (next) => void kept.change(OPEN_KEY, () => (next ? "1" : null))];
 }
 
 /** Where a note just saved goes, which a page shows it going to. */
@@ -129,7 +129,8 @@ function fly(from: DOMRect, text: string): void {
 
 /**
  * The notes waiting for an agent, on every screen: a toast at the bottom right, which opens to list them, and copies
- * them. Nothing at all with no notes, so a person who isn't using an agent never sees it.
+ * them. Open or not, it says when one wasn't kept. Nothing at all with no notes, so a person who isn't using an agent
+ * never sees it.
  */
 export function Shelf({
   feedback,
@@ -155,9 +156,9 @@ export function Shelf({
           {pending.length}
         </CounterLabel>
       </button>
-      {open && (
+      {(open || error !== null) && (
         <div className="selfie-shelf-body">
-          {pending.length > 0 && (
+          {open && pending.length > 0 && (
             <ul className="selfie-shelf-stories">
               {/* In the order each story was first written on, so the list doesn't jump about as notes come and go. */}
               {[...Map.groupBy(pending, ({ story }) => story)].map(([story, notes]) => {
@@ -170,26 +171,26 @@ export function Shelf({
                       <AppLink href={storyHref(story)}>{story}</AppLink>
                     )}
                     <ul className="selfie-shelf-notes">
-                      {notes.map(({ id, text: said }) => (
+                      {notes.map((note) => (
                         // Clicking one shows where it is: going to its story if that's not on screen, and flashing its box.
                         <NoteRow
-                          key={id}
-                          id={id}
+                          key={note.id}
+                          id={note.id}
                           onClick={() => {
                             if (!here) navigate(storyHref(story));
-                            flashNote(id);
+                            flashNote(note.id);
                           }}
                         >
-                          <Text className="selfie-shelf-note-text">{said}</Text>
+                          <Text className="selfie-shelf-note-text">{note.text}</Text>
                           <IconButton
                             className="selfie-shelf-delete"
                             icon={TrashIcon}
-                            aria-label={`Delete note ${id}`}
+                            aria-label={`Delete note ${note.id}`}
                             size="small"
                             variant="invisible"
                             onClick={(event: MouseEvent) => {
                               event.stopPropagation();
-                              void remove(id);
+                              void remove(note);
                             }}
                           />
                         </NoteRow>
@@ -200,10 +201,12 @@ export function Shelf({
               })}
             </ul>
           )}
-          {error !== null && <ActionFailedBanner error={error} onDismiss={clearError} />}
-          <Stack direction="horizontal" align="center" justify="end" gap="condensed">
-            <CopyAll pending={pending} textFor={textFor} />
-          </Stack>
+          {error !== null && <Banner variant="critical" title="That wasn't kept, so it lasts only as long as this page" description={<ErrorText error={error} />} onDismiss={clearError} />}
+          {open && (
+            <Stack direction="horizontal" align="center" justify="end" gap="condensed">
+              <CopyAll pending={pending} textFor={textFor} />
+            </Stack>
+          )}
         </div>
       )}
     </section>

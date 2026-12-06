@@ -205,10 +205,10 @@ describe("on a store", () => {
 
   describe("what's been approved since a base", () => {
     const [BASE, FEATURE, MERGE, LATER, FOLLOWUP] = ["a".repeat(40), "b".repeat(40), "c".repeat(40), "d".repeat(40), "f".repeat(40)] as const;
-    const on = async (gitSha: string, branch: string, stories: Record<string, number>) => {
+    const on = async (gitSha: string, branch: string, stories: Record<string, number>, facts: Partial<Pick<RenderBatch, "dirty" | "storyFilter">> = {}) => {
       const entries = Object.entries(stories);
       await temp.sql.batch(entries.map(([, image]) => imageInsertStatement(hashOf(image))));
-      const batch = await batches.beginBatch({ gitSha, environment: ENV, scale: 1, viewport: { width: 1200, height: 900 }, dirty: false, branch });
+      const batch = await batches.beginBatch({ gitSha, environment: ENV, scale: 1, viewport: { width: 1200, height: 900 }, dirty: false, branch, ...facts });
       await batches.recordRenders(batch.id, entries.map(([story, image]) => ({ story, imageHash: hashOf(image) })));
       await batches.finishBatch(batch.id, entries.length);
       return batch;
@@ -344,10 +344,54 @@ describe("on a store", () => {
         expect((await since(base)).base).toBeNull();
       });
 
+      it("never takes a base that rendered uncommitted work, or only some stories", async () => {
+        const base = await on(BASE, "main", { s: 1, t: 2 });
+        for (const gitSha of [BASE, LATER]) {
+          await on(gitSha, "main", { s: 3, t: 2 }, { dirty: true });
+          await on(gitSha, "main", { s: 3 }, { storyFilter: { patterns: ["s"], unmatched: [] } });
+        }
+        await batches.recordCommits([{ sha: FEATURE, parents: [BASE] }, { sha: FOLLOWUP, parents: [LATER] }]);
+        const feature = await on(FEATURE, "topic", { s: 3, t: 2 });
+        expect(await since(feature)).toEqual({ base: base.id, renders: [["s", "changed", hashOf(3), hashOf(1), base.id, null, null]] });
+        expect((await batches.baseAmong("main", feature, [FEATURE, BASE]))?.id).toBe(base.id);
+        const withNone = await on(FOLLOWUP, "topic", { s: 3, t: 2 });
+        expect(await since(withNone)).toEqual({ base: null, renders: [] });
+        expect(await batches.baseAmong("main", withNone, [FOLLOWUP, LATER])).toBeNull();
+      });
+
       it("finds the same from history", async () => {
         const { base, feature, merge } = await merged();
         const renders = await batches.sinceBaseFromHistory(merge.id, base, await batches.decisionsAt(ENV, [MERGE, FEATURE, BASE]));
         expect(renders.map(({ story, state, approvedIn }) => [story, state, approvedIn])).toEqual([["s", "changed", feature.id]]);
+      });
+
+      it("still shows a removal approved earlier, saying where, and from history too", async () => {
+        const base = await on(BASE, "main", { s: 1, gone: 2 });
+        await approve(base, "s", hashOf(1));
+        await approve(base, "gone", hashOf(2));
+        await batches.recordCommits([{ sha: FEATURE, parents: [BASE] }, { sha: FOLLOWUP, parents: [FEATURE] }]);
+        const feature = await on(FEATURE, "topic", { s: 1 });
+        await approve(feature, "gone", null);
+        // On the batch it was approved on, it's that batch's own decision.
+        expect((await since(feature)).renders).toEqual([["gone", "removed", null, hashOf(2), base.id, "approved", null]]);
+        const followup = await on(FOLLOWUP, "topic", { s: 1 });
+        expect((await batches.compareReached(followup.id)).renders).toEqual([]);
+        expect((await since(followup)).renders).toEqual([["gone", "removed", null, hashOf(2), base.id, "approved", feature.id]]);
+        const fromHistory = await batches.sinceBaseFromHistory(followup.id, base, await batches.decisionsAt(ENV, [FOLLOWUP, FEATURE, BASE]));
+        expect(fromHistory.map(({ story, state, decision, approvedIn }) => [story, state, decision?.decision ?? null, approvedIn])).toEqual([["gone", "removed", "approved", feature.id]]);
+      });
+
+      it("doesn't call a story removed when the batch's filter left it out, and from history too", async () => {
+        const base = await on(BASE, "main", { "button--a": 1, "button--gone": 2, "card--a": 3, "card--b": 4 });
+        await batches.recordCommits([{ sha: FEATURE, parents: [BASE] }]);
+        const states = (renders: readonly { story: string; state: string }[]) => renders.map(({ story, state }) => [story, state]);
+        const buttons = [["button--a", "changed"], ["button--gone", "removed"]];
+        const filtered = await on(FEATURE, "topic", { "button--a": 5 }, { storyFilter: { patterns: ["button*"], unmatched: [] } });
+        expect(states((await batches.sinceBaseReached(filtered.id, "main")).renders)).toEqual(buttons);
+        expect(states(await batches.sinceBaseFromHistory(filtered.id, base, await batches.decisionsAt(ENV, [FEATURE, BASE])))).toEqual(buttons);
+        // With no filter, the same renders say every other story is gone.
+        const whole = await on(FEATURE, "topic", { "button--a": 5 });
+        expect(states((await batches.sinceBaseReached(whole.id, "main")).renders)).toEqual([...buttons, ["card--a", "removed"], ["card--b", "removed"]]);
       });
     });
   });

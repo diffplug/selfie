@@ -3,7 +3,7 @@
 // finished by running it again. See `docs/specs/sync.md`.
 import tls from "node:tls";
 import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
-import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
+import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type NeededPairsPage, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
 import { resolveRenderSettings } from "./config.ts";
 import { SelfieError } from "./errors.ts";
 import { DIFF_TAG } from "selfie-ui/derived";
@@ -44,8 +44,9 @@ class RemoteError extends Error {
 const KEY_EXCHANGE = "X25519MLKEM768";
 
 /**
- * The platform's `fetch`, offering only `KEY_EXCHANGE`. It takes no TLS options, so this sets Node's
- * default for the whole process, which only a push or a pull reaches TLS in.
+ * The platform's `fetch`, offering only `KEY_EXCHANGE`, over TLS 1.3, since TLS 1.2 has key exchanges that
+ * agree no group at all. It takes no TLS options, so this sets Node's defaults for the whole process,
+ * which only a push or a pull reaches TLS in.
  */
 function postQuantumFetch(): Fetch {
   try {
@@ -54,12 +55,14 @@ function postQuantumFetch(): Fetch {
     throw new SelfieError("node-not-post-quantum", `Node ${process.version} can't do the post-quantum key exchange ${KEY_EXCHANGE}, which a token goes under. Use Node 24.7.0 or later.`);
   }
   tls.DEFAULT_ECDH_CURVE = KEY_EXCHANGE;
+  tls.DEFAULT_MIN_VERSION = "TLSv1.3";
   return async (input, init) => {
     try {
       return await fetch(input, init);
     } catch (error) {
-      // With only `KEY_EXCHANGE` offered, a failed handshake means the other end won't do it.
-      if (!String((error as { cause?: { code?: unknown } }).cause?.code).endsWith("HANDSHAKE_FAILURE")) throw error;
+      // With only `KEY_EXCHANGE` offered over TLS 1.3, the other end won't do it if the handshake fails, if it
+      // refuses the version, or if it knows no TLS 1.3 and answers in TLS 1.2, which this end refuses.
+      if (!/(HANDSHAKE_FAILURE|ALERT_PROTOCOL_VERSION|UNSUPPORTED_PROTOCOL)$/.test(String((error as { cause?: { code?: unknown } }).cause?.code))) throw error;
       const { origin } = new URL(input instanceof Request ? input.url : input);
       throw new RemoteError("remote-not-post-quantum", `${origin} won't do the post-quantum key exchange ${KEY_EXCHANGE}, which a token goes under. A proxy that inspects TLS refuses it too.`);
     }
@@ -97,14 +100,28 @@ export function requireRemote(flag: string | undefined, env: NodeJS.ProcessEnv, 
 /** How long to wait before each new try of what a server may yet answer. Every step of a push or pull is safe to send again. */
 const RETRY_DELAYS_MS = [1_000, 4_000];
 
-async function ask(remote: Remote, route: string, init: RequestInit = {}): Promise<Response> {
+/** JSON's value, or undefined for what isn't JSON, since a proxy or a captive portal can answer anything at all. */
+function jsonOf(bytes: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return undefined;
+  }
+}
+
+/** A whole answer's body, read before it's taken as an answer, so one cut off partway is tried again like one that never came. */
+async function ask(remote: Remote, route: string, init: RequestInit = {}): Promise<Uint8Array> {
   const headers = new Headers(init.headers);
   if (remote.token !== null) headers.set("authorization", `Bearer ${remote.token}`);
+  const url = `${remote.url}/api${route}`;
   for (const delay of [...(remote.retryDelaysMs ?? RETRY_DELAYS_MS), null]) {
     const retry = async () => void (await new Promise((resolve) => setTimeout(resolve, delay!)));
     let response: Response;
+    let bytes: Uint8Array;
     try {
-      response = await remote.fetch(`${remote.url}/api${route}`, { ...init, headers });
+      // Never followed, since a token goes only to the remote named, and fetch drops it on the way elsewhere.
+      response = await remote.fetch(url, { ...init, headers, redirect: "manual" });
+      bytes = new Uint8Array(await response.arrayBuffer());
     } catch (error) {
       // Already said why, which another try won't change.
       if (error instanceof RemoteError) throw error;
@@ -112,26 +129,32 @@ async function ask(remote: Remote, route: string, init: RequestInit = {}): Promi
         await retry();
         continue;
       }
-      throw new RemoteError("remote-unreachable", `Can't reach ${remote.url}: ${(error as Error).message}`);
+      // Node's fetch says only "fetch failed", and why in its cause.
+      const { cause } = error as { cause?: { message?: string; code?: string } };
+      throw new RemoteError("remote-unreachable", `Can't reach ${remote.url}: ${cause?.message || cause?.code || (error as Error).message}`);
     }
-    if (response.ok) return response;
+    if (response.ok) return bytes;
     if (delay !== null && (response.status >= 500 || response.status === 429)) {
       await retry();
       continue;
     }
-    const body = (await response.json().catch(() => null)) as SyncError | null;
-    throw new RemoteError(body?.error.code ?? "remote-failed", body?.error.message ?? `${remote.url} answered ${response.status}.`, body?.error.id ?? null);
+    const location = response.headers.get("location");
+    if (response.status >= 300 && response.status < 400 && location !== null) {
+      const elsewhere = URL.parse(location, url)?.origin ?? location;
+      throw new RemoteError("remote-moved", `${remote.url} sends this on to ${elsewhere}, which a token isn't sent to. If that's the server you mean, set --remote or SELFIE_REMOTE to it.`);
+    }
+    const { error } = (jsonOf(bytes) ?? {}) as Partial<SyncError>;
+    if (typeof error?.code !== "string" || typeof error.message !== "string") throw new RemoteError("remote-failed", `${remote.url} answered ${response.status}.`);
+    throw new RemoteError(error.code, error.message, typeof error.id === "string" ? error.id : null);
   }
   throw new RemoteError("remote-failed", `${remote.url} didn't answer.`);
 }
 
 const askJson = async <T>(remote: Remote, route: string, method = "GET", body?: unknown): Promise<T> => {
   const init = body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-  const response = await ask(remote, route, init);
-  // A proxy or a captive portal can answer anything at all.
-  return response.json().catch(() => {
-    throw new RemoteError("remote-failed", `${remote.url} didn't answer as a Selfie server does.`);
-  }) as Promise<T>;
+  const answer = jsonOf(await ask(remote, route, init));
+  if (answer === undefined) throw new RemoteError("remote-failed", `${remote.url} didn't answer as a Selfie server does.`);
+  return answer as T;
 };
 
 /** The project of this repository's GitHub origin, which is its numeric ID there and not its name. */
@@ -189,8 +212,7 @@ async function askMissing(remote: Remote, route: string, hashes: readonly string
 
 /** An image from the remote, stored here, if it's the image its hash names. */
 async function fetchImage(project: Project, remote: Remote, route: string, hash: string): Promise<void> {
-  const response = await ask(remote, `${route}/images/${hash}`);
-  await notThatImage(project.store.putImage(new Uint8Array(await response.arrayBuffer()), hash), `The remote's copy of image ${hash} isn't that image`);
+  await notThatImage(project.store.putImage(await ask(remote, `${route}/images/${hash}`), hash), `The remote's copy of image ${hash} isn't that image`);
 }
 
 /** What the remote lacks of a batch it's holding, and the batch's renders. Says how many images went. */
@@ -237,14 +259,21 @@ async function uploadStorybook(project: Project, remote: Remote, route: string, 
   return true;
 }
 
-/** The pairs the remote has no record of. A remote too old to keep records has no such route, which is nothing to send. */
+/** The pairs the remote has no record of, from every page. A remote too old to keep records has no such route, which is nothing to send. */
 async function recordsNeeded(remote: Remote, route: string, batchId: string): Promise<readonly ImagePair[]> {
+  const pairs: ImagePair[] = [];
   try {
-    return (await askJson<{ pairs: readonly ImagePair[] }>(remote, `${route}/batches/${batchId}/derived/needed?tag=${DIFF_TAG}`)).pairs;
+    for (let after: string | null = ""; after !== null; ) {
+      const page: NeededPairsPage = await askJson<NeededPairsPage>(remote, `${route}/batches/${batchId}/derived/needed?tag=${DIFF_TAG}&after=${after}`);
+      pairs.push(...page.pairs);
+      // A remote older than this CLI answers with every pair at once, and no next.
+      after = page.next ?? null;
+    }
   } catch (error) {
     if (error instanceof RemoteError && error.code === "not-found") return [];
     throw error;
   }
+  return pairs;
 }
 
 /**
@@ -385,7 +414,7 @@ async function pullBase(project: Project, remote: Remote, route: string, { envir
   const { batch } = await askJson<BaseAnswer>(remote, `${route}/batches/base`, "POST", { environment, branch: defaultBranch, gitSha: sha, commits } satisfies BaseRequest);
   if (batch === null) return null;
   const { id, gitSha, finishedAt } = batch;
-  if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !commits.includes(gitSha)) {
+  if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.storyFilter !== null || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !commits.includes(gitSha)) {
     throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the base asked for.`);
   }
   return { batchId: id, gitSha, images: (await takeBatch(project, remote, route, id)).images };

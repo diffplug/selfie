@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { encodePng } from "../src/png.ts";
 import { openProject, type Project } from "../src/project.ts";
+import { chunks } from "selfie-store";
+import { FilesystemBlobStorage } from "selfie-store/adapters/filesystem-blob";
 import { createSyncApi, type SyncAccess } from "selfie-ui/sync";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createHarness, RED, GREEN, BLUE, solid, type Color, type Harness } from "./support.ts";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createHarness, RED, GREEN, BLUE, solid, unsizedBody, type Color, type Harness } from "./support.ts";
 
 const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
@@ -19,6 +21,8 @@ const BATCH = "11111111-1111-4111-8111-111111111111";
 const OTHER_BATCH = "22222222-2222-4222-8222-222222222222";
 
 const UNKNOWN_HASH = "f".repeat(64);
+/** How many requests one invocation of a Worker may make of Cloudflare's own services on its free plan, blob storage among them. */
+const WORKER_REQUESTS = 1_000;
 const PUSHED = new Set([SHA, OTHER_SHA]);
 
 const ACCESS: Readonly<Record<string, SyncAccess>> = {
@@ -86,6 +90,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   cloud.close();
   await rm(home, { recursive: true, force: true });
   await h.destroy();
@@ -110,6 +115,47 @@ describe("who may ask", () => {
     expect((await send("POST", "/decisions/reached", "ci", { environment: ENV, commits: [SHA] })).status).toBe(403);
   });
 
+  test("every route answers who's asking before what they asked, so a request that means nothing gets no 400 from a project its caller can't use", async () => {
+    // Each with nothing right about it but its project: no batch, hash, tag, or page, and a body that isn't JSON.
+    const routes: readonly (readonly [method: string, route: string, needs: "view" | "upload" | "decide"])[] = [
+      ["POST", "/images/missing", "upload"],
+      ["PUT", "/images/nope", "upload"],
+      ["GET", "/images/nope", "view"],
+      ["PUT", "/batches/nope", "upload"],
+      ["POST", "/batches/nope/renders", "upload"],
+      ["POST", "/batches/nope/finish", "upload"],
+      ["POST", "/batches/nope/status", "upload"],
+      ["POST", "/decisions", "decide"],
+      ["POST", "/commits", "upload"],
+      ["POST", "/storybooks/files/missing", "upload"],
+      ["PUT", "/storybooks/files/nope", "upload"],
+      ["GET", "/storybooks/nope", "upload"],
+      ["PUT", "/storybooks/nope", "upload"],
+      ["POST", "/batches/nope/storybook", "upload"],
+      ["GET", "/batches/nope/derived/needed", "upload"],
+      ["GET", "/batches/nope/derived/needed?tag=BAD", "upload"],
+      ["GET", "/batches/nope/derived/needed?tag=diff-1&after=nope", "upload"],
+      ["PUT", "/derived/nope/nope/Diff_1", "upload"],
+      ["POST", "/decisions/reached", "view"],
+      ["POST", "/batches/base", "view"],
+      ["GET", "/batches/nope/renders?after=x", "view"],
+    ];
+    const ask = (project: string, method: string, route: string, token: string) =>
+      app.request(`/projects/${project}${route}`, { method, headers: { authorization: `Bearer ${token}` }, ...(method === "GET" ? {} : { body: "not json" }) });
+    const noSuchProject = await (await app.request("/projects/99", { headers: { authorization: "Bearer writer" } })).json();
+    for (const [method, route, needs] of routes) {
+      const named = `${method} ${route}`;
+      for (const response of [await ask("42", method, route, "nobody"), await ask("99", method, route, "writer")]) {
+        expect(response.status, named).toBe(404);
+        expect(await response.json(), named).toEqual(noSuchProject);
+      }
+      const lacking = await ask("42", method, route, needs === "view" ? "ci" : "reader");
+      expect(lacking.status, named).toBe(403);
+      expect(await lacking.json(), named).toMatchObject({ error: { code: "not-allowed" } });
+      expect((await ask("42", method, route, "writer")).status, named).toBe(400);
+    }
+  });
+
   test("a token from a cookie doesn't count", async () => {
     const response = await app.request("/projects/42/images/missing", { method: "POST", headers: { cookie: "token=writer", "content-type": "application/json" }, body: JSON.stringify({ hashes: [] }) });
     expect(response.status).toBe(403);
@@ -118,6 +164,48 @@ describe("who may ask", () => {
   test("finds a repository's project, and says nothing of one it can't", async () => {
     expect(await (await app.request("/repositories/diffplug/selfie")).json()).toEqual({ project: "42" });
     expect((await app.request("/repositories/diffplug/secret")).status).toBe(404);
+  });
+});
+
+describe("a body that doesn't say its length", () => {
+  const BUILD = "d".repeat(64);
+  // What each route that reads a body takes at most, and what it says of more.
+  const routes: readonly (readonly [method: string, route: string, token: string | null, most: number, code: string])[] = [
+    ["POST", "/images/missing", "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["PUT", `/images/${UNKNOWN_HASH}`, "ci", 10_000, "image-too-large"],
+    ["PUT", `/batches/${BATCH}`, "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", `/batches/${BATCH}/renders`, "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", `/batches/${BATCH}/finish`, "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["POST", "/decisions", "writer", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", "/commits", "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", "/storybooks/files/missing", "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["PUT", `/storybooks/files/${UNKNOWN_HASH}`, "ci", 10_000, "file-too-large"],
+    ["PUT", `/storybooks/${BUILD}`, "ci", SYNC_LIMITS.jsonBytes, "body-too-large"],
+    ["POST", `/batches/${BATCH}/storybook`, "ci", SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["PUT", `/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, "ci", SYNC_LIMITS.derivedBytes, "derived-too-large"],
+    ["POST", "/decisions/reached", null, SYNC_LIMITS.hashesBytes, "body-too-large"],
+    ["POST", "/batches/base", null, SYNC_LIMITS.hashesBytes, "body-too-large"],
+  ];
+  const sendUnsized = (method: string, route: string, token: string | null, sent: ReturnType<typeof unsizedBody>) =>
+    app.request(`/projects/42${route}`, { method, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), "content-encoding": "gzip" }, ...sent.init });
+
+  test("is read no further than its route takes, and refused", async () => {
+    for (const [method, route, token, most, code] of routes) {
+      const named = `${method} ${route}`;
+      const sent = unsizedBody(2 * most + 1024 * 1024);
+      const response = await sendUnsized(method, route, token, sent);
+      expect(response.status, named).toBe(413);
+      expect(await response.json(), named).toMatchObject({ error: { code } });
+      // Refused for passing the most, with a piece or two on their way when it did.
+      expect(sent.read(), named).toBeGreaterThan(most);
+      expect(sent.read(), named).toBeLessThanOrEqual(most + 64 * 1024);
+    }
+  });
+
+  test("is taken whole if it's no more than that", async () => {
+    const sent = unsizedBody(SYNC_LIMITS.derivedBytes);
+    expect((await sendUnsized("PUT", `/derived/${UNKNOWN_HASH}/${UNKNOWN_HASH}/diff-1`, "ci", sent)).status).toBe(200);
+    expect(await cloud.derived.get({ current: UNKNOWN_HASH, golden: UNKNOWN_HASH }, "diff-1")).toHaveLength(SYNC_LIMITS.derivedBytes);
   });
 });
 
@@ -200,8 +288,13 @@ describe("batches", () => {
 
   test("refuses a different batch under an ID it holds", async () => {
     await sendBatch();
-    const response = await send("PUT", `/batches/${BATCH}`, "writer", batchFacts({ gitSha: OTHER_SHA }));
-    expect(await response.json()).toMatchObject({ error: { code: "batch-conflict" } });
+    for (const different of [{ gitSha: OTHER_SHA }, { branch: "other" }, { storyFilter: { patterns: ["a*"], unmatched: [] } }, { reusedFromBatch: OTHER_BATCH }]) {
+      const response = await send("PUT", `/batches/${BATCH}`, "writer", batchFacts(different));
+      expect(response.status, JSON.stringify(different)).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: "batch-conflict" } });
+    }
+    // Its clock may have passed the time it was first given, which is no other batch.
+    expect((await send("PUT", `/batches/${BATCH}`, "writer", batchFacts({ startedAt: 400 }))).status).toBe(200);
   });
 
   test("a partly sent batch can't be read, and can be finished by sending it again", async () => {
@@ -353,8 +446,8 @@ describe("what a commit reaches", () => {
     expect(decisions).toEqual([{ story: "gone", imageHash: null, decision: "approved", actor: "writer-login", at: 700, batchId: BATCH, gitSha: SHA }]);
   });
 
-  test("takes as many commits as the limit, and refuses more", async () => {
-    const commits = Array.from({ length: SYNC_LIMITS.shas }, (_, i) => i.toString(16).padStart(40, "f"));
+  test("takes as many commits as the limit, each as long as a SHA-256 repository's, and refuses more", async () => {
+    const commits = Array.from({ length: SYNC_LIMITS.shas }, (_, i) => i.toString(16).padStart(64, "f"));
     expect((await reached({ environment: ENV, commits })).status).toBe(200);
     expect((await reached({ environment: ENV, commits: [...commits, SHA] })).status).toBe(400);
   });
@@ -411,6 +504,11 @@ describe("a commit's base", () => {
     expect([...first.renders, ...last.renders].map(({ story }: any) => story).sort()).toEqual(renders.map(({ story }) => story).sort());
   });
 
+  test("takes as many commits as the limit, each as long as a SHA-256 repository's", async () => {
+    const commits = Array.from({ length: SYNC_LIMITS.shas }, (_, i) => i.toString(16).padStart(64, "f"));
+    expect((await base(asked({ gitSha: "c".repeat(64), commits }))).status).toBe(200);
+  });
+
   test("refuses what isn't a commit, a branch, or a page, and a batch it doesn't hold", async () => {
     expect((await base(asked({ gitSha: "nope" }))).status).toBe(400);
     expect((await base(asked({ branch: "" }))).status).toBe(400);
@@ -430,6 +528,25 @@ describe("a commit's base", () => {
   });
 });
 
+describe("built Storybooks", () => {
+  const BUILD = "d".repeat(64);
+
+  test("lists a built Storybook's files once all are here, without asking blob storage about each", async () => {
+    const files = await Promise.all(["index.html", "assets/a.js"].map(async (path) => ({ path, fileHash: await cloud.storybooks.putFile(new TextEncoder().encode(path)) })));
+    const lacked = Array.from({ length: WORKER_REQUESTS }, (_, i) => ({ path: `assets/${i}.js`, fileHash: i.toString(16).padStart(64, "0") }));
+    const asked = vi.spyOn(FilesystemBlobStorage.prototype, "has");
+
+    const early = await send("PUT", `/storybooks/${BUILD}`, "ci", { files: [...files, ...lacked] });
+    expect(asked.mock.calls.length).toBeLessThan(WORKER_REQUESTS);
+    expect(early.status).toBe(409);
+    expect(await early.json()).toEqual({ error: { code: "missing-files", message: `${lacked.length} of this built Storybook's files aren't here yet.` } });
+    expect(await (await send("GET", `/storybooks/${BUILD}`, "ci")).json()).toEqual({ kept: false });
+
+    expect((await send("PUT", `/storybooks/${BUILD}`, "ci", { files })).status).toBe(200);
+    expect(await (await send("GET", `/storybooks/${BUILD}`, "ci")).json()).toEqual({ kept: true });
+  });
+});
+
 describe("derived blobs", () => {
   const kept = new TextEncoder().encode("anything at all, since it's never read here");
   const needed = async (tag = "diff-1", token = "ci") => send("GET", `/batches/${OTHER_BATCH}/derived/needed?tag=${tag}`, token);
@@ -445,11 +562,48 @@ describe("derived blobs", () => {
 
   test("says which changed pairs of a batch lack a tag, and keeps one as it's sent", async () => {
     const pair = await changedPair();
-    expect(await (await needed()).json()).toEqual({ pairs: [pair] });
+    expect(await (await needed()).json()).toEqual({ pairs: [pair], next: null });
     expect((await send("PUT", `/derived/${pair.current}/${pair.golden}/diff-1`, "ci", kept)).status).toBe(200);
-    expect(await (await needed()).json()).toEqual({ pairs: [] });
-    expect(await (await needed("diff-2")).json()).toEqual({ pairs: [pair] });
+    expect(await (await needed()).json()).toEqual({ pairs: [], next: null });
+    expect(await (await needed("diff-2")).json()).toEqual({ pairs: [pair], next: null });
     expect(await cloud.derived.get(pair, "diff-1")).toEqual(kept);
+  });
+
+  test("says which pairs lack a tag a page at a time, asking blob storage no more in a request than a Worker may", async () => {
+    // Each story changes from one of these images to another, and no two the same way.
+    const images = await Promise.all(Array.from({ length: 34 }, async (_, i) => (await cloud.store.putImage(await png([i, 0, 0]))).hash));
+    const stories = images.flatMap((golden) => images.flatMap((current) => (current === golden ? [] : [{ current, golden }]))).map((pair, i) => ({ story: `s${i}`, ...pair }));
+    expect(stories.length).toBeGreaterThan(WORKER_REQUESTS);
+    const sendAll = async (id: string, gitSha: string, imageOf: (story: (typeof stories)[number]) => string) => {
+      await send("PUT", `/batches/${id}`, "writer", batchFacts({ gitSha }));
+      for (const group of chunks(stories, SYNC_LIMITS.renders)) await send("POST", `/batches/${id}/renders`, "writer", { renders: group.map((story) => ({ story: story.story, imageHash: imageOf(story) })) });
+      expect((await send("POST", `/batches/${id}/finish`, "writer", { count: stories.length, finishedAt: 600 })).status).toBe(200);
+    };
+    await sendAll(BATCH, SHA, ({ golden }) => golden);
+    for (const group of chunks(stories, SYNC_LIMITS.decisions)) {
+      const decisions = group.map(({ story, golden }) => ({ story, imageHash: golden, decision: "approved", at: 700, gitSha: SHA, batchId: BATCH }));
+      expect((await send("POST", "/decisions", "writer", { environment: ENV, decisions })).status).toBe(200);
+    }
+    expect((await send("POST", "/commits", "writer", { commits: [{ sha: SHA, parents: [] }, { sha: OTHER_SHA, parents: [SHA] }] })).status).toBe(200);
+    await sendAll(OTHER_BATCH, OTHER_SHA, ({ current }) => current);
+    const [held, ...lacked] = stories.map(({ current, golden }) => ({ current, golden }));
+    await cloud.derived.put(held!, "diff-1", kept);
+
+    const asked = vi.spyOn(FilesystemBlobStorage.prototype, "has");
+    const pairs: unknown[] = [];
+    let pages = 0;
+    for (let after: string | null = ""; after !== null; pages += 1) {
+      asked.mockClear();
+      const response = await send("GET", `/batches/${OTHER_BATCH}/derived/needed?tag=diff-1&after=${after}`, "ci");
+      expect(asked.mock.calls.length).toBeLessThan(WORKER_REQUESTS);
+      const page = (await response.json()) as { pairs: unknown[]; next: string | null };
+      pairs.push(...page.pairs);
+      after = page.next;
+    }
+    expect(pages).toBeGreaterThan(1);
+    const byHashes = (a: unknown, b: unknown) => JSON.stringify(a).localeCompare(JSON.stringify(b));
+    expect(pairs.sort(byHashes)).toEqual(lacked.sort(byHashes));
+    expect((await send("GET", `/batches/${OTHER_BATCH}/derived/needed?tag=diff-1&after=nope`, "ci")).status).toBe(400);
   });
 
   test("takes one only from an uploader, by two hashes and a tag", async () => {

@@ -4,7 +4,9 @@ import {
   initStoreSchema,
   RenderBatches,
   decisionsThatCount,
+  summarizeBatch,
   Sql,
+  type ReceivedBatch,
   type RecordedRender,
   type SqlAdapter,
   type SqlStatement,
@@ -41,7 +43,7 @@ export function failing(
   return {
     execute: async (statements) => {
       if (!shouldFail(statements)) return adapter.execute(statements);
-      await adapter.execute(statements.slice(0, ran));
+      if (ran > 0) await adapter.execute(statements.slice(0, ran));
       throw new Error("Simulated: the connection died");
     },
   };
@@ -175,6 +177,28 @@ export function describeBatchContract(
         { story: "e", state: "added", imageHash: hashOf(6), goldenHash: null, failure: null, decision: null },
         { story: "d", state: "removed", imageHash: null, goldenHash: hashOf(4), failure: null, decision: null },
       ]);
+    });
+
+    it("returns the decision on a story being gone, as it does one on an image", async () => {
+      const environment = "gone-decided";
+      const options = { environment, scale: 1, viewport: { width: 1200, height: 900 }, dirty: false };
+      const before = await batches.beginBatch({ ...options, gitSha: SHA_0 });
+      await batches.recordRenders(before.id, [rendered("a", 1), rendered("d", 4)]);
+      await batches.finishBatch(before.id, 2);
+      const after = await batches.beginBatch({ ...options, gitSha: SHA_1 });
+      await batches.recordRenders(after.id, [rendered("a", 1)]);
+      await batches.finishBatch(after.id, 1);
+      const gone = (decision: unknown) => [{ story: "d", state: "removed", imageHash: null, goldenHash: hashOf(4), failure: null, decision }];
+      const decide = (decision: DecisionKind) =>
+        batches.decide({ on: { batchId: after.id, gitSha: SHA_1 }, environment, decision, actor: "ned", renders: [{ story: "d", imageHash: null }] });
+
+      expect((await batches.compareWithBatch(after.id, before.id)).renders).toEqual(gone(null));
+      await decide("approved");
+      const approved = await batches.compareWithBatch(after.id, before.id);
+      expect(approved.renders).toEqual(gone({ decision: "approved", actor: "ned", at: expect.any(Number) }));
+      expect(summarizeBatch(approved).blockers).toEqual([]);
+      await decide("undone");
+      expect((await batches.compareWithBatch(after.id, before.id)).renders).toEqual(gone({ decision: "undone", actor: "ned", at: expect.any(Number) }));
     });
 
     it("keeps reruns of a SHA apart, and a decision on one image off another", async () => {
@@ -485,11 +509,42 @@ export function describeBatchContract(
         expect(await batches.finishBatch(batch.id, 1, 2_000)).toMatchObject({ id: batch.id, status: "complete", startedAt: 1_000, finishedAt: 2_000 });
       });
 
+      it("takes the newest batch to be the one that started last, whichever arrived last", async () => {
+        const branch = "received-out-of-order";
+        const later = { ...received(branch), branch, startedAt: 2_000 };
+        const earlier = { ...received(branch), branch };
+        for (const batch of [later, earlier]) {
+          await batches.receiveBatch(batch);
+          await batches.finishBatch(batch.id, 0);
+        }
+        expect((await batches.newestFinished(branch))?.id).toBe(later.id);
+        expect((await batches.batchesAt(SHA_0, branch))[0]?.id).toBe(later.id);
+      });
+
       it("says how far a batch got when it's sent again, and refuses a different one under its ID", async () => {
         const batch = await finished("received-again", undefined, 2_000);
         expect(await batches.receiveBatch(batch)).toMatchObject({ status: "complete", finishedAt: 2_000 });
-        await expect(batches.receiveBatch({ ...batch, gitSha: SHA_1 })).rejects.toMatchObject({ code: "batch-conflict" });
-        await expect(batches.receiveBatch({ ...batch, viewport: { width: 1, height: 1 } })).rejects.toMatchObject({ code: "batch-conflict" });
+        // Typed so that every fact of a batch has a different value here.
+        const different: Omit<Required<ReceivedBatch>, "id"> = {
+          gitSha: SHA_1,
+          environment: "received-elsewhere",
+          startedAt: 999,
+          dirty: true,
+          storyFilter: { patterns: ["a*"], unmatched: [] },
+          reusedFromBatch: ON.batchId,
+          scale: 3,
+          viewport: { width: 1, height: 1 },
+          branch: "other",
+        };
+        const accepted: string[] = [];
+        for (const [fact, value] of Object.entries(different)) {
+          await batches.receiveBatch({ ...batch, [fact]: value }).then(
+            () => accepted.push(fact),
+            (error) => expect(error).toMatchObject({ code: "batch-conflict" }),
+          );
+        }
+        expect(accepted).toEqual([]);
+        expect(await batches.getBatch(batch.id)).toMatchObject({ ...batch, branch: null, status: "complete" });
       });
 
       it("reads back what a batch holds, in pages", async () => {

@@ -5,7 +5,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
-import { boundedBody, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { boundedBody, boundedJson, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { SYNC_LIMITS } from "../shared/sync-api.ts";
 import { isKeptKey, MAX_DERIVED_PAIRS, MAX_KEPT_CHARACTERS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type DecisionTarget, type DerivedReadAnswer, type ReviewSource } from "../shared/api.ts";
 
@@ -33,6 +33,7 @@ const ERROR_STATUS: Readonly<Record<string, ContentfulStatusCode>> = {
   "read-only": 403,
   "batch-not-finished": 409,
   "derived-too-large": 413,
+  "body-too-large": 413,
 };
 
 class BadRequest extends Error {
@@ -100,8 +101,9 @@ export function sameOrigin(allowedOrigin: (context: Context) => string): Middlew
   };
 }
 
-async function jsonBody(context: Context): Promise<Record<string, unknown>> {
-  const body: unknown = await context.req.json().catch(() => null);
+/** A JSON object of at most `most` bytes, read no further than that. */
+async function jsonBody(context: Context, most: number): Promise<Record<string, unknown>> {
+  const body = await boundedJson(context, most, () => coded("body-too-large", `This server takes request bodies of at most ${most} bytes.`));
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     throw new BadRequest("The request body must be a JSON object.");
   }
@@ -161,7 +163,7 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.get("/stories", async (context) => context.json(await (await sourceOf(context)).storiesView()));
   api.get("/reviews", async (context) => context.json({ reviews: await (await sourceOf(context)).reviews() }));
   api.post("/renders", async (context) => {
-    const { stories } = await jsonBody(context);
+    const { stories } = await jsonBody(context, SYNC_LIMITS.jsonBytes);
     if (!Array.isArray(stories) || stories.length === 0 || stories.length > MAX_DECISION_TARGETS || !stories.every((story) => typeof story === "string" && story !== "")) {
       throw new BadRequest("stories must list the stories to render.");
     }
@@ -178,7 +180,7 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
   api.get("/batches/:batchId/since-base", async (context) => context.json(await (await sourceOf(context)).sinceBase(context.req.param("batchId"))));
 
   api.post("/batches/:batchId/decisions", async (context) => {
-    const { decision, renders } = await jsonBody(context);
+    const { decision, renders } = await jsonBody(context, SYNC_LIMITS.jsonBytes);
     if (decision !== "approved" && decision !== "undone") {
       throw new BadRequest('decision must be "approved" or "undone".');
     }
@@ -191,14 +193,7 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     if (!isKeptKey(key)) throw new BadRequest("That isn't a key this page keeps.");
     // Room for the longest value even with every character escaped, read no further than that.
     const tooLarge = () => new BadRequest(`value must be text of at most ${MAX_KEPT_CHARACTERS} characters, or null.`);
-    const text = new TextDecoder().decode(await boundedBody(context, MAX_KEPT_CHARACTERS * 6 + 64, tooLarge));
-    const body = (() => {
-      try {
-        return JSON.parse(text) as unknown;
-      } catch {
-        return null;
-      }
-    })();
+    const body = await boundedJson(context, MAX_KEPT_CHARACTERS * 6 + 64, tooLarge);
     if (typeof body !== "object" || body === null || !("value" in body)) throw new BadRequest("The request body must be { value }.");
     await (await sourceOf(context)).keep(key, keptValue(body.value));
     return context.json({ kept: true });
@@ -213,7 +208,7 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
 
   // A POST only to carry a list, and it changes nothing. A page asks for a batch's records at once.
   api.post("/derived/read", async (context) => {
-    const { tag, pairs } = await jsonBody(context);
+    const { tag, pairs } = await jsonBody(context, SYNC_LIMITS.hashesBytes);
     const asked = derivedPairs(pairs);
     const found = await (await sourceOf(context)).derived(derivedTag(tag), asked);
     const decoder = new TextDecoder();

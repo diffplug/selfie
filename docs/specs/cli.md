@@ -7,7 +7,7 @@
 
 ## Commands
 
-Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's tests are in `cli/test/binary.test.ts`. `selfie --help` lists every flag.
+Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`, and `cli/src/main.ts` for signals; the real binary's tests are in `cli/test/binary.test.ts`. `selfie --help` lists every flag.
 
 | Command | Does |
 |---|---|
@@ -21,7 +21,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
 | `selfie ui [<batch>]` | Serves the review UI until stopped, and prints its URL ([ui](#ui)) |
 
-- **Must print exactly one document on stdout, whatever happens,** and everything for people on stderr, including a review's one line of timings. A command that couldn't run prints `{ "error": { "code", "message" } }`, and, when a remote refused, the error code it logged that under as `id`, which stderr shows as `Error code: <id>`. `--help` prints usage.
+- **Must print exactly one document on stdout, whatever happens short of a signal ending it,** and everything for people on stderr, including a review's one line of timings. A command that couldn't run prints `{ "error": { "code", "message" } }`, and, when a remote refused, the error code it logged that under as `id`, which stderr shows as `Error code: <id>`. `--help` prints usage.
 - **Must use these exit codes:**
 
 | Code | Meaning | Examples |
@@ -31,6 +31,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`; the real binary's test
 | 2 | The command couldn't run | Not a Git repository, no commits, no Storybook, no Docker, no `selfie.config.json`, a store from before a schema change, a failed `--build`, a bad flag, an unknown batch, `--story` matching no story at all, a `diff` of a story the batch didn't change, a `ui` that can't start |
 
 - **Must take a story pattern as `docs/specs/render.md` → Render defines it:** an ID, where `*` matches any run of characters.
+- **Must stop on the first SIGINT or SIGTERM.** A render stops its worker and its container (`docs/specs/render.md` → Render), and a command that serves stops serving. A command still running 10 seconds after the signal is ended by it, with no document and the signal's own exit status (rationale).
 
 ## Library
 
@@ -69,6 +70,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
   batches/<batch id>/stories/<name>/*.png     current and golden, from selfie review, and diff, from selfie diff
   batches/<batch id>/against/<baseline>/stories/<name>/*.png     the same, for a --baseline
   render/<uuid>/                        One render's output, deleted when recording ends
+  flakes/<uuid>/<n>/, flakes/<uuid>/diffs/    One run of selfie flakes: each render's output, and its diff images
   kept/<hash of a worktree's folder>.json     What a page of selfie ui keeps there, per docs/specs/ui.md -> Kept
 ```
 
@@ -230,6 +232,7 @@ Source of truth: `cli/src/git.ts`; tests in `cli/test/git.test.ts`, on real Git 
 Source of truth: `cli/src/ui.ts`, and `selfie ui` in `cli/src/cli.ts`; tests in `cli/test/ui-*.test.ts`. `docs/specs/ui.md` owns what it serves.
 
 - **Must print `{ url, port, batchId, storybookUrl }` once it is listening, then keep serving until a signal**, and exit 0. `batchId` is the batch it was asked to open, or null.
+- **Must hand the signal to a render the page started, and wait for that render to end before closing the store.**
 - **Must host the built Storybook the other commands would render, and the kept built Storybooks, on a free port of its own** (`docs/specs/ui.md` → Routes), whether or not there's a built Storybook yet.
 - **Must take an optional batch**, and refuse a bad or unknown one with exit 2 before listening. With none, the page opens at every story (`docs/specs/ui.md` → Screens), in this project's environment, or `--native`'s.
 - **Must ask the system for a free port unless given `--port`**, so two projects can both be served.
@@ -255,13 +258,15 @@ Source of truth: `cli/src/flakes.ts`, `cli/src/skills.ts`, `cli/skills/`; tests 
 
 `selfie flakes [--times <n>] [--concurrency <n>]`, with `render`'s options for what to render.
 
-- **Must record no batch and store nothing**, so it can't change a review. It keeps each render's images in `<project>/flakes/`, for looking at, until the next time it runs.
+- **Must record no batch and store nothing**, so it can't change a review.
+- **Must give each run its own directory, `<project>/flakes/<uuid>/`, named by UUID**, so concurrent runs, from any worktree, can't touch each other's files (rationale). It keeps every render's images there, for looking at, and reports it as `directory`. **Must delete a run's directory if the run fails.** A later run deletes one over 24 hours old.
+- **Must fail with `no-stories` and exit 2 when no story was selected, as `render` does, after the first render.** A pattern that matched nothing beside one that matched is only a warning.
 - **Must take at least 2 renders, and 3 by default.**
 - **Must say how each render is going on stderr, at most every 10 seconds,** in the words of `describeRenderProgress` (`docs/specs/ui.md` → Screens), so stdout stays one document.
-- **Must exit 0 if nothing is reported, and 1 if anything is**, printing `{ schemaVersion, environment, renders, stories, flaky, warnings, directory }`, with `flaky` biggest pixel difference first, since what's biggest most often has one big cause.
+- **Must exit 0 if nothing is reported, and 1 if anything is**, printing `{ schemaVersion, environment, renders, stories, flaky, warnings, directory }`, with `flaky` biggest pixel difference first, counting changed, moved, and spacing pixels, since what's biggest most often has one big cause.
 - **Must report a story whose images differ, or that failed in any render, or with a `timeout`, `request`, or `play` error in any render, or with any other error in only some renders** (rationale).
 - **Must name a `play` error in every render `play` in `kinds`, and one in only some `errors`**, so a steady failure isn't called a flake.
-- **Must compare by pixels**, naming the most different pair and a picture of what differs.
+- **Must compare by pixels**, naming the most different pair and a picture of what differs. **Must call two images different whenever the differ finds a hunk between them**, even one it calls moved or spacing, since a review shows that story as changed.
 
 `selfie skill` prints a guide for a coding agent, in the format of an agent skill, so it works for a project that only has the CLI. `selfie skill quickstart` sets Selfie up in a repository, and `selfie skill fix-flakes` is how to use the above. This repository links the same file from `.claude/skills/`.
 
@@ -296,7 +301,7 @@ Source of truth: `cli/src/paths.ts`.
 
 Story IDs come from a project's built Storybook, and a manifest's paths from a directory its worker can write.
 
-- **Must make a story's directory name only `[A-Za-z0-9_-]`, cut to 80 characters, followed by 10 hex digits of the ID's SHA256**, so it can't climb out, and IDs differing only by case or punctuation stay apart on any filesystem.
+- **Must name a story's directory by `storyPathName`** (`docs/specs/render.md` → Manifest).
 - **Must read a render's file only if it lies under the render directory and is a regular file, not a symlink.**
 - **Must refuse a batch ID that isn't a lowercase UUID before it reaches a path.**
 

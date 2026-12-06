@@ -10,9 +10,11 @@
 
 **Why notes don't decide anything.** A decision is a claim about whether an image is right, and a note is a request. Keeping them apart means what blocks has nothing new to reason about, and a person can write "make this bigger" on an image they'd still approve.
 
-**Why nothing records a note being handed over.** Notes used to be drafts until sent, with an agent's replies and a person's answers after, and resolved by the person. Each state was something for the person to keep track of, when what they want to know is whether the image is right yet. A new image answers that, so a note is pending until one replaces the image it's on, and handing notes over twice costs nothing but reading them again.
+**Why nothing records a note being handed over.** Notes used to be drafts until sent, with an agent's replies and a person's answers after, and resolved by the person. Each state was something for the person to keep track of, when what they want to know is whether the image is right yet. A new image answers that, so a note is pending until one replaces the image its story had, and handing notes over twice costs nothing but reading them again.
 
-**Why only a new image closes a note.** It's the same reason moved stories need a decision: the agent is the one claiming it's fixed, so it can't also be the one saying so. A new image is the change itself, and a person who still sees what's wrong writes another note.
+**Why only a new image closes a note.** It's the same reason moved stories need a decision: the agent is the one claiming it's fixed, so it can't also be the one saying so. A new image is the change itself, and a person who still sees what's wrong writes another note. A story that's gone, or that failed with nothing rendered, is no image at all, so a change that broke the story doesn't read as having answered what was said about it.
+
+**Why a note holds the story's image as well as its own.** A note may be on the golden, or on the image an earlier note is on, which the story's own image already differs from. Judged by the image it's on, such a note would close on the first render after it, whether or not anything changed, and stay pending when an agent put the golden back.
 
 ## The shelf
 

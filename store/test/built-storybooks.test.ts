@@ -79,6 +79,30 @@ describe("BuiltStorybooks", () => {
     expect(await builds.readFile(BUILD, "index.html")).toEqual(text("first"));
   });
 
+  it("says which files it lacks from the table alone, each once, however many it's asked about", async () => {
+    let asked = 0;
+    const count = <T>(answer: T) => {
+      asked += 1;
+      return answer;
+    };
+    const counted: BlobStorage = { put: (key, bytes) => count(temp.blob.put(key, bytes)), get: (key) => count(temp.blob.get(key)), has: (key) => count(temp.blob.has(key)) };
+    builds = new BuiltStorybooks({ sql: temp.sql, blob: new Blobs(counted) });
+    const kept = [await builds.putFile(text("page")), await builds.putGzippedFile(await gzip(text("sent")), async () => sha256Hex(text("sent")))];
+    const lacked = Array.from({ length: 2_000 }, (_, i) => i.toString(16).padStart(64, "0"));
+    asked = 0;
+    const missing = await builds.missingFiles([...kept, ...lacked, ...kept, lacked[0]!]);
+    expect(asked).toBe(0);
+    expect(missing).toEqual(lacked);
+  });
+
+  it("takes a file's bytes with no row as not kept, until it's put again", async () => {
+    const fileHash = await sha256Hex(text("orphan"));
+    await temp.blob.put(`built-storybook-files-gzip/${fileHash}`, await gzip(text("orphan")));
+    expect(await builds.missingFiles([fileHash])).toEqual([fileHash]);
+    expect(await builds.putFile(text("orphan"))).toBe(fileHash);
+    expect(await builds.missingFiles([fileHash])).toEqual([]);
+  });
+
   it("says nothing of a build until its file list is written, however many files are here", async () => {
     const fileHash = await builds.putFile(text("page"));
     expect(await builds.has(BUILD)).toBe(false);

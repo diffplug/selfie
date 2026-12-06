@@ -150,6 +150,8 @@ export function note(id: number, overrides: Partial<Note> = {}): Note {
     story: "components-button--primary",
     batchId: BATCH_ID,
     imageHash: null,
+    // On the story's own image, unless a story says which the story had.
+    renderedHash: overrides.imageHash ?? null,
     box: null,
     text: "This looks a bit quiet next to the heading.",
     // Written on the batch shown, after it was rendered, so nothing here has acted on it.
@@ -164,7 +166,7 @@ export function feedbackOf(notes: readonly Note[] = [], overrides: Partial<Feedb
     notes,
     error: null,
     clearError: fn(),
-    add: fn(async () => true),
+    add: fn(async () => undefined),
     remove: fn(async () => undefined),
     textFor: fn(() => "Feedback on the Storybook stories in the folder `selfie-hackathon`, as 1 note.\n\nNote 1, on components-button--primary:\nThis looks a bit quiet next to the heading."),
     ...overrides,

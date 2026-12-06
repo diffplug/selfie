@@ -1,4 +1,4 @@
-// Which stories read as rejected, for every page of a batch: see `rejectedStories`.
+// Which stories read as rejected, for every page of a batch or of every story: see `rejectedStories`.
 import { createContext, useContext } from "react";
 
 export const NOTHING_REJECTED: ReadonlySet<string> = new Set();

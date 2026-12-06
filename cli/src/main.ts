@@ -2,10 +2,17 @@
 import { runCli } from "./cli.ts";
 import { openInBrowser } from "./open.ts";
 
+/** How long a command has to finish once signalled, such as a render stopping its container, before the signal stops it anyway. */
+const STOP_GRACE_MS = 10_000;
+
 const abort = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   // Through the signal, so a render stops its container rather than leaving it to its deadline.
-  process.once(signal, () => abort.abort());
+  process.once(signal, () => {
+    abort.abort();
+    // The handler is gone, so this one ends the process as the signal does by default.
+    setTimeout(() => process.kill(process.pid, signal), STOP_GRACE_MS).unref();
+  });
 }
 
 // Through `exitCode`, so stdout finishes flushing to a pipe before the process ends.
