@@ -96,23 +96,24 @@ body {
   animation: selfie-fade-in 150ms var(--selfie-ease-out) 200ms backwards;
 }
 
-/* A quicker turn than Primer's second, which makes the same wait feel shorter. */
-.selfie-center svg {
-  animation-duration: 600ms;
-}
-
 @keyframes selfie-fade-in {
   from {
     opacity: 0;
   }
 }
 
-/*
- * Primer's dialog grows from half its size, which pops out of nowhere. Ours comes from nearly its own size, where it
- * will stay, and sooner. Someone who asked for less motion gets neither, as Primer has it.
- */
+/* Someone who asked for less motion gets neither of these, as Primer has it. */
 @media (prefers-reduced-motion: no-preference) {
-  div[role="dialog"][data-component="Dialog"][data-position-regular="center"] {
+  /* A quicker turn than Primer's second, which makes the same wait feel shorter. */
+  .selfie-center svg {
+    animation-duration: 600ms;
+  }
+
+  /*
+   * Primer's dialogs grow from half their size, which pops out of nowhere. Ours come from nearly their own size, where
+   * they'll stay, and sooner. By what each kind of Primer's has, and the window Reject opens hasn't.
+   */
+  div[aria-modal="true"][data-position-regular="center"] {
     animation: selfie-dialog-in 150ms var(--selfie-ease-out);
   }
 }
