@@ -130,7 +130,7 @@ export class D1RestAdapter implements SqlAdapter {
     if (failure.retryAfterMs !== undefined) {
       if (failure.retryAfterMs > maxDelayMs) return undefined;
       // Spread out, so clients sharing the limit don't all return at the same instant.
-      return failure.retryAfterMs + Math.random() * baseDelayMs;
+      return Math.min(failure.retryAfterMs + Math.random() * baseDelayMs, maxDelayMs);
     }
     const ceiling = Math.min(baseDelayMs * 2 ** (attempt - 1), maxDelayMs);
     return ceiling / 2 + (Math.random() * ceiling) / 2;
@@ -158,18 +158,18 @@ export class D1RestAdapter implements SqlAdapter {
       return { kind: "unknown", detail, codes: [] };
     }
 
-    let payload: D1Payload | undefined;
+    let payload: Record<string, unknown> | undefined;
     try {
       const parsed: unknown = JSON.parse(text);
-      if (typeof parsed === "object" && parsed !== null) payload = parsed;
+      if (isRecord(parsed)) payload = parsed;
     } catch {
       // Not JSON, such as a gateway's HTML page.
     }
-    const errors = Array.isArray(payload?.errors) ? payload.errors : [];
+    const errors = Array.isArray(payload?.errors) ? payload.errors.filter(isRecord) : [];
     const codes = errors.flatMap(({ code }) => (typeof code === "number" ? [code] : []));
     const status = response.status;
-    const detail =
-      errors.length > 0 ? errors.map(({ code, message }) => `[${String(code)}] ${String(message)}`).join("; ") : snippet(text);
+    const messages = errors.map(({ code, message }) => `[${String(code)}] ${String(message)}`).join("; ");
+    const detail = messages || snippet(text);
     const fail = (kind: Failure["kind"], reason = detail, retryAfterMs?: number): Failure => ({
       kind,
       detail: reason,
@@ -185,21 +185,30 @@ export class D1RestAdapter implements SqlAdapter {
       return fail("rejected", detail, retryAfterMs);
     }
     if (!response.ok || payload?.success === false) {
-      const transient = status >= 500 || TRANSIENT_D1_MESSAGES.some((message) => detail.includes(message));
+      // The whole body, not the snippet, since a page may hold D1's message past its start.
+      const transient = status >= 500 || TRANSIENT_D1_MESSAGES.some((message) => (messages || text).includes(message));
       return fail(transient ? "unknown" : "final");
     }
-    if (payload === undefined || !Array.isArray(payload.result)) {
+    const results = payload?.result;
+    if (
+      !Array.isArray(results) ||
+      // A statement that returned no rows may have no `results`.
+      !results.every((result): result is { success?: unknown; results?: SqlRow[] | null } => {
+        const rows = isRecord(result) ? (result.results ?? []) : undefined;
+        return Array.isArray(rows) && rows.every(isRecord);
+      })
+    ) {
       return fail("unknown", `Unreadable response: ${snippet(text)}`);
     }
 
-    if (payload.result.some((result) => result.success === false)) {
+    if (results.some((result) => result.success === false)) {
       return fail("final", "D1 reported a failed statement");
     }
     // Would mean D1 split a statement in two, so the rows can't be matched to statements.
-    if (payload.result.length !== expected) {
-      return fail("final", `Sent ${expected} statements but got ${payload.result.length} results`);
+    if (results.length !== expected) {
+      return fail("final", `Sent ${expected} statements but got ${results.length} results`);
     }
-    return { rows: payload.result.map((result) => result.results ?? []) };
+    return { rows: results.map((result) => result.results ?? []) };
   }
 
   #toError(failure: Failure, attempts: number, replayable: boolean): D1RestError {
@@ -221,13 +230,8 @@ export class D1RestAdapter implements SqlAdapter {
   }
 }
 
-interface D1Payload {
-  readonly success?: boolean;
-  readonly errors?: readonly { readonly code?: unknown; readonly message?: unknown }[];
-  readonly result?: readonly {
-    readonly success?: boolean;
-    readonly results?: SqlRow[];
-  }[];
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 /** The start of a response that isn't D1's JSON, such as a gateway's HTML page. */
