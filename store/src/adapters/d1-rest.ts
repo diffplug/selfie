@@ -126,9 +126,7 @@ export class D1RestAdapter implements SqlAdapter {
   /** How long to wait before resending, or undefined to give up. */
   #retryDelay(failure: Failure, attempt: number, replayable: boolean): number | undefined {
     const { maxAttempts, baseDelayMs, maxDelayMs } = this.#retry;
-    if (attempt >= maxAttempts) return undefined;
-    if (failure.kind === "final") return undefined;
-    if (failure.kind === "unknown" && !replayable) return undefined;
+    if (attempt >= maxAttempts || failure.kind === "final" || (failure.kind === "unknown" && !replayable)) return undefined;
     if (failure.retryAfterMs !== undefined) {
       if (failure.retryAfterMs > maxDelayMs) return undefined;
       // Spread out, so clients sharing the limit don't all return at the same instant.
@@ -205,12 +203,9 @@ export class D1RestAdapter implements SqlAdapter {
   }
 
   #toError(failure: Failure, attempts: number, replayable: boolean): D1RestError {
-    const parts = [
-      "D1 REST request failed",
-      ...(failure.status === undefined ? [] : [`HTTP ${failure.status}`]),
-      ...(failure.detail === "" ? [] : [failure.detail]),
-    ];
-    let message = parts.join(": ");
+    let message = "D1 REST request failed";
+    if (failure.status !== undefined) message += `: HTTP ${failure.status}`;
+    if (failure.detail !== "") message += `: ${failure.detail}`;
     message += ` (${attempts} ${attempts === 1 ? "attempt" : "attempts"})`;
     if (failure.retryAfterMs !== undefined) {
       message += `. Cloudflare asked to wait ${Math.ceil(failure.retryAfterMs / 1000)}s`;
