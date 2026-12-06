@@ -317,15 +317,18 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
       </>
     );
 
-  const boxable = shown?.boxable ?? true;
-  const drawnBox = boxable ? drawn : null;
-  const selectedBoxes = boxable ? [...selected].flatMap((index) => boxOn(groups[index]!, hunkLayer(layer)) ?? []) : [];
+  // A note is on the image showing, which side by side, where every image shows, is the story's own, or with none, its golden.
+  const noteOn = mode === "flip" ? shown : (flipFrom ?? sources[0]);
+  const boxable = noteOn?.boxable ?? true;
+  // A box is only drawn, and shown, stacked.
+  const drawnBox = boxable && mode === "flip" ? drawn : null;
+  const selectedBoxes = boxable ? [...selected].flatMap((index) => boxOn(groups[index]!, hunkLayer(noteOn!.name)) ?? []) : [];
   const noteBox = drawnBox ?? (selectedBoxes.length === 0 ? null : selectedBoxes.reduce(hull));
   // The notes this story's rejected with: on its very image, as `rejectedStories` has it.
   const rejectedWith = storyNotes.filter(({ imageHash: noted }) => noted === imageHash);
 
   const addNote = async (text: string) => {
-    await feedback.add({ story, batchId, imageHash: hashOn(layer), renderedHash: imageHash, box: noteBox, text });
+    await feedback.add({ story, batchId, imageHash: noteOn?.hash ?? null, renderedHash: imageHash, box: noteBox, text });
     clearDrawn();
     setSelected(new Set());
   };
@@ -371,31 +374,37 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
     },
   });
 
+  const rejectionWindow = rejecting && (
+    <RejectionWindow
+      story={story}
+      notes={rejectedWith}
+      movesOn={movesOn}
+      writing={writing}
+      onSave={addNote}
+      onNext={() => {
+        stopRejecting();
+        onRejected?.();
+      }}
+      onCancel={stopRejecting}
+    />
+  );
+
+  // A story with no image, as one that failed on its first render, still takes a note, on all of the story.
   if (sources.length === 0) {
     return (
-      <Text as="p" className="selfie-muted">
-        There's no image to show.
-      </Text>
+      <>
+        {rejectionWindow}
+        <Text as="p" className="selfie-muted">
+          There's no image to show.
+        </Text>
+      </>
     );
   }
 
   return (
     <Stack as="section" aria-label="Images" gap="condensed" ref={section}>
       {groups.length > 0 && <HunkList groups={groups} selection={selection} onGo={goToHunk} outlined={outlined} onOutlined={setOutlined} />}
-      {rejecting && (
-        <RejectionWindow
-          story={story}
-          notes={rejectedWith}
-          movesOn={movesOn}
-          writing={writing}
-          onSave={addNote}
-          onNext={() => {
-            stopRejecting();
-            onRejected?.();
-          }}
-          onCancel={stopRejecting}
-        />
-      )}
+      {rejectionWindow}
       <Stack direction="horizontal" wrap="wrap" align="end" gap="normal">
         {!oneImage && (
           <SegmentedControl aria-label="How to compare the images" onChange={(index) => setMode(index === 0 ? "side" : "flip")}>
