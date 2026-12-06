@@ -1,9 +1,6 @@
 import { showQuery, type Show } from "./filter.ts";
 import { AppLink, batchPath, storyPath } from "./router.tsx";
 
-/** A longer list is one click away, in the batch's list with its filter set. */
-const STORIES_LISTED = 10;
-
 /** Stories as links, in a filter so next and previous stay among them, with any detail below each. */
 export function StoryLinks({
   batchId,
@@ -15,7 +12,8 @@ export function StoryLinks({
   readonly show: Show;
 }) {
   const query = showQuery(show);
-  const listed = stories.slice(0, STORIES_LISTED);
+  // A longer list is one click away, in the batch's list with its filter set.
+  const listed = stories.slice(0, 10);
   return (
     <ul className="selfie-story-list">
       {listed.map(({ story, detail }) => (

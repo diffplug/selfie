@@ -34,13 +34,6 @@ function regionOf(side: CrosscutSide) {
   return { x, y, width: Math.min(box.x + box.width + CONTEXT, image.width) - x, height: Math.min(box.y + box.height + CONTEXT, image.height) - y };
 }
 
-/** One scale for both sides, so they compare. A whole number when enlarging, so pixels stay even. */
-function scaleOf({ golden, current }: CrosscutExample): number {
-  const sides = [golden, current].map(regionOf);
-  const fit = Math.min(MAX_WIDTH / Math.max(...sides.map(({ width }) => width)), MAX_HEIGHT / Math.max(...sides.map(({ height }) => height)), MAX_SCALE);
-  return fit < 1 ? fit : Math.floor(fit);
-}
-
 /**
  * As shares of what's shown, so a crop too wide for the page can narrow with it. Nothing is drawn over it, since an
  * outline would cover a hairline's change, which is all there is to see.
@@ -76,7 +69,10 @@ function Crop({ label, side, scale }: { label: string; side: CrosscutSide; scale
 }
 
 function CrosscutCrops({ example }: { example: CrosscutExample }) {
-  const scale = scaleOf(example);
+  // One scale for both sides, so they compare. A whole number when enlarging, so pixels stay even.
+  const sides = [example.golden, example.current].map(regionOf);
+  const fit = Math.min(MAX_WIDTH / Math.max(...sides.map(({ width }) => width)), MAX_HEIGHT / Math.max(...sides.map(({ height }) => height)), MAX_SCALE);
+  const scale = fit < 1 ? fit : Math.floor(fit);
   return (
     <div className="selfie-crosscut-crops">
       <Crop label="Before" side={example.golden} scale={scale} />
@@ -108,7 +104,7 @@ function CrosscutExamples({ crosscut, batchId }: { crosscut: Crosscut; batchId: 
           {at + 1} of {examples.length}
         </Text>
         <AppLink href={href}>{example.story}</AppLink>
-        {example.near && <Text className="selfie-muted selfie-small">{NEAR_WORDS}</Text>}
+        {example.near && <Text className="selfie-muted selfie-small">Not the same pixels: within a level of them in every channel</Text>}
       </Stack>
       <CrosscutCrops example={example} />
       <div className="selfie-crosscut-whole">
@@ -144,8 +140,6 @@ function ClosedCrosscut({ crosscut, onOpen }: { crosscut: Crosscut; onOpen: () =
     </Stack>
   );
 }
-
-const NEAR_WORDS = "Not the same pixels: within a level of them in every channel";
 
 /** A crosscut, and what can be done with it. */
 function CrosscutRow({ crosscut, children, more }: { crosscut: Crosscut; children: ReactNode; more: ReactNode }) {

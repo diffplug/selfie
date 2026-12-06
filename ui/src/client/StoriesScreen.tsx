@@ -306,15 +306,6 @@ function OneStory({
   );
 }
 
-/** The notes no story's newest render shows to be acted on. */
-const pendingAmong = (notes: readonly Note[], stories: readonly ListedStory[]): readonly Note[] => {
-  const newest = new Map(stories.map(({ story, render }) => [story, render]));
-  return notes.filter((note) => {
-    const render = newest.get(note.story);
-    return render == null || !isActedOn(note, { startedAt: render.renderedAt }, () => render.imageHash);
-  });
-};
-
 export function StoriesRoutes({ story, search }: { story: string | null; search: string }) {
   const stories = useStories(useSession().latestBatchId);
   const feedback = useFeedback(stories.view === null ? null : { branch: stories.view.branch, gitSha: stories.view.head });
@@ -323,7 +314,14 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
   const renders = useRender(stories.view?.canRender ?? false, stories.reload);
   const { notes } = feedback;
   const listed = stories.view?.stories;
-  const pending = useMemo(() => pendingAmong(notes, listed ?? []), [notes, listed]);
+  // The notes no story's newest render shows to be acted on.
+  const pending = useMemo(() => {
+    const newest = new Map((listed ?? []).map(({ story, render }) => [story, render]));
+    return notes.filter((note) => {
+      const render = newest.get(note.story);
+      return render == null || !isActedOn(note, { startedAt: render.renderedAt }, () => render.imageHash);
+    });
+  }, [notes, listed]);
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
     <StoriesLayout view={stories.view} stale={stories.error} notes={notes} story={story} search={search}>
