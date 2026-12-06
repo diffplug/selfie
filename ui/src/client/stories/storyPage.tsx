@@ -9,6 +9,7 @@ import { crosscutsOf, feedbackOf, note, rows, stateOf, viewOf } from "./fixtures
 import { BatchFrame } from "./BatchFrame.tsx";
 import { rejectedStories } from "../../shared/notes.ts";
 import { RejectedContext } from "../rejected.ts";
+import type { BatchState } from "../hooks.ts";
 
 /** Writes in the rejection window as React reads it: user-event's typing shows in the box in these stories, but never reaches React's state. */
 export const writeIn = (rejectionWindow: HTMLElement, text: string) => fireEvent.change(within(rejectionWindow).getByRole("textbox"), { target: { value: text } });
@@ -31,9 +32,11 @@ export interface StoryPageArgs {
   readonly search?: string;
   /** In the cloud, the batch's branch's open pull request. */
   readonly pullRequest?: OpenPullRequest;
+  /** What the batch's state does differently, as deciding does while its answer is on its way. */
+  readonly state?: Partial<BatchState>;
 }
 
-export function StoryPage({ row, others = [], view, notes: written = [], add, accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest }: StoryPageArgs) {
+export function StoryPage({ row, others = [], view, notes: written = [], add, accepted, offers, approvedEarlier, sinceBase, search: asked, pullRequest, state: overrides }: StoryPageArgs) {
   // A note saved here is kept while the story's up, as a page keeps one, so what it changes on the page shows,
   // unless the story keeps notes itself to check what one holds.
   const [notes, setNotes] = useState(written);
@@ -42,13 +45,13 @@ export function StoryPage({ row, others = [], view, notes: written = [], add, ac
       add ??
       (async (added) => {
         setNotes((all) => [...all, note(Math.max(0, ...all.map(({ id }) => id)) + 1, added)]);
-        return true;
       }),
   });
   const shown = view ?? viewOf(approvedEarlier === undefined && sinceBase === undefined ? [row, ...others] : others);
   const state = stateOf(shown, {
     ...(approvedEarlier === undefined ? {} : { approvedSince: { base: null, rows: approvedEarlier } }),
     ...(sinceBase === undefined ? {} : { sinceBase }),
+    ...overrides,
   });
   const search = asked ?? (approvedEarlier !== undefined ? "?show=approved-earlier" : sinceBase !== undefined ? "?show=since-base" : "");
   // As the page works it out, from the notes and the rows.

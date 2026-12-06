@@ -4,7 +4,7 @@
 >
 > - Owns notes, rejecting, and the shelf. `docs/specs/ui.md` owns the routes, the screens they sit on, and where a page keeps things, and `docs/specs/access.md` who may reach them.
 
-Source of truth: `ui/src/client/RejectionWindow.tsx`, `ui/src/client/Feedback.tsx`, `ui/src/client/keptNotes.ts`, and `ui/src/shared/notes.ts`; tests in `ui/test/filter.test.ts`, and stories in `Parts/Rejection window`, `Parts/Shelf`, `Pages/Batch`, `Pages/Story/States`, and `Pages/Story/Notes`.
+Source of truth: `ui/src/client/RejectionWindow.tsx`, `ui/src/client/Feedback.tsx`, `ui/src/client/keptNotes.ts`, and `ui/src/shared/notes.ts`; tests in `ui/test/filter.test.ts` and `ui/test/kept.test.ts`, and stories in `Parts/Rejection window`, `Parts/Shelf`, `Pages/Batch`, `Pages/Story/States`, and `Pages/Story/Notes`.
 
 ## Where notes are kept
 
@@ -35,6 +35,7 @@ A note is what's wrong with an image, for an agent to act on.
 - **Must keep no record of whether a note's been handed over**, so copying it again loses nothing (rationale).
 - **Must count a note as pending until a batch rendered after it was written shows its story with another image than the one it had then** (`isActedOn`, `renderedHash`), whichever image the note is on, and not one that rendered the same image, or has no image of the story: one that didn't render it, that it's gone from, or where it failed with nothing rendered. Nothing else closes a note, so an agent's change that moved nothing leaves it pending (rationale). A page goes by the batch it shows, or on every story, each story's newest render.
 - **May delete any note.**
+- **Must find a note to delete by when it was written, its story, and what it says, never by its `id` alone, and keep a note's `id` when a change that wasn't kept is made again (`docs/specs/ui.md` → Kept), unless another note has it by then**, since another tab may have given the same `id` to a note of its own.
 
 ## Rejecting
 
@@ -57,8 +58,9 @@ Reject, or `r`, on a story's page opens the rejection window: notes on the image
 
 Every pending note, as a toast at the bottom right of every screen, titled "Notes to send to agent" with their count.
 
-- **Must show nothing of the shelf until there's at least one pending note**, so someone not using an agent never sees any of this.
+- **Must show nothing of the shelf until there's at least one pending note, or a change to the notes that couldn't be kept**, so someone not using an agent never sees any of this.
 - **Must open to list the pending notes under their stories, each linked, with the story on screen marked, and each note with what it says and a way to delete it**, which the page keeps open or not (`docs/specs/ui.md` → Kept). Choosing a note goes to its story and shows its box.
+- **Must say on the shelf, open or not, when a change to the notes couldn't be kept, and why**, since the note saved or deleted is then only on this page (`docs/specs/ui.md` → Kept).
 - **Must offer one button to hand them over, Copy all**, which gives text with every pending note, under the render batch each was written on, naming each note's image by its hash and its box by its pixels.
 - **Must copy straight to the clipboard, saying so on the button, and show the text only if the browser refuses**, so copying is one click.
 - **Must copy exactly the notes the shelf lists**, so what someone sees is what their agent gets, whichever batch the page goes by.

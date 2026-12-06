@@ -16,7 +16,7 @@ import { useHotkeys, useHunkSelection, useRejecting, useTitle, type BatchState }
 import type { FeedbackState } from "./keptNotes.ts";
 import { imagesOf, ImageCompare } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
-import { AppLink, batchPath, navigate, storyPath } from "./router.tsx";
+import { AppLink, batchPath, here, navigate, storyPath } from "./router.tsx";
 import { ActionFailure, ErrorText } from "./ActionFailure.tsx";
 import { LiveStories, StorybookLinkTo } from "./LiveStories.tsx";
 import { LoadFailure, Loading } from "./Status.tsx";
@@ -286,7 +286,12 @@ export function DetailScreen({
 
   const mayDecide = canDecide(view);
   const decide = async (decision: DecisionKind) => {
-    if (row === null || state.busy) return;
+    if (row === null) return;
+    // The buttons are off while it's busy, so this is a key, which would otherwise be lost without a word.
+    if (state.busy) {
+      setMessage("Still recording the last decision, so this wasn't approved.");
+      return;
+    }
     if (!mayDecide) {
       setMessage("Sign in to approve.");
       return;
@@ -295,8 +300,10 @@ export function DetailScreen({
       setMessage(approvedIn !== undefined ? "This was approved on another batch, so it takes no decision here." : row.state === "unchanged" ? "An unchanged image needs no decision." : "This story failed, so it takes no decision. Fix it and render again.");
       return;
     }
+    const asked = here();
     const recorded = await state.decide(decision, targetsOf([decisionRow!]));
-    if (!recorded) return;
+    // What it says and where it goes are for this story as it was, which someone may have left while it was on its way.
+    if (!recorded || here() !== asked) return;
     // Undoing an approval stays, since it's likely to be looked at again.
     if (decision === "undone") return setMessage(`Undid the approval of ${row.story}.`);
     setMessage(next === null ? `Approved ${row.story}. That's the last one here.` : `Approved ${row.story}.`);

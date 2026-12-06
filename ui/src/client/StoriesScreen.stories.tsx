@@ -1,12 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { OpenPullRequest, RenderProgress, ReviewedBatch, ReviewsView, StoriesView } from "../shared/api.ts";
 import { RequestError } from "./api.ts";
 import { Checklist } from "./Checklist.tsx";
 import { Reviews } from "./Reviews.tsx";
+import { anyStoryPath, navigate } from "./router.tsx";
 import type { RenderingState } from "./hooks.ts";
 import { RenderingStatus, StoriesLayout, StoriesOverview } from "./StoriesScreen.tsx";
 import { MIXED, rendered, rendering, setupOf, unrendered, view } from "./stories/everyStory.ts";
 import { BATCH_ID, OTHER_BATCH_ID, SHA } from "./stories/fixtures.ts";
+import { moveRendered } from "./stories/storyPage.tsx";
 
 function StoriesScreen({
   view: shown,
@@ -47,6 +50,26 @@ export const NoStories: Story = { args: { view: view([], { newestBatchId: null, 
 export const BuiltBeforeThisCommit: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, setup: setupOf({ builtBeforeHead: true }) }), search: "", renders: rendering() } };
 export const DetachedHead: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, branch: null }), search: "", renders: rendering() } };
 export const NothingRendered: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null }), search: "", renders: rendering() } };
+// Rendering the first story opens its page, but not over another story someone opened while it rendered.
+let firstRendered: (rendered: boolean) => void = () => undefined;
+export const FirstRenderedAfterOpeningAnother: Story = {
+  args: { view: view(NOT_RENDERED, { newestBatchId: null }), search: "", renders: rendering({ render: () => new Promise<boolean>((resolve) => (firstRendered = resolve)) }) },
+  play: async ({ canvasElement }) => {
+    const renderFirst = within(canvasElement).getByRole("button", { name: "Render Components / Button / Primary" });
+    const asked = window.location.href;
+    await userEvent.click(renderFirst);
+    firstRendered(true);
+    await waitFor(() => expect(window.location.pathname).toBe(anyStoryPath("components-button--primary")));
+    window.history.replaceState(null, "", asked);
+    await userEvent.click(renderFirst);
+    // As the list's link to it does.
+    navigate(anyStoryPath("components-button--secondary"));
+    firstRendered(true);
+    await moveRendered();
+    expect(window.location.pathname).toBe(anyStoryPath("components-button--secondary"));
+    window.history.replaceState(null, "", asked);
+  },
+};
 export const NothingRenderedNatively: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, setup: setupOf({ usesDocker: false }) }), search: "", renders: rendering() } };
 export const NothingRenderedWithUncommittedChanges: Story = {
   args: { view: view(NOT_RENDERED, { newestBatchId: null, setup: setupOf({ uncommitted: ["src/Button.tsx", "src/Card.tsx", "storybook-static/", "README.md", "package.json"] }) }), search: "", renders: rendering() },

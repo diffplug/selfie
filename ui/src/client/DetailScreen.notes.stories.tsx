@@ -72,7 +72,7 @@ export const RejectingSelectedHunks: Story = {
 };
 /** A note on the golden also holds the story's own image, which is the one a later render is told apart from. */
 export const ANoteOnTheGoldenHoldsTheStorysOwnImage: Story = {
-  args: { row: BUTTON, add: fn(async () => true) },
+  args: { row: BUTTON, add: fn(async () => undefined) },
   play: async ({ args, canvasElement }) => {
     await press("f", "f", "r")();
     const window = await rejectionWindow(canvasElement);
