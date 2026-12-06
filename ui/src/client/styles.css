@@ -92,6 +92,37 @@ body {
   display: flex;
   justify-content: center;
   padding: var(--base-size-40);
+  /* Only once a wait is long enough to notice, so a quick load never flashes "Reading…" on its way past. */
+  animation: selfie-fade-in 150ms var(--selfie-ease-out) 200ms backwards;
+}
+
+@keyframes selfie-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Someone who asked for less motion gets neither of these, as Primer has it. */
+@media (prefers-reduced-motion: no-preference) {
+  /* A quicker turn than Primer's second, which makes the same wait feel shorter. */
+  .selfie-center svg {
+    animation-duration: 600ms;
+  }
+
+  /*
+   * Primer's dialogs grow from half their size, which pops out of nowhere. Ours come from nearly their own size, where
+   * they'll stay, and sooner. By what each kind of Primer's has, and the window Reject opens hasn't.
+   */
+  div[aria-modal="true"][data-position-regular="center"] {
+    animation: selfie-dialog-in 150ms var(--selfie-ease-out);
+  }
+}
+
+@keyframes selfie-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
 
 .selfie-main p {
