@@ -1,5 +1,9 @@
 # Sync: why
 
+## Routes
+
+**Why a body is counted as it arrives.** A sender may say nothing of a body's length, sending it in pieces, so a length checked only where it's given bounds nothing, and a body read whole before it's measured costs what it sent. Parsing costs more than the text: in Node 26, 4 MiB of `[0,0,…]` held 20 MiB once parsed, and 4 MiB of `[{},{},…]` 89 MiB. A body that holds only hashes and SHAs takes at most 128 KiB, room for 1,000 of a SHA-256 repository's 64-character SHAs, so a route anyone may ask, such as `decisions/reached`, costs a Worker at most about 3 MiB to parse. 16 MiB is room for the largest list any other route takes, 100,000 of a review's decision targets at about 110 bytes each, and the sync routes that take it need a token that may upload or decide.
+
 ## What a store takes
 
 **Why the server takes a client's hash.** It first decoded every image to check its hash, so that a hash named one image everywhere. That guards against someone who can upload, and they're already trusted with more: approving and uploading both take write access (`docs/specs/access.md` → Who can do what), the server can't tell a real render from a forged one, and blobs are per project, so nothing crosses to another. The attack it stopped is someone with write access showing a reviewer a false picture under another image's hash. They could approve the real one themselves.
@@ -9,8 +13,6 @@ It also cost a lot. A Worker can't run `sharp`, and hashing whole pixels in Wasm
 What's given up: wrong bytes under a hash stay, a browser won't notice, and a pull fails on them with nothing to fix them yet. A sender's check before upload catches an honest client's corruption, for about 13 ms an image at 2×.
 
 **Why a derived blob isn't read.** A record says what two images' differences are, which only something that decodes them could check, and the server can't. Checking its shape alone would tie the server to the client's version, and gain nothing, since whoever can upload one can already approve the images it's about. Each reader checks what it reads with `readRecord`, and works out what it can't use (`docs/specs/store.rationale.md` → Derived blobs). 64 KiB is about 9 times the largest record measured, of 16 hunks at about 7 KB. At 200 to a read, an answer holds at most 12.5 MiB of records, which its strings and its JSON each hold again, still well within a Worker's 128 MB.
-
-**Why a body is counted as it arrives.** A sender may say nothing of a body's length, sending it in pieces, so a length checked only where it's given bounds nothing, and a body read whole before it's measured costs what it sent. Parsing costs more than the text: in Node 26, 4 MiB of `[0,0,…]` held 20 MiB once parsed, and 4 MiB of `[{},{},…]` 89 MiB. A body that holds only hashes and SHAs takes at most 64 KiB, room for 1,000 SHAs or 500 hashes, so a route anyone may ask, such as `decisions/reached`, costs a Worker at most about 1.5 MiB to parse. 16 MiB is room for the largest list any other route takes, 100,000 of a review's decision targets at about 110 bytes each, and the sync routes that take it need a token that may upload or decide.
 
 **Why a Storybook file is checked as it streams.** Unlike an image's, a file's hash is of its bytes, so checking it is cheap, and it stops one file standing in for another. But a server takes 64 MB, a Worker has 128 MB, and gzip can hold far more than it's sent as, so decompressing a file whole to hash it could run a Worker out. Web Crypto hashes only bytes held whole, so the check hashes each piece as it decompresses, by `node:crypto`, which a Worker has with `nodejs_compat`, and holds only what was sent.
 

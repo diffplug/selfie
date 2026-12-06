@@ -229,6 +229,25 @@ describe("the cloud service", () => {
     expect(((await view.json()) as { actor: string | null }).actor).toBe("nedtwigg");
   });
 
+  it("reads a sign-in's form no further than a sign-in needs, whether or not it says its length", async () => {
+    // Sent in pieces with nothing saying how many, counting how many were read.
+    const unsized = (form: string, padding: number) => {
+      const pieces = [new TextEncoder().encode(form), ...Array.from({ length: padding }, () => new Uint8Array(16 * 1024).fill(0x26))];
+      let read = 0;
+      const body = new ReadableStream<Uint8Array>({ pull: (controller) => (read < pieces.length ? controller.enqueue(pieces[read++]!) : controller.close()) }, { highWaterMark: 0 });
+      return { request: app.request(`${ORIGIN}/sign-in`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body, duplex: "half" } as RequestInit), read: () => read };
+    };
+    const large = unsized("next=%2Fdiffplug%2Fselfie", 64);
+    const refused = await large.request;
+    expect(refused.status).toBe(413);
+    expect(await refused.text()).toMatch(/^A sign-in form is never this large\./);
+    expect(large.read()).toBeLessThanOrEqual(3);
+    const small = unsized("next=%2Fdiffplug%2Fselfie", 0);
+    const started = await small.request;
+    expect(started.status).toBe(303);
+    expect(started.headers.getSetCookie()[2]).toMatch(/^__Host-selfie-next=%2Fdiffplug%2Fselfie;/);
+  });
+
   it("signs anyone but the writer straight back out, offers them the mailing list, and never lets them decide", async () => {
     const stranger = "__Host-pgstencil.session_token=stranger";
     const landed = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: `${stranger}; __Host-selfie-next=%2Fdiffplug%2Fselfie` } });

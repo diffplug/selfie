@@ -435,8 +435,8 @@ describe("what a commit reaches", () => {
     expect(decisions).toEqual([{ story: "gone", imageHash: null, decision: "approved", actor: "writer-login", at: 700, batchId: BATCH, gitSha: SHA }]);
   });
 
-  test("takes as many commits as the limit, and refuses more", async () => {
-    const commits = Array.from({ length: SYNC_LIMITS.shas }, (_, i) => i.toString(16).padStart(40, "f"));
+  test("takes as many commits as the limit, each as long as a SHA-256 repository's, and refuses more", async () => {
+    const commits = Array.from({ length: SYNC_LIMITS.shas }, (_, i) => i.toString(16).padStart(64, "f"));
     expect((await reached({ environment: ENV, commits })).status).toBe(200);
     expect((await reached({ environment: ENV, commits: [...commits, SHA] })).status).toBe(400);
   });
@@ -491,6 +491,11 @@ describe("a commit's base", () => {
     expect(last).toEqual({ batch: expect.objectContaining({ id: BATCH, finishedAt: 600 }), renders: [expect.objectContaining({ imageHash: hash })], next: null });
     expect(first.batch).toEqual(last.batch);
     expect([...first.renders, ...last.renders].map(({ story }: any) => story).sort()).toEqual(renders.map(({ story }) => story).sort());
+  });
+
+  test("takes as many commits as the limit, each as long as a SHA-256 repository's", async () => {
+    const commits = Array.from({ length: SYNC_LIMITS.shas }, (_, i) => i.toString(16).padStart(64, "f"));
+    expect((await base(asked({ gitSha: "c".repeat(64), commits }))).status).toBe(200);
   });
 
   test("refuses what isn't a commit, a branch, or a page, and a batch it doesn't hold", async () => {

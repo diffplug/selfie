@@ -51,7 +51,7 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 | 413 | `image-too-large`, `file-too-large`, `derived-too-large`, `body-too-large` | It's more than the server takes |
 
 - **Must answer 404, identical to a project that doesn't exist, to anyone who can do nothing there, before reading anything else about the request, and 403 to anyone who can do something, but not this** (`docs/specs/access.md` → Who can do what).
-- **Must read no more of a body than its route takes, refusing it unread where its length says it's more, and otherwise as soon as it has sent more**, so a request can't cost more than its route allows before it's judged (rationale). A JSON body takes at most `SYNC_LIMITS.hashesBytes`, 64 KiB, where it holds nothing longer than a hash or a commit's SHA, and `SYNC_LIMITS.jsonBytes`, 16 MiB, otherwise, and is refused with `body-too-large`.
+- **Must read no more of a body than its route takes, refusing it unread where its length says it's more, and otherwise as soon as it has sent more**, so a request can't cost more than its route allows before it's judged (rationale). A JSON body takes at most `SYNC_LIMITS.hashesBytes`, 128 KiB, where it holds nothing longer than a hash or a commit's SHA, and `SYNC_LIMITS.jsonBytes`, 16 MiB, otherwise, and is refused with `body-too-large`.
 - **Must take who's asking only from a bearer token**, never a cookie, so another site's page can't make these requests on someone's behalf.
 - **Must keep what decides access, and whether GitHub has a commit, behind a seam the routes are given**, so they run on any platform, and are tested without GitHub.
 

@@ -31,7 +31,7 @@ export const SYNC_LIMITS = {
   shas: 1_000,
   commits: 1_000,
   derivedBytes: 64 * 1024,
-  hashesBytes: 64 * 1024,
+  hashesBytes: 128 * 1024,
   jsonBytes: 16 * 1024 * 1024,
 } as const;
 
