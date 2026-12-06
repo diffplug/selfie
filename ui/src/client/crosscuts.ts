@@ -120,7 +120,7 @@ async function cropsIn(samples: readonly Sample[]): Promise<readonly Crops[]> {
 }
 
 /**
- * What growing crosscuts found for the pairs whose records are had (`scannedId`), kept so coming back to a batch's screen
+ * What growing crosscuts found for the pairs whose records are had (`id`, their pairs joined), kept so coming back to a batch's screen
  * doesn't decode them again, unless some of their images couldn't be. A pair whose record never came is no reason to grow again.
  */
 let grown: { readonly id: string; readonly joins: Joins; readonly whole: boolean } | null = null;
@@ -219,8 +219,6 @@ const scansOf = (pairs: readonly Comparable[]) =>
     return record === undefined ? [] : [{ row, diff: record.diff, keys: record.keys }];
   });
 
-const scannedId = (scans: readonly ScannedRow[]) => scans.map(({ row }) => pairOf(row)).join();
-
 /**
  * Every changed story's hunks and what's in them. `looking` is whether to go on finding that, which every
  * page of a batch does for someone who may decide, so a story's page can say its change is offered. What's
@@ -276,7 +274,9 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
       await part(pairs, itself, (row) => recordOfRow(row, true), 0, 90);
       if (stopped) return;
       const scanned = scansOf(pairs);
-      if (grown?.id !== scannedId(scanned) || !grown.whole) {
+      const looked = scanned.map(({ row }) => pairOf(row));
+      const scannedId = looked.join();
+      if (grown?.id !== scannedId || !grown.whole) {
         // Each straggler joins the first crosscut of its size it fits, tried against that crosscut's own pixels, held only for now.
         const missedBefore = missedPairs.size;
         const stragglers = stragglersOf(scanned);
@@ -300,10 +300,10 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
           100,
         );
         if (stopped) return;
-        grown = { id: scannedId(scanned), joins, whole: missedPairs.size === missedBefore };
+        grown = { id: scannedId, joins, whole: missedPairs.size === missedBefore };
       }
       // Missed by story, since stories that look the same share a pair.
-      setFound({ looked: new Set(scanned.map(({ row }) => pairOf(row))), joins: grown.joins, missed: pairs.filter((row) => missedPairs.has(pairOf(row))).length });
+      setFound({ looked: new Set(looked), joins: grown.joins, missed: pairs.filter((row) => missedPairs.has(pairOf(row))).length });
       report(null);
     })();
     return () => {

@@ -21,18 +21,14 @@ import {
   type StoriesView,
 } from "../shared/api.ts";
 import { BASE, isHosted } from "./base.ts";
-import { answerOf, RequestError } from "./request-error.ts";
+import { answerOf, fetchBlob, RequestError } from "./request-error.ts";
 
 export { mightPassLater, RequestError } from "./request-error.ts";
 
 const UNREACHABLE = isHosted ? "Can't reach Selfie. Check your connection, and try again." : "Can't reach the Selfie server. Is selfie ui still running?";
 
 /** An image's bytes from `imageUrl`, or a `RequestError` saying what the server answered. */
-export async function fetchImage(url: string): Promise<Blob> {
-  const { response, body } = await answerOf(url, undefined, (answer) => answer.blob(), UNREACHABLE);
-  if (!response.ok) throw new RequestError("bad-response", `The server answered ${response.status} for ${url}.`, null, response.status);
-  return body;
-}
+export const fetchImage = (url: string): Promise<Blob> => fetchBlob(url, UNREACHABLE);
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const { response, body: text } = await answerOf(`${BASE}/api${path}`, init, (answer) => answer.text(), UNREACHABLE);
@@ -66,10 +62,10 @@ export const fetchUnchanged = async (batchId: string, signal: AbortSignal) => (a
  * As many requests as `MAX_DERIVED_PAIRS` takes, at once. A server from before derived blobs has no
  * such route, and answers 404, which is the same as holding none.
  */
-export async function fetchDerived(tag: string, pairs: readonly ImagePair[], signal: AbortSignal | null = null): Promise<readonly HeldDerived[]> {
+export async function fetchDerived(tag: string, pairs: readonly ImagePair[]): Promise<readonly HeldDerived[]> {
   const read = async (group: readonly ImagePair[]) => {
     try {
-      return (await request<DerivedReadAnswer>("/derived/read", { method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({ tag, pairs: group } satisfies DerivedReadRequest), signal })).held;
+      return (await post<DerivedReadAnswer>("/derived/read", { tag, pairs: group } satisfies DerivedReadRequest)).held;
     } catch (error) {
       if (error instanceof RequestError && error.status === 404) return [];
       throw error;

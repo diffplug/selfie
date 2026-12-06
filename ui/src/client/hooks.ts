@@ -4,6 +4,7 @@ import { fetchApprovedSince, fetchSinceBase, fetchRenderProgress, fetchStories, 
 import type { HunkGroup } from "../shared/hunks.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { replacingReads } from "./replacingReads.ts";
+import { asRequestError } from "./request-error.ts";
 import { toggled } from "./selection.ts";
 
 export interface BatchState {
@@ -25,9 +26,6 @@ export interface BatchState {
   /** True if the decision was recorded. */
   readonly decide: (decision: DecisionKind, targets: readonly DecisionTarget[]) => Promise<boolean>;
 }
-
-const asRequestError = (error: unknown) =>
-  error instanceof RequestError ? error : new RequestError("unexpected", (error as Error).message);
 
 /** What a read has to say once it settles: its answer, or why there's none. */
 export interface Read<T> {
