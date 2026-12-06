@@ -46,9 +46,8 @@ const NEXT_COOKIE = (origin: string) => (SECURE(origin) ? "__Host-selfie-next" :
  * that gets it will, which drops a tab or a newline and reads a backslash as a slash, and written as it resolved.
  */
 export function localPath(next: unknown, origin: string): string {
-  if (typeof next !== "string" || !URL.canParse(next, origin)) return "/";
-  const url = new URL(next, origin);
-  return url.origin === origin ? `${url.pathname}${url.search}${url.hash}` : "/";
+  const url = typeof next === "string" ? URL.parse(next, origin) : null;
+  return url?.origin === origin ? `${url.pathname}${url.search}${url.hash}` : "/";
 }
 
 function cookieValues(header: string | null): Map<string, string> {
