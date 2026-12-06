@@ -143,7 +143,7 @@ const unrenderedStory = (canRender: boolean) => {
   const shown = canRender ? MIXED : { ...MIXED, canRender: false };
   const story = "pages-home--default";
   return (
-    <StoriesLayout view={shown} story={story} search="">
+    <StoriesLayout view={shown} stale={null} story={story} search="">
       <UnrenderedStory view={shown} story={story} navigation={navigationIn(shown, story, "")} renders={rendering({ can: canRender })} onWriteNote={() => undefined} />
     </StoriesLayout>
   );

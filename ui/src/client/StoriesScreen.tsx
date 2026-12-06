@@ -15,7 +15,8 @@ import { Keys } from "./Keys.tsx";
 import { usePageFacts } from "./PageFacts.tsx";
 import { OpenInStorybook, StoryFrame, storyFrameUrl } from "./LiveStories.tsx";
 import { plural } from "../shared/plural.ts";
-import { ActionFailedBanner } from "./ActionFailure.tsx";
+import { ActionFailedBanner, OutOfDateBanner } from "./ActionFailure.tsx";
+import type { RequestError } from "./api.ts";
 import { anyStoryPath, navigate, storiesPath } from "./router.tsx";
 import { matchingStories, StoryNavLayout } from "./StoryNav.tsx";
 import { inTreeOrder } from "./storyTree.ts";
@@ -24,8 +25,8 @@ import { LiveReviews } from "./Reviews.tsx";
 import { isHosted } from "./base.ts";
 import { LoadFailure, Loading } from "./Status.tsx";
 
-/** Every story at the left and whatever's being looked at on the right. */
-export function StoriesLayout({ view, story, search, children }: { view: StoriesView; story: string | null; search: string; children: ReactNode }) {
+/** Every story at the left and whatever's being looked at on the right, under why the list couldn't be read again, if it couldn't. */
+export function StoriesLayout({ view, stale, story, search, children }: { view: StoriesView; stale: RequestError | null; story: string | null; search: string; children: ReactNode }) {
   const { head, branch, storybookUrl, setup } = view;
   usePageFacts({ kind: "view", view: { head, branch, storybookUrl, setup } });
   return (
@@ -42,6 +43,7 @@ export function StoriesLayout({ view, story, search, children }: { view: Stories
         )
       }
     >
+      {stale !== null && <OutOfDateBanner error={stale} />}
       {children}
     </StoryNavLayout>
   );
@@ -126,6 +128,7 @@ function RenderedStory({
   renders,
   entry,
   startNote,
+  listStale,
   onDecided,
 }: {
   batchId: string;
@@ -136,12 +139,15 @@ function RenderedStory({
   renders: RenderingState;
   entry: ListedStory;
   startNote: boolean;
+  listStale: boolean;
   onDecided: () => void;
 }) {
   const state = useBatch(batchId);
   if (state.view === null) return state.loadError !== null ? <LoadFailure error={state.loadError} /> : <Loading label="Reading this story" />;
   const deciding: BatchState = {
     ...state,
+    // Said once, above, when the list couldn't be read again either.
+    loadError: listStale ? null : state.loadError,
     decide: async (...args) => {
       const recorded = await state.decide(...args);
       onDecided();
@@ -228,6 +234,7 @@ function OneStory({
   feedback,
   liveStories,
   renders,
+  listStale,
   onDecided,
 }: {
   view: StoriesView;
@@ -236,6 +243,7 @@ function OneStory({
   feedback: FeedbackState;
   liveStories: readonly [boolean, (open: boolean) => void];
   renders: RenderingState;
+  listStale: boolean;
   onDecided: () => void;
 }) {
   // Which story someone asked to write on, whose note box opens once it's been rendered.
@@ -257,6 +265,7 @@ function OneStory({
       renders={renders}
       entry={entry}
       startNote={noteOn === story}
+      listStale={listStale}
       onDecided={onDecided}
     />
   );
@@ -282,7 +291,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
   const pending = useMemo(() => pendingAmong(notes, listed ?? []), [notes, listed]);
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
-    <StoriesLayout view={stories.view} story={story} search={search}>
+    <StoriesLayout view={stories.view} stale={stories.error} story={story} search={search}>
       <Shelf feedback={feedback} pending={pending} current={story} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
       {story === null ? (
@@ -295,6 +304,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
           feedback={feedback}
           liveStories={liveStories}
           renders={renders}
+          listStale={stories.error !== null}
           onDecided={stories.reload}
         />
       )}

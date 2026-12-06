@@ -246,6 +246,7 @@ Source of truth: `ui/src/client/`.
 - **Must say when a render is from uncommitted changes, or known to be from another built Storybook than the one hosted**, since a render is whichever is newest, not whichever is reliable.
 - **Must leave out a story the hosted built Storybook no longer has**, and with no built Storybook at all, list only what's been rendered, and say so.
 - **Must move next and previous through every story**, not through that story's batch. Decisions go to the batch that rendered the image.
+- **Must say so whenever reading every story again fails**, over what was last read, until a read succeeds, and once on a story's page when its batch couldn't be read again either.
 
 **Rejecting** and the shelf are in `docs/specs/feedback.md`, with what they add to these screens.
 

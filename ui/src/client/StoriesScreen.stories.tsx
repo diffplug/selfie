@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 import type { OpenPullRequest, RenderProgress, ReviewedBatch, ReviewsView, StoriesView } from "../shared/api.ts";
 import { RequestError } from "./api.ts";
 import { Checklist } from "./Checklist.tsx";
@@ -15,17 +16,20 @@ function StoriesScreen({
   progress = null,
   now = 0,
   reviews,
+  stale = null,
 }: {
   view: StoriesView;
   search: string;
   renders: RenderingState;
+  /** Why the list couldn't be read again, since `view` was read. */
+  stale?: RequestError | null;
   progress?: RenderProgress | null;
   now?: number;
   /** In the cloud, what's up for review, in place of where a checkout stands. */
   reviews?: ReviewsView;
 }) {
   return (
-    <StoriesLayout view={shown} story={null} search={search}>
+    <StoriesLayout view={shown} stale={stale} story={null} search={search}>
       <RenderingStatus renders={renders} progress={progress} now={now} />
       <StoriesOverview view={shown} standing={reviews === undefined ? <Checklist view={shown} renders={renders} recheck={() => undefined} /> : <Reviews reviews={reviews} />} />
     </StoriesLayout>
@@ -43,6 +47,16 @@ const NOT_RENDERED = [unrendered("components-button--primary"), unrendered("comp
 const NOT_BUILT = { storybookUrl: null, canRender: false, newestBatchId: null, setup: setupOf({ storybookDir: "ui/storybook-static", buildCommand: "pnpm --filter ui build-storybook" }) };
 export const NoCommits: Story = { args: { view: view([], { ...NOT_BUILT, head: null }), search: "", renders: rendering({ can: false }) } };
 export const NoBuiltStorybook: Story = { args: { view: view([], NOT_BUILT), search: "", renders: rendering({ can: false }) } };
+// The checklist asks for something done in a terminal, and whoever stops `selfie ui` to do it there is told the page can't move on.
+export const NoBuiltStorybookAndTheServerGone: Story = {
+  args: { view: view([], NOT_BUILT), search: "", renders: rendering({ can: false }), stale: new RequestError("unreachable", "Can't reach the Selfie server. Is selfie ui still running?") },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("This may be out of date")).toBeVisible();
+    await expect(canvas.getByText("Can't reach the Selfie server. Is selfie ui still running?")).toBeVisible();
+    await expect(canvas.getByRole("list", { name: "Where this commit stands" })).toBeVisible();
+  },
+};
 export const NoStories: Story = { args: { view: view([], { newestBatchId: null, canRender: false }), search: "", renders: rendering({ can: false }) } };
 export const BuiltBeforeThisCommit: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, setup: setupOf({ builtBeforeHead: true }) }), search: "", renders: rendering() } };
 export const DetachedHead: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, branch: null }), search: "", renders: rendering() } };
