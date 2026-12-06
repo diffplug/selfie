@@ -290,7 +290,7 @@ Source of truth: `cli/src/config.ts`.
 | `hunkMergeDistance` | How close changed hunks group for showing, in CSS pixels, multiplied by the batch's scale. Default 12 |
 
 - **Must refuse, with exit 2, a repository with no config, or one missing a required key**, and show what to write, and that `selfie skill quickstart` is a guide for a coding agent (rationale).
-- **Must refuse a config that's there but can't be read as `bad-config`, never `no-config`.**
+- **Must refuse a config that's there but can't be read with `bad-config`, saying why, never `no-config`.**
 - **May let `--native` win over its `runner`.**
 - **Never take a flag or environment variable for anything about the project.** Those describe this machine or this one command, such as `--native`, `--story`, and `SELFIE_HOME`, or a server, as `--remote` does (`docs/specs/sync.md` → Commands) (rationale).
 - **Must refuse an unknown key**, so a typo can't silently render the wrong environment.
