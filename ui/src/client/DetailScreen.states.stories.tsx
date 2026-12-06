@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { MIXED, rendered, rendering, view } from "./stories/everyStory.ts";
 import { batchPath, storyPath } from "./router.tsx";
 import { navigationIn, RenderedStory, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
-import { approved, BATCH_ID, batchOf, crosscutFrom, feedbackOf, note, OTHER_BATCH_ID, PULL_REQUEST, rows, stateOf, viewOf, undone } from "./stories/fixtures.ts";
+import { approved, BATCH_ID, batchOf, crosscutFrom, failure, feedbackOf, note, OTHER_BATCH_ID, PULL_REQUEST, rows, stateOf, viewOf, undone } from "./stories/fixtures.ts";
 import { BUTTON, NEIGHBORS, StoryPage, moveRendered, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/States", component: StoryPage } satisfies Meta<typeof StoryPage>;
@@ -63,6 +63,18 @@ export const ChangedSinceBaseApprovedEarlier: Story = {
     const canvas = within(canvasElement);
     expect(canvas.getByRole("link", { name: "See it on the batch it was approved on" })).toBeVisible();
     expect(canvas.queryByRole("button", { name: /Approve/ })).toBeNull();
+  },
+};
+
+// What changed since the base is read apart from the batch, so it can fail when the batch didn't.
+export const ChangedSinceBaseNotRead: Story = {
+  args: { row: OWN, search: "?show=since-base", readErrors: { sinceBase: failure("bad-response", "The server answered 503.") } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("heading", { name: "That didn't load" })).toBeVisible();
+    await expect(canvas.getByText("The server answered 503.")).toBeVisible();
+    expect(canvas.queryByText(/Finding this story/)).toBeNull();
+    expect(canvas.queryByText("That didn't happen")).toBeNull();
   },
 };
 
@@ -170,7 +182,7 @@ const unrenderedStory = (canRender: boolean) => {
   const shown = canRender ? MIXED : { ...MIXED, canRender: false };
   const story = "pages-home--default";
   return (
-    <StoriesLayout view={shown} notes={[]} story={story} search="">
+    <StoriesLayout view={shown} stale={null} notes={[]} story={story} search="">
       <UnrenderedStory view={shown} story={story} navigation={navigationIn(shown, story, "")} renders={rendering({ can: canRender })} onWriteNote={() => undefined} />
     </StoriesLayout>
   );
@@ -189,7 +201,7 @@ export const RejectedAmongEveryStory: Story = {
   render: () => {
     const batch = viewOf([BUTTON], { batch: { startedAt: LISTED_AT, finishedAt: LISTED_AT + 90_000 } });
     return (
-      <StoriesLayout view={LISTED} notes={REJECTED_NOTES} story={BUTTON.story} search="">
+      <StoriesLayout view={LISTED} stale={null} notes={REJECTED_NOTES} story={BUTTON.story} search="">
         <RenderedStory
           state={stateOf(batch)}
           view={batch}
@@ -200,6 +212,7 @@ export const RejectedAmongEveryStory: Story = {
           renders={rendering()}
           entry={LISTED.stories[0]!}
           rejecting={[null, () => undefined]}
+          listStale={false}
           onDecided={() => undefined}
           onRendered={() => undefined}
         />

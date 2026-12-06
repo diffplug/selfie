@@ -2,13 +2,13 @@
 import { useMemo, type ReactNode } from "react";
 import type { BatchContext, BatchView } from "../shared/api.ts";
 import { findRenames } from "../shared/renames.ts";
-import { applyFilter, diffOfFor, navigationThrough, NO_FILTER, NO_ROWS, parseFilter, rowsFor } from "./filter.ts";
+import { applyFilter, diffOfFor, matchingStories, navigationThrough, NO_FILTER, NO_ROWS, parseFilter, rowsFor } from "./filter.ts";
 import type { BatchState } from "./hooks.ts";
 import { usePageFacts } from "./PageFacts.tsx";
 import { useRowDiffs } from "./records.ts";
 import { batchPath, storyPath } from "./router.tsx";
-import { matchingStories, StoryNavLayout } from "./StoryNav.tsx";
-import { differingStories, inTreeOrder } from "./storyTree.ts";
+import { StoryNavLayout } from "./StoryNav.tsx";
+import { batchLists } from "./storyTree.ts";
 import { describePixels } from "./words.tsx";
 
 
@@ -21,13 +21,12 @@ export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unc
   const diffs = useRowDiffs(source);
   const diffOf = diffOfFor(show, diffs);
   const shownRows = useMemo(() => applyFilter(source, { ...NO_FILTER, show }, { diffOf, rejected }), [source, show, diffOf, rejected]);
-  const stories = useMemo(() => (view === null ? [] : differingStories({ ...view, rows: shownRows }, renames)), [view, shownRows, renames]);
+  const { all, stories } = useMemo(() => (view === null ? { all: [], stories: [] } : batchLists(view, source, shownRows, renames)), [view, source, shownRows, renames]);
   const rowOf = useMemo(() => new Map(source.map((row) => [row.story, row])), [source]);
   const navigation = useMemo(() => {
     if (view === null || story === null) return null;
-    const all = inTreeOrder(differingStories({ ...view, rows: source }, renames));
-    return navigationThrough(all, matchingStories(inTreeOrder(stories), text), story, (name) => storyPath(view.batch.id, name, search), batchPath(view.batch.id, search));
-  }, [view, source, renames, stories, text, story, search]);
+    return navigationThrough(all, matchingStories(stories, text), story, (name) => storyPath(view.batch.id, name, search), batchPath(view.batch.id, search));
+  }, [view, all, stories, text, story, search]);
   // The base, when what's shown is what changed since it, which the top bar then names.
   const base = show === "since-base" ? (read.sinceBase?.base ?? undefined) : undefined;
   return { renames, stories, rowOf, navigation, base, diffs };
