@@ -11,20 +11,16 @@ import { followLink, navigate } from "./router.tsx";
 import { buildStoryTree, inTreeOrder, isOpen, isSection, openedAround, storiesIn, visibleRows, type StoryFolder } from "./storyTree.ts";
 import { DecisionLabel, renamedWords, StateLabel, StateMark } from "./words.tsx";
 
-/** What a render can't be relied on for, in words, or nothing if it can. */
-function renderCaveats({ render }: ListedStory): string {
-  if (render === null) return "";
-  return [render.dirty && "Uncommitted changes", render.fromHostedStorybook === false && "From another built Storybook"].filter(Boolean).join(", ");
-}
-
 /** Indents a row by how deep it is, as the Storybook's sidebar does. */
 const indented = (depth: number) => ({ paddingLeft: `calc(var(--base-size-8) + ${depth} * var(--base-size-16))` });
 
 function StoryRow({ entry, depth, href, current, renamedFrom, more }: { entry: ListedStory; depth: number; href: string; current: boolean; renamedFrom: string | undefined; more: ReactNode }) {
   const link = useRef<HTMLAnchorElement>(null);
-  const caveats = renderCaveats(entry);
+  // What the render can't be relied on for, in words, or nothing if it can.
+  const { render } = entry;
+  const caveats = render === null ? "" : [render.dirty && "Uncommitted changes", render.fromHostedStorybook === false && "From another built Storybook"].filter(Boolean).join(", ");
   useEffect(() => {
-    if (current) link.current?.scrollIntoView({ block: "nearest" });
+    if (current) link.current!.scrollIntoView({ block: "nearest" });
   }, [current]);
   return (
     <li>
@@ -128,7 +124,7 @@ export function StorySidebar({ emptyWords, stories, story, search, hrefOf, renam
         placeholder="Press / to search"
         onChange={(event) => setText(event.target.value)}
         trailingAction={
-          filter.text === "" ? undefined : (
+          filtering ? (
             <TextInput.Action
               icon={XCircleFillIcon}
               aria-label="Clear the search"
@@ -137,7 +133,7 @@ export function StorySidebar({ emptyWords, stories, story, search, hrefOf, renam
                 input.current?.focus();
               }}
             />
-          )
+          ) : undefined
         }
       />
       {shown.length > 0 ? (

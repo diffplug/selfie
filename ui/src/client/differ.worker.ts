@@ -102,9 +102,6 @@ async function highlightAnswer(request: DifferRequest, patch: GoldenPatch | null
   return { highlight: await highlightOf(current, mask), diff };
 }
 
-const answer = async (request: DifferRequest): Promise<DifferReply> =>
-  request.kind === "record" ? { id: request.id, record: await recordAnswer(request) } : { id: request.id, ...(await highlightAnswer(request, request.patch)) };
-
 /**
  * One pair at a time, so a page asking for several never holds all of their pixels at once. What's on screen
  * comes before what's asked for ahead, and of each, the newest first, since that's nearest where someone is.
@@ -120,7 +117,7 @@ async function work(): Promise<void> {
   for (let request = next(); request !== undefined; request = next()) {
     const { id } = request;
     try {
-      postMessage(await answer(request));
+      postMessage((request.kind === "record" ? { id, record: await recordAnswer(request) } : { id, ...(await highlightAnswer(request, request.patch)) }) satisfies DifferReply);
     } catch (error) {
       const failed: DifferFailure = { id, error: error instanceof Error ? error.message : String(error) };
       postMessage(error instanceof RequestError ? { ...failed, request: { code: error.code, status: error.status } } : failed);

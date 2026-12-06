@@ -1,5 +1,5 @@
-import { canDecide, isHosted, signInHref } from "./base.ts";
 // The batch: its facts, what blocks it, what to look at, and bulk decisions on what differs.
+import { canDecide, isHosted, signInHref } from "./base.ts";
 import {
   Banner,
   Button,
@@ -15,7 +15,7 @@ import {
   useDetails,
 } from "@primer/react";
 import { Blankslate } from "@primer/react/experimental";
-import { useEffect, useMemo, useState, type ComponentProps, type RefObject } from "react";
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import type { ApprovedSinceView, BlockerReason, BatchView, OpenPullRequest, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
 import { BulkDialog } from "./BulkDialog.tsx";
 import { CrosscutOffers } from "./CrosscutOffers.tsx";
@@ -33,9 +33,7 @@ import { namesOf } from "./storyTree.ts";
 import { plural } from "../shared/plural.ts";
 import { BackToPullRequest, BLOCKER_WORDS, ReusedPixels, Sha, shortSha } from "./words.tsx";
 
-const PATTERNS_LISTED = 3;
-
-function Fact({ term, children }: { term: string; children: React.ReactNode }) {
+function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className="selfie-fact">
       <dt>{term}</dt>
@@ -51,13 +49,6 @@ function approvedBaseWords({ base }: ApprovedSinceView) {
 
 /** Where a batch's base is, in words. */
 const baseWords = (base: RenderBatch) => `${base.branch} at ${shortSha(base.gitSha)}`;
-
-/** What the rows changed since a base are compared with. */
-function sinceBaseWords({ base }: SinceBaseView) {
-  return base === null
-    ? "This commit reaches no batch of the default branch, so there's no base to compare with. Rendering the default branch where it started gives it one."
-    : `Compared with what ${baseWords(base)} rendered, the newest batch of ${base.branch} this commit reaches. Approved or not, this is everything that changed since then.`;
-}
 
 /**
  * Says how much of what needs a decision this commit's history didn't change, but inherited from a base
@@ -103,7 +94,7 @@ function Facts({ view }: { view: BatchView }) {
       <Fact term="Decisions are by">{actor ?? (isHosted ? <Link href={signInHref()}>Sign in to approve</Link> : "Nobody: set git config user.email")}</Fact>
       {batch.storyFilter !== null && (
         <Fact term="Story filter">
-          {batch.storyFilter.patterns.length > PATTERNS_LISTED ? (
+          {batch.storyFilter.patterns.length > 3 ? (
             <span title={batch.storyFilter.patterns.join(" ")}>{batch.storyFilter.patterns.length} patterns</span>
           ) : (
             <code>{batch.storyFilter.patterns.join(" ")}</code>
@@ -274,12 +265,6 @@ function Differences({
   const shownDecidable = useMemo(() => decidableIn(shown, rejected), [shown, rejected]);
   const isFiltered = filter.text !== "" || filter.show !== "all";
 
-  const confirm = async (confirmed: boolean) => {
-    const decided = pending;
-    setPending(null);
-    if (confirmed && decided !== null) await state.decide("approved", targetsOf(decided.rows));
-  };
-
   return (
     <Stack as="section" aria-labelledby="differences-heading" gap="condensed">
       <Stack direction="horizontal" align="center" justify="space-between" wrap="wrap" gap="condensed">
@@ -311,8 +296,14 @@ function Differences({
         <Keys keys="j" /> and <Keys keys="k" /> move through the list, <Keys keys="/" /> searches.
       </Text>
       {filter.show === "approved-earlier" && state.approvedSince !== null && <Text as="p" className="selfie-muted">{approvedBaseWords(state.approvedSince)} Each was approved on another batch, so there's nothing to decide on here.</Text>}
-      {filter.show === "since-base" && state.sinceBase !== null && <Text as="p" className="selfie-muted">{sinceBaseWords(state.sinceBase)}</Text>}
-      {shown.length > 0 || source === null ? null : (
+      {filter.show === "since-base" && state.sinceBase !== null && (
+        <Text as="p" className="selfie-muted">
+          {state.sinceBase.base === null
+            ? "This commit reaches no batch of the default branch, so there's no base to compare with. Rendering the default branch where it started gives it one."
+            : `Compared with what ${baseWords(state.sinceBase.base)} rendered, the newest batch of ${state.sinceBase.base.branch} this commit reaches. Approved or not, this is everything that changed since then.`}
+        </Text>
+      )}
+      {source !== null && shown.length === 0 && (
         <Blankslate border>
           <Blankslate.Heading as="h4">
             {isFiltered ? "Nothing matches this filter" : "Nothing differs from what's approved"}
@@ -338,7 +329,10 @@ function Differences({
         <BulkDialog
           rows={pending.rows}
           why={pending.scope === "all" ? "This approves every image in this batch that has a decision to make." : "This approves exactly the images the current filter shows."}
-          onClose={(confirmed) => void confirm(confirmed)}
+          onClose={(confirmed) => {
+            setPending(null);
+            if (confirmed) void state.decide("approved", targetsOf(pending.rows));
+          }}
         />
       )}
     </Stack>
@@ -365,9 +359,7 @@ export function BatchScreen({
   const filter = useMemo(() => parseFilter(search), [search]);
   const undecided = useUndecided(view);
   const setFilter = (next: RowFilter, replace = false) => navigate(batchPath(batch.id, filterQuery(next)), { replace });
-  const showInList = (show: Show) => {
-    setFilter({ ...NO_FILTER, show });
-  };
+  const showInList = (show: Show) => setFilter({ ...NO_FILTER, show });
 
   // Coming back from a story, the list picks up where the reviewer left it.
   useEffect(() => {

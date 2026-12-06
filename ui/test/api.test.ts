@@ -3,6 +3,7 @@ import type { ImagePair } from "selfie-store";
 import { DIFF_TAG } from "../src/shared/derived.ts";
 import { fetchBatch, fetchDerived, fetchImage, mightPassLater, postDecision, RequestError } from "../src/client/api.ts";
 import { decoded } from "../src/client/pixels.ts";
+import { asRequestError } from "../src/client/request-error.ts";
 
 const PAIR: ImagePair = { current: "a".repeat(64), golden: "b".repeat(64) };
 
@@ -55,6 +56,13 @@ describe("a request", () => {
     answering(() => Response.json({ error: { code: "unknown-batch", message: "No such batch.", id: "e1" } }, { status: 404 }));
     await expect(fetchBatch("b1", new AbortController().signal)).rejects.toMatchObject({ code: "unknown-batch", message: "No such batch.", id: "e1", status: 404 });
     await expect(fetchImage("/api/images/a")).rejects.toMatchObject({ code: "bad-response", status: 404 });
+  });
+
+  test("that failed with something thrown that isn't an error still has words for the page", () => {
+    expect(asRequestError("the socket closed")).toMatchObject({ code: "unexpected", message: "the socket closed" });
+    expect(asRequestError(new TypeError("no such thing"))).toMatchObject({ code: "unexpected", message: "no such thing" });
+    const refused = new RequestError("unknown-batch", "No such batch.");
+    expect(asRequestError(refused)).toBe(refused);
   });
 
   test("fails as called off, and not as a server out of reach, when it's aborted while its answer comes", async () => {

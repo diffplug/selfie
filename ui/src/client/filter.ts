@@ -86,9 +86,6 @@ function matchesText({ story, title, name }: { readonly story: string; readonly 
 export const matchingStories = <Story extends { readonly story: string; readonly title: string; readonly name: string }>(stories: readonly Story[], text: string) =>
   stories.filter((entry) => matchesText(entry, text));
 
-/** Where a story is in what's shown, in words. */
-export const positionWords = (at: number, shown: number) => (at === -1 ? `Not in this filter, which shows ${plural(shown, "other")}` : `${at + 1} of ${shown}`);
-
 /** `diffOf` is only for moved and spacing only, which shows a row once its record is had. */
 export function applyFilter(rows: readonly RenderRow[], { text, show }: RowFilter, facts: RowFacts = {}): RenderRow[] {
   const { names = nameFromId } = facts;
@@ -147,8 +144,9 @@ export interface StoryNavigation {
 }
 
 /**
- * Through `shown`, as the list beside a story's page has it. `all` is every story `shown` could hold, in the
- * order `shown` keeps, so a story a decision just took out of the filter still has neighbors.
+ * Through `shown`, as the list beside a story's page has it, to the shown rows on either side of `story` by position in
+ * `all`. `all` is every story `shown` could hold, in the order `shown` keeps, so a story a decision just took out of the
+ * filter still has neighbors.
  */
 export function navigationThrough<Row extends { readonly story: string }>(
   all: readonly Row[],
@@ -157,38 +155,26 @@ export function navigationThrough<Row extends { readonly story: string }>(
   hrefOf: (story: string) => string,
   list: string,
 ): StoryNavigation {
-  const { previous, next } = neighbors(all, shown, story);
-  return {
-    previous: previous === null ? null : hrefOf(previous.story),
-    next: next === null ? null : hrefOf(next.story),
-    nextStory: next?.story ?? null,
-    list,
-    position: positionWords(shown.findIndex((row) => row.story === story), shown.length),
-  };
-}
-
-/**
- * The shown rows on either side of a story, by position in `all`, so a story a decision just took
- * out of the filter still has neighbors.
- */
-export function neighbors<Row extends { readonly story: string }>(
-  all: readonly Row[],
-  shown: readonly Row[],
-  story: string,
-): { readonly previous: Row | null; readonly next: Row | null } {
   const position = new Map(all.map((row, index) => [row.story, index]));
   const here = position.get(story) ?? -1;
-  let previous: Row | null = null;
-  let next: Row | null = null;
+  let previous: string | null = null;
+  let next: string | null = null;
   for (const row of shown) {
     const at = position.get(row.story) ?? -1;
-    if (at < here) previous = row;
+    if (at < here) previous = row.story;
     else if (at > here) {
-      next = row;
+      next = row.story;
       break;
     }
   }
-  return { previous, next };
+  const shownAt = shown.findIndex((row) => row.story === story);
+  return {
+    previous: previous === null ? null : hrefOf(previous),
+    next: next === null ? null : hrefOf(next),
+    nextStory: next,
+    list,
+    position: shownAt === -1 ? `Not in this filter, which shows ${plural(shown.length, "other")}` : `${shownAt + 1} of ${shown.length}`,
+  };
 }
 
 /**
