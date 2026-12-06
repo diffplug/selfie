@@ -7,7 +7,7 @@ import { isActedOn, rejectedStories } from "../shared/notes.ts";
 import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.ts";
 import { DetailScreen, StoryPager } from "./DetailScreen.tsx";
 import { Shelf } from "./Feedback.tsx";
-import { navigationThrough, parseFilter, type StoryNavigation } from "./filter.ts";
+import { matchingStories, navigationThrough, parseFilter, type StoryNavigation } from "./filter.ts";
 import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useRejecting, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
 import { useFeedback, type FeedbackState } from "./keptNotes.ts";
 import { useSession } from "./kept.ts";
@@ -16,17 +16,18 @@ import { usePageFacts } from "./PageFacts.tsx";
 import { RejectedContext } from "./rejected.ts";
 import { OpenInStorybook, StoryFrame, storyFrameUrl } from "./LiveStories.tsx";
 import { plural } from "../shared/plural.ts";
-import { ActionFailedBanner } from "./ActionFailure.tsx";
+import { ActionFailedBanner, OutOfDateBanner } from "./ActionFailure.tsx";
+import type { RequestError } from "./api.ts";
 import { anyStoryPath, navigate, storiesPath } from "./router.tsx";
-import { matchingStories, StoryNavLayout } from "./StoryNav.tsx";
+import { StoryNavLayout } from "./StoryNav.tsx";
 import { inTreeOrder, shownBatch, type ShownBatch } from "./storyTree.ts";
 import { Checklist } from "./Checklist.tsx";
 import { LiveReviews } from "./Reviews.tsx";
 import { isHosted } from "./base.ts";
 import { LoadFailure, Loading } from "./Status.tsx";
 
-/** Every story at the left and whatever's being looked at on the right. The notes say which stories the list reads as rejected. */
-export function StoriesLayout({ view, notes, story, search, children }: { view: StoriesView; notes: readonly Note[]; story: string | null; search: string; children: ReactNode }) {
+/** Every story at the left and whatever's being looked at on the right, under why the list couldn't be read again, if it couldn't. The notes say which stories the list reads as rejected. */
+export function StoriesLayout({ view, stale, notes, story, search, children }: { view: StoriesView; stale: RequestError | null; notes: readonly Note[]; story: string | null; search: string; children: ReactNode }) {
   const { head, branch, storybookUrl, setup, stories } = view;
   usePageFacts({ kind: "view", view: { head, branch, storybookUrl, setup } });
   const rejected = useMemo(() => rejectedStories(notes, stories.flatMap((entry) => (entry.render === null ? [] : { ...entry.render, story: entry.story }))), [notes, stories]);
@@ -45,6 +46,7 @@ export function StoriesLayout({ view, notes, story, search, children }: { view: 
           )
         }
       >
+        {stale !== null && <OutOfDateBanner error={stale} />}
         {children}
       </StoryNavLayout>
     </RejectedContext.Provider>
@@ -129,13 +131,15 @@ interface RenderedStoryProps {
   readonly entry: ListedStory;
   /** The story the rejection window is open on, and what opens or closes it. */
   readonly rejecting: readonly [string | null, (story: string | null) => void];
+  /** Whether the list couldn't be read again, which the layout says, so the page needn't say its batch couldn't either. */
+  readonly listStale: boolean;
   readonly onDecided: () => void;
   /** With the batch a "Render again" recorded, once the list has it. */
   readonly onRendered: (batchId: string) => void;
 }
 
 /** A story's page, which is its batch's, moving through every story rather than that batch's. */
-export function RenderedStory({ state, view, story, feedback, navigation, liveStories, renders, entry, rejecting, onDecided, onRendered }: RenderedStoryProps & { readonly state: BatchState; readonly view: BatchView }) {
+export function RenderedStory({ state, view, story, feedback, navigation, liveStories, renders, entry, rejecting, listStale, onDecided, onRendered }: RenderedStoryProps & { readonly state: BatchState; readonly view: BatchView }) {
   const renderAgain = async () => {
     const rendered = await renders.render([story]);
     if (rendered !== null) onRendered(rendered);
@@ -145,6 +149,8 @@ export function RenderedStory({ state, view, story, feedback, navigation, liveSt
   const elsewhere = entry.render?.batchId === batchId && entry.render.fromHostedStorybook === false;
   const deciding: BatchState = {
     ...state,
+    // Said once, above, when the list couldn't be read again either.
+    loadError: listStale ? null : state.loadError,
     decide: async (...args) => {
       const recorded = await state.decide(...args);
       onDecided();
@@ -239,6 +245,7 @@ function OneStory({
   feedback,
   liveStories,
   renders,
+  listStale,
   onDecided,
 }: {
   view: StoriesView;
@@ -247,6 +254,7 @@ function OneStory({
   feedback: FeedbackState;
   liveStories: readonly [boolean, (open: boolean) => void];
   renders: RenderingState;
+  listStale: boolean;
   onDecided: () => void;
 }) {
   // The story the rejection window is open on. Here, so that asking on a story with no render opens it once that's
@@ -289,6 +297,7 @@ function OneStory({
         liveStories={liveStories}
         renders={renders}
         entry={entry}
+        listStale={listStale}
         rejecting={rejecting}
         onDecided={onDecided}
         onRendered={show}
@@ -317,7 +326,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
   const pending = useMemo(() => pendingAmong(notes, listed ?? []), [notes, listed]);
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
-    <StoriesLayout view={stories.view} notes={notes} story={story} search={search}>
+    <StoriesLayout view={stories.view} stale={stories.error} notes={notes} story={story} search={search}>
       <Shelf feedback={feedback} pending={pending} current={story} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
       {story === null ? (
@@ -330,6 +339,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
           feedback={feedback}
           liveStories={liveStories}
           renders={renders}
+          listStale={stories.error !== null}
           onDecided={stories.reload}
         />
       )}
