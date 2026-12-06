@@ -2,7 +2,7 @@
 import { CheckIcon, UndoIcon, XIcon } from "@primer/octicons-react";
 import { Banner, Button, Dialog, Heading, RelativeTime, Stack, Text, LinkButton } from "@primer/react";
 import { AriaStatus } from "@primer/react/experimental";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { findRenames } from "../shared/renames.ts";
 import { isApproved, isDecidable, isUndecided } from "selfie-store";
 import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
@@ -161,11 +161,13 @@ function PatchedBanner({ patched, shown, onShown }: { patched: PatchedGolden; sh
   );
 }
 
+/** Goes to the story either side of this one, in its place in the history. */
+const go = (href: string | null) => {
+  if (href !== null) navigate(href, { replace: true });
+};
+
 /** Where this story is, and the way to the ones either side of it. */
 export function StoryPager({ previous, next, position }: Pick<StoryNavigation, "previous" | "next" | "position">) {
-  const go = (href: string | null) => {
-    if (href !== null) navigate(href, { replace: true });
-  };
   return (
     <>
       <Text className="selfie-muted">{position}</Text>
@@ -235,10 +237,6 @@ export function DetailScreen({
   // Here, so that it stays as it is from story to story, like how someone's looking at the images.
   const ownLiveOpen = useState(false);
   const [liveOpen, setLiveOpen] = liveStories ?? ownLiveOpen;
-
-  const go = useCallback((href: string | null) => {
-    if (href !== null) navigate(href, { replace: true });
-  }, []);
 
   // The record of the very pair on screen, which may be with the image a note was written on.
   const notedImage = newestNotedImage(feedback.notes, story);
