@@ -32,7 +32,8 @@ export function useDrawnBox({
   readonly onDrawn: () => void;
 }) {
   const [drawnOn, setDrawnOn] = useState<{ readonly story: string; readonly box: BoundingBox } | null>(null);
-  const from = useRef<Point | null>(null);
+  // Where the one pointer drawing it went down, so a second finger put down meanwhile neither restarts the box nor ends it.
+  const from = useRef<(Point & { readonly pointer: number }) | null>(null);
   const drawn = drawnOn?.story === story ? drawnOn.box : null;
 
   const pointOn = (event: PointerEvent<HTMLElement>): Point => {
@@ -46,19 +47,25 @@ export function useDrawnBox({
     handlers: {
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
         // A hunk's outline is for selecting it.
-        if (event.button !== 0 || (event.target as Element).closest(".selfie-hunk") !== null) return;
-        from.current = pointOn(event);
+        if (from.current !== null || event.button !== 0 || (event.target as Element).closest(".selfie-hunk") !== null) return;
+        from.current = { ...pointOn(event), pointer: event.pointerId };
         event.currentTarget.setPointerCapture(event.pointerId);
       },
       onPointerMove: (event: PointerEvent<HTMLElement>) => {
-        if (from.current === null || size === undefined) return;
+        if (from.current?.pointer !== event.pointerId || size === undefined) return;
         setDrawnOn({ story, box: boxBetween(from.current, pointOn(event), size) });
       },
-      onPointerUp: () => {
-        if (from.current === null) return;
+      onPointerUp: (event: PointerEvent<HTMLElement>) => {
+        if (from.current?.pointer !== event.pointerId) return;
         from.current = null;
         if (drawn !== null && Math.max(drawn.width, drawn.height) * cssPixels >= MIN_DRAWN_PIXELS) onDrawn();
         else setDrawnOn(null);
+      },
+      // The browser took the pointer away, so there's no up to wait for, and what was half drawn isn't a box.
+      onPointerCancel: (event: PointerEvent<HTMLElement>) => {
+        if (from.current?.pointer !== event.pointerId) return;
+        from.current = null;
+        setDrawnOn(null);
       },
     },
   };

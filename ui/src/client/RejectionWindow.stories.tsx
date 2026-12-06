@@ -157,6 +157,28 @@ export const Dragged: Story = {
   },
 };
 
+/** A second finger put down while it's dragged doesn't take it over, and lifting that finger doesn't drop it. */
+export const DraggedByOnePointer: Story = {
+  play: async ({ canvasElement }) => {
+    const window = within(canvasElement).getByRole("dialog", { name: /^Rejecting/ });
+    const title = window.querySelector<HTMLElement>(".selfie-rejection-window-title")!;
+    const { left, top } = title.getBoundingClientRect();
+    const [x, y] = [left + 40, top + 12];
+    // 1 is the mouse, and 7 a finger there's no telling the browser about, which only the first of two may capture.
+    const [first, second] = [{ pointerId: 1, button: 0 }, { pointerId: 7, button: 0 }];
+    await fireEvent.pointerDown(title, { ...first, clientX: x, clientY: y });
+    await fireEvent.pointerMove(title, { ...first, clientX: x - 120, clientY: y + 100 });
+    const dragged = window.getBoundingClientRect();
+    await fireEvent.pointerDown(title, { ...second, clientX: x + 200, clientY: y + 20 });
+    await fireEvent.pointerMove(title, { ...second, clientX: x + 300, clientY: y + 300 });
+    await fireEvent.pointerUp(title, second);
+    await expect(window.getBoundingClientRect()).toEqual(dragged);
+    await fireEvent.pointerMove(title, { ...first, clientX: x - 120, clientY: y + 160 });
+    await fireEvent.pointerUp(title, first);
+    await expect(window.getBoundingClientRect().top).toBe(dragged.top + 60);
+  },
+};
+
 /** Where it opens on a story's page: along the top, over the title, and clear of the images. */
 export const OverAStorysPage: Story = {
   render: (args) => (

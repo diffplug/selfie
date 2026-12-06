@@ -23,22 +23,23 @@ function clamp({ left, top }: Place, width: number): Place {
 /** Where the window is: its own place along the top until it's dragged, then wherever it was dropped. */
 function useDragged() {
   const [place, setPlace] = useState<Place | null>(null);
-  const from = useRef<{ readonly x: number; readonly y: number; readonly at: Place; readonly width: number } | null>(null);
+  // The one pointer dragging it, so a second finger put down meanwhile neither takes it over nor drops it.
+  const from = useRef<{ readonly pointer: number; readonly x: number; readonly y: number; readonly at: Place; readonly width: number } | null>(null);
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     // The title's own buttons still click.
-    if (event.button !== 0 || (event.target as HTMLElement).closest("button") !== null) return;
+    if (from.current !== null || event.button !== 0 || (event.target as HTMLElement).closest("button") !== null) return;
     const window = event.currentTarget.parentElement!.getBoundingClientRect();
-    from.current = { x: event.clientX, y: event.clientY, at: { left: window.left, top: window.top }, width: window.width };
+    from.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, at: { left: window.left, top: window.top }, width: window.width };
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const start = from.current;
-    if (start === null) return;
+    if (start?.pointer !== event.pointerId) return;
     setPlace(clamp({ left: start.at.left + event.clientX - start.x, top: start.at.top + event.clientY - start.y }, start.width));
   };
-  const onPointerUp = () => {
-    from.current = null;
+  const onPointerUp = (event: ReactPointerEvent<HTMLElement>) => {
+    if (from.current?.pointer === event.pointerId) from.current = null;
   };
   return { place, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp } };
 }
