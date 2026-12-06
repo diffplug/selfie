@@ -313,6 +313,18 @@ describe("batches", () => {
     expect(await (await send("POST", `/batches/${BATCH}/finish`, "writer", { count: 1, finishedAt: 600 })).json()).toEqual({ status: "complete" });
   });
 
+  test("a push of a batch that another push finished first still finishes, and a different render is refused", async () => {
+    const { hash } = await putImage(RED);
+    for (let push = 0; push < 2; push++) expect(await (await send("PUT", `/batches/${BATCH}`, "writer", batchFacts())).json()).toEqual({ status: "recording" });
+    for (let push = 0; push < 2; push++) {
+      expect((await send("POST", `/batches/${BATCH}/renders`, "writer", { renders: [{ story: "a", imageHash: hash }] })).status).toBe(200);
+      expect(await (await send("POST", `/batches/${BATCH}/finish`, "writer", { count: 1, finishedAt: 600 })).json()).toEqual({ status: "complete" });
+    }
+    const response = await send("POST", `/batches/${BATCH}/renders`, "writer", { renders: [{ story: "a", failure: "boom" }] });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "batch-finished" } });
+  });
+
   test("a batch's times can't be later than now, and a resend keeps the first", async () => {
     const { hash } = await putImage(RED);
     await send("PUT", `/batches/${BATCH}`, "writer", batchFacts({ startedAt: NOW + 5 }));
