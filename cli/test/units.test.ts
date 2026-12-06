@@ -1,4 +1,4 @@
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { decodeImage } from "./support.ts";
@@ -91,6 +91,10 @@ describe("paths inside a root", () => {
     root = await mkdtemp(path.join(tmpdir(), "selfie-paths-test-"));
     await writeFile(path.join(root, "real.png"), "x");
     await symlink(path.join(root, "real.png"), path.join(root, "link.png"));
+    await mkdir(path.join(root, "outside"));
+    await writeFile(path.join(root, "outside", "host.png"), "x");
+    await mkdir(path.join(root, "out"));
+    await symlink(path.join(root, "outside"), path.join(root, "out", "d"));
   });
   afterAll(async () => {
     await rm(root, { recursive: true, force: true });
@@ -115,6 +119,10 @@ describe("paths inside a root", () => {
       const checked = await regularFileInside(root, relative);
       expect("refused" in checked && checked.refused).toContain(reason);
     }
+  });
+
+  test("regularFileInside refuses a file reached through a symlinked directory", async () => {
+    expect(await regularFileInside(path.join(root, "out"), "d/host.png")).toEqual({ refused: expect.stringContaining("passes through a symlink") });
   });
 });
 
