@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- In the cloud, a page keeps notes for each pull request, by its branch, so notes written on one never show on another's shelf or reach its agent.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
@@ -15,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
-- **Breaking:** rejecting isn't a decision any more. Reject, or `r`, on a story's page opens a window along the top for notes on what's wrong, for your agent: save each with ⌘↵, then go to the next change with ⇧⌘↵, or cancel with Esc. Notes wait in "Notes to send to agent" at the bottom right of every screen, where Copy all copies them for any agent. The page keeps them, as it keeps which crosscuts are accepted: in the cloud, in your browser, for each pull request, and with `selfie ui`, in a file for the folder beside the store, so they outlast restarting it. A rejected story reads as Rejected, has its own filter, and is never approved in bulk or by a crosscut. `r` replaces `m`. `selfie reject` is gone, and so is the `rejected` blocker: a commit's status is red only when a story fails. `summarizeBatch` has no `unapproved`, which is now the same as `undecided`.
+- **Breaking:** rejecting isn't a decision any more. Reject, or `r`, on a story's page opens a window along the top for notes on what's wrong, for your agent: save each with ⌘↵, then go to the next change with ⇧⌘↵, or cancel with Esc. Notes wait in "Notes to send to agent" at the bottom right of every screen, where Copy all copies them for any agent. The page keeps them, as it keeps which crosscuts are accepted: in the cloud, in your browser, and with `selfie ui`, in a file for the folder beside the store, so they outlast restarting it. A rejected story reads as Rejected, has its own filter, and is never approved in bulk or by a crosscut. `r` replaces `m`. `selfie reject` is gone, and so is the `rejected` blocker: a commit's status is red only when a story fails. `summarizeBatch` has no `unapproved`, which is now the same as `undecided`.
 - **Breaking:** notes have no states. A note is pending until a batch rendered after it shows its story with another image, so nothing is a draft, sent, replied to, or resolved. `selfie reply`, `selfie notes`, and `selfie agent-await-feedback` are gone, and notes are no longer in `store.db`: what's copied names each note's image by its hash, which `selfie review <batch>` gives as a file.
 - **Breaking:** to undo an approval, `selfie unapprove <batch>`, or Undo approval on the story's page: the image reads as undecided, and its decision says `undone` and who undid it. The store's schema is version 2, with `decisions.undone`, so every store, local and in the cloud, must be reset ([OPERATIONS.md](OPERATIONS.md#resetting-a-project-store)).
 - **Breaking:** `selfie` needs Node 24.7.0 or later, not 24.0.0, for the post-quantum key exchange below.
