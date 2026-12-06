@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import type { SessionView } from "../shared/api.ts";
 import { fetchSession, putKept, RequestError } from "./api.ts";
 import { BASE, isHosted } from "./base.ts";
+import { asRequestError } from "./request-error.ts";
 
 export type Session = Omit<SessionView, "kept">;
 
@@ -148,7 +149,7 @@ const server: Backend = {
       return null;
     } catch (failure) {
       holdUnkept(key, change);
-      return failure instanceof RequestError ? failure : new RequestError("unexpected", (failure as Error).message);
+      return asRequestError(failure);
     } finally {
       if (sending.get(key) === settled) sending.delete(key);
       pending--;

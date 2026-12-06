@@ -16,10 +16,9 @@ export class Known<Value> {
   /** Counts as using it, so what's on screen is never the oldest. */
   peek(id: string): Value | undefined {
     const value = this.held.get(id);
-    if (value !== undefined) {
-      this.held.delete(id);
-      this.held.set(id, value);
-    }
+    if (value === undefined) return undefined;
+    this.held.delete(id);
+    this.held.set(id, value);
     return value;
   }
 

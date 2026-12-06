@@ -1,6 +1,5 @@
 // Which of a story's hunks someone has picked out, which they're looking at, and how the list says what
 // each one is. Pure, so a test needs no browser.
-import type { BoundingBox } from "../shared/api.ts";
 import { describeBox, isEmptyBox, type HunkGroup } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 
@@ -17,13 +16,12 @@ export function toggled<T>(selected: ReadonlySet<T>, item: T): ReadonlySet<T> {
   return next;
 }
 
-const sameBox = (p: BoundingBox, q: BoundingBox) => p.x === q.x && p.y === q.y && p.width === q.width && p.height === q.height;
-
 /** Where a group is in the current image, and in the golden if that's different. */
 export function describeHunkPlace({ current, golden }: HunkGroup): string {
   if (isEmptyBox(current)) return `Only in the golden, ${describeBox(golden)}`;
   if (isEmptyBox(golden)) return `Only in the current image, ${describeBox(current)}`;
-  return sameBox(current, golden) ? describeBox(current) : `${describeBox(current)}, from ${describeBox(golden)}`;
+  const same = current.x === golden.x && current.y === golden.y && current.width === golden.width && current.height === golden.height;
+  return same ? describeBox(current) : `${describeBox(current)}, from ${describeBox(golden)}`;
 }
 
 /** How much a group holds, in whichever terms its kind is about. */
