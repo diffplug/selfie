@@ -106,7 +106,7 @@ Source of truth: `render/src/manifest.ts`, and `storyError` in `render/src/worke
 
 - **Must write file paths relative to the manifest.** `file` is null on a failed story.
 - **Must say in a story's `viewport` the window it laid out in, in CSS pixels:** what it declared, or else the environment's. It's null only if the worker never reported that story. `width` and `height` are its image's, which full-page and the scale make different.
-- **Must name a story's file `encodeURIComponent(id) + ".png"`**, since an ID comes from the built Storybook and may hold `/`.
+- **Must name a story's file `storyPathName(id) + ".png"`, where `storyPathName` is only `[A-Za-z0-9_-]`, cut to 80 characters, then a hyphen and 10 hex digits of the ID's SHA256**, since an ID comes from the built Storybook: the name can't climb out of its directory or outgrow a filesystem's limit, and IDs differing only by case or punctuation stay apart on any filesystem.
 - **`pngSha256` is not the image hash**, which `docs/specs/store.md` → Image identity defines over decoded pixels.
 - **Must report a play function failure under the source `play`, from Storybook's `playFunctionThrewException` channel event, and keep `status: "ok"`**, since the story still rendered and has an image. The console error it also logs stays under `console`.
 - **May report other `errors` on an `ok` story:** console errors, page errors, and failed requests that didn't stop the render. Each has a `source`: `render`, `timeout`, `play`, `page`, `console`, `request`, `viewport`, or `worker`. A story keeps at most 20.
@@ -142,7 +142,7 @@ Source of truth: `render/src/identity.ts`; tests in `render/test/identity.test.t
 
 Source of truth: `render/src/index.ts`.
 
-`selfie-render` is a library, and `docs/specs/cli.md` is its CLI. It exports `render(options)`, `renderIdentity(options)`, `defineEnvironment(overrides)`, `environmentId(environment)`, `filterStories(stories, patterns)`, which keeps whatever it is given that has an `id`, `unmatchedPatternWarning(pattern)`, `failureOf(story)`, `MANIFEST_FILE`, `RenderError`, `EnvironmentError`, and the types above, with `RenderProgressEvent` for `onProgress`. `selfie-render/testing` exports what a stand-in for `render` needs in another package's tests, so that it can't drift from what `render` writes. A native runner is `defineEnvironment({ runner: { kind: "native" } })`. `render` writes human progress to its `log` option, which defaults to stderr.
+`selfie-render` is a library, and `docs/specs/cli.md` is its CLI. It exports `render(options)`, `renderIdentity(options)`, `defineEnvironment(overrides)`, `environmentId(environment)`, `filterStories(stories, patterns)`, which keeps whatever it is given that has an `id`, `unmatchedPatternWarning(pattern)`, `failureOf(story)`, `storyPathName(id)`, `MANIFEST_FILE`, `RenderError`, `EnvironmentError`, and the types above, with `RenderProgressEvent` for `onProgress`. `selfie-render/testing` exports what a stand-in for `render` needs in another package's tests, so that it can't drift from what `render` writes. A native runner is `defineEnvironment({ runner: { kind: "native" } })`. `render` writes human progress to its `log` option, which defaults to stderr.
 
 ## Future
 
