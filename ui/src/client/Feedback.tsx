@@ -20,7 +20,7 @@ function CopyDialog({ text, onClose }: { readonly text: string; readonly onClose
   );
 }
 
-/** How long "Copied" says so, as what to do with it fades. */
+/** How long "Copied" says so, as what to do with it fades: the length of `selfie-shelf-copied`'s fading. */
 const COPIED_MS = 4000;
 
 /**
@@ -28,35 +28,33 @@ const COPIED_MS = 4000;
  * beside it, fading. Only if the browser won't copy does it show the text, for someone to copy themselves.
  */
 function CopyAll({ pending, send }: { readonly pending: readonly Note[]; readonly send: FeedbackState["send"] }) {
-  // Counts each copy, so the fading starts again on another.
-  const [copies, setCopies] = useState(0);
-  const [copied, setCopied] = useState(false);
+  // When it last copied, so copying again starts the fading again, or null once that's done.
+  const [copiedAt, setCopiedAt] = useState<number | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
-    if (!copied) return;
-    const done = setTimeout(() => setCopied(false), COPIED_MS);
+    if (copiedAt === null) return;
+    const done = setTimeout(() => setCopiedAt(null), COPIED_MS);
     return () => clearTimeout(done);
-  }, [copied, copies]);
+  }, [copiedAt]);
   const copy = async () => {
     const text = await send("copy", pending);
     if (text === null) return;
     try {
       await navigator.clipboard.writeText(text);
-      setCopies((count) => count + 1);
-      setCopied(true);
+      setCopiedAt(Date.now());
     } catch {
       setRefused(text);
     }
   };
   return (
     <>
-      {copied && (
-        <span key={copies} className="selfie-shelf-copied selfie-muted" role="status">
+      {copiedAt !== null && (
+        <span key={copiedAt} className="selfie-shelf-copied selfie-muted" role="status">
           Paste it to your agent
         </span>
       )}
       <Button variant="primary" disabled={pending.length === 0} onClick={() => void copy()}>
-        {copied ? "Copied" : "Copy all"}
+        {copiedAt === null ? "Copy all" : "Copied"}
       </Button>
       {refused !== null && <CopyDialog text={refused} onClose={() => setRefused(null)} />}
     </>
