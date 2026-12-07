@@ -45,7 +45,7 @@ afterEach(() => {
  * for the answer.
  */
 function localServer(held: Record<string, string> = {}) {
-  const server = { held, sessionFails: false, keepFails: false, answerLost: false, slow: Promise.resolve(), puts: [] as string[], reads: [] as string[], readAgain: async () => undefined as void };
+  const server = { held, latestBatchId: null as string | null, sessionFails: false, keepFails: false, answerLost: false, slow: Promise.resolve(), puts: [] as string[], reads: [] as string[], readAgain: async () => undefined as void };
   let last = { text: JSON.stringify(held), version: 1 };
   const version = () => {
     const text = JSON.stringify(server.held);
@@ -63,7 +63,7 @@ function localServer(held: Record<string, string> = {}) {
           server.reads.push(url);
           const known = new URL(url, "http://localhost").searchParams.get("version");
           const current = version();
-          return answer(server.sessionFails, { latestBatchId: null, version: current, kept: known === String(current) ? null : { ...server.held } });
+          return answer(server.sessionFails, { latestBatchId: server.latestBatchId, version: current, kept: known === String(current) ? null : { ...server.held } });
         } finally {
           reads++;
         }
@@ -189,9 +189,9 @@ describe("what a local page keeps", () => {
     expect(server.held[KEY]).toBe("[1,2]");
   });
 
-  test("is read by the version the page has, and stays as it was while the server says that hasn't changed", async () => {
+  test("is read by the version the page has, and stays as it was while the server says that hasn't changed, as a newer batch comes", async () => {
     const server = localServer({ [KEY]: "[1]" });
-    const { kept, startKeeping } = await page({ hosted: false });
+    const { kept, startKeeping, useSession } = await page({ hosted: false });
     await startKeeping();
     await server.readAgain();
     expect(server.reads).toEqual(["/api/session", "/api/session?version=1"]);
@@ -201,6 +201,22 @@ describe("what a local page keeps", () => {
     await server.readAgain();
     expect(server.reads.slice(2)).toEqual(["/api/session?version=1", "/api/session?version=2"]);
     expect(kept.get(KEY)).toBe("[1,2]");
+    server.latestBatchId = "b2";
+    await server.readAgain();
+    expect(useSession()).toEqual({ latestBatchId: "b2" });
+    expect(kept.get(KEY)).toBe("[1,2]");
+  });
+
+  test("isn't said to be unkept once a read finds the server has it, though what the server holds hasn't changed", async () => {
+    const server = localServer({ [KEY]: "[1]" });
+    const { kept, startKeeping, useUnkept } = await page({ hosted: false });
+    await startKeeping();
+    server.keepFails = true;
+    expect(await kept.change(KEY, add(1))).toMatchObject({ status: 500 });
+    expect(useUnkept(KEY)).toBe(true);
+    await server.readAgain();
+    expect(server.reads.at(-1)).toBe("/api/session?version=1");
+    expect(useUnkept(KEY)).toBe(false);
   });
 
   test("is only in memory on a page that never started keeping, as a story in Storybook", async () => {

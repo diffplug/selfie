@@ -105,16 +105,19 @@ const sending = new Map<string, Promise<void>>();
 
 async function read(): Promise<void> {
   const before = writes;
-  const next = await fetchSession(lastRead?.version ?? null);
+  const { kept: held, version, ...info } = await fetchSession(lastRead?.version ?? null);
   if (writes !== before || pending > 0) return;
   seen = true;
-  if (next.kept !== null) lastRead = { version: next.version, values: next.kept };
+  const sameSession = info.latestBatchId === session.latestBatchId;
+  // The server holds what it did at the last read, and every change the page made since was kept, so the page has it.
+  if (held === null && unkept.size === 0 && sameSession) return;
+  if (held !== null) lastRead = { version, values: held };
   const now = new Map(Object.entries(lastRead!.values));
   for (const key of unkept.keys()) {
-    const held = now.get(key) ?? null;
-    const value = replay(key, held);
+    const was = now.get(key) ?? null;
+    const value = replay(key, was);
     // What the server holds has every change that wasn't, as when it kept one but its answer was lost, so it's kept.
-    if (value === held) {
+    if (value === was) {
       unkept.delete(key);
       changed();
       continue;
@@ -122,10 +125,10 @@ async function read(): Promise<void> {
     if (value === null) now.delete(key);
     else now.set(key, value);
   }
-  const same = next.latestBatchId === session.latestBatchId && values.size === now.size && [...now].every(([key, value]) => values.get(key) === value);
+  const same = sameSession && values.size === now.size && [...now].every(([key, value]) => values.get(key) === value);
   if (same) return;
   values = now;
-  session = { latestBatchId: next.latestBatchId };
+  session = info;
   changed();
 }
 
