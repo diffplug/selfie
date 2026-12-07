@@ -482,7 +482,10 @@ export function renderBatch(project: Project, options: RenderBatchOptions): Prom
 /** What `--baseline` means, if given: a batch by its ID, or else a commit by anything Git calls one. */
 async function resolveGiven(project: Project, given: string | undefined): Promise<GivenBaseline | null> {
   if (given === undefined) return null;
-  if (isBatchId(given)) return { batch: given };
+  if (isBatchId(given)) {
+    if ((await project.batches.getBatch(given)) === null) throw new SelfieError("unknown-baseline", `No batch ${given} in this project's local store.`);
+    return { batch: given };
+  }
   const sha = await resolveCommit(project.repo, given);
   if (sha === null) throw new SelfieError("unknown-baseline", `"${given}" is neither a batch ID nor a commit here.`);
   return { sha };
@@ -547,6 +550,9 @@ export async function diffStory(project: Project, options: { readonly batch: str
  */
 export async function review(project: Project, options: ReviewOptions): Promise<ReviewResult> {
   const started = Date.now();
+  // Before rendering, so a typo costs no render and records no batch.
+  const given = await resolveGiven(project, options.baseline);
+  const hunkMergeDistance = await resolveHunkMergeDistance(project.repo);
   // A batch that's already recorded gets what recording would have given it.
   const recorded: RenderBatchResult =
     options.batch === undefined
@@ -558,7 +564,6 @@ export async function review(project: Project, options: ReviewOptions): Promise<
           timings: { renderMs: 0, storeMs: 0, totalMs: 0 },
         }));
   const { batch } = recorded;
-  const given = await resolveGiven(project, options.baseline);
 
   // 6. Compare.
   const comparing = Date.now();
@@ -576,7 +581,7 @@ export async function review(project: Project, options: ReviewOptions): Promise<
     comparison,
     dirtyPaths: recorded.dirtyPaths,
     given,
-    hunkMergeDistance: (await resolveHunkMergeDistance(project.repo)) * batch.scale,
+    hunkMergeDistance: hunkMergeDistance * batch.scale,
     differences,
     failures,
     warnings: recorded.warnings,

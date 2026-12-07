@@ -99,6 +99,7 @@ A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, alw
 - **Must take `blockers`, `counts`, and the exit code from what this review compared with**, so a `--baseline` answers its own question, and says nothing about what history has approved.
 - **Must refuse a named batch with any flag for making a batch**, since it's already recorded.
 - **Must take `--baseline` as a batch ID, or else anything Git resolves to a commit, whose ancestors' approvals it means**, and fail with exit 2 if there's no such finished batch in this environment or no such commit.
+- **Must refuse a `--baseline` that names no batch and no commit, and a config any step refuses, before step 1**, so a typo builds, renders, and records nothing.
 - **Must keep `--baseline` to this one review.** It changes nothing about the batch: `selfie approve` still compares with what history has approved, and its exports go under `batches/<batch id>/against/<baseline>/`. It exits 1 if anything differs, even when every image is approved, since the question was what differs (rationale).
 - **Must do diff work only on a `changed` render.** An `added` or `removed` one exports its one image, and an unchanged one nothing. A failed one exports the image it left, if it rendered that far.
 - **Must keep each changed pair's record in the local store, and report the `PixelDiff` of one it already keeps, if `readRecord` can read it, without running the differ** (`docs/specs/system.md` → A pair's record), whether or not it's a `--baseline` review, so `selfie push` and `selfie ui` have it, and a review of a batch already reviewed diffs nothing (rationale). **Never paint a diff image in a review** (rationale).
@@ -295,6 +296,7 @@ Source of truth: `cli/src/config.ts`.
 - **May let `--native` win over its `runner`.**
 - **Never take a flag or environment variable for anything about the project.** Those describe this machine or this one command, such as `--native`, `--story`, and `SELFIE_HOME`, or a server, as `--remote` does (`docs/specs/sync.md` → Commands) (rationale).
 - **Must refuse an unknown key**, so a typo can't silently render the wrong environment.
+- **Must refuse a `hunkMergeDistance` that isn't a non-negative number in every command that reads the config**, so `selfie render` can't record a batch no review can show.
 - **Must run `buildCommand` only when a person asks: `selfie` alone, or `--build` on `render`, `review`, or `flakes`, and never from a page or by default**, printing it first, so a checkout can only run a command on someone who asked for its built Storybook (rationale).
 
 ## Untrusted input

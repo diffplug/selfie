@@ -67,7 +67,7 @@ Every pending note, as a toast at the bottom right of every screen, titled "Note
 - **Must offer one button to hand them over, Copy all**, which gives text with every pending note, under the render batch each was written on, naming each note's image by its hash and its box by its pixels.
 - **Must copy straight to the clipboard, saying so on the button, and show the text only if the browser refuses**, so copying is one click.
 - **Must copy exactly the notes the shelf lists**, so what someone sees is what their agent gets, whichever batch the page goes by.
-- **Must never name a path in that text**, since a response never does (`docs/specs/access.md`). It names the folder, and tells the agent to run `selfie review <batch>` there for each batch, which gives its images as files with their hashes (rationale).
+- **Must never name a path in that text.** It names the folder, and tells the agent to run `selfie review <batch>` there for each batch, which gives its images as files with their hashes (rationale).
 
 ## A new batch
 
