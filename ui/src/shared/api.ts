@@ -260,12 +260,8 @@ const MAX_KEPT_KEY_CHARACTERS = 1_000;
 /** Whether a key is one `keep` takes: one of the page's own, under `selfie:`. */
 export const isKeptKey = (key: string) => key.startsWith("selfie:") && key.length <= MAX_KEPT_KEY_CHARACTERS;
 
-/** The folder a local page is on, its project's scope, and what pages keep. See docs/specs/ui.md -> Kept. */
+/** The newest batch on a local page's folder, and what pages keep. See docs/specs/ui.md -> Kept. */
 export interface SessionView {
-  /** Only its name, since a response never holds a path. In the cloud, the project's name. */
-  readonly folder: string;
-  /** What a page names its keys for its project by: the project's directory's name, which its every worktree shares. */
-  readonly scope: string;
   /** The newest batch recorded on this folder's branch, which is the one to look at, if it's known. */
   readonly latestBatchId: string | null;
   /** The version of what pages keep, which a page sends back so `kept` comes only once it changes. */
@@ -317,6 +313,14 @@ export interface ReviewSource {
   derived(tag: string, pairs: readonly ImagePair[]): Promise<readonly (Uint8Array | null)[]>;
   /** Keeps what a page worked out of a pair under this tag, as it's sent, on someone's own machine. The cloud refuses with `read-only`. */
   keepDerived(pair: ImagePair, tag: string, bytes: Uint8Array): Promise<void>;
+}
+
+/** A `ReviewSource` on someone's own machine, which also names what its page is on, for the page to be served with. */
+export interface LocalReviewSource extends ReviewSource {
+  /** What a page names its keys for its project by: the project's directory's name, which its every worktree shares. */
+  readonly scope: string;
+  /** The folder's name only, since a page never holds a path. */
+  readonly folder: string;
 }
 
 /** The most pairs one `POST /api/derived/read` may ask for, which with `SYNC_LIMITS.derivedBytes` bounds what a Worker holds to answer it. */

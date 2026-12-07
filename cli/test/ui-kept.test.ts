@@ -1,4 +1,4 @@
-// What local pages keep past a restart of their server, shared by every server, and the folder a page is on.
+// What local pages keep past a restart of their server, shared by every server, and what a page is named for.
 import { execFile } from "node:child_process";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -12,11 +12,9 @@ import { localStorageFile, oldKeptFile } from "../src/paths.ts";
 import { openProject } from "../src/project.ts";
 import { localReviewSource, moveOldKept } from "../src/ui.ts";
 import { git } from "./support.ts";
-import { clientDir, get, h, HOST, PAGE_HEADERS, project, put, review, PORT } from "./ui-support.ts";
+import { app, clientDir, get, h, HOST, PAGE_HEADERS, project, put, review, PORT } from "./ui-support.ts";
 
 interface Session {
-  folder: string;
-  scope: string;
   latestBatchId: string | null;
   version: number;
   kept: Record<string, string> | null;
@@ -27,9 +25,20 @@ const database = () => localStorageFile(h.home);
 const store = () => keptIn(database());
 const values = async () => (await store().read()).values!;
 
+/** What a page from this app is named for, as its document says. */
+async function named(page: Pick<typeof app, "request"> = app) {
+  const text = await (await page.request("/", { headers: { host: HOST } })).text();
+  const meta = (name: string) => new RegExp(`<meta name="${name}" content="([^"]*)">`).exec(text)?.[1];
+  return { scope: meta("selfie-scope"), folder: meta("selfie-folder") };
+}
+
 describe("a page's session", () => {
-  test("names only the folder, its project's scope, and the newest batch recorded on its branch", async () => {
-    expect(await session()).toEqual({ folder: path.basename(h.repo), scope: path.basename(project.directory), latestBatchId: null, version: 0, kept: {} });
+  test("is named in the page for its project's scope and its folder, before any read of the session", async () => {
+    expect(await named()).toEqual({ scope: path.basename(project.directory), folder: path.basename(h.repo) });
+  });
+
+  test("names only the newest batch recorded on its branch, and what pages keep", async () => {
+    expect(await session()).toEqual({ latestBatchId: null, version: 0, kept: {} });
     h.stories = [{ id: "a" }];
     const { json } = await review();
     expect((await session()).latestBatchId).toBe(json.batchId);
@@ -79,7 +88,7 @@ describe("a page's session", () => {
 
 describe("two worktrees of one repository", () => {
   test("share a scope, so each page's notes are its own branch's, and a page sees both through the store", async () => {
-    const other = path.join(h.scratch, "other-worktree");
+    const other = path.join(h.scratch, "other & worktree");
     git(h.repo, "worktree", "add", "--quiet", "-b", "feature/other", other);
     const second = await openProject({ cwd: other, env: { SELFIE_HOME: h.home } });
     try {
@@ -90,15 +99,16 @@ describe("two worktrees of one repository", () => {
       const asked = async (app: (typeof pages)[number]["app"], url: string, init: RequestInit = {}) => (await app.request(url, { ...init, headers: { host: HOST, ...init.headers } })).json() as Promise<any>;
       const keys = await Promise.all(
         pages.map(async ({ app, branch }) => {
-          const [{ scope }, stories] = await Promise.all([asked(app, "/api/session"), asked(app, "/api/stories")]);
+          const [{ scope }, stories] = await Promise.all([named(app), asked(app, "/api/stories")]);
           expect(stories.branch).toBe(branch);
-          // As the page names it, from what its server says.
-          const key = notesKey(scope, { branch: stories.branch, gitSha: stories.head });
+          // As the page names it, from the page its server serves.
+          const key = notesKey(scope!, { branch: stories.branch, gitSha: stories.head });
           await asked(app, `/api/kept/${encodeURIComponent(key)}`, { method: "PUT", headers: PAGE_HEADERS, body: JSON.stringify({ value: `[on ${branch}]` }) });
           return key;
         }),
       );
       const scope = path.basename(project.directory);
+      expect(await named(pages[1]!.app)).toEqual({ scope, folder: "other &amp; worktree" });
       expect(keys).toEqual([`selfie:notes:${scope}:branch:main`, `selfie:notes:${scope}:branch:feature/other`]);
       for (const { app } of pages) expect((await asked(app, "/api/session")).kept).toEqual({ [keys[0]!]: "[on main]", [keys[1]!]: "[on feature/other]" });
     } finally {

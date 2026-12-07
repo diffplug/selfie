@@ -5,8 +5,8 @@ import type { NewNote, Note } from "../shared/api.ts";
 import { adding, describeNote, nextId, notesKey, notesOf, removing, type NotesPlace } from "../shared/notes.ts";
 import { plural } from "../shared/plural.ts";
 import type { RequestError } from "./api.ts";
-import { isHosted } from "./base.ts";
-import { kept, useKept, useSession, useUnkept } from "./kept.ts";
+import { FOLDER, isHosted, SCOPE } from "./base.ts";
+import { kept, useKept, useUnkept } from "./kept.ts";
 
 export interface FeedbackState {
   /** Every note this page keeps, oldest first. */
@@ -37,13 +37,9 @@ export function textForAgent(notes: readonly Note[], { folder, remote }: { reado
   return [header, ...bodies].join("\n\n");
 }
 
-/**
- * The notes kept for this place, the same in all its tabs, and none, keeping nothing, until the place and the page's
- * scope are known, which on someone's own machine comes with the first read of the server.
- */
+/** The notes kept for this place, the same in all its tabs, and none, keeping nothing, until the place is known. */
 export function useFeedback(place: NotesPlace | null): FeedbackState {
-  const { folder, scope } = useSession();
-  const key = place === null || scope === "" ? null : notesKey(scope, place);
+  const key = place === null ? null : notesKey(SCOPE, place);
   const text = useKept(key);
   const notes = useMemo(() => notesOf(text), [text]);
   const [error, setError] = useState<RequestError | null>(null);
@@ -61,6 +57,6 @@ export function useFeedback(place: NotesPlace | null): FeedbackState {
     clearError: useCallback(() => setError(null), []),
     add: (note: NewNote) => change(adding({ ...note, at: Date.now() }, nextId(notes))),
     remove: (note) => change(removing(note)),
-    textFor: (pending) => textForAgent(pending, { folder, remote: isHosted ? window.location.origin : null }),
+    textFor: (pending) => textForAgent(pending, { folder: FOLDER, remote: isHosted ? window.location.origin : null }),
   };
 }

@@ -25,7 +25,7 @@ beforeEach(async () => {
   project = await openProject({ cwd: h.repo, env: { SELFIE_HOME: h.home } });
   clientDir = path.join(h.scratch, "client");
   await mkdir(path.join(clientDir, "assets"), { recursive: true });
-  await writeFile(path.join(clientDir, "index.html"), "<!doctype html><title>the client</title>");
+  await writeFile(path.join(clientDir, "index.html"), "<!doctype html><html><head><title>the client</title></head></html>");
   await writeFile(path.join(clientDir, "assets", "a.js"), "export {};");
   await writeFile(path.join(h.scratch, "secret.txt"), "not for serving");
   app = createLocalApp({ source: localReviewSource(project), port: () => PORT, clientDir });

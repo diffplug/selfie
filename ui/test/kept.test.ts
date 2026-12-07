@@ -8,6 +8,16 @@ const KEY = `selfie:notes:${SCOPE}:branch:main`;
 /** What listening to a kept value heard, counted where React would draw again. */
 let heard = 0;
 
+/** A page's document, as the Worker serves it in the cloud, naming its base, or as a local server does, naming its scope. */
+const documentOf = (hosted: boolean) => {
+  const metas: Record<string, string> = hosted ? { "selfie-base": "/acme/widgets" } : { "selfie-scope": SCOPE, "selfie-folder": "widgets" };
+  const querySelector = (selector: string) => {
+    const content = Object.entries(metas).find(([name]) => selector === `meta[name="${name}"]`)?.[1];
+    return content === undefined ? null : { getAttribute: () => content };
+  };
+  return { hidden: false, querySelector };
+};
+
 /** The page's module as a page just loaded has it, in the cloud or on someone's own machine. */
 async function page({ hosted }: { readonly hosted: boolean }) {
   vi.resetModules();
@@ -18,7 +28,7 @@ async function page({ hosted }: { readonly hosted: boolean }) {
       return read();
     },
   }));
-  vi.stubGlobal("document", { hidden: false, querySelector: () => (hosted ? { getAttribute: () => "/acme/widgets" } : null) });
+  vi.stubGlobal("document", documentOf(hosted));
   vi.stubGlobal("window", { addEventListener: () => undefined });
   return import("../src/client/kept.ts");
 }
@@ -53,7 +63,7 @@ function localServer(held: Record<string, string> = {}) {
           server.reads.push(url);
           const known = new URL(url, "http://localhost").searchParams.get("version");
           const current = version();
-          return answer(server.sessionFails, { folder: "widgets", scope: SCOPE, latestBatchId: null, version: current, kept: known === String(current) ? null : { ...server.held } });
+          return answer(server.sessionFails, { latestBatchId: null, version: current, kept: known === String(current) ? null : { ...server.held } });
         } finally {
           reads++;
         }
@@ -268,7 +278,7 @@ describe("the shelf of a local page", () => {
   async function shelf() {
     vi.resetModules();
     vi.doMock("react", () => hooks);
-    vi.stubGlobal("document", { hidden: false, querySelector: () => null });
+    vi.stubGlobal("document", documentOf(false));
     vi.stubGlobal("window", { addEventListener: () => undefined });
     const { startKeeping } = await import("../src/client/kept.ts");
     const { useFeedback } = await import("../src/client/keptNotes.ts");
@@ -298,6 +308,20 @@ describe("the shelf of a local page", () => {
     await server.readAgain();
     expect(page.current().notes).toHaveLength(2);
     expect(page.current().error).toMatchObject({ status: 500 });
+    page.unmount();
+  });
+
+  test("names its notes from the page, so one written before any read of the server works is on the page at once", async () => {
+    const server = localServer({ [KEY]: JSON.stringify([]) });
+    server.sessionFails = true;
+    const page = await shelf();
+    await page.current().add(newNote("Before any read."));
+    await drawn();
+    expect(page.current().notes.map(({ text }) => text)).toEqual(["Before any read."]);
+    expect(page.current().error).toMatchObject({ status: 500 });
+    server.sessionFails = false;
+    await server.readAgain();
+    expect(page.current().notes.map(({ text }) => text)).toEqual(["Before any read."]);
     page.unmount();
   });
 });

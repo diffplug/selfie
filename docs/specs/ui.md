@@ -54,11 +54,13 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | `approvedSince(batchId)` | Its base, and its rows of what's been approved since that (`docs/specs/renders.md` → Approved since a base) |
 | `sinceBase(batchId)` | Its base, and its rows of what's changed since that, approved or not (`docs/specs/renders.md` → Changed since a base) |
 | `decide(batchId, decision, targets)` | The new `BatchView` |
-| `session(known)` | The folder's name, its project's scope, the newest batch recorded on its branch, and the version of what pages keep, with every key kept unless that's version `known` ([Kept](#kept)), on someone's own machine, and refuses with `read-only` in the cloud |
+| `session(known)` | The newest batch recorded on its branch, and the version of what pages keep, with every key kept unless that's version `known` ([Kept](#kept)), on someone's own machine, and refuses with `read-only` in the cloud |
 | `keep(key, value)` | Keeps a value for the page, or forgets it with null, on someone's own machine, refusing with `storage-refused` past the quota ([Kept](#kept)), and refuses with `read-only` in the cloud |
 | `image(hash)` | Stored bytes, or null |
 | `derived(tag, pairs)` | Each pair's derived blob under that tag, as kept, in order, or null for one not held (`docs/specs/store.md` → Derived blobs) |
 | `keepDerived(pair, tag, bytes)` | Keeps what a page worked out of a pair under that tag, as sent, on someone's own machine, and refuses with `read-only` in the cloud |
+
+On someone's own machine, a `LocalReviewSource` also has its project's `scope` ([Kept](#kept)) and its folder's name, which the local server puts in the page it serves ([Routes](#routes)).
 
 - **Must throw an error with a `code` to mean a status.** `ERROR_STATUS` in `ui/src/server/app.ts` maps them, and any other error stays in the server's log, with a generic message to the page.
 - **Must give every error answer its own error code, and log the error under it**, by `errorCodes` in `ui/src/server/http.ts`: eight random characters of Crockford's base 32, as `error.id` in JSON and as a last line, `Error code: <id>`, in plain text. A 5xx's log line has the error that caused it. A code is what lets someone who saw an error find it in the log (rationale).
@@ -80,7 +82,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | `GET /api/batches/:id/approved-since` | `{ base, rows }` |
 | `GET /api/batches/:id/since-base` | `{ base, rows }` |
 | `POST /api/batches/:id/decisions` | `{ decision, renders: [{ story, imageHash }] }` |
-| `GET /api/session` | `session`, as `{ folder, scope, latestBatchId, version, kept }`, with `?version=<n>` for `known`, and `kept` null when it's that version |
+| `GET /api/session` | `session`, as `{ latestBatchId, version, kept }`, with `?version=<n>` for `known`, and `kept` null when it's that version |
 | `PUT /api/kept/:key` | `{ value }`, text of at most `MAX_KEPT_CHARACTERS`, a million, or null, for a key under `selfie:` of at most `MAX_KEPT_KEY_CHARACTERS`, a thousand, and answers `{ kept: true }` |
 | `GET /api/images/:hash` | The stored file, with its media type |
 | `POST /api/derived/read` | `{ tag, pairs }`, at most `MAX_DERIVED_PAIRS`, 200, each `{ current, golden }`, answers `{ held }`: each pair held under that tag, in the order asked, with its `text` as it was kept, for `readRecord` (`docs/specs/system.md` → A pair's record). `fetchDerived` in `ui/src/client/api.ts` sends as many as a list takes |
@@ -109,7 +111,7 @@ On a hosted Storybook's own origin (`docs/specs/access.md` → Local review serv
 - **Must read a body no further than its route takes, as the sync routes do** (`docs/specs/sync.md` → Routes): `derived/read`'s at most `SYNC_LIMITS.hashesBytes`, and `renders`' and `decisions`' at most `SYNC_LIMITS.jsonBytes`, refusing more with `body-too-large`.
 - **Must refuse a bulk request no differently from a single one.** Nothing on the server knows "all": the client sends what it showed.
 - **Must compare a batch at most twice for a decision, and once for anything else**, never reading unchanged rows unless a route asks for them. What's approved since a base also compares it with that base's approvals, and a page reads that once.
-- **Must serve any page but `/assets/*` and `/api/*` as the client's one document**, with `no-store`, and a missing asset as 404.
+- **Must serve any page but `/assets/*` and `/api/*` as the client's one document**, with `no-store`, and a missing asset as 404. **On someone's own machine, must name in it the source's scope as `<meta name="selfie-scope">` and its folder as `<meta name="selfie-folder">`**, as the Worker names a cloud page's project (`docs/specs/cloud.md` → Pages).
 
 ## Recomputing
 
@@ -128,7 +130,7 @@ What a page keeps between visits: its notes (`docs/specs/feedback.md`), which cr
 
 - **Must keep it in this browser's `localStorage` in the cloud**, which every project's pages on the origin share, since nothing there keeps a page's things yet.
 - **Must keep it on someone's own machine in one store for the person, the SQLite database `<home>/local-storage.db`** (`docs/specs/cli.md` → Local data), **which every run of `selfie ui`, for every project, reads and writes as the cloud's pages share an origin** (rationale). It's beside the projects' stores, never in one. **Must create it readable only by its user**, as SQLite then creates its `-wal` and `-shm` files.
-- **Must name a page's keys for its project as the cloud does, under its scope**: in the cloud its base, `/<owner>/<repo>`, and on someone's own machine the session's `scope`, which is the name of the project's directory (`docs/specs/cli.md` → Local data), the same for every worktree and clone of a repository (rationale). Worktrees stay apart by the branch in their notes' key (`docs/specs/feedback.md` → Where notes are kept). **Never name a local page's notes before its first read of the server has given its scope.**
+- **Must name a page's keys for its project as the cloud does, under its scope** (`SCOPE` in `ui/src/client/base.ts`): in the cloud its base, `/<owner>/<repo>`, and on someone's own machine the `selfie-scope` its page is served with ([Routes](#routes)), which is the name of the project's directory (`docs/specs/cli.md` → Local data), the same for every worktree and clone of a repository (rationale). Worktrees stay apart by the branch in their notes' key (`docs/specs/feedback.md` → Where notes are kept).
 - **Must hold each key and its text as a row of one table, and the store's version as the database's `user_version`**, 0 before anything is kept.
 - **Must make each write one transaction, `BEGIN IMMEDIATE` to `COMMIT`, that reads the key's value, makes its one change, and adds one to the version**, so no other write comes between its read and its commit (rationale). **Must write nothing, and leave the version as it was, for a change that leaves the value as it was.**
 - **Must refuse a write that would leave more than 5 MiB, 5,242,880 characters, of keys and values together, as `storage-refused`, 413, as a browser's `localStorage` refuses one**, and never refuse forgetting a key (rationale). The page says so as it says the browser refused it.

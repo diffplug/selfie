@@ -8,7 +8,7 @@ import { keptStorybookPath } from "selfie-ui/api";
 import { adding, notesKey, notesOf } from "selfie-ui/notes";
 import { storybookHash, readStoriesInOrder, readStoryIndex, type RenderProgressEvent } from "selfie-render";
 import { batchViews } from "selfie-ui/batch-view";
-import type { DecisionTarget, RenderProgress, ReviewSource, SessionView, StoriesView, StorybookLink } from "selfie-ui/app";
+import type { DecisionTarget, LocalReviewSource, RenderProgress, SessionView, StoriesView, StorybookLink } from "selfie-ui/app";
 import { resolveRenderSettings, resolveHunkMergeDistance } from "./config.ts";
 import { decide } from "./decisions.ts";
 import { SelfieError } from "./errors.ts";
@@ -73,7 +73,7 @@ export function localReviewSource(
     readonly native?: boolean | undefined;
     readonly storybook?: { readonly dir: string; readonly url: string; readonly renderStories?: RenderStories | undefined } | undefined;
   } = {},
-): ReviewSource {
+): LocalReviewSource {
   const { batches, store, repo } = project;
   const kept = keptOf(project);
 
@@ -132,9 +132,12 @@ export function localReviewSource(
   };
 
   return {
+    scope: scopeOf(project),
+    folder: path.basename(repo.root),
+
     async session(known): Promise<SessionView> {
       const [latest, { version, values }] = await Promise.all([latestBatchId(), kept.read(known)]);
-      return { folder: path.basename(repo.root), scope: scopeOf(project), latestBatchId: latest, version, kept: values };
+      return { latestBatchId: latest, version, kept: values };
     },
 
     keep: (key, value) => kept.change(key, () => value),
