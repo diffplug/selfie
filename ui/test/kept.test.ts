@@ -1,10 +1,22 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { hooks, run } from "./hookRunner.ts";
 
-const KEY = "selfie:notes:";
+/** The scope a local server gives its pages, the project's directory's name. */
+const SCOPE = "github-com-acme-widgets-1a2b3c4d";
+const KEY = `selfie:notes:${SCOPE}:branch:main`;
 
 /** What listening to a kept value heard, counted where React would draw again. */
 let heard = 0;
+
+/** A page's document, as the Worker serves it in the cloud, naming its base, or as a local server does, naming its scope. */
+const documentOf = (hosted: boolean) => {
+  const metas: Record<string, string> = hosted ? { "selfie-base": "/acme/widgets" } : { "selfie-scope": SCOPE, "selfie-folder": "widgets" };
+  const querySelector = (selector: string) => {
+    const content = Object.entries(metas).find(([name]) => selector === `meta[name="${name}"]`)?.[1];
+    return content === undefined ? null : { getAttribute: () => content };
+  };
+  return { hidden: false, querySelector };
+};
 
 /** The page's module as a page just loaded has it, in the cloud or on someone's own machine. */
 async function page({ hosted }: { readonly hosted: boolean }) {
@@ -16,7 +28,7 @@ async function page({ hosted }: { readonly hosted: boolean }) {
       return read();
     },
   }));
-  vi.stubGlobal("document", { hidden: false, querySelector: () => (hosted ? { getAttribute: () => "/acme/widgets" } : null) });
+  vi.stubGlobal("document", documentOf(hosted));
   vi.stubGlobal("window", { addEventListener: () => undefined });
   return import("../src/client/kept.ts");
 }
@@ -28,20 +40,30 @@ afterEach(() => {
 
 /**
  * A local server that keeps what it's sent, and answers 500 while told to, or keeps it and drops the connection before
- * answering, each change once `slow` lets it. `readAgain` is the page's own read, as its timer would start it, and waits
+ * answering, each change once `slow` lets it. What it holds has a new version whenever it changes, and a read sends it
+ * only to a page that hasn't that version. `readAgain` is the page's own read, as its timer would start it, and waits
  * for the answer.
  */
 function localServer(held: Record<string, string> = {}) {
-  const server = { held, sessionFails: false, keepFails: false, answerLost: false, slow: Promise.resolve(), puts: [] as string[], readAgain: async () => undefined as void };
+  const server = { held, latestBatchId: null as string | null, sessionFails: false, keepFails: false, answerLost: false, slow: Promise.resolve(), puts: [] as string[], reads: [] as string[], readAgain: async () => undefined as void };
+  let last = { text: JSON.stringify(held), version: 1 };
+  const version = () => {
+    const text = JSON.stringify(server.held);
+    if (text !== last.text) last = { text, version: last.version + 1 };
+    return last.version;
+  };
   const answer = (fails: boolean, body: unknown) =>
     new Response(JSON.stringify(fails ? { error: { code: "internal", message: "Something went wrong." } } : body), { status: fails ? 500 : 200, headers: { "content-type": "application/json" } });
   let reads = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/api/session") {
+      if (url.startsWith("/api/session")) {
         try {
-          return answer(server.sessionFails, { folder: "widgets", latestBatchId: null, kept: { ...server.held } });
+          server.reads.push(url);
+          const known = new URL(url, "http://localhost").searchParams.get("version");
+          const current = version();
+          return answer(server.sessionFails, { latestBatchId: server.latestBatchId, version: current, kept: known === String(current) ? null : { ...server.held } });
         } finally {
           reads++;
         }
@@ -167,6 +189,36 @@ describe("what a local page keeps", () => {
     expect(server.held[KEY]).toBe("[1,2]");
   });
 
+  test("is read by the version the page has, and stays as it was while the server says that hasn't changed, as a newer batch comes", async () => {
+    const server = localServer({ [KEY]: "[1]" });
+    const { kept, startKeeping, useSession } = await page({ hosted: false });
+    await startKeeping();
+    await server.readAgain();
+    expect(server.reads).toEqual(["/api/session", "/api/session?version=1"]);
+    expect(kept.get(KEY)).toBe("[1]");
+    expect(await kept.change(KEY, add(2))).toBeNull();
+    await server.readAgain();
+    await server.readAgain();
+    expect(server.reads.slice(2)).toEqual(["/api/session?version=1", "/api/session?version=2"]);
+    expect(kept.get(KEY)).toBe("[1,2]");
+    server.latestBatchId = "b2";
+    await server.readAgain();
+    expect(useSession()).toEqual({ latestBatchId: "b2" });
+    expect(kept.get(KEY)).toBe("[1,2]");
+  });
+
+  test("isn't said to be unkept once a read finds the server has it, though what the server holds hasn't changed", async () => {
+    const server = localServer({ [KEY]: "[1]" });
+    const { kept, startKeeping, useUnkept } = await page({ hosted: false });
+    await startKeeping();
+    server.keepFails = true;
+    expect(await kept.change(KEY, add(1))).toMatchObject({ status: 500 });
+    expect(useUnkept(KEY)).toBe(true);
+    await server.readAgain();
+    expect(server.reads.at(-1)).toBe("/api/session?version=1");
+    expect(useUnkept(KEY)).toBe(false);
+  });
+
   test("is only in memory on a page that never started keeping, as a story in Storybook", async () => {
     const server = localServer();
     const { kept } = await page({ hosted: false });
@@ -184,7 +236,7 @@ describe("notes a local page keeps", () => {
   /** The page's notes, changed as `useFeedback` changes them. */
   async function notesPage() {
     const { kept, startKeeping } = await page({ hosted: false });
-    const { adding, notesOf, removing } = await import("../src/client/keptNotes.ts");
+    const { adding, notesOf, removing } = await import("../src/shared/notes.ts");
     await startKeeping();
     const notes = () => notesOf(kept.get(KEY));
     const change = (next: (all: ReturnType<typeof notesOf>) => ReturnType<typeof notesOf>) => kept.change(KEY, (now) => JSON.stringify(next(notesOf(now))));
@@ -242,7 +294,7 @@ describe("the shelf of a local page", () => {
   async function shelf() {
     vi.resetModules();
     vi.doMock("react", () => hooks);
-    vi.stubGlobal("document", { hidden: false, querySelector: () => null });
+    vi.stubGlobal("document", documentOf(false));
     vi.stubGlobal("window", { addEventListener: () => undefined });
     const { startKeeping } = await import("../src/client/kept.ts");
     const { useFeedback } = await import("../src/client/keptNotes.ts");
@@ -272,6 +324,20 @@ describe("the shelf of a local page", () => {
     await server.readAgain();
     expect(page.current().notes).toHaveLength(2);
     expect(page.current().error).toMatchObject({ status: 500 });
+    page.unmount();
+  });
+
+  test("names its notes from the page, so one written before any read of the server works is on the page at once", async () => {
+    const server = localServer({ [KEY]: JSON.stringify([]) });
+    server.sessionFails = true;
+    const page = await shelf();
+    await page.current().add(newNote("Before any read."));
+    await drawn();
+    expect(page.current().notes.map(({ text }) => text)).toEqual(["Before any read."]);
+    expect(page.current().error).toMatchObject({ status: 500 });
+    server.sessionFails = false;
+    await server.readAgain();
+    expect(page.current().notes.map(({ text }) => text)).toEqual(["Before any read."]);
     page.unmount();
   });
 });

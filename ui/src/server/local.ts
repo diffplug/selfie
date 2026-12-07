@@ -1,12 +1,14 @@
 // The local half of the seam: which hosts may ask a server on this machine, and how Node serves it.
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve, type ServerType } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type MiddlewareHandler } from "hono";
-import type { ReviewSource } from "../shared/api.ts";
+import { html } from "hono/html";
+import type { LocalReviewSource } from "../shared/api.ts";
 import { createReviewApi, failure, pageHeaders, sameOriginWrites } from "./app.ts";
 import { coded, errorCodes } from "./http.ts";
 import { keptStorybookRoutes, storybookHeaders, type StorybookFileReader } from "./storybook.ts";
@@ -77,7 +79,7 @@ export function createLocalApp({
   clientDir,
   storybookOrigin,
 }: {
-  readonly source: ReviewSource;
+  readonly source: LocalReviewSource;
   readonly port: () => number;
   /** The built client, served for everything that isn't `/api`. */
   readonly clientDir: string;
@@ -93,8 +95,13 @@ export function createLocalApp({
   app.use("/assets/*", cacheAs("public, max-age=31536000, immutable"), serveStatic({ root: clientDir }));
   // Vite names an asset by its content, so a missing one is never the page below.
   app.all("/assets/*", (context) => context.notFound());
-  // The client routes for itself, so any other page is its one document.
-  app.get("*", cacheAs("no-store"), serveStatic({ path: path.join(clientDir, "index.html") }));
+  // The client routes for itself, so any other page is its one document, named for what it's on as the Worker names
+  // a cloud page for its project (docs/specs/ui.md -> Kept). A function, so a `$` in a folder's name is never a replacement pattern.
+  const named = html`<head><meta name="selfie-scope" content="${source.scope}"><meta name="selfie-folder" content="${source.folder}">`.toString();
+  app.get("*", cacheAs("no-store"), async (context) => {
+    const page = await readFile(path.join(clientDir, "index.html"), "utf8").catch(() => null);
+    return page === null ? context.notFound() : context.html(page.replace("<head>", () => named));
+  });
   return app;
 }
 
@@ -112,7 +119,7 @@ export async function serveLocal({
   clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist"),
   storybookOrigin,
 }: {
-  readonly source: ReviewSource;
+  readonly source: LocalReviewSource;
   readonly port: number;
   readonly clientDir?: string | undefined;
   readonly storybookOrigin?: string | undefined;
@@ -184,7 +191,7 @@ export async function serveReviewWithStorybook({
   dir,
   readStorybookFile,
 }: {
-  readonly source: (storybookUrl: string) => ReviewSource;
+  readonly source: (storybookUrl: string) => LocalReviewSource;
   readonly port: number;
   readonly clientDir?: string | undefined;
   readonly dir: string;

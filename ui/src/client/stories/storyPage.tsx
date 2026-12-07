@@ -7,7 +7,7 @@ import type { Crosscut } from "../../shared/crosscuts.ts";
 import { DetailScreen } from "../DetailScreen.tsx";
 import { crosscutsOf, feedbackOf, NO_READ_ERRORS, note, rows, stateOf, viewOf } from "./fixtures.ts";
 import { BatchFrame } from "./BatchFrame.tsx";
-import { rejectedStories } from "../../shared/notes.ts";
+import { nextId, rejectedStories } from "../../shared/notes.ts";
 import { RejectedContext } from "../rejected.ts";
 import type { BatchState } from "../hooks.ts";
 
@@ -46,7 +46,7 @@ export function StoryPage({ row, others = [], view, notes: written = [], add, ac
     add:
       add ??
       (async (added) => {
-        setNotes((all) => [...all, note(Math.max(0, ...all.map(({ id }) => id)) + 1, added)]);
+        setNotes((all) => [...all, note(nextId(all), added)]);
       }),
   });
   const shown = view ?? viewOf(approvedEarlier === undefined && sinceBase === undefined ? [row, ...others] : others);

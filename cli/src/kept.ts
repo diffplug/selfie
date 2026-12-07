@@ -1,69 +1,63 @@
-// What a review page keeps between visits, for one folder: notes, accepted crosscuts, and the like. A browser keeps
-// storage per origin, and each run of `selfie ui` is on a port of its own, so the local server keeps it for the page.
-// A file beside the store, not in it, since nothing but the page reads it. See docs/specs/ui.md -> Kept.
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+// What review pages keep between visits, for every project on this machine: one store for the person, as a browser
+// keeps `localStorage` for an origin. Each run of `selfie ui` is on a port of its own, and a browser keeps storage by
+// origin, so the local server keeps it for the page, in a database every server shares. See docs/specs/ui.md -> Kept.
+import { closeSync, openSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+import { openSqlite } from "selfie-store/adapters/sqlite";
+import { SelfieError } from "./errors.ts";
 
-/** Far longer than a write takes, so a lock this old was left by a server that died holding it. */
-const STALE_LOCK_MS = 10_000;
+/** What a browser's `localStorage` takes: 5 MiB of keys and values, counted as JavaScript counts a string's length. */
+const MAX_STORED_CHARACTERS = 5 * 1024 * 1024;
 
-export interface Kept {
-  read(): Promise<Readonly<Record<string, string>>>;
-  /** Null forgets the key. */
-  write(key: string, value: string | null): Promise<void>;
+interface Kept {
+  /** The store's version, and every key and value it holds, or null for those when it's at version `known`. */
+  read(known?: number): Promise<{ readonly version: number; readonly values: Readonly<Record<string, string>> | null }>;
+  /**
+   * Sets the key to what `next` makes of its value, or forgets it on null, with no other write between. Refuses with
+   * `storage-refused` a value that would take the store past its quota.
+   */
+  change(key: string, next: (now: string | null) => string | null): Promise<void>;
 }
 
-export function keptIn(file: string): Kept {
-  const folder = path.dirname(file);
-  // One write at a time, so two can't each read the file and lose the other's key. A lock on the disk, not in this
-  // process, since every `selfie ui` on the same folder writes this file.
-  const lock = `${file}.lock`;
+const versionOf = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()!.user_version as number;
+const rowsOf = (db: DatabaseSync) => db.prepare("SELECT key, value FROM kept").all() as { key: string; value: string }[];
+const valuesIn = (db: DatabaseSync) => Object.fromEntries(rowsOf(db).map(({ key, value }) => [key, value]));
 
-  const read = async (): Promise<Record<string, string>> => {
-    try {
-      const held: unknown = JSON.parse(await readFile(file, "utf8"));
-      if (typeof held !== "object" || held === null || Array.isArray(held)) return {};
-      return Object.fromEntries(Object.entries(held).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-    } catch {
-      // Not written yet, or deleted, which is the same as nothing kept.
-      return {};
-    }
-  };
+export function keptIn(file: string): Kept {
+  function open(): DatabaseSync {
+    // Only this person's, since it holds what they wrote about private repositories. SQLite gives its `-wal` and `-shm`
+    // files the database's mode.
+    closeSync(openSync(file, "a", 0o600));
+    const db = openSqlite(file);
+    db.exec("CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT");
+    return db;
+  }
 
   return {
-    read,
-    async write(key, value) {
-      // Only this person's, since it holds what they wrote about a private repository.
-      await mkdir(folder, { recursive: true, mode: 0o700 });
-      for (;;) {
-        try {
-          await mkdir(lock);
-          break;
-        } catch (failure) {
-          if ((failure as NodeJS.ErrnoException).code !== "EEXIST") throw failure;
-          const since = await stat(lock).then((held) => Date.now() - held.mtimeMs, () => 0);
-          if (since > STALE_LOCK_MS) await rm(lock, { recursive: true, force: true });
-          else await sleep(5);
+    async read(known) {
+      using db = open();
+      // So the values are the version's, not a write's since.
+      db.exec("BEGIN");
+      const version = versionOf(db);
+      return { version, values: version === known ? null : valuesIn(db) };
+    },
+
+    async change(key, next) {
+      using db = open();
+      // Holds the write lock from the read to the commit. Closing `db` undoes a write that didn't reach the commit.
+      db.exec("BEGIN IMMEDIATE");
+      const now = (db.prepare("SELECT value FROM kept WHERE key = ?").get(key)?.value ?? null) as string | null;
+      const value = next(now);
+      if (value === now) return;
+      if (value === null) db.prepare("DELETE FROM kept WHERE key = ?").run(key);
+      else {
+        db.prepare("INSERT OR REPLACE INTO kept VALUES (?, ?)").run(key, value);
+        if (rowsOf(db).reduce((sum, row) => sum + row.key.length + row.value.length, 0) > MAX_STORED_CHARACTERS) {
+          throw new SelfieError("storage-refused", `Pages of selfie ui keep at most ${MAX_STORED_CHARACTERS / 1024 / 1024} MiB on this machine, for every project, and that would pass it, so it wasn't kept. Deleting notes nobody needs makes room.`);
         }
       }
-      try {
-        const all = await read();
-        if (value === null) delete all[key];
-        else all[key] = value;
-        // Atomic, so a crash can't leave half of it for the next read.
-        const temporary = `${file}.${randomUUID()}.tmp`;
-        try {
-          await writeFile(temporary, JSON.stringify(all), { mode: 0o600 });
-          await rename(temporary, file);
-        } catch (failure) {
-          await rm(temporary, { force: true });
-          throw failure;
-        }
-      } finally {
-        await rmdir(lock);
-      }
+      db.exec(`PRAGMA user_version = ${versionOf(db) + 1}`);
+      db.exec("COMMIT");
     },
   };
 }

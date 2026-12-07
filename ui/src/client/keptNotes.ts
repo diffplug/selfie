@@ -2,11 +2,11 @@
 // docs/specs/feedback.md -> The shelf.
 import { useCallback, useMemo, useState } from "react";
 import type { NewNote, Note } from "../shared/api.ts";
-import { describeNote } from "../shared/notes.ts";
+import { adding, describeNote, nextId, notesKey, notesOf, removing, type NotesPlace } from "../shared/notes.ts";
 import { plural } from "../shared/plural.ts";
 import type { RequestError } from "./api.ts";
-import { BASE, isHosted } from "./base.ts";
-import { kept, useKept, useSession, useUnkept } from "./kept.ts";
+import { FOLDER, isHosted, SCOPE } from "./base.ts";
+import { kept, useKept, useUnkept } from "./kept.ts";
 
 export interface FeedbackState {
   /** Every note this page keeps, oldest first. */
@@ -18,61 +18,6 @@ export interface FeedbackState {
   readonly remove: (note: Note) => Promise<void>;
   /** What to paste into an agent for these notes, the ones this page lists as pending. */
   readonly textFor: (pending: readonly Note[]) => string;
-}
-
-/** Where the notes a page shows were written: the branch of its batch, or with none, its commit. */
-export interface NotesPlace {
-  readonly branch: string | null;
-  readonly gitSha: string | null;
-}
-
-/** Where a page keeps its notes: `docs/specs/feedback.md` -> Where notes are kept. */
-export function notesKey(base: string, { branch, gitSha }: NotesPlace): string {
-  if (base === "") return "selfie:notes:";
-  return branch !== null ? `selfie:notes:${base}:branch:${branch}` : `selfie:notes:${base}:commit:${gitSha}`;
-}
-
-/** A note as a page kept it, which has no `renderedHash` or `removed` if it was kept before notes held them. */
-type KeptNote = Omit<Note, "renderedHash" | "removed"> & Partial<Pick<Note, "renderedHash" | "removed">>;
-
-const nextId = (notes: readonly Note[]) => Math.max(0, ...notes.map(({ id }) => id)) + 1;
-
-/**
- * Whether a kept note is this one, by when it was written and what it says, never its `id` alone, since a change made
- * again on another tab's notes may number it anew and give its old number to another tab's note.
- */
-const isNote =
-  ({ at, story, text }: Omit<Note, "id">) =>
-  (kept: Note) =>
-    kept.at === at && kept.story === story && kept.text === text;
-
-/**
- * Adds this note to the notes kept with it, as Note `id`, or the next free one if another note has that by now. A change
- * that isn't kept is made again on what every read brings (`./kept.ts`), so the note keeps its number unless another
- * tab gave the same one to a note of its own, and isn't added again when the server kept it but its answer was lost.
- */
-export const adding =
-  (note: Omit<Note, "id">, id: number) =>
-  (notes: readonly Note[]): readonly Note[] =>
-    notes.some(isNote(note)) ? notes : [...notes, { ...note, id: notes.some((kept) => kept.id === id) ? nextId(notes) : id }];
-
-/** Removes this note. */
-export const removing =
-  (note: Note) =>
-  (notes: readonly Note[]): readonly Note[] =>
-    notes.filter((kept) => !isNote(note)(kept));
-
-/**
- * The notes kept as this text. One with no `renderedHash` reads as written on the story's own image, as most are, and
- * one with no `removed` as written on a story that wasn't gone, so it never rejects a removal nobody rejected.
- */
-export function notesOf(text: string | null): readonly Note[] {
-  try {
-    const held = JSON.parse(text ?? "[]") as unknown;
-    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ ...note, renderedHash: note.renderedHash === undefined ? note.imageHash : note.renderedHash, removed: note.removed ?? false })) : [];
-  } catch {
-    return [];
-  }
 }
 
 /**
@@ -94,10 +39,9 @@ export function textForAgent(notes: readonly Note[], { folder, remote }: { reado
 
 /** The notes kept for this place, the same in all its tabs, and none, keeping nothing, until the place is known. */
 export function useFeedback(place: NotesPlace | null): FeedbackState {
-  const key = place === null ? null : notesKey(BASE, place);
+  const key = place === null ? null : notesKey(SCOPE, place);
   const text = useKept(key);
   const notes = useMemo(() => notesOf(text), [text]);
-  const { folder } = useSession();
   const [error, setError] = useState<RequestError | null>(null);
   // Said only while the server hasn't been seen to keep it, since a change whose answer was lost may have been kept.
   const unkept = useUnkept(key);
@@ -113,6 +57,6 @@ export function useFeedback(place: NotesPlace | null): FeedbackState {
     clearError: useCallback(() => setError(null), []),
     add: (note: NewNote) => change(adding({ ...note, at: Date.now() }, nextId(notes))),
     remove: (note) => change(removing(note)),
-    textFor: (pending) => textForAgent(pending, { folder, remote: isHosted ? window.location.origin : null }),
+    textFor: (pending) => textForAgent(pending, { folder: FOLDER, remote: isHosted ? window.location.origin : null }),
   };
 }

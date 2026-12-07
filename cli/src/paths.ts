@@ -14,12 +14,6 @@ const shortHash = (value: string, characters: number) =>
   createHash("sha256").update(value).digest("hex").slice(0, characters);
 
 /**
- * Where a review page's things are kept for a worktree's top folder (`docs/specs/ui.md` -> Kept): in the project's
- * directory, which is only this person's, and one file per folder, so parallel worktrees never share one.
- */
-export const keptFile = (directory: string, root: string): string => path.join(directory, "kept", `${shortHash(root, 32)}.json`);
-
-/**
  * The same text for every way of spelling one remote, with no credentials or port. An SSH and
  * an HTTPS clone of one repository share a store, and a token in the URL never reaches a path.
  */
@@ -59,10 +53,16 @@ export function projectSlug({ origin, commonDir }: Pick<Repo, "origin" | "common
   return `${readable === "" ? "origin" : readable}-${shortHash(normalized, 8)}`;
 }
 
-/** Selfie's home. Holds every project's directory, and `d1.env`, which nothing here reads. */
+/** Selfie's home. Holds every project's directory, what review pages keep, and `d1.env`, which nothing here reads. */
 export function selfieHome(env: NodeJS.ProcessEnv): string {
   return path.resolve(env.SELFIE_HOME || path.join(homedir(), ".config", "selfie"));
 }
+
+/** Where a worktree's pages kept things before `localStorageFile`, which `selfie ui` moves into it (`docs/specs/ui.md` -> Kept). */
+export const oldKeptFile = (directory: string, root: string): string => path.join(directory, "kept", `${shortHash(root, 32)}.json`);
+
+/** What every review page on this machine keeps, for every project (`docs/specs/ui.md` -> Kept). */
+export const localStorageFile = (home: string): string => path.join(home, "local-storage.db");
 
 /** Refuses anything but a batch ID before it reaches a path. */
 export function assertBatchId(batch: string): void {

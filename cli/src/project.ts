@@ -55,6 +55,8 @@ ON CONFLICT(key) DO UPDATE SET batch_id = excluded.batch_id`,
 
 export interface Project {
   readonly repo: Repo;
+  /** `<home>`, Selfie's home. */
+  readonly home: string;
   /** `<home>/<slug>` */
   readonly directory: string;
   readonly renderKeys: RenderKeys;
@@ -68,7 +70,8 @@ export interface Project {
 /** Opens the store of the repository at `cwd`, creating it if this is the first command there. */
 export async function openProject({ cwd, env }: { cwd: string; env: NodeJS.ProcessEnv }): Promise<Project> {
   const repo = await openRepo(cwd);
-  const directory = path.join(selfieHome(env), projectSlug(repo));
+  const home = selfieHome(env);
+  const directory = path.join(home, projectSlug(repo));
   // Screenshots of a private repository are nobody else's business on a shared machine.
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const adapter = new SqliteAdapter(path.join(directory, "store.db"));
@@ -78,6 +81,7 @@ export async function openProject({ cwd, env }: { cwd: string; env: NodeJS.Proce
   const blob = new Blobs(new FilesystemBlobStorage(path.join(directory, "blobs")));
   return {
     repo,
+    home,
     directory,
     renderKeys: renderKeysIn(sql),
     store: new Store({ sql, blob, codec: sharpCodec }),
