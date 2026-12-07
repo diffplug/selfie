@@ -75,16 +75,10 @@ components:
     textColor: "{colors.ink}"
     rounded: "{rounded.button}"
     padding: "0.7rem 1.25rem"
-  notice-strip:
-    backgroundColor: "{colors.ink}"
-    textColor: "{colors.paper}"
-    padding: "0.7rem 1.25rem"
-  video-thumb:
-    rounded: "{rounded.frame}"
   play-disc:
     backgroundColor: "{colors.signal-pink}"
     rounded: "{rounded.round}"
-    size: "3.5rem"
+    size: "2.25rem"
   terminal:
     backgroundColor: "{colors.screen-black}"
     textColor: "{colors.paper}"
@@ -107,7 +101,7 @@ components:
 
 Selfie's world is a flat sky-blue field with ink-outlined objects on it, and a serious, photoreal robot doing a playful thing: holding up a phone and checking today's selfie against yesterday's print. The premise is a joke; the art is not. The robot is a matte white ceramic and dark-metal studio robot, lit like product photography, and it is only ever shown in the selfie situation: the phone in its hand, yesterday's print beside it, and the one changed plate circled in hot pink. Never the robot alone as a mascot.
 
-Everything around the art is quiet and graphic so the photograph can carry the page. Copy is one typeface, Jost, set heavy and close with real italics for the single stressed word in a line. Surfaces are flat fields of colour (sky, white paper, ink, yellow) divided by full-width bands rather than cards. Objects that can be touched or picked up (buttons, thumbnails, the print, the phone) get a 3px ink outline. The neighbouring product, the review app, is stock GitHub Primer, and the marketing world was chosen to sit beside it: Primer's ink and muted greys are this system's text colours.
+Everything around the art is quiet and graphic so the photograph can carry the page. Copy is one typeface, Jost, set heavy and close, with a real italic only for the stressed word of the hero headline. Surfaces are flat fields of colour (sky, white paper, ink, yellow) divided by full-width bands rather than cards. Objects that can be touched or picked up (buttons, thumbnails, the print, the phone) get a 3px ink outline. The neighbouring product, the review app, is stock GitHub Primer, and the marketing world was chosen to sit beside it: Primer's ink and muted greys are this system's text colours.
 
 Rejected and not to return: the cute anime or cartoon robot style, and the typefaces Bagel Fat One and Andika.
 
@@ -124,22 +118,22 @@ Rejected and not to return: the cute anime or cartoon robot style, and the typef
 A cool sky and Primer ink carry the page; two yellows and one hot pink each own a single job.
 
 ### Primary
-- **Button Yellow** (`yellow`): the yellow of every primary button, the full-width "early" band, the highlighter stroke under the key number, link colour on ink bands, inline code on ink, and text selection.
+- **Button Yellow** (`yellow`): the yellow of every primary button, the full-width "early" band, the highlighter stroke under the key number, link colour on the ink footer, and text selection.
 
 ### Secondary
 - **Camera Chrome Yellow** (`cam-yellow`): the phone's own UI only: the focus brackets around the head plate, the active "SELFIE" mode and its underline, and the robot's optical eyes in the UI mark. It stays distinct from Button Yellow so the phone reads as a device, not as page chrome.
 
 ### Tertiary
 - **Annotation Hot Pink** (`hot-pink`): the handwritten "this changed" note, the drawn arrow, the marker circle baked into today's plate, and the shutter's focus ring inside the phone. It is a pen, not a brand colour.
-- **Signal Pink** (`signal-pink`): the page-level focus ring and the video play discs.
+- **Signal Pink** (`signal-pink`): the page-level focus ring and the explainer's play disc.
 
 ### Neutral
 - **Sky** (`sky`): the ground of the first viewport and the 404 page, chosen by the owner from the earlier homepage.
-- **Primer Ink** (`ink`): text, outlines, the notice strip, the "loop" band and the footer.
-- **Primer Muted** (`muted`): secondary text on white, such as video descriptions.
+- **Primer Ink** (`ink`): text, outlines, and the footer.
+- **Primer Muted** (`muted`): secondary text on white, such as the explainer's length.
 - **Paper** (`paper`): the body ground below the hero, and text on ink.
 - **Screen Black** (`screen-black`): the phone screen and the terminal block.
-- **Slate Note** (`slate-note`): terminal comments and fine print on ink.
+- **Slate Note** (`slate-note`): fine print on ink.
 
 ### Named Rules
 **The Pen Rule.** Hot pink is the annotation layer: handwriting, arrows, circles, and the shutter's focus ring. It never fills a button, a band, a logo, or a headline.
@@ -159,10 +153,10 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 
 ### Hierarchy
 - **Display** (600, clamp(2.6rem, 9vw, 4.75rem), 1.12; 82 comp-pixels and 1.06 at 1100px and up; 2.35rem and 1.05 under 600px): the hero headline. The italic word is set at the same weight, 600.
-- **Headline** (700, clamp(2rem, 4vw, 2.75rem), 1.08, -0.015em): section heads; italic words inside drop to 600.
-- **Title** (600, 1.5rem, 1.25, -0.01em): the hero argument line. Smaller titles at 1.375rem (video titles) and 1.25rem (feature names) share weight 600; the price line steps up to 700 at 2rem.
+- **Headline** (700, clamp(2rem, 4vw, 2.75rem), 1.08, -0.015em): section heads, including each point on the white band ("It works just like Git", the 9-slice), which sits at the top of its point beside its figure. Section heads are set without italics.
+- **Title** (600, 1.5rem, 1.25, -0.01em): the hero argument line. The price line steps up to 700 at 2rem. The "Built for your agent" point's copy is plain prose, with no subheads.
 - **Body** (400, 1.1875rem, 1.5): running copy, held to about 42-48em.
-- **Label** (400, 1rem): fine print. The notice strip runs at 1.0625rem.
+- **Label** (400, 1rem): fine print.
 - **Hand** (Neucha 400, sized to its container): "this changed" and "yesterday". Rotated and skewed as if written.
 
 ### Named Rules
@@ -172,7 +166,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 
 ## Layout
 
-Full-bleed horizontal bands in a fixed sequence of grounds: an ink notice strip, the sky hero, then white, ink, yellow, and ink bands. Content inside the bands sits in a centred container (1120px, with 1.25rem gutters at each side). Sections pad 5rem top and bottom (4.5rem for the yellow band, 2.5rem for the footer), dropping to 3.25rem at 860px and below, where every two-column grid becomes one column. Grids use 2rem gaps for cards and 3.5rem between text columns (2.25rem when stacked).
+Full-bleed horizontal bands in a fixed sequence of grounds: the sky hero, then white, yellow, and ink bands. The white band holds every point, each a heading and text on the left beside its figure on the right, divided by hairlines. Content inside the bands sits in a centred container (1120px, with 1.25rem gutters at each side). Sections pad 5rem top and bottom (4.5rem for the yellow band, 2.5rem for the footer), dropping to 3.25rem at 860px and below, where every two-column grid becomes one column. Grids use 2rem gaps for cards and 3.5rem between text columns (2.25rem when stacked).
 
 The hero is drawn from the approved comp. At 1100px and up it is a fixed-proportion stage: every size is comp pixels times a unit of min(100vw, 150vh) / 1536, the copy column sits 112 units in and is vertically centred, and the phone stage pins to the right edge. Below 1100px the copy flows first and the phone stage follows, right-aligned and capped at 560px; under 600px the hero type tightens so the shutter stays near the fold. Inside the phone, positions are percentages of the stage and sizes are container-query units, so the camera UI scales as one picture.
 
@@ -189,7 +183,7 @@ Flat by default. Depth comes from 3px ink outlines and colour bands, not from am
 
 ## Shapes
 
-Softly rounded rectangles with a heavy ink line. Buttons round at 12px; frames (video thumbnails, the terminal) at 14px; the shutter, play discs and the last-photo chip are full circles. The phone is a deep-radius slab with a thinner ink rim, drawn in CSS. The print is a slightly rounded white card tilted 8 degrees. The hero band closes on a 3px ink rule. The brand marks share one tilted portrait phone silhouette (-8°): a monochrome favicon (`branding/favicon.svg` / `site/public/icon.svg`) with a front camera dot and dark bottom shutter bar with a single knocked-out shutter button, and an elaborated UI mark (`branding/logo-icon.svg` / `site/public/logo.svg`) framing the warm-ceramic robot with its blue head plate against the sky ground.
+Softly rounded rectangles with a heavy ink line. Buttons round at 12px; frames (the terminal, the note card) at 14px; the shutter, the play disc and the last-photo chip are full circles. The phone is a deep-radius slab with a thinner ink rim, drawn in CSS. The print is a slightly rounded white card tilted 8 degrees. The hero band closes on a 3px ink rule. The brand marks share one tilted portrait phone silhouette (-8°): a monochrome favicon (`branding/favicon.svg` / `site/public/icon.svg`) with a front camera dot and dark bottom shutter bar with a single knocked-out shutter button, and an elaborated UI mark (`branding/logo-icon.svg` / `site/public/logo.svg`) framing the warm-ceramic robot with its blue head plate against the sky ground.
 
 ## Components
 
@@ -197,19 +191,20 @@ Softly rounded rectangles with a heavy ink line. Buttons round at 12px; frames (
 Chunky and tactile, like a sticker with a shadow you can push.
 - **Shape:** gently rounded (12px), 3px ink outline.
 - **Primary:** Button Yellow with ink text, weight 600, padding 0.7rem 1.25rem. The hero version scales with the comp (33 units, weight 700, a 6-unit outline, 14-unit radius).
-- **Dark:** ink fill, white text, same outline and shadow.
-- **Secondary:** white fill, ink text.
+- **Secondary:** white fill, ink text. On the yellow band, Join the Beta uses it, since an ink button's shadow merges into its fill. Copy, on the black prompt, uses it with a Button Yellow shadow, since an ink one vanishes there.
 - **Hover / Focus / Active:** lifts 1px with a 5px shadow; presses 3px in with a 1px shadow; timed as Motion says. Focus is a 3px Signal Pink outline offset 3px.
 
 ### Cards / Containers
-- **Video thumbnail:** 16:9 image in a 3px ink frame with 14px corners, no shadow. A Signal Pink play disc (3.5rem, ink outline, white triangle) sits 1rem in from the lower left. Title below at 1.375rem/600, underlining on hover; description in Primer Muted. The play disc grows to 1.06 on hover and dips to 0.97 on press.
-- **Terminal:** Screen Black block on the ink band, 1px hairline at 14% white, 14px corners, monospace at 1.125rem/1.55, comments in Slate Note.
+- **Explainer link:** beside the hero's primary button, for anyone who doesn't know snapshot testing. A Signal Pink play disc (2.25rem, ink outline, white triangle), then the question in weight 600 and the video's length in Primer Muted. The question underlines on hover; the disc grows to 1.06 on hover and dips to 0.97 on press. It scales with the comp on desktop.
+- **Terminal:** Screen Black block, 1px hairline at 14% white, 14px corners, monospace at 1.125rem/1.55. Only the quickstart prompt uses it.
+- **Stepped figure:** a UI mockup drawn in SVG (white frame with an ink line, Primer bar, rows with pastel avatars, a Button Yellow button), with numbered step buttons below; the pressed step is Button Yellow, and each step's layers fade in over 0.2s. The 9-slice uses it on paper. Beside "Built for your agent", the note figure shows the review UI in two steps beside the mockup, in the UI's own system font: "Write notes" has the rejection window writing on the boxed region, with the closed shelf beneath it; "Send to agent" opens the shelf ("Notes to send to agent", its dark header, purple `#bf00ff` note chips, and green Copy all). Notes keep the UI's purple rather than the Pen Rule's pink, since they show the product.
+- **Film art:** "It works just like Git" is illustrated in the Why Selfie film's flat style, drawn from `demo-video/assets/lib.js` as inline SVG: a white cloud holding photos of components, three waving robots with orange suitcases, and one photo flying up from a suitcase along a dotted ink trail. It sits on a sky panel with a 3px ink outline and 14px corners, and the point's timings run as a row of three beneath it, with no rules between them, stacking under 600px. Their note ("Local renders on an M4 MacBook Air:") sits at the foot of the text column, just above them; stacked, it moves below the art.
 
 ### Navigation
-There is no nav bar. The ink notice strip at the top carries one sentence and one Button Yellow link with an inline stroke arrow; it wraps and centres on narrow screens. The home page has no logo or wordmark; the 404 and welcome pages carry the icon-and-word lockup (`logo.svg` + "selfie", Jost 700, 1.875rem).
+There is no nav bar. The hero's primary button reads "Get started on GitHub", with the GitHub mark (Octicon) inline before "GitHub", in the text's color and at its size. The home page has no logo or wordmark; the 404 and welcome pages carry the icon-and-word lockup (`logo.svg` + "selfie", Jost 700, 1.875rem).
 
 ### Camera Interface (signature)
-The phone screen is built in code over the photo plate: a Screen Black screen, a white readout line with a stroke icon, Camera Chrome Yellow focus brackets around the subject, a white shutter ring that is a real link ("Join the list"), a round last-photo chip showing yesterday's plate, and a VIDEO / SELFIE / PHOTO mode row with the active mode in Camera Chrome Yellow and underlined. Pressing the shutter fires a 0.32s white flash; on fine pointers the robot's thumb tracks the cursor and presses it.
+The phone screen is built in code over the photo plate: a Screen Black screen, a white readout line with a stroke icon, Camera Chrome Yellow focus brackets around the subject, a white shutter ring that is a real link ("Join the Beta"), a round last-photo chip showing yesterday's plate, and a VIDEO / SELFIE / PHOTO mode row with the active mode in Camera Chrome Yellow and underlined. Pressing the shutter fires a 0.32s white flash; on fine pointers the robot's thumb tracks the cursor and presses it.
 
 ### Annotation
 The annotation layer marks the one thing that changed. Handwriting in Neucha and Annotation Hot Pink, rotated about -12 degrees; an arrow drawn in SVG strokes (4.6 wide, round caps) from the note to the circled plate, drawing itself in on load (0.6s line, then 0.22s head) unless reduced motion is set. The circle is part of the raster plate.
@@ -220,7 +215,7 @@ One key figure per screen can carry a Button Yellow highlighter band behind its 
 ### Motion
 Motion answers a press or a pointer, and nothing moves on its own after the hero's arrow has drawn.
 - **One curve for what answers a pointer:** `cubic-bezier(0.23, 1, 0.32, 1)`, an ease-out that starts fast, on every transition. The animations that play by themselves keep their own: the arrow draws on `cubic-bezier(0.3, 0, 0.2, 1)`, and the note and the flash fade on `ease-out`.
-- **Short:** 0.12s for buttons and the shutter, 0.15s for the play disc and the notice strip's arrow, which slides 2px on hover.
+- **Short:** 0.12s for buttons and the shutter, 0.15s for the play disc.
 - **Hover is for a mouse:** every `:hover` rule sits inside `@media (hover: hover) and (pointer: fine)`, so a tap never leaves a button lifted. Press states apply everywhere.
 - **Reduced motion:** every transition is removed, states still change, and the arrow, the flash and the thumb don't play.
 

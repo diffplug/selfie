@@ -9,11 +9,11 @@ Get this repository to where a person can open Selfie and see their stories. Wor
 
 Never commit, stash, delete, or install a Storybook without asking. Those are the person's to decide. Writing `selfie.config.json` is the one change you're here to make, until the person asks for [commit statuses](#6-offer-commit-statuses).
 
-Below, `selfie` means however it runs here: `selfie` if it's on the PATH, or `node --disable-warning=ExperimentalWarning <checkout>/cli/src/main.ts`.
+Below, `selfie` means however it runs here: `selfie` if it's on the PATH, or else `npx @diffplug/selfie`.
 
 ## 1. Check what it needs
 
-- **Node 26 or later**, for `selfie` itself.
+- **Node 24.7.0 or later**, for `selfie` itself.
 - **Docker running**: `docker version`. Stories render in a pinned browser in a container. Without it, stop and say so, or offer `--native`, which uses this machine's browser, and whose images won't match any other machine's.
 - **A Git repository with a commit:** `git rev-parse HEAD`. A render is kept with a commit.
 

@@ -71,18 +71,17 @@ test("the home page sends each audience to the right place", async () => {
     "https://lib.selfie.dev",
     "https://github.com/diffplug/selfie",
     "https://youtu.be/8B3-v4DTwfU",
-    "https://youtu.be/FiGuwfB13b0",
   ]) {
     assert.ok(html.includes(`href="${href}"`), `missing link to ${href}`);
   }
   assert.match(html, NOTICE);
 });
 
-test("the signup form posts to the selfie.dev MailerLite form", async () => {
+test("the home page asks for the beta, where the shutter and the cloud's #join land", async () => {
   const html = await (await get("/")).text();
-  assert.ok(html.includes('action="https://assets.mailerlite.com/jsonp/2772060/forms/203332822830679835/subscribe"'), "missing MailerLite form action");
-  assert.match(html, /name="fields\[email\]"/);
-  assert.ok(html.includes('href="#join"'), "the shutter should lead to the signup form");
+  assert.ok(html.includes('id="join"'), "the cloud sends people it signed out to #join");
+  assert.ok(html.includes('href="mailto:support@selfie.dev'), "missing the beta ask's email");
+  assert.ok(html.includes('href="#join"'), "the shutter should lead to the beta ask");
   assert.ok(!html.includes("nedshed.dev"), "nedshed.dev should no longer be linked");
 });
 
