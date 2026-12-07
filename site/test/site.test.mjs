@@ -3,7 +3,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { buildSite } from "../build.mjs";
 
 const LIB = "https://lib.selfie.dev";
 const GO = "https://github.com/diffplug/selfie-lib/issues/85";
@@ -30,12 +34,15 @@ const REDIRECTS = {
 
 let base = process.env.BASE_URL;
 let server;
+let output;
 
 before(async () => {
   if (base) return;
+  output = mkdtempSync(join(tmpdir(), "selfie-site-"));
+  buildSite(output);
   const port = 8799;
   base = `http://127.0.0.1:${port}`;
-  server = spawn("pnpm", ["exec", "wrangler", "pages", "dev", "--port", String(port)], {
+  server = spawn("pnpm", ["exec", "wrangler", "pages", "dev", output, "--port", String(port)], {
     stdio: "ignore",
     detached: true,
   });
@@ -52,6 +59,7 @@ before(async () => {
 
 after(() => {
   if (server) process.kill(-server.pid);
+  if (output) rmSync(output, { recursive: true, force: true });
 });
 
 const get = (path) => fetch(base + path, { redirect: "manual" });

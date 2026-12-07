@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler pages dev --ip 0.0.0.0",
+    "dev": "wrangler pages dev public --ip 0.0.0.0",
+    "build": "node build.mjs",
     "test": "node --test --test-force-exit test/",
-    "deploy": "wrangler pages deploy"
+    "deploy": "node build.mjs && wrangler pages deploy"
   },
   "devDependencies": {
     "wrangler": "^4.156.2"

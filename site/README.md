@@ -4,12 +4,13 @@ The landing page for [Selfie](https://github.com/diffplug/selfie), distributed S
 
 > Looking for the JVM/Python snapshot testing library (`expectSelfie`, `expect_selfie`)? It moved to [diffplug/selfie-lib](https://github.com/diffplug/selfie-lib), with docs at [lib.selfie.dev](https://lib.selfie.dev).
 
-It's plain HTML and CSS in `public/`, with no build step, hosted on Cloudflare Pages.
+Edit the plain HTML, CSS, and JavaScript in `public/`. Use plain paths like `style.css` in the HTML. The Pages build copies the site to `dist/` and adds a SHA-256 content hash to each local stylesheet and script URL in the copied HTML.
 
 ```sh
 pnpm install
 pnpm dev     # serves public/ the way Pages does, including _redirects and 404.html, on every interface so phones can reach it
-pnpm test    # checks the redirects, the links, and the 404 against that server
+pnpm build   # prepares dist/ for Cloudflare Pages
+pnpm test    # builds a temporary copy and checks its asset hashes, redirects, links, and 404
 ```
 
 Selfie reviews these pages as stories of its own Storybook, `Site` in `ui/src/client/Site.stories.tsx`, so a change here shows up on the commit's `selfie` status like any other.

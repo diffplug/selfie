@@ -30,7 +30,7 @@ A spec is the accurate reference for the current code: it states the invariants 
 
 ## Layout and deployment
 
-`store/`, `render/`, `cli/`, and `ui/` are the product; `ui/src/worker/` is the cloud service at `app.selfie.dev`. `site/` is the landing page at `selfie.dev`, plain HTML with no build step; its `PRODUCT.md` and `DESIGN.md` are the brief for it. `OPERATIONS.md` says how each is deployed, and what holds which secret.
+`store/`, `render/`, `cli/`, and `ui/` are the product; `ui/src/worker/` is the cloud service at `app.selfie.dev`. `site/` is the landing page at `selfie.dev`. Its source is plain HTML, and the Pages build versions its stylesheet and script URLs. Its `PRODUCT.md` and `DESIGN.md` are the brief for it. `OPERATIONS.md` says how each is deployed, and what holds which secret.
 
 ## Skills
 
