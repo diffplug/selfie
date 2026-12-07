@@ -52,8 +52,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      # Cloudflare's edge can serve the previous deployment for a little while after wrangler reports
+      # it complete, so the live checks try for up to 3 minutes, as the app's smoke checks do.
       - name: Check the live site
         working-directory: site
-        run: pnpm test
+        run: |
+          for attempt in $(seq 1 12); do
+            pnpm test && exit 0
+            echo "Live checks failed (attempt $attempt of 12), trying again in 15 seconds"
+            sleep 15
+          done
+          exit 1
         env:
           BASE_URL: https://selfie.dev
