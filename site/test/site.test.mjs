@@ -2,6 +2,7 @@
 // After a deploy, point it at the real thing: BASE_URL=https://selfie.dev pnpm test
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 
 const LIB = "https://lib.selfie.dev";
@@ -54,6 +55,20 @@ after(() => {
 });
 
 const get = (path) => fetch(base + path, { redirect: "manual" });
+
+test("each page versions its stylesheet and scripts by their served contents", async () => {
+  for (const path of ["/", "/welcome", "/no-such-page"]) {
+    const html = await (await get(path)).text();
+    const assets = [...html.matchAll(/(?:href|src)="(\/?[\w.-]+\.(?:css|js))([^"]*)"/g)];
+    assert.ok(assets.some(([, file]) => file.endsWith(".css")), path);
+    for (const [, file, query] of assets) {
+      const response = await fetch(new URL(file + query, base + path));
+      assert.equal(response.status, 200, file);
+      const hash = createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex");
+      assert.equal(query, `?v=${hash.slice(0, 8)}`, file);
+    }
+  }
+});
 
 for (const [path, target] of Object.entries(REDIRECTS)) {
   test(`${path} is a 301 to ${target}`, async () => {
