@@ -9,7 +9,7 @@ import { notesKey } from "selfie-ui/notes";
 import { describe, expect, test } from "vitest";
 import { keptIn } from "../src/kept.ts";
 import { localStorageFile, oldKeptFile } from "../src/paths.ts";
-import { openProject } from "../src/project.ts";
+import { openProject, type Project } from "../src/project.ts";
 import { localReviewSource, moveOldKept } from "../src/ui.ts";
 import { git } from "./support.ts";
 import { app, clientDir, get, h, HOST, PAGE_HEADERS, project, put, review, PORT } from "./ui-support.ts";
@@ -30,6 +30,21 @@ async function named(page: Pick<typeof app, "request"> = app) {
   const text = await (await page.request("/", { headers: { host: HOST } })).text();
   const meta = (name: string) => new RegExp(`<meta name="${name}" content="([^"]*)">`).exec(text)?.[1];
   return { scope: meta("selfie-scope"), folder: meta("selfie-folder") };
+}
+
+/**
+ * Runs `body` with a second worktree of the repository, in the folder `other & worktree`, opened as a project: on a new
+ * branch of that name, or with `existing`, on that branch, which may be checked out already.
+ */
+async function withSecondWorktree(branch: { readonly created: string } | { readonly existing: string }, body: (second: Project) => Promise<void>) {
+  const other = path.join(h.scratch, "other & worktree");
+  git(h.repo, "worktree", "add", "--quiet", ...("created" in branch ? ["-b", branch.created, other] : ["--force", other, branch.existing]));
+  const second = await openProject({ cwd: other, env: { SELFIE_HOME: h.home } });
+  try {
+    await body(second);
+  } finally {
+    second.close();
+  }
 }
 
 describe("a page's session", () => {
@@ -88,10 +103,7 @@ describe("a page's session", () => {
 
 describe("two worktrees of one repository", () => {
   test("share a scope, so each page's notes are its own branch's, and a page sees both through the store", async () => {
-    const other = path.join(h.scratch, "other & worktree");
-    git(h.repo, "worktree", "add", "--quiet", "-b", "feature/other", other);
-    const second = await openProject({ cwd: other, env: { SELFIE_HOME: h.home } });
-    try {
+    await withSecondWorktree({ created: "feature/other" }, async (second) => {
       const pages = [
         { app: createLocalApp({ source: localReviewSource(project), port: () => PORT, clientDir }), branch: "main" },
         { app: createLocalApp({ source: localReviewSource(second), port: () => PORT, clientDir }), branch: "feature/other" },
@@ -111,9 +123,7 @@ describe("two worktrees of one repository", () => {
       expect(await named(pages[1]!.app)).toEqual({ scope, folder: "other &amp; worktree" });
       expect(keys).toEqual([`selfie:notes:${scope}:branch:main`, `selfie:notes:${scope}:branch:feature/other`]);
       for (const { app } of pages) expect((await asked(app, "/api/session")).kept).toEqual({ [keys[0]!]: "[on main]", [keys[1]!]: "[on feature/other]" });
-    } finally {
-      second.close();
-    }
+    });
   });
 });
 
@@ -162,10 +172,7 @@ describe("what a worktree's pages kept before the store", () => {
   const mainNotes = () => `selfie:notes:${path.basename(project.directory)}:branch:main`;
 
   test("of two worktrees on one branch, moves every note of both into the store, and deletes both files", async () => {
-    const other = path.join(h.scratch, "other-worktree");
-    git(h.repo, "worktree", "add", "--quiet", "--force", other, "main");
-    const second = await openProject({ cwd: other, env: { SELFIE_HOME: h.home } });
-    try {
+    await withSecondWorktree({ existing: "main" }, async (second) => {
       const files = [project, second].map((each) => oldKeptFile(each.directory, each.repo.root));
       await mkdir(path.dirname(files[0]!), { recursive: true });
       await writeFile(files[0]!, JSON.stringify({ "selfie:notes:": JSON.stringify([note("From the first.", 1)]) }));
@@ -174,9 +181,7 @@ describe("what a worktree's pages kept before the store", () => {
       expect(JSON.parse((await values())[mainNotes()]!)).toEqual(expect.arrayContaining([note("From the first.", expect.any(Number)), note("From the second.", expect.any(Number))]));
       expect(JSON.parse((await values())[mainNotes()]!)).toHaveLength(2);
       await expect(readdir(path.join(project.directory, "kept"))).rejects.toMatchObject({ code: "ENOENT" });
-    } finally {
-      second.close();
-    }
+    });
   });
 
   test("moves into the store, its notes under the worktree's branch, keeps in the file a key the store holds another value of, and is deleted once that's gone", async () => {
