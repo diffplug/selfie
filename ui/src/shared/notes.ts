@@ -16,6 +16,50 @@ export interface NotesPlace {
 export const notesKey = (scope: string, { branch, gitSha }: NotesPlace): string =>
   branch !== null ? `selfie:notes:${scope}:branch:${branch}` : `selfie:notes:${scope}:commit:${gitSha}`;
 
+/** A note as a page kept it, which has no `renderedHash` or `removed` if it was kept before notes held them. */
+type KeptNote = Omit<Note, "renderedHash" | "removed"> & Partial<Pick<Note, "renderedHash" | "removed">>;
+
+export const nextId = (notes: readonly Note[]) => Math.max(0, ...notes.map(({ id }) => id)) + 1;
+
+/**
+ * Whether a kept note is this one, by when it was written and what it says, never its `id` alone, since a change made
+ * again on another tab's notes may number it anew and give its old number to another tab's note.
+ */
+const isNote =
+  ({ at, story, text }: Omit<Note, "id">) =>
+  (kept: Note) =>
+    kept.at === at && kept.story === story && kept.text === text;
+
+/**
+ * Adds this note to the notes kept with it, as Note `id`, or the next free one if another note has that by now. A change
+ * that isn't kept is made again on what every read brings (`ui/src/client/kept.ts`), so the note keeps its number
+ * unless another tab gave the same one to a note of its own, and isn't added again when the server kept it but its
+ * answer was lost.
+ */
+export const adding =
+  (note: Omit<Note, "id">, id: number) =>
+  (notes: readonly Note[]): readonly Note[] =>
+    notes.some(isNote(note)) ? notes : [...notes, { ...note, id: notes.some((kept) => kept.id === id) ? nextId(notes) : id }];
+
+/** Removes this note. */
+export const removing =
+  (note: Note) =>
+  (notes: readonly Note[]): readonly Note[] =>
+    notes.filter((kept) => !isNote(note)(kept));
+
+/**
+ * The notes kept as this text. One with no `renderedHash` reads as written on the story's own image, as most are, and
+ * one with no `removed` as written on a story that wasn't gone, so it never rejects a removal nobody rejected.
+ */
+export function notesOf(text: string | null): readonly Note[] {
+  try {
+    const held = JSON.parse(text ?? "[]") as unknown;
+    return Array.isArray(held) ? (held as KeptNote[]).map((note) => ({ ...note, renderedHash: note.renderedHash === undefined ? note.imageHash : note.renderedHash, removed: note.removed ?? false })) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** A note in the text for an agent, naming its image by hash, for the agent to find the image itself. */
 export const describeNote = ({ id, story, imageHash, box, text }: Note): string =>
   `Note ${id}, on ${story}${imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${text}`;
