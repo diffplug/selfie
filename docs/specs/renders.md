@@ -141,6 +141,8 @@ actors(key PK, name UNIQUE)
 render_batches(key PK, id BLOB UNIQUE, commit_key → commits.key, environment_key → environments.key, started_at, finished_at, failed_count, dirty, story_filter, reused_from_batch BLOB, scale, viewport_width, viewport_height, branch, storybook_key → built_storybooks.key)
   INDEX batches_by_commit(commit_key, environment_key, started_at)
   INDEX batches_by_branch(branch, environment_key, started_at)
+  INDEX finished_batches(started_at, id) WHERE finished_at IS NOT NULL
+  INDEX finished_whole_batches(started_at, id) WHERE finished_at IS NOT NULL AND story_filter IS NULL
 renders(batch_key → render_batches.key, story_key → stories.key, image_key → images.key, failure, viewport_width, viewport_height)  PK (batch_key, story_key)  WITHOUT ROWID
 decisions(environment_key → environments.key, commit_key → commits.key, story_key → stories.key, image_key, undone, decided_at, actor_key → actors.key, batch_uuid BLOB)  PK (environment_key, commit_key, story_key, image_key)  WITHOUT ROWID
   INDEX decisions_by_image(environment_key, story_key, image_key)
@@ -159,7 +161,7 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 - **Must say in `render_batches.viewport_width` and `viewport_height` the window a batch's stories lay out in, in CSS pixels, and in those columns of `renders` only a story's own, if it differs**, both or neither, so a story with neither laid out in its batch's (`docs/specs/render.md` → A story's viewport). They only size a story running live, so a comparison never reads them (rationale). **A batch reusing another's images must hold the same sizes.**
 - **Must hold what repeats across a great many rows once, by an integer key, and never let a key leave the store**, as with image keys (rationale). A batch's `id`, a story's ID, a commit's SHA, an environment's ID, an actor's name, and an image's hash are what leave it. **Must give a name its key in the same request, before the first row that uses it.**
 - **May list a batch's pages in any order**, and `next` only says where the next one starts. A comparison lists stories by name.
-- **Never scan a table:** every statement reaches its rows through one of these keys, and none through an index SQLite builds for itself, which reads the whole table. `store/test/render-batches.test.ts` checks SQLite's query plan for everything a review sends. `commit_parents_by_parent` is what walks from a commit to those whose history holds it (`docs/specs/cloud.md` → Commit status).
+- **Never scan a table:** every statement reaches its rows through one of these keys, and none through an index SQLite builds for itself, which reads the whole table. `store/test/render-batches.test.ts` checks SQLite's query plan for everything a review sends. `finished_batches` and `finished_whole_batches` hold only what `RenderBatches.newestFinished` and `newestFinishedWhole` look for with no branch, so each answer is one index's last entry. `commit_parents_by_parent` is what walks from a commit to those whose history holds it (`docs/specs/cloud.md` → Commit status).
 
 ## Requests
 

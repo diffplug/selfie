@@ -36,6 +36,9 @@ export const CREATE_BATCH_TABLES: readonly string[] = [
 ) STRICT`,
   "CREATE INDEX IF NOT EXISTS batches_by_commit ON render_batches(commit_key, environment_key, started_at)",
   "CREATE INDEX IF NOT EXISTS batches_by_branch ON render_batches(branch, environment_key, started_at)",
+  // The newest finished batch of all, and the newest of every story, in `batchesAt`'s order: each is its index's last entry.
+  "CREATE INDEX IF NOT EXISTS finished_batches ON render_batches(started_at, id) WHERE finished_at IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS finished_whole_batches ON render_batches(started_at, id) WHERE finished_at IS NOT NULL AND story_filter IS NULL",
   `CREATE TABLE IF NOT EXISTS renders (
   batch_key INTEGER NOT NULL REFERENCES render_batches(key),
   story_key INTEGER NOT NULL REFERENCES stories(key),
@@ -892,12 +895,13 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /** As `newestFinished`, but one of every story if there's one, since a filtered batch says nothing of the stories it left out. */
   async newestFinishedWhole(branch?: string): Promise<RenderBatch | null> {
-    return this.#newestFinished(branch, "story_filter IS NOT NULL, ");
+    // Two lookups rather than ordering by the filter first, which no index serves.
+    return (await this.#newestFinished(branch, " AND story_filter IS NULL")) ?? (await this.#newestFinished(branch, ""));
   }
 
-  async #newestFinished(branch: string | undefined, firstBy: string): Promise<RenderBatch | null> {
+  async #newestFinished(branch: string | undefined, also: string): Promise<RenderBatch | null> {
     const [row] = await this.#sql.run({
-      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"} ORDER BY ${firstBy}started_at DESC, id DESC LIMIT 1`,
+      sql: `SELECT ${BATCH_COLUMNS} FROM render_batches WHERE finished_at IS NOT NULL${branch === undefined ? "" : " AND branch = ?1"}${also} ORDER BY started_at DESC, id DESC LIMIT 1`,
       ...(branch === undefined ? {} : { params: [branch] }),
       idempotent: true,
     });
