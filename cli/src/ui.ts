@@ -36,21 +36,26 @@ export async function moveOldKept(project: Project): Promise<void> {
   if (text === null) return;
   const [branch, gitSha] = await Promise.all([currentBranch(project.repo), headSha(project.repo)]);
   const kept = keptOf(project);
-  const left = new Map<string, string>();
-  for (const [key, value] of Object.entries(JSON.parse(text) as Record<string, string>)) {
-    if (key === "selfie:notes:") {
-      await kept.change(notesKey(scopeOf(project), { branch, gitSha }), (now) => JSON.stringify(notesOf(value).reduce((all, note) => adding(note, note.id)(all), notesOf(now))));
-    } else {
-      await kept.change(key, (now) => {
-        if (now !== null && now !== value) left.set(key, value);
-        return now ?? value;
-      });
+  // What isn't in the store yet. A key leaves it once its change commits, so a change that throws leaves the file
+  // holding just what didn't move, and nothing moved comes back at the next start.
+  const left = new Map(Object.entries(JSON.parse(text) as Record<string, string>));
+  try {
+    for (const [key, value] of [...left]) {
+      let differs = false;
+      if (key === "selfie:notes:") {
+        await kept.change(notesKey(scopeOf(project), { branch, gitSha }), (now) => JSON.stringify(notesOf(value).reduce((all, note) => adding(note, note.id)(all), notesOf(now))));
+      } else {
+        await kept.change(key, (now) => {
+          differs = now !== null && now !== value;
+          return now ?? value;
+        });
+      }
+      if (!differs) left.delete(key);
     }
+  } finally {
+    if (left.size > 0) await writeFile(file, JSON.stringify(Object.fromEntries(left)));
   }
-  if (left.size > 0) {
-    await writeFile(file, JSON.stringify(Object.fromEntries(left)));
-    throw new Error(`The store keeps another value of ${[...left.keys()].join(", ")}, so ${file} keeps this folder's.`);
-  }
+  if (left.size > 0) throw new Error(`The store keeps another value of ${[...left.keys()].join(", ")}, so ${file} keeps this folder's.`);
   await rm(file, { force: true });
   await rm(`${file}.lock`, { recursive: true, force: true });
   await rmdir(path.dirname(file)).catch(() => undefined);

@@ -184,4 +184,14 @@ describe("what a worktree's pages kept before the store", () => {
     await expect(readdir(path.join(project.directory, "kept"))).rejects.toMatchObject({ code: "ENOENT" });
     await moveOldKept(project);
   });
+
+  test("refused partway, keeps in the file only what didn't move", async () => {
+    const file = oldKeptFile(project.directory, project.repo.root);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify({ "selfie:notes:": JSON.stringify([note("Moved.", 1)]), "selfie:big": "x".repeat(2000) }));
+    await store().change("selfie:filler", () => "x".repeat(5 * 1024 * 1024 - 1500));
+    await expect(moveOldKept(project)).rejects.toMatchObject({ code: "storage-refused" });
+    expect(JSON.parse((await values())[mainNotes()]!)).toEqual([note("Moved.", 1)]);
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ "selfie:big": "x".repeat(2000) });
+  });
 });
