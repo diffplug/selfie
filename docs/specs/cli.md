@@ -74,13 +74,11 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
 ```
 
 ```
-<home>/local-storage/
-  <n>.json                               What pages of selfie ui keep, for every project, at version n, per docs/specs/ui.md -> Kept
-  <uuid>.tmp                             A write on its way, or left by a server that died
+<home>/local-storage.db                  SQLite: what pages of selfie ui keep, for every project, per docs/specs/ui.md -> Kept
 ```
 
 - **Must report a store `initStoreSchema` refuses as older, or whose CLI tables lack a column, as `old-store`, and point to the reset instructions** (`OPERATIONS.md` → Resetting a project store). **Must report one it refuses as newer as `newer-store`, and say to update Selfie.**
-- **Never read `<home>/d1.env`**, or anything else in `<home>` that isn't under a project's slug or `local-storage/`.
+- **Never read `<home>/d1.env`**, or anything else in `<home>` that isn't under a project's slug, or `local-storage.db` and its `-wal` and `-shm`.
 - **Must make a slug of only `[a-z0-9-]`**, so it holds no separator or dot, can't climb out of `<home>`, and can't be a file there such as `d1.env`. It is the readable origin, cut to 80 characters, then 8 hex digits of the normalized origin's SHA256, so `a/b-c` and `a-b/c` stay apart.
 - **Must normalize an origin to its lowercased host and path, with no scheme, credentials, port, trailing slash, or `.git`**, so an SSH and an HTTPS clone share a store, and a token in a URL reaches no path, document, or log. The origin goes no further than the slug.
 - **Must use `local-<16 hex digits>` of the Git common directory for a repository with no origin**, so its worktrees share a store.
