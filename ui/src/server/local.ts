@@ -96,11 +96,11 @@ export function createLocalApp({
   // Vite names an asset by its content, so a missing one is never the page below.
   app.all("/assets/*", (context) => context.notFound());
   // The client routes for itself, so any other page is its one document, named for what it's on as the Worker names
-  // a cloud page for its project (docs/specs/ui.md -> Kept).
+  // a cloud page for its project (docs/specs/ui.md -> Kept). A function, so a `$` in a folder's name is never a replacement pattern.
   const named = html`<head><meta name="selfie-scope" content="${source.scope}"><meta name="selfie-folder" content="${source.folder}">`.toString();
   app.get("*", cacheAs("no-store"), async (context) => {
     const page = await readFile(path.join(clientDir, "index.html"), "utf8").catch(() => null);
-    return page === null ? context.notFound() : context.html(page.replace("<head>", named));
+    return page === null ? context.notFound() : context.html(page.replace("<head>", () => named));
   });
   return app;
 }

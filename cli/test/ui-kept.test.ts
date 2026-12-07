@@ -33,11 +33,11 @@ async function named(page: Pick<typeof app, "request"> = app) {
 }
 
 /**
- * Runs `body` with a second worktree of the repository, in the folder `other & worktree`, opened as a project: on a new
+ * Runs `body` with a second worktree of the repository, in the folder `other & $& worktree`, opened as a project: on a new
  * branch of that name, or with `existing`, on that branch, which may be checked out already.
  */
 async function withSecondWorktree(branch: { readonly created: string } | { readonly existing: string }, body: (second: Project) => Promise<void>) {
-  const other = path.join(h.scratch, "other & worktree");
+  const other = path.join(h.scratch, "other & $& worktree");
   git(h.repo, "worktree", "add", "--quiet", ...("created" in branch ? ["-b", branch.created, other] : ["--force", other, branch.existing]));
   const second = await openProject({ cwd: other, env: { SELFIE_HOME: h.home } });
   try {
@@ -120,7 +120,7 @@ describe("two worktrees of one repository", () => {
         }),
       );
       const scope = path.basename(project.directory);
-      expect(await named(pages[1]!.app)).toEqual({ scope, folder: "other &amp; worktree" });
+      expect(await named(pages[1]!.app)).toEqual({ scope, folder: "other &amp; $&amp; worktree" });
       expect(keys).toEqual([`selfie:notes:${scope}:branch:main`, `selfie:notes:${scope}:branch:feature/other`]);
       for (const { app } of pages) expect((await asked(app, "/api/session")).kept).toEqual({ [keys[0]!]: "[on main]", [keys[1]!]: "[on feature/other]" });
     });
