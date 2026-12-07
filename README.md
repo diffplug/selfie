@@ -32,16 +32,14 @@ You can also look around the hosted review pages without signing in: here's [Sel
 Paste this into your coding agent, in your project:
 
 ```text
-Set up Selfie in this repository. If you don't have a checkout of it, clone
-https://github.com/diffplug/selfie outside this repository, and run
-pnpm install there. Then run this, and follow what it prints:
+Set up Selfie in this repository. Run this, and follow what it prints:
 
-node --disable-warning=ExperimentalWarning <checkout>/cli/src/main.ts skill quickstart
+npx @diffplug/selfie skill quickstart
 ```
 
 It works out how your Storybook builds, writes `selfie.config.json`, proves that a story really renders, warns you about anything in your way, such as uncommitted changes, and offers to set up commit statuses on GitHub. It won't commit anything without asking. You'll get a URL to open, and what to do next.
 
-You'll need Node 26 or later, pnpm, and Docker. Selfie is also published on npm as [`@diffplug/selfie`](https://www.npmjs.com/package/@diffplug/selfie), which runs on Node 24.7.0 or later, but this setup still starts from a checkout.
+You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`@diffplug/selfie`](https://www.npmjs.com/package/@diffplug/selfie).
 
 ## How it works
 
@@ -57,7 +55,7 @@ A project needs a `selfie.config.json` at its Git top level, which says where it
 
 ### Commands
 
-From a checkout, `pnpm selfie <command>` runs these.
+`npx @diffplug/selfie <command>` runs these, or `pnpm selfie <command>` from a checkout.
 
 | Command | Does |
 | - | - |

@@ -29,7 +29,7 @@ export interface LoginConfig {
   readonly writerGithubId: string;
   /** What decisions record as their decider. */
   readonly writerName: string;
-  /** Where anyone else goes after signing in: the mailing list's signup form, which reads `#join=<email>`. */
+  /** Where anyone else goes after signing in: selfie.dev's beta ask, at `#join=<email>`. */
   readonly signupUrl: string;
 }
 
@@ -152,7 +152,7 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
       const forget = `${nextCookie}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`;
       if ((await writerOf(request)) !== null) return redirect(next, [], [forget]);
       // Someone else's GitHub account: their session goes at once, so for now only the writer is ever signed in,
-      // and they're offered the mailing list instead. Their email rides in the fragment, which no server sees.
+      // and they're offered the beta instead. Their email rides in the fragment, which no server sees.
       // A page sends them there, since a redirect off this site would be one more hop of the chain the sign-in
       // form started, and Chromium holds every hop of it to that page's `form-action`.
       const email = hasSession(request) ? await emailOf(request) : null;

@@ -1,72 +1,32 @@
-// Mailing list signup. Posts straight to MailerLite and shows the result in place,
-// so the visitor never leaves the page. Without JavaScript the form still posts.
+// The beta ask. The shutter, and the cloud sending someone here after it signed them out, both land on it.
 (() => {
-  const form = document.querySelector("form.join");
-  if (!form) return;
-  const email = form.querySelector('input[type="email"]');
-  const button = form.querySelector('button[type="submit"]');
-  const status = form.querySelector(".join-status");
+  const beta = document.getElementById("join");
+  if (!beta) return;
+  const ask = beta.querySelector('a[href^="mailto:"].btn');
+  const status = beta.querySelector(".beta-status");
 
-  // The shutter is a link to #join: bring the form into view and put the cursor in it.
+  // The shutter is a link to #join: bring the beta ask into view and put focus on its button.
   document.querySelectorAll('a[href="#join"]').forEach((link) => {
     link.addEventListener("click", (e) => {
       e.preventDefault();
       const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      form.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
-      email.focus({ preventScroll: true });
+      beta.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
+      ask.focus({ preventScroll: true });
       history.replaceState(null, "", "#join");
     });
   });
 
-  // Someone signed in to app.selfie.dev before it's open to them. The app sends them here with their
-  // verified email in the fragment, which no server, log, or Referer ever sees. Fill it in, say why
-  // they're here, and leave joining to them.
-  const arrived = /^#join=([^&]*)$/.exec(location.hash);
-  if (arrived) {
-    let address = "";
-    try {
-      address = decodeURIComponent(arrived[1]);
-    } catch {
-      // A garbled address is no address.
-    }
+  // Someone signed in to app.selfie.dev before it's open to them, and the app sent them to #join=<email>.
+  // Their address isn't needed here, so it leaves the address bar at once. Say why they're here.
+  if (/^#join=/.test(location.hash)) {
     history.replaceState(null, "", "#join");
-    if (address.length <= 254 && /^[^\s@<>]+@[^\s@<>]+$/.test(address)) email.value = address;
-    status.textContent = "Selfie's cloud isn't open to everyone yet. Join the list, and we'll email you when it is.";
+    status.textContent = "Selfie's GitHub app is in beta. Email us, and we'll add you.";
     // After load, since the browser's own scroll to the fragment would otherwise take focus away again.
     const arrive = () => {
-      form.scrollIntoView({ block: "center" });
-      (email.value ? button : email).focus({ preventScroll: true });
+      beta.scrollIntoView({ block: "center" });
+      ask.focus({ preventScroll: true });
     };
     if (document.readyState === "complete") arrive();
     else addEventListener("load", arrive, { once: true });
   }
-
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!email.checkValidity()) {
-      email.reportValidity();
-      return;
-    }
-    button.disabled = true;
-    status.textContent = "Joining…";
-    try {
-      const response = await fetch(form.action, {
-        method: "POST",
-        headers: { Accept: "application/json" },
-        body: new URLSearchParams(new FormData(form)),
-      });
-      const result = await response.json();
-      if (result.success) {
-        form.classList.add("done");
-        status.textContent = "Check your inbox to confirm. Then you're on the list.";
-        return;
-      }
-      const problem = result.errors && result.errors.fields && result.errors.fields.email;
-      status.textContent = problem ? problem[0] : "That didn't work. Try again in a moment.";
-    } catch {
-      status.textContent = "That didn't work. Check your connection and try again.";
-    } finally {
-      button.disabled = false;
-    }
-  });
 })();
