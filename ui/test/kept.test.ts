@@ -210,7 +210,7 @@ describe("notes a local page keeps", () => {
   /** The page's notes, changed as `useFeedback` changes them. */
   async function notesPage() {
     const { kept, startKeeping } = await page({ hosted: false });
-    const { adding, notesOf, removing } = await import("../src/client/keptNotes.ts");
+    const { adding, notesOf, removing } = await import("../src/shared/notes.ts");
     await startKeeping();
     const notes = () => notesOf(kept.get(KEY));
     const change = (next: (all: ReturnType<typeof notesOf>) => ReturnType<typeof notesOf>) => kept.change(KEY, (now) => JSON.stringify(next(notesOf(now))));

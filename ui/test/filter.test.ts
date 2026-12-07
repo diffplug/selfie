@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { applyFilter, decidableIn, filterQuery, matchingStories, navigationThrough, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
 import { RequestError } from "../src/client/api.ts";
-import { notesOf, textForAgent } from "../src/client/keptNotes.ts";
+import { textForAgent } from "../src/client/keptNotes.ts";
 import { batchLists, namesOf } from "../src/client/storyTree.ts";
 import type { ApprovedRow, Note, PixelDiff, RenderRow, SinceBaseRow } from "../src/shared/api.ts";
-import { isActedOn, isOnImageOf, notesKey, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
+import { isActedOn, isOnImageOf, notesKey, notesOf, pendingNotes, rejectedStories } from "../src/shared/notes.ts";
 
 const row = (story: string, overrides: Partial<RenderRow> = {}): RenderRow => ({
   story,

@@ -59,6 +59,8 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 **Why the old files are moved.** Before the store, each worktree's pages kept a file in the project's directory, and its notes were under `selfie:notes:`, which named no project or branch. Starting there is the one moment the worktree's branch is known, so that's when its notes can be named as the page now names them. A worktree nobody starts again keeps its file until someone deletes it, a few kilobytes.
 
+**Why notes are joined, and nothing unmoved is deleted.** Two files can name one notes key: two clones of a repository on the same branch share a scope, and an old file names no branch, so two worktrees first started on one branch after the upgrade both move theirs under it. Skipping a key the store had, and then deleting the file, lost the second's notes. Notes are joined as a page joins a change made again (Why a change made twice is made once), so the second's notes are added and none is listed twice. Another key with another value is the store's already, which a page may have set since, so it stays, and the file keeps it rather than lose it unsaid. The file keeps only that, so a note moved once and then removed on the page isn't moved again at the next start.
+
 ## Screens
 
 **Acting on an answer where it was asked.** A first render can take minutes while it downloads the pinned browser, and an approval in the cloud is several database requests, and the page stays live meanwhile, inviting someone to pick another story. An answer acted on wherever the page has gone since would take them from the story they picked to the first one, or, as an approval moves on by replacing the URL, from the list back to a story, with the list's place in history gone.

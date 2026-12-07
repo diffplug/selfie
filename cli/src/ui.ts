@@ -111,7 +111,7 @@ export function localReviewSource(
       return { folder: path.basename(repo.root), scope: scopeOf(project), latestBatchId: latest, version, kept: values };
     },
 
-    keep: (key, value) => kept.write(key, value),
+    keep: (key, value) => kept.change(key, () => value),
 
     batchView: async (batchId) => viewOf(await compareAsReviewed(project, batchId), await gitUserEmail(repo)),
 

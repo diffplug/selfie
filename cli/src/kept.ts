@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { link, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { adding, notesOf } from "selfie-ui/notes";
 import { SelfieError } from "./errors.ts";
 
 /** What a browser's `localStorage` takes: 5 MiB of keys and values, counted as JavaScript counts a string's length. */
@@ -20,8 +21,11 @@ interface Kept {
   read(): Promise<{ readonly version: number; readonly values: Readonly<Record<string, string>> }>;
   /** The same, but null for what it holds when that's the version `known`. */
   readSince(known: number): Promise<{ readonly version: number; readonly values: Readonly<Record<string, string>> | null }>;
-  /** Null forgets the key. Refuses with `storage-refused` a value that would take the store past its quota. */
-  write(key: string, value: string | null): Promise<void>;
+  /**
+   * Sets the key to what `next` makes of its value, or forgets it on null, calling `next` again if another write came
+   * first. Refuses with `storage-refused` a value that would take the store past its quota.
+   */
+  change(key: string, next: (now: string | null) => string | null): Promise<void>;
 }
 
 const versionFile = (directory: string, version: number) => path.join(directory, `${version}.json`);
@@ -89,10 +93,11 @@ async function sweep(directory: string, written: number): Promise<void> {
 
 export function keptIn(directory: string): Kept {
   /** The version this write made, or null if the change left the store as it was. */
-  async function swap(key: string, value: string | null): Promise<number | null> {
+  async function swap(key: string, next: (now: string | null) => string | null): Promise<number | null> {
     for (;;) {
       const { version, values } = await newest(directory);
       const before = values.get(key) ?? null;
+      const value = next(before);
       if (before === value) return null;
       if (value === null) values.delete(key);
       else values.set(key, value);
@@ -127,26 +132,37 @@ export function keptIn(directory: string): Kept {
     read,
     readSince: async (known) => (((await versions(directory))[0] ?? 0) === known ? { version: known, values: null } : read()),
 
-    async write(key, value) {
+    async change(key, next) {
       // Only this person's, since it holds what they wrote about private repositories.
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const written = await swap(key, value);
+      const written = await swap(key, next);
       if (written !== null) await sweep(directory, written);
     },
   };
 }
 
 /**
- * Moves what a worktree's pages kept before this store, in `file`, into the store, its notes under the key `notesKey`
- * gives, and deletes the file. A key the store already has stays as it is.
+ * Moves what a worktree's pages kept before this store, in `file`, into the store: its notes join those under the key
+ * `notesKey` gives, and any other key goes in as it is unless the store has another value of it. Deletes the file once
+ * all of it is in, and otherwise leaves in it only what isn't, and refuses.
  */
 export async function moveFolderFile(kept: Kept, file: string, notesKey: () => Promise<string>): Promise<void> {
   const text = await readFile(file, "utf8").catch(() => null);
   if (text === null) return;
-  const [{ values }, notes] = await Promise.all([kept.read(), notesKey()]);
+  const notes = await notesKey();
+  const left = new Map<string, string>();
   for (const [key, value] of parse(text) ?? []) {
-    const to = key === "selfie:notes:" ? notes : key;
-    if (!Object.hasOwn(values, to)) await kept.write(to, value);
+    if (key === "selfie:notes:") await kept.change(notes, (now) => JSON.stringify(notesOf(value).reduce((all, note) => adding(note, note.id)(all), notesOf(now))));
+    else
+      await kept.change(key, (now) => {
+        if (now === null || now === value) left.delete(key);
+        else left.set(key, value);
+        return now ?? value;
+      });
+  }
+  if (left.size > 0) {
+    await writeFile(file, JSON.stringify(Object.fromEntries(left)));
+    throw new Error(`The store keeps another value of ${[...left.keys()].join(", ")}, so ${file} keeps this folder's.`);
   }
   await rm(file, { force: true });
   await rm(`${file}.lock`, { recursive: true, force: true });

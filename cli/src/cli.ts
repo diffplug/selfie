@@ -179,7 +179,7 @@ async function serveReview(
   const [{ isBuiltStorybook, serveReviewWithStorybook }, { localReviewSource, moveOldKept }] = await Promise.all([import("selfie-ui/local"), import("./ui.ts")]);
   const settings = await resolveRenderSettings(project.repo, { native });
   const dir = settings.storybookDir;
-  await moveOldKept(project).catch((error: unknown) => context.stderr(`What this folder's pages kept before couldn't be moved, and is left as it was: ${(error as Error).message}\n`));
+  await moveOldKept(project).catch((error: unknown) => context.stderr(`What this folder's pages kept before couldn't all be moved, and what wasn't is left where it was: ${(error as Error).message}\n`));
   if (forStories !== undefined) {
     if (forStories.build) await runBuild(project, settings, context.signal, (line) => context.stderr(`${line}\n`));
     if (!isBuiltStorybook(dir)) context.stderr(`There's no built Storybook at ${dir} yet. The page says what to do.\n`);
