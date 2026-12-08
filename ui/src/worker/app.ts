@@ -14,6 +14,7 @@ import { sameSecret, WRITER } from "./auth.ts";
 import type { OpenPullRequest } from "../shared/api.ts";
 import type { GitHub } from "./github.ts";
 import { localPath, type Login } from "./login.ts";
+import { projectNamed } from "./projects.ts";
 import { signInPage } from "./sign-in-page.ts";
 
 export interface CloudProject {
@@ -108,9 +109,10 @@ export function createCloudApp(config: CloudConfig): Hono {
   const opened = projects.map(open);
   const byId = (id: string | undefined) => opened.find(({ project }) => project.id === id);
   // Whatever their capitals, as GitHub finds a repository, and as `selfie push` asks, with its origin's in lowercase.
-  const sameName = (listed: string, asked: string | undefined) => listed.toLowerCase() === asked?.toLowerCase();
-  const byName = (owner: string | undefined, name: string | undefined) =>
-    opened.find(({ project }) => sameName(project.owner, owner) && [project.name, ...(project.formerNames ?? [])].some((listed) => sameName(listed, name)));
+  const byName = (owner: string | undefined, name: string | undefined) => {
+    const project = projectNamed(projects, owner, name);
+    return project && byId(project.id);
+  };
 
   /**
    * Says what a commit reads as where people look, then reads it again, and says it again if it reads differently. GitHub

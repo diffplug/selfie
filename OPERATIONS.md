@@ -10,7 +10,7 @@ Selfie has three deployments, the site and the app in Cloudflare account `0a95e8
 
 `lib.selfie.dev`, `kdoc.selfie.dev`, and `pydoc.selfie.dev` belong to the earlier library ([diffplug/selfie-lib](https://github.com/diffplug/selfie-lib)), on their own Pages projects. Never move them here.
 
-The app keeps its data in three places:
+The app keeps its product data in three places:
 
 - **D1:** one database per project, `selfie-project-<repository id>`, bound in `ui/wrangler.toml`. A project sets up its own schema on first use.
 - **R2:** bucket `selfie-blobs`, one prefix per project (`docs/specs/store.md` → R2 adapter). A project's D1 lists the images it holds, so never delete their bytes without their rows (`docs/specs/store.md` → Storage).
@@ -140,6 +140,24 @@ Done once. Only an admin may create, move, or delete a tag, except that the `sel
 `selfie-app` keeps what it logs in Workers Logs (`[observability]` in `ui/wrangler.toml`), for 3 days on the Workers Free plan and 7 on Paid: in the dashboard, **Workers & Pages → selfie-app → Logs**. It doesn't keep a line for every request, only what the code logs, which is mostly errors.
 
 Every error a person sees comes with an error code, such as `Error code: 7K3MQ9XP`, and its log line starts `Error 7K3MQ9XP:`. To find it, search the logs for the code. A server error's line has the error and its stack. To watch live instead, `pnpm --dir ui exec wrangler tail selfie-app`.
+
+## Hosting costs
+
+The app release deploys `selfie-usage` before attaching it as `selfie-app`'s Tail Worker. It has no public routes. It writes aggregate points to Workers Analytics Engine (`selfie_worker_usage`), independently of Workers Logs. Ordinary error logging stays at its existing volume. Account access to Tail Workers and Analytics Engine is needed for deployment.
+
+From the repository root with Python 3.11+, workspace dependencies installed, and an operator's Wrangler login:
+
+```sh
+python3 ui/scripts/project-usage.py
+python3 ui/scripts/project-usage.py --month 2026-12
+```
+
+The default is Dormouse (`1183663019`). `--project <repository-id>` selects another configured database. `--archive <directory>` changes the output location. To collect unattended on a signed-in Mac, run `python3 ui/scripts/install-usage-agent.py`. This installs a private copy of the collector and its project configuration, and checks hourly for work. Re-run the installer after changing either. It uses the checkout's Wrangler installation. On another host, run the collector daily with a Cloudflare API token with Account Analytics Read, D1 Read and Workers R2 Storage Read. Keep credentials in the execution environment.
+
+- **Daily activity.** In `~/.config/selfie-cloud/usage/<id>/days/YYYY-MM-DD.json`, D1 rows read/written, R2 object operations by status and kind, finished batches (by the renderer's finish time), renders, failed stories and reused batches. The collector reads Cloudflare's provider analytics for the completed UTC day after 03:00 UTC. Rerun `--day YYYY-MM-DD` to refresh after a late publication or analytics correction. Provider retention and database resets limit backfills.
+- **Worker CPU.** The report sums request counts and CPU milliseconds with Analytics Engine's sample weights, by project and activity. Compare all attributed requests with Cloudflare's app-wide request count (`observedRequestCoverage`). The provider's CPU total is in **microseconds**. Coverage can differ through sampling, delivery loss or a mid-day deployment. A missing project CPU estimate is `null`. The Tail Worker's own usage is shared overhead.
+- **Storage.** The inventory file for each UTC day records observation time, current D1 size, and R2 object counts and bytes under the project prefix, grouped by storage class and object kind. The collector pages through object metadata. These list operations and its D1 query also consume resources. When a machine misses days it catches up on activity and leaves the missing size observations empty. To inspect a failed run on the Mac, read `~/.config/selfie-cloud/usage/collector.log`.
+- **Dollars.** `--month` totals recorded operation days, estimates D1 and R2 Standard storage from matching daily snapshots, and reports observed cost per batch and per thousand renders. Prices are USD overage rates before allowances. R2 values count GET/HEAD/PUT attempts including failures. Check coverage and days present before extrapolating; a partial month or a day missing CPU understates the full cost. For actual monthly spend, reconcile Cloudflare's invoice (plan minimum, allowances, rounding, observability and shared Workers) and the Neon **Selfie** sign-in project's compute, storage, history and transfer. Dormouse CI runner time belongs to Dormouse's GitHub account. [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [R2 pricing](https://developers.cloudflare.com/r2/pricing/) · [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [Neon pricing](https://neon.com/pricing/)
 
 ## Secrets and settings
 

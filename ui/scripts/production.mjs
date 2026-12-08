@@ -86,6 +86,7 @@ function deploy() {
   writeFileSync("wrangler.production.toml", config.replace(`id = "${PLACEHOLDER}"`, `id = "${hyperdriveId()}"`));
   const run = (command, args) => execFileSync(command, args, { stdio: "inherit" });
   run("pnpm", ["exec", "vite", "build", "--logLevel", "warn"]);
+  run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.usage.toml"]);
   run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.production.toml"]);
 }
 

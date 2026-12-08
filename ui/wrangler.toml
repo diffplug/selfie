@@ -6,6 +6,7 @@ compatibility_flags = ["nodejs_compat"]
 # Only its own custom domains: any other name for it answers 421 (docs/specs/cloud.md -> Origins).
 workers_dev = false
 preview_urls = false
+tail_consumers = [{ service = "selfie-usage" }]
 routes = [
   { pattern = "app.selfie.dev", custom_domain = true },
   # Built Storybooks are a branch's own code, so they're on another site altogether.
