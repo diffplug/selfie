@@ -45,8 +45,12 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .hero h1 { margin: 1.75rem 0 0; font-size: clamp(2.6rem, 9vw, 4.75rem); font-weight: 600; letter-spacing: -0.012em; line-height: 1.12; }
 .hero h1 em { font-weight: 600; }
 .hero h1 > span { display: block; }
-/* The name, in white. */
-.hero h1 .name { font-weight: inherit; color: var(--paper); }
+/* The name: flare.js sets off a lens flare over it now and then, a bloom with two thin rays across it. */
+.hero h1 .name { position: relative; display: inline-block; font-weight: inherit; }
+.flare { position: absolute; width: var(--size); height: var(--size); translate: -50% -50%; opacity: 0; pointer-events: none; background: radial-gradient(circle closest-side, #fff, rgb(255 255 255 / 0.45) 25%, transparent 100%) 50% / 35% 35% no-repeat; }
+.flare::before, .flare::after { content: ""; position: absolute; }
+.flare::before { left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: linear-gradient(90deg, transparent, #fff, transparent); }
+.flare::after { top: 22.5%; bottom: 22.5%; left: calc(50% - 1px); width: 2px; background: linear-gradient(transparent, #fff, transparent); }
 .argument-lead { margin: 1.5rem 0 0; font-size: 1.5rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; text-wrap: pretty; }
 .argument-lead strong { font-weight: 700; white-space: nowrap; background: linear-gradient(transparent 58%, var(--yellow) 58%, var(--yellow) 92%, transparent 92%); }
 .argument-rest { margin: 0.75rem 0 0; font-size: 1.1875rem; line-height: 1.45; text-wrap: pretty; }
