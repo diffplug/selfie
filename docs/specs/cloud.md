@@ -7,7 +7,7 @@
 
 ## Projects
 
-Source of truth: `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.toml`; tests in `ui/test/workerd/cloud.workerd.test.ts`, inside workerd, with a stand-in for GitHub.
+Source of truth: `ui/src/worker/projects.ts`, `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.toml`; tests in `ui/test/workerd/cloud.workerd.test.ts`, inside workerd, with a stand-in for GitHub.
 
 - **Must list the projects it hosts in the Worker's own code**, each with its repository's numeric ID, owner, name, default branch, and D1 binding (rationale), and its upload token (`docs/specs/access.md` → Who can do what). A repository not listed is 404, whatever the GitHub App can reach.
 - **Must answer a project's former names, listed with it, and its owner and name in any capitals, as GitHub does**, a page or review route whose path spells them any way but as listed, escapes included, with a 308 to the same path under its owner and name as listed, and `/api/repositories/:owner/:name` with the project, so a checkout whose `origin` still has the old name still pushes, and so does one for a project listed in capitals, since `selfie push` asks in lowercase (`docs/specs/sync.md` → Commands).
@@ -75,6 +75,13 @@ Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish`
 - **Must render on every pushed branch, through `.github/actions/selfie` on an arm64 runner, with all of a commit's history**, so what's pinned matches (`docs/specs/render.md`) and what it reaches is known. A failed story is a result the status says, and only a push that fails fails the action.
 - **Must give how many stories failed as the action's `failed-count` output.**
 - **Never make a commit's status required from here.** Whether `selfie` blocks a merge is the repository owner's choice, in branch protection.
+
+## Hosting usage
+
+- **Must attribute the app Worker's fetch requests and runtime CPU milliseconds to the UTC date the request began, the listed project, and sync, review, or hosted Storybook traffic.** Sign-in, shared assets, redirects from former origins, and requests outside a listed project's routes count as shared.
+- **Never expose the usage dataset or benchmark reports through a public route.**
+- **Must send only the project ID or `shared`, activity, UTC day, request count, and CPU total to the usage dataset.** Source of truth: `ui/src/worker/usage.ts`.
+- **Must preserve the provider's usage units and identify the coverage of a project's cost estimate**, including shared Worker totals and when physical storage was observed. Collection and invoice reconciliation: `OPERATIONS.md` → Hosting costs.
 
 ## Releases
 

@@ -8,6 +8,7 @@ import { createCloudApp } from "./app.ts";
 import { WRITER, WRITER_GITHUB_ID } from "./auth.ts";
 import { githubApp } from "./github.ts";
 import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
+import { projects } from "./projects.ts";
 
 interface Env {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
@@ -65,12 +66,11 @@ export default {
       GITHUB_CLIENT_SECRET: env.GITHUB_CLIENT_SECRET,
     };
     app ??= createCloudApp({
-      projects: [
-        { id: "1442175397", owner: "diffplug", name: "selfie", formerNames: ["selfie-hackathon"], defaultBranch: "main", db: env.DB_1442175397 },
-        { id: "1445291541", owner: "diffplug", name: "selfie-sandbox", defaultBranch: "main", db: env.DB_1445291541 },
-        { id: "1183663019", owner: "diffplug", name: "dormouse", defaultBranch: "main", db: env.DB_1183663019 },
-        { id: "1447790929", owner: "diffplug", name: "pridm", defaultBranch: "main", db: env.DB_1447790929 },
-      ].map((project) => ({ ...project, uploadToken: env[`SELFIE_UPLOAD_TOKEN_${project.id}`] })),
+      projects: projects.map((project) => ({
+        ...project,
+        db: env[`DB_${project.id}`],
+        uploadToken: env[`SELFIE_UPLOAD_TOKEN_${project.id}`],
+      })),
       bucket: env.BLOBS,
       reviewOrigin: env.APP_ORIGIN,
       storybookOrigin: env.STORYBOOK_ORIGIN,

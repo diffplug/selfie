@@ -1,0 +1,13 @@
+name = "selfie-usage"
+main = "src/worker/usage.ts"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+APP_ORIGIN = "https://app.selfie.dev"
+STORYBOOK_ORIGIN = "https://selfieusercontent.com"
+
+[[analytics_engine_datasets]]
+binding = "USAGE"
+dataset = "selfie_worker_usage"
