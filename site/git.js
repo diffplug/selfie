@@ -12,6 +12,9 @@ if (figure && !still) {
   const ease = "cubic-bezier(0.23, 1, 0.32, 1)";
   // Waits are animations too, so pausing every animation in the figure pauses the whole exchange.
   const sleep = (ms) => svg.animate([], { duration: ms }).finished;
+  // A photo's middle, from its slot's corner: the pink box is the photo, 5 wider on every side.
+  const mark = svg.querySelector(".git-mark");
+  const mid = ["width", "height"].map((k) => (Number(mark.getAttribute(k)) - 10) / 2);
   const at = (slot) => slot.getAttribute("transform").match(/-?[\d.]+/g).map(Number);
 
   // A turn starts only while the figure is on screen and not paused; pausing mid-turn holds every animation where it is.
@@ -73,7 +76,7 @@ if (figure && !still) {
     const flyer = src.cloneNode(true);
     flyer.removeAttribute("data-side");
     svg.append(flyer);
-    trail.setAttribute("d", `M${x0 + 42} ${y0 + 38} Q${cx + 42} ${cy + 38} ${x1 + 42} ${y1 + 38}`);
+    trail.setAttribute("d", `M${x0 + mid[0]} ${y0 + mid[1]} Q${cx + mid[0]} ${cy + mid[1]} ${x1 + mid[0]} ${y1 + mid[1]}`);
     trail.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 1600 });
     const frames = Array.from({ length: 17 }, (_, k) => {
       const t = k / 16;
