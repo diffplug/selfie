@@ -14,7 +14,7 @@ Untouched output from Codex's image tool, with the prompts in the `.json` sideca
 
 8-bit grayscale, the same size as the image they cut. White belongs to the layer.
 
-- `thumb-tip.png` and `thumb-base.png`, on `arm.png`: the two thumb segments. The hand is whatever neither mask covers. The segments rotate in `public/hero.js` about the joints it names (base joint 960,600 and knuckle 713,510, in arm pixels), so keep each cut near its joint.
+- `thumb-tip.png` and `thumb-base.png`, on `arm.png`: the two thumb segments. The hand is whatever neither mask covers. The segments rotate in `site/hero.js` about the joints it names (base joint 960,600 and knuckle 713,510, in arm pixels), so keep each cut near its joint.
 - `head-plate.png`, on `today.png`: the plate that turns red in yesterday's photo. Nothing else may differ between the two photos.
 
-The crop offsets in the script (`340x340+655+395` for the base, `260x210+480+410` for the tip) are also in `public/style.css`. Change them together.
+The crop offsets in the script (`340x340+655+395` for the base, `260x210+480+410` for the tip) are also in `site/style.css`. Change them together.

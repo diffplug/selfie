@@ -48,7 +48,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter selfie-site
       - name: Publish to the selfie-landing Pages project
         working-directory: site
-        run: pnpm exec wrangler pages deploy --branch main --commit-hash "$GITHUB_SHA"
+        run: pnpm run deploy --branch main --commit-hash "$GITHUB_SHA"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

@@ -18,7 +18,7 @@ The app keeps its data in three places:
 
 ## Releasing
 
-- **The site:** merge to `main`. The workflow tests the site locally, publishes `site/public/`, and tests `https://selfie.dev`.
+- **The site:** merge to `main`. The workflow tests the built site locally, runs `pnpm run deploy` in `site/` to build and publish `site/dist/`, and tests `https://selfie.dev`.
 - **The npm package:** on a branch, move what's under `## [Unreleased]` in `CHANGELOG.md` into a new `## [X.Y.Z] - YYYY-MM-DD` below it, and merge that pull request. Then, as an admin, tag the merge commit and push the tag, which runs **npm release**:
 
   ```sh

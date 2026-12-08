@@ -2,8 +2,11 @@
 // After a deploy, point it at the real thing: BASE_URL=https://selfie.dev pnpm test
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { build } from "vite";
 
 const LIB = "https://lib.selfie.dev";
 const GO = "https://github.com/diffplug/selfie-lib/issues/85";
@@ -30,12 +33,15 @@ const REDIRECTS = {
 
 let base = process.env.BASE_URL;
 let server;
+let output;
 
 before(async () => {
+  output = mkdtempSync(join(tmpdir(), "selfie-site-"));
+  await build({ build: { outDir: output, emptyOutDir: false }, logLevel: "warn" });
   if (base) return;
   const port = 8799;
   base = `http://127.0.0.1:${port}`;
-  server = spawn("pnpm", ["exec", "wrangler", "pages", "dev", "--port", String(port)], {
+  server = spawn("pnpm", ["exec", "wrangler", "pages", "dev", output, "--port", String(port)], {
     stdio: "ignore",
     detached: true,
   });
@@ -52,20 +58,22 @@ before(async () => {
 
 after(() => {
   if (server) process.kill(-server.pid);
+  if (output) rmSync(output, { recursive: true, force: true });
 });
 
 const get = (path) => fetch(base + path, { redirect: "manual" });
 
-test("each page versions its stylesheet and scripts by their served contents", async () => {
+test("each page serves the fingerprinted CSS and JavaScript from the build", async () => {
   for (const path of ["/", "/welcome", "/no-such-page"]) {
     const html = await (await get(path)).text();
-    const assets = [...html.matchAll(/(?:href|src)="(\/?[\w.-]+\.(?:css|js))([^"]*)"/g)];
-    assert.ok(assets.some(([, file]) => file.endsWith(".css")), path);
-    for (const [, file, query] of assets) {
-      const response = await fetch(new URL(file + query, base + path));
+    const assets = [...html.matchAll(/(?:href|src)="([^"]+\.(?:css|js)(?:\?[^"]*)?)"/g)].map(([, file]) => file);
+    assert.ok(assets.some((file) => file.endsWith(".css")), path);
+    if (path === "/") assert.ok(assets.some((file) => file.endsWith(".js")), path);
+    for (const file of assets) {
+      assert.match(file, /^\/assets\/[\w.-]+-[\w-]{8}\.(css|js)$/);
+      const response = await get(file);
       assert.equal(response.status, 200, file);
-      const hash = createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex");
-      assert.equal(query, `?v=${hash.slice(0, 8)}`, file);
+      assert.ok(readFileSync(join(output, file)).equals(Buffer.from(await response.arrayBuffer())), file);
     }
   }
 });
@@ -116,15 +124,17 @@ test("an unknown path is a real 404 that points to the library", async () => {
 
 test("everything the home page loads from this site exists", async () => {
   const html = await (await get("/")).text();
-  const css = await (await get("/style.css")).text();
-  // The home page and the stylesheet both sit at the site root, so a relative
-  // path resolves the same as one starting with "/".
+  const [, stylesheet] = html.match(/<link rel="stylesheet"[^>]*href="([^"]+)"/);
+  const css = await (await get(stylesheet)).text();
   const local = (path) => (path.startsWith("/") ? path : `/${path}`);
   const paths = [
     ...html.matchAll(/(?:src|href|srcset)="(?!https?:|\/\/|#|mailto:)([^"]+)"/g),
-    ...css.matchAll(/url\("(?!https?:|data:)([^"]+)"\)/g),
     ...html.matchAll(/content="https:\/\/selfie\.dev(\/[^"]+\.png)"/g),
   ].map((match) => local(match[1]));
+  for (const [, file] of css.matchAll(/url\(["']?([^)"']+)["']?\)/g)) {
+    const url = new URL(file, new URL(stylesheet, base));
+    if (url.origin === new URL(base).origin) paths.push(url.pathname);
+  }
   assert.ok(paths.length > 5);
   for (const path of new Set(paths)) {
     assert.equal((await get(path)).status, 200, path);

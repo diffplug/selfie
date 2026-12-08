@@ -3,11 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler pages dev --ip 0.0.0.0",
+    "dev": "vite build && pnpm run --parallel '/^dev:/'",
+    "dev:build": "vite build --watch",
+    "dev:pages": "wrangler pages dev --ip 0.0.0.0",
+    "build": "vite build",
     "test": "node --test --test-force-exit test/",
-    "deploy": "wrangler pages deploy"
+    "deploy": "vite build && wrangler pages deploy"
   },
   "devDependencies": {
+    "vite": "8.3.5",
     "wrangler": "^4.156.2"
   }
 }

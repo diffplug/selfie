@@ -1,4 +1,4 @@
-// selfie.dev, from `site/public/`, which `.storybook/main.ts` serves at Storybook's root.
+// selfie.dev, from `site/`, which `.storybook/main.ts` serves at Storybook's root.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { WholePage, wholePage } from "./stories/WholePage.tsx";
 
