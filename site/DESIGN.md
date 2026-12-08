@@ -216,8 +216,9 @@ One key figure per screen can carry a Button Yellow highlighter band behind its 
 Motion explains. Each moving figure shows how a part of Selfie works, and plays only while it's on screen; a press or a pointer gets an answer straight away.
 - **One curve for what answers a pointer:** `cubic-bezier(0.23, 1, 0.32, 1)`, an ease-out that starts fast, on every transition. The animations that play by themselves keep their own: the arrow draws on `cubic-bezier(0.3, 0, 0.2, 1)`, the note and the flash fade on `ease-out`, and what travels in the Git exchange and the note figure (a photo, the pointer) glides on `cubic-bezier(0.45, 0, 0.25, 1)`.
 - **Short:** 0.12s for buttons and the shutter, 0.15s for the play disc.
+- **One glint, for the name:** the only motion that explains nothing. A warm light (`#fff3c4`) crosses "Selfie." in the hero headline over about 4s, once every 11s, as on Dormouse's founding card. Between crossings the name is plain ink.
 - **Hover is for a mouse:** every `:hover` rule sits inside `@media (hover: hover) and (pointer: fine)`, so a tap never leaves a button lifted. Press states apply everywhere.
-- **Reduced motion:** every transition is removed, states still change, and nothing plays by itself: not the arrow, the flash or the thumb, nor the Git exchange or the stepped figures' loops. A pressed step shows where it ends.
+- **Reduced motion:** every transition is removed, states still change, and nothing plays by itself: not the arrow, the flash or the thumb, nor the Git exchange, the stepped figures' loops, or the glint. A pressed step shows where it ends.
 
 ## Do's and Don'ts
 
