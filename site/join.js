@@ -20,7 +20,7 @@
   // Their address isn't needed here, so it leaves the address bar at once. Say why they're here.
   if (/^#join=/.test(location.hash)) {
     history.replaceState(null, "", "#join");
-    status.textContent = "Selfie's GitHub app is in beta. Email us, and we'll add you.";
+    status.textContent = "Selfie's GitHub App is in beta. Email us, and we'll add you.";
     // After load, since the browser's own scroll to the fragment would otherwise take focus away again.
     const arrive = () => {
       beta.scrollIntoView({ block: "center" });

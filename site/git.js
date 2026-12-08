@@ -12,6 +12,10 @@ if (figure && !still) {
   const ease = "cubic-bezier(0.23, 1, 0.32, 1)";
   // Waits are animations too, so pausing every animation in the figure pauses the whole exchange.
   const sleep = (ms) => svg.animate([], { duration: ms }).finished;
+  // A photo's middle, from its slot's corner: the middle of the pink box round it.
+  const mark = svg.querySelector(".git-mark").getBBox();
+  const mid = [mark.x + mark.width / 2, mark.y + mark.height / 2];
+  const flight = 1300;
   const at = (slot) => slot.getAttribute("transform").match(/-?[\d.]+/g).map(Number);
 
   // A turn starts only while the figure is on screen and not paused; pausing mid-turn holds every animation where it is.
@@ -33,11 +37,14 @@ if (figure && !still) {
   });
 
   // The new version wipes in from the left as the old one is wiped off ahead of it, along one edge, so their hashes never overlap. The old one's animation holds it visible until it's gone.
+  // The old hash fades first, so it's gone before the new photo reaches it.
   const wipe = (slot, version) => {
     const next = slot.querySelector(`.git-v${version}`);
     const prev = slot.querySelector(`.git-v:not(.git-v${version})`);
-    const timing = { duration: 520, easing: "cubic-bezier(0.65, 0, 0.35, 1)" };
+    const fade = 240;
+    const timing = { duration: 520, delay: fade, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "backwards" };
     slot.dataset.v = version;
+    prev.querySelector(".git-hash").animate([{ opacity: 1 }, { opacity: 0, offset: fade / (fade + timing.duration) }, { opacity: 0 }], { duration: fade + timing.duration });
     next.animate([{ clipPath: "inset(-8% 108% -8% -8%)" }, { clipPath: "inset(-8% -8% -8% -8%)" }], timing);
     prev.animate([{ opacity: 1, clipPath: "inset(-8% -8% -8% -8%)" }, { opacity: 1, clipPath: "inset(-8% -8% -8% 108%)" }], timing);
   };
@@ -70,14 +77,16 @@ if (figure && !still) {
     const flyer = src.cloneNode(true);
     flyer.removeAttribute("data-side");
     svg.append(flyer);
-    trail.setAttribute("d", `M${x0 + 42} ${y0 + 38} Q${cx + 42} ${cy + 38} ${x1 + 42} ${y1 + 38}`);
+    trail.setAttribute("d", `M${x0 + mid[0]} ${y0 + mid[1]} Q${cx + mid[0]} ${cy + mid[1]} ${x1 + mid[0]} ${y1 + mid[1]}`);
     trail.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 1600 });
     const frames = Array.from({ length: 17 }, (_, k) => {
       const t = k / 16;
       const [x, y] = point(t);
       return { transform: `translate(${x}px, ${y}px) scale(${1 + 0.18 * Math.sin(Math.PI * t)})` };
     });
-    await flyer.animate(frames, { duration: 1300, easing: glide }).finished;
+    // The hash it will replace fades out as the photo nears, and stays out until the photo lands on it.
+    dst.querySelector(`.git-v${dst.dataset.v} .git-hash`).animate([{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0, offset: 0.7 }, { opacity: 0 }], { duration: flight + 100 });
+    await flyer.animate(frames, { duration: flight, easing: glide }).finished;
     // The copy lands exactly on its slot, so the swap underneath can't be seen.
     dst.dataset.v = version;
     flyer.remove();

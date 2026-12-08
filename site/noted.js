@@ -128,6 +128,9 @@ if (figure) {
   };
   const quietly = (promise) => promise.catch((error) => { if (!(error instanceof Stale)) throw error; });
 
+  // The shelf's head is a shortcut to step 3, as in the review UI, where it opens the shelf.
+  head.addEventListener("click", () => figure.querySelector('[data-step-to="2"]').click());
+
   // A press ends the loop: its turn makes the loop's play stale.
   let looping = !still;
   const screen = looping ? gate(figure, 0.5) : null;
