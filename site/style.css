@@ -45,29 +45,16 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .hero h1 { margin: 1.75rem 0 0; font-size: clamp(2.6rem, 9vw, 4.75rem); font-weight: 600; letter-spacing: -0.012em; line-height: 1.12; }
 .hero h1 em { font-weight: 600; }
 .hero h1 > span { display: block; }
-/* The name: an iridescent outline round its letters, its pastels turning slowly round it, after the edge of Dormouse's founding card. The outline is a copy of the word behind it, stroked wide and painted with a turning gradient; the word's own ink covers the inner half of the stroke. Still, outline and all, with reduced motion. */
-@property --shimmer {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-.hero h1 .name { position: relative; display: inline-block; font-weight: inherit; }
+/* The name: white letters with an ink outline, like the page's other ink-edged objects. The outline is a copy of the word behind it, stroked wide; the white letters cover its inner half. */
+.hero h1 .name { position: relative; display: inline-block; font-weight: inherit; letter-spacing: 0.03em; color: var(--paper); }
 .hero h1 .name::before {
   content: attr(data-text);
   position: absolute;
   inset: 0;
   z-index: -1;
-  -webkit-text-stroke: 0.1em transparent;
-  background: conic-gradient(from var(--shimmer), #ffc9e3, #c3ecff, #fff1a8, #d8c6ff, #ffc9e3);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  /* Stepped: at 30 degrees a second, twenty repaints a second look the same as sixty. */
-  animation: shimmer 12s steps(240) infinite;
+  -webkit-text-stroke: 0.1em var(--ink);
+  color: var(--ink);
   pointer-events: none;
-}
-@keyframes shimmer {
-  to { --shimmer: 360deg; }
 }
 .argument-lead { margin: 1.5rem 0 0; font-size: 1.5rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; text-wrap: pretty; }
 .argument-lead strong { font-weight: 700; white-space: nowrap; background: linear-gradient(transparent 58%, var(--yellow) 58%, var(--yellow) 92%, transparent 92%); }
@@ -404,5 +391,4 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 @media (prefers-reduced-motion: reduce) {
   /* Important, since a rule this general otherwise loses to each class that sets a transition. */
   * { transition: none !important; }
-  .hero h1 .name::before { animation: none; }
 }
