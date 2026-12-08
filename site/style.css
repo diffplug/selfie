@@ -45,20 +45,36 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .hero h1 { margin: 1.75rem 0 0; font-size: clamp(2.6rem, 9vw, 4.75rem); font-weight: 600; letter-spacing: -0.012em; line-height: 1.12; }
 .hero h1 em { font-weight: 600; }
 .hero h1 > span { display: block; }
-/* The name: a warm glint of light crosses it now and then, as on Dormouse's founding card. Still, in plain ink, with reduced motion. */
-.hero h1 .name { font-weight: inherit; }
-@supports (background-clip: text) or (-webkit-background-clip: text) {
-  .hero h1 .name {
-    background: linear-gradient(100deg, var(--ink) 40%, #fff3c4 50%, var(--ink) 60%) 100% 0 / 250% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: glint 11s infinite;
-  }
+/* The name: an outline of yellow light round its letters, with a brighter glint that travels slowly round it, as round Dormouse's founding card. The outline is a copy of the word behind it, stroked wide and painted with a turning gradient; the word's own ink covers the inner half of the stroke. Still, outline and all, with reduced motion. */
+@property --shimmer {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
 }
-@keyframes glint {
-  0% { background-position: 100% 0; animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1); }
-  35%, 100% { background-position: 0 0; }
+.hero h1 .name { position: relative; display: inline-block; font-weight: inherit; }
+.hero h1 .name::before {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  -webkit-text-stroke: 0.1em transparent;
+  background: conic-gradient(
+    from var(--shimmer),
+    color-mix(in srgb, var(--yellow), white 55%) 0deg 270deg,
+    var(--yellow) 300deg,
+    #fffbe6 325deg,
+    var(--yellow) 345deg,
+    color-mix(in srgb, var(--yellow), white 55%) 360deg
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  /* Stepped: at 30 degrees a second, twenty repaints a second look the same as sixty. */
+  animation: shimmer 12s steps(240) infinite;
+  pointer-events: none;
+}
+@keyframes shimmer {
+  to { --shimmer: 360deg; }
 }
 .argument-lead { margin: 1.5rem 0 0; font-size: 1.5rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; text-wrap: pretty; }
 .argument-lead strong { font-weight: 700; white-space: nowrap; background: linear-gradient(transparent 58%, var(--yellow) 58%, var(--yellow) 92%, transparent 92%); }
@@ -395,5 +411,5 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 @media (prefers-reduced-motion: reduce) {
   /* Important, since a rule this general otherwise loses to each class that sets a transition. */
   * { transition: none !important; }
-  .hero h1 .name { animation: none; }
+  .hero h1 .name::before { animation: none; }
 }
