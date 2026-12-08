@@ -77,8 +77,8 @@
           <div>
             <h2>It works just like Git</h2>
             <p>Images are stored locally, wherever your agent runs, and also in the cloud, so every commit on GitHub shows the complete visual consequences of its change.</p>
-            <p>Like Git's objects, each image is named by a hash of its contents. Most changes touch only a few images, so only those few get sent. The rest are already there.</p>
-            <p>Every image renders in the same pinned environment, so the same story makes the same pixels and the same hash on every machine. Approvals follow your history too.</p>
+            <p>Like Git's objects, each image is named by a hash of its contents. Most changes touch only a few images, so only those few get sent.</p>
+            <p>Every image renders in the same pinned environment, so the same story makes the same pixels and the same hash on every machine.</p>
             <p class="stats-note">Local renders on an M4 MacBook Air:</p>
           </div>
           <figure class="git-art">
@@ -110,7 +110,7 @@
             <p>Any differ can say it's "smart." Selfie shows its work: it trims what matches from all four sides, cuts what's left at rows that appear once in each image, and does it again on each piece.</p>
             <p>Once these smaller "change hunks" are found, Selfie hashes those to find changes which have been repeated across many snapshots. Approve cross-cutting changes once per change &ndash; not in every snapshot.</p>
           </div>
-          <figure class="slice" data-step="0" data-autoplay="4200">
+          <figure class="slice" data-step="0" data-autoplay="5000">
             <svg viewBox="0 0 530 346" role="img" aria-labelledby="slice-title">
               <title id="slice-title">Two versions of a list. Today's has a longer heading and one new row, which pushes the rows below it down.</title>
               <text class="slice-label" x="0" y="16">yesterday</text>
@@ -128,10 +128,15 @@
                 <g transform="translate(0 182)"><line class="mock-rule" x1="16" x2="224"/><rect class="av av4" x="16" y="8" width="16" height="16" rx="3"/><rect class="mock-text" x="40" y="13" width="72" height="6" rx="2"/><rect class="mock-faint" x="190" y="13" width="34" height="6" rx="2"/></g>
                 <rect class="mock-button" x="16" y="232" width="76" height="28" rx="6"/>
 
-                <rect class="matched sweep-down" data-show="1" x="1" y="1" width="238" height="51"/>
-                <rect class="matched sweep-up" data-show="1" x="1" y="150" width="238" height="129"/>
-                <rect class="center" data-show="1" x="1" y="52" width="238" height="98"/>
-                <path class="matched" data-show="2" fill-rule="evenodd" d="M1 1H239V279H1Z M106 52V70H156V52Z"/>
+                <rect class="matched sweep-down" data-show="1 2" x="1" y="1" width="238" height="51"/>
+                <rect class="matched sweep-up" data-show="1 2" x="1" y="150" width="238" height="129"/>
+                <rect class="center" data-show="1" x="1" y="52" width="238" height="98" style="--y0: 1px; --h0: 278px"/>
+                <line class="cut" data-show="2" x1="1" x2="239" y1="70" y2="70"/>
+                <line class="cut" data-show="2" x1="1" x2="239" y1="150" y2="150"/>
+                <rect class="piece piece-match" data-show="2" x="1" y="70" width="238" height="80"/>
+                <rect class="piece piece-trim" data-show="2" x="106" y="52" width="50" height="18" style="--x0: 1px; --w0: 238px"/>
+                <rect class="matched trim-left" data-show="2" x="1" y="52" width="105" height="18"/>
+                <rect class="matched trim-right" data-show="2" x="156" y="52" width="83" height="18"/>
                 <rect class="hunk" data-show="2" x="106" y="52" width="50" height="18"/>
                 <line class="hunk" data-show="2" x1="1" x2="239" y1="150" y2="150"/>
                 <path class="anchor" data-show="2" d="M246 70h6v80h-6"/>
@@ -152,10 +157,16 @@
 
                 <rect class="naive" data-show="0" x="106" y="52" width="50" height="18"/>
                 <rect class="naive" data-show="0" x="1" y="150" width="238" height="161"/>
-                <rect class="matched sweep-down" data-show="1" x="1" y="1" width="238" height="51"/>
-                <rect class="matched sweep-up" data-show="1" x="1" y="182" width="238" height="129"/>
-                <rect class="center" data-show="1" x="1" y="52" width="238" height="130"/>
-                <path class="matched" data-show="2" fill-rule="evenodd" d="M1 1H239V311H1Z M106 52V70H156V52Z M2 150V182H238V150Z"/>
+                <rect class="matched sweep-down" data-show="1 2" x="1" y="1" width="238" height="51"/>
+                <rect class="matched sweep-up" data-show="1 2" x="1" y="182" width="238" height="129"/>
+                <rect class="center" data-show="1" x="1" y="52" width="238" height="130" style="--y0: 1px; --h0: 310px"/>
+                <line class="cut" data-show="2" x1="1" x2="239" y1="70" y2="70"/>
+                <line class="cut" data-show="2" x1="1" x2="239" y1="150" y2="150"/>
+                <rect class="piece piece-match" data-show="2" x="1" y="70" width="238" height="80"/>
+                <rect class="piece piece-trim" data-show="2" x="106" y="52" width="50" height="18" style="--x0: 1px; --w0: 238px"/>
+                <rect class="matched trim-left" data-show="2" x="1" y="52" width="105" height="18"/>
+                <rect class="matched trim-right" data-show="2" x="156" y="52" width="83" height="18"/>
+                <rect class="piece" data-show="2" x="1" y="150" width="238" height="32"/>
                 <rect class="hunk" data-show="2" x="106" y="52" width="50" height="18"/>
                 <rect class="hunk" data-show="2" x="2" y="150" width="236" height="32"/>
                 <path class="anchor" data-show="2" d="M-6 70h-6v80h6"/>
