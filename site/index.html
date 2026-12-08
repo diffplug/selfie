@@ -112,11 +112,12 @@
           </div>
           <figure class="slice" data-step="0" data-autoplay="5000">
             <svg viewBox="0 0 530 346" role="img" aria-labelledby="slice-title">
-              <title id="slice-title">Two versions of a list. Today's has a longer heading and one new row, which pushes the rows below it down.</title>
-              <text class="slice-label" x="0" y="16">yesterday</text>
+              <title id="slice-title">Two versions of a list. Today's has a longer heading and one new row, which pushes the rows below it down. Last, the heading's hunk is found by its hash in six other stories.</title>
+              <text class="slice-label" data-show="0 1 2" x="0" y="16">yesterday</text>
+              <text class="slice-label" data-show="3" x="0" y="16">6 more stories with a41c</text>
               <text class="slice-label" x="290" y="16">today</text>
 
-              <g transform="translate(0 30)">
+              <g transform="translate(0 30)"><g class="slice-then">
                 <rect class="mock-frame" x="1" y="1" width="238" height="278" rx="8"/>
                 <rect class="mock-bar" x="3" y="3" width="234" height="36" rx="6"/>
                 <circle class="mock-dot" cx="22" cy="21" r="7"/>
@@ -140,7 +141,7 @@
                 <rect class="hunk" data-show="2" x="106" y="52" width="50" height="18"/>
                 <line class="hunk" data-show="2" x1="1" x2="239" y1="150" y2="150"/>
                 <path class="anchor" data-show="2" d="M246 70h6v80h-6"/>
-              </g>
+              </g></g>
 
               <g transform="translate(290 30)">
                 <rect class="mock-frame" x="1" y="1" width="238" height="310" rx="8"/>
@@ -157,30 +158,46 @@
 
                 <rect class="naive" data-show="0" x="106" y="52" width="50" height="18"/>
                 <rect class="naive" data-show="0" x="1" y="150" width="238" height="161"/>
-                <rect class="matched sweep-down" data-show="1 2" x="1" y="1" width="238" height="51"/>
-                <rect class="matched sweep-up" data-show="1 2" x="1" y="182" width="238" height="129"/>
+                <rect class="matched sweep-down" data-show="1 2 3" x="1" y="1" width="238" height="51"/>
+                <rect class="matched sweep-up" data-show="1 2 3" x="1" y="182" width="238" height="129"/>
                 <rect class="center" data-show="1" x="1" y="52" width="238" height="130" style="--y0: 1px; --h0: 310px"/>
-                <line class="cut" data-show="2" x1="1" x2="239" y1="70" y2="70"/>
-                <line class="cut" data-show="2" x1="1" x2="239" y1="150" y2="150"/>
-                <rect class="piece piece-match" data-show="2" x="1" y="70" width="238" height="80"/>
-                <rect class="piece piece-trim" data-show="2" x="106" y="52" width="50" height="18" style="--x0: 1px; --w0: 238px"/>
-                <rect class="matched trim-left" data-show="2" x="1" y="52" width="105" height="18"/>
-                <rect class="matched trim-right" data-show="2" x="156" y="52" width="83" height="18"/>
-                <rect class="piece" data-show="2" x="1" y="150" width="238" height="32"/>
-                <rect class="hunk" data-show="2" x="106" y="52" width="50" height="18"/>
-                <rect class="hunk" data-show="2" x="2" y="150" width="236" height="32"/>
+                <line class="cut" data-show="2 3" x1="1" x2="239" y1="70" y2="70"/>
+                <line class="cut" data-show="2 3" x1="1" x2="239" y1="150" y2="150"/>
+                <rect class="piece piece-match" data-show="2 3" x="1" y="70" width="238" height="80"/>
+                <rect class="piece piece-trim" data-show="2 3" x="106" y="52" width="50" height="18" style="--x0: 1px; --w0: 238px"/>
+                <rect class="matched trim-left" data-show="2 3" x="1" y="52" width="105" height="18"/>
+                <rect class="matched trim-right" data-show="2 3" x="156" y="52" width="83" height="18"/>
+                <rect class="piece" data-show="2 3" x="1" y="150" width="238" height="32"/>
+                <rect class="hunk" data-show="2 3" x="106" y="52" width="50" height="18"/>
+                <rect class="hunk" data-show="2 3" x="2" y="150" width="236" height="32"/>
                 <path class="anchor" data-show="2" d="M-6 70h-6v80h6"/>
               </g>
+              <path class="link" data-show="3" style="--i: 0" d="M396 91 L61 56"/>
+              <path class="link" data-show="3" style="--i: 1" d="M396 91 L185 56"/>
+              <path class="link" data-show="3" style="--i: 2" d="M396 91 L61 162"/>
+              <path class="link" data-show="3" style="--i: 3" d="M396 91 L185 162"/>
+              <path class="link" data-show="3" style="--i: 4" d="M396 91 L61 268"/>
+              <path class="link" data-show="3" style="--i: 5" d="M396 91 L185 268"/>
+              <g transform="translate(0 30)"><g class="mini" data-show="3" style="--i: 0"><rect class="mock-frame" x="1" y="1" width="110" height="90" rx="5"/><rect class="mock-bar" x="2" y="2" width="108" height="14" rx="4"/><rect class="mock-heading" x="8" y="22" width="52" height="9" rx="2"/><rect class="mini-hunk" x="42" y="21" width="19" height="11"/><rect class="av av1" x="8" y="40" width="8" height="8" rx="2"/><rect class="mock-text" x="22" y="42" width="44" height="4" rx="1"/><rect class="av av2" x="8" y="56" width="8" height="8" rx="2"/><rect class="mock-text" x="22" y="58" width="36" height="4" rx="1"/><rect class="av av3" x="8" y="72" width="8" height="8" rx="2"/><rect class="mock-text" x="22" y="74" width="50" height="4" rx="1"/></g></g>
+              <g transform="translate(124 30)"><g class="mini" data-show="3" style="--i: 1"><rect class="mock-frame" x="1" y="1" width="110" height="90" rx="5"/><rect class="mock-bar" x="2" y="2" width="108" height="14" rx="4"/><rect class="mock-heading" x="8" y="22" width="52" height="9" rx="2"/><rect class="mini-hunk" x="42" y="21" width="19" height="11"/><rect class="mock-faint" x="8" y="40" width="44" height="40" rx="4"/><rect class="mock-faint" x="60" y="40" width="44" height="40" rx="4"/></g></g>
+              <g transform="translate(0 136)"><g class="mini" data-show="3" style="--i: 2"><rect class="mock-frame" x="1" y="1" width="110" height="90" rx="5"/><rect class="mock-bar" x="2" y="2" width="108" height="14" rx="4"/><rect class="mock-heading" x="8" y="22" width="52" height="9" rx="2"/><rect class="mini-hunk" x="42" y="21" width="19" height="11"/><rect class="mock-rule-box" x="8" y="40" width="96" height="10" rx="2"/><rect class="mock-rule-box" x="8" y="55" width="96" height="10" rx="2"/><rect class="mock-button" x="8" y="70" width="34" height="13" rx="3"/></g></g>
+              <g transform="translate(124 136)"><g class="mini" data-show="3" style="--i: 3"><rect class="mock-frame" x="1" y="1" width="110" height="90" rx="5"/><rect class="mock-bar" x="2" y="2" width="108" height="14" rx="4"/><rect class="mock-heading" x="8" y="22" width="52" height="9" rx="2"/><rect class="mini-hunk" x="42" y="21" width="19" height="11"/><rect class="av av1" x="10" y="58" width="12" height="24" rx="2"/><rect class="av av2" x="28" y="46" width="12" height="36" rx="2"/><rect class="av av1" x="46" y="64" width="12" height="18" rx="2"/><rect class="av av2" x="64" y="40" width="12" height="42" rx="2"/><rect class="av av1" x="82" y="52" width="12" height="30" rx="2"/></g></g>
+              <g transform="translate(0 242)"><g class="mini" data-show="3" style="--i: 4"><rect class="mock-frame" x="1" y="1" width="110" height="90" rx="5"/><rect class="mock-bar" x="2" y="2" width="108" height="14" rx="4"/><rect class="mock-heading" x="8" y="22" width="52" height="9" rx="2"/><rect class="mini-hunk" x="42" y="21" width="19" height="11"/><circle class="av av3" cx="24" cy="60" r="14"/><rect class="mock-text" x="46" y="50" width="50" height="5" rx="1"/><rect class="mock-faint" x="46" y="62" width="38" height="5" rx="1"/></g></g>
+              <g transform="translate(124 242)"><g class="mini" data-show="3" style="--i: 5"><rect class="mock-frame" x="1" y="1" width="110" height="90" rx="5"/><rect class="mock-bar" x="2" y="2" width="108" height="14" rx="4"/><rect class="mock-heading" x="8" y="22" width="52" height="9" rx="2"/><rect class="mini-hunk" x="42" y="21" width="19" height="11"/><rect class="mock-text" x="8" y="42" width="96" height="4" rx="1"/><rect class="mock-faint" x="8" y="52" width="90" height="4" rx="1"/><rect class="mock-faint" x="8" y="62" width="94" height="4" rx="1"/><rect class="mock-faint" x="8" y="72" width="60" height="4" rx="1"/></g></g>
+              <g class="hash-tag" data-show="3"><rect x="396" y="62" width="38" height="16" rx="3"/><text x="415" y="74">a41c</text></g>
+              <g class="hash-tag" data-show="3"><rect x="486" y="162" width="38" height="16" rx="3"/><text x="505" y="174">7e02</text></g>
             </svg>
             <div class="steps" role="group" aria-label="Steps of the 9-slice">
               <button class="btn" type="button" data-step-to="0" aria-pressed="true">1. In place</button>
-              <button class="btn" type="button" data-step-to="1" aria-pressed="false">2. Trim the edges</button>
-              <button class="btn" type="button" data-step-to="2" aria-pressed="false">3. Cut and recurse</button>
+              <button class="btn" type="button" data-step-to="1" aria-pressed="false">2. Edges in</button>
+              <button class="btn" type="button" data-step-to="2" aria-pressed="false">3. Recurse</button>
+              <button class="btn" type="button" data-step-to="3" aria-pressed="false">4. Find crosscuts</button>
             </div>
             <figcaption aria-live="polite">
               <span data-caption="0">Compared in place, the new row pushes everything below it out of line, so it all reads as changed.</span>
               <span data-caption="1">Trim what matches from all four sides. Matching up from the bottom lines up every row below the new one.</span>
               <span data-caption="2">Cut at rows that appear once in each image, then trim each piece again. Two small hunks are left: where the heading grew, and the new row.</span>
+              <span data-caption="3">Hash each hunk and look for it in every other story. The heading's change turns up in six more, so you approve it once, not seven times. The new row is only here.</span>
             </figcaption>
           </figure>
         </article>

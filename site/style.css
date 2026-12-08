@@ -207,7 +207,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .anchor { fill: none; stroke: var(--ink); stroke-width: 2; }
 [data-step] [data-show] { opacity: 0; transition: opacity 0.2s var(--ease-out); }
 /* A layer may show on more than one step, as data-show="0 1". */
-[data-step="0"] [data-show~="0"], [data-step="1"] [data-show~="1"], [data-step="2"] [data-show~="2"] { opacity: 1; }
+[data-step="0"] [data-show~="0"], [data-step="1"] [data-show~="1"], [data-step="2"] [data-show~="2"], [data-step="3"] [data-show~="3"] { opacity: 1; }
 /* The 9-slice acts each step out. Geometry set in CSS beats the attribute, so a layer can start somewhere else and move to where its attributes put it. */
 .slice [data-show] { transform-box: fill-box; transition: opacity 0.3s var(--ease-out), transform 0.7s var(--ease-out), x 0.7s var(--ease-out), y 0.7s var(--ease-out), width 0.7s var(--ease-out), height 0.7s var(--ease-out); }
 .cut { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; transform-origin: left; }
@@ -218,24 +218,37 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .slice[data-step="0"] .sweep-down, .slice[data-step="0"] .sweep-up { transform: scaleY(0); }
 .slice[data-step="0"] .center { y: var(--y0); height: var(--h0); }
 /* Into "Cut and recurse": cuts draw across at the rows found once in each image, the middle splits into pieces, the piece between the cuts matches, and the heading's piece is trimmed again from both sides down to its hunk. */
-.slice:not([data-step="2"]) .cut { transform: scaleX(0); }
+.slice:is([data-step="0"], [data-step="1"]) .cut { transform: scaleX(0); }
 .slice[data-step="2"] .cut { transition: opacity 0.2s, transform 0.5s var(--ease-out); }
 .slice[data-step="2"] .center, .slice[data-step="2"] .piece { transition: opacity 0.3s 0.6s; }
 .slice[data-step="2"] .piece-match { fill: rgb(255 255 255 / 0.8); stroke: transparent; transition: opacity 0.3s 0.6s, fill 0.4s 1.1s, stroke 0.4s 1.1s; }
 .slice[data-step="2"] .anchor { transition: opacity 0.3s 1.1s; }
-.slice:not([data-step="2"]) .piece-trim { x: var(--x0); width: var(--w0); }
+.slice:is([data-step="0"], [data-step="1"]) .piece-trim { x: var(--x0); width: var(--w0); }
 .slice[data-step="2"] .piece-trim { transition: opacity 0.3s 0.6s, x 0.7s 1.6s var(--ease-out), width 0.7s 1.6s var(--ease-out); }
 .trim-left { transform-origin: left; }
 .trim-right { transform-origin: right; }
-.slice:not([data-step="2"]) .trim-left, .slice:not([data-step="2"]) .trim-right { transform: scaleX(0); }
+.slice:is([data-step="0"], [data-step="1"]) .trim-left, .slice:is([data-step="0"], [data-step="1"]) .trim-right { transform: scaleX(0); }
 .slice[data-step="2"] .trim-left, .slice[data-step="2"] .trim-right { transition: opacity 0.2s 1.6s, transform 0.7s 1.6s var(--ease-out); }
 .slice[data-step="2"] .hunk { transition: opacity 0.3s 2.3s; }
+/* Into "Find crosscuts": yesterday steps aside, each hunk gets its hash, and six other stories with the heading's hunk come in one by one, each linked to it. */
+.slice-then { transition: opacity 0.4s var(--ease-out); }
+.slice[data-step="3"] .slice-then { opacity: 0; }
+.hash-tag rect { fill: var(--hot); }
+.hash-tag text { fill: #fff; font: 700 10px ui-monospace, SFMono-Regular, Menlo, monospace; text-anchor: middle; }
+.slice[data-step="3"] .hash-tag { transition: opacity 0.3s 0.3s; }
+.mini { transform-origin: center; }
+.slice:not([data-step="3"]) .mini { transform: scale(0.8); }
+.slice[data-step="3"] .mini { transition: opacity 0.3s calc(0.6s + var(--i) * 0.12s), transform 0.5s calc(0.6s + var(--i) * 0.12s) var(--ease-out); }
+.mini-hunk { fill: none; stroke: var(--hot); stroke-width: 2; }
+.mock-rule-box { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1; }
+.link { fill: none; stroke: var(--hot); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0.1 5; }
+.slice[data-step="3"] .link { transition: opacity 0.3s calc(0.8s + var(--i) * 0.12s); }
 .steps { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.25rem; }
 .steps .btn { padding: 0.4rem 0.85rem; cursor: pointer; font: inherit; font-size: 1rem; font-weight: 600; color: var(--ink); }
 .steps .btn[aria-pressed="true"] { background: var(--yellow); }
 [data-step] figcaption { margin-top: 0.75rem; color: var(--muted); }
 [data-step] [data-caption] { display: none; }
-[data-step="0"] [data-caption="0"], [data-step="1"] [data-caption="1"], [data-step="2"] [data-caption="2"] { display: inline; }
+[data-step="0"] [data-caption="0"], [data-step="1"] [data-caption="1"], [data-step="2"] [data-caption="2"], [data-step="3"] [data-caption="3"] { display: inline; }
 
 
 .terminal { margin: 1.75rem 0 0; padding: 1.25rem 1.5rem; overflow-x: auto; background: #0f0f11; color: #fff; border: 1px solid rgb(255 255 255 / 0.14); border-radius: 14px; font-size: 1.125rem; line-height: 1.55; }
