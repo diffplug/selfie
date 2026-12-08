@@ -163,7 +163,6 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .git-art { position: relative; margin: 0; padding: 1rem 1.25rem 0.5rem; background: var(--sky); border: var(--edge); border-radius: 14px; }
 .git-art svg { display: block; width: 100%; height: auto; }
 .git-trail { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 9; opacity: 0; }
-.git-ground { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
 .git-hash { fill: var(--muted); font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; text-anchor: middle; }
 /* Each photo shows one of its two versions (git.js wipes between them); a changed one is boxed while it's sent. */
 .git-slot[data-v="0"] .git-v1, .git-slot[data-v="1"] .git-v0 { opacity: 0; }
@@ -350,7 +349,9 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 
 @media (max-width: 600px) {
   /* On a phone, the Git exchange runs edge to edge, without its frame, so its photos and hashes are as big as they can be. */
-  .git-art { margin-inline: -1.25rem; padding-inline: 0.25rem; border: 0; border-radius: 0; }
+  .git-art { margin-inline: -1.25rem; padding-inline: 0; overflow: hidden; border: 0; border-radius: 0; }
+  /* Zoomed so the drawing itself (x 44 to 594 of the 640-wide art: the cloud's edges) meets the text margins, and trimmed above the raised phones and below the feet. --gu is one unit of the art. */
+  .git-art > svg { --gu: calc((100% - 2.5rem) / 550); width: calc(640 * var(--gu)); max-width: none; margin: calc(-20 * var(--gu)) 0 calc(-6 * var(--gu)) calc(1.25rem - 44 * var(--gu)); }
   .hero-copy { padding-top: 1.25rem; }
   .hero h1 { font-size: 2.35rem; line-height: 1.05; }
   .argument-lead { margin-top: 0.9rem; font-size: 1.2rem; }
