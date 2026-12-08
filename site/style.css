@@ -18,7 +18,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; background: var(--sky); }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.1875rem/1.5 "Jost", system-ui, sans-serif; }
 img { display: block; max-width: 100%; height: auto; }
 p { margin: 0 0 1em; }

@@ -128,7 +128,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 - **Signal Pink** (`signal-pink`): the page-level focus ring and the explainer's play disc.
 
 ### Neutral
-- **Sky** (`sky`): the ground of the first viewport and the 404 page, chosen by the owner from the earlier homepage.
+- **Sky** (`sky`): the ground of the first viewport and the 404 page, chosen by the owner from the earlier homepage. It is also the page root's background and the theme color, so the strip behind a phone's status bar, and any overscroll, is sky rather than white.
 - **Primer Ink** (`ink`): text, outlines, and the footer.
 - **Primer Muted** (`muted`): secondary text on white, such as the explainer's length.
 - **Paper** (`paper`): the body ground below the hero, and text on ink.
