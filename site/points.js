@@ -1,11 +1,38 @@
-// A stepped figure (the 9-slice, the note and its answer) steps only when someone presses a step, and the quickstart prompt copies on a press.
+// A stepped figure steps when someone presses a step, and sends a "step" event with its number, for a figure that acts the step out (noted.js). With data-autoplay, it also steps itself every that many milliseconds while it's on screen, until the first press; never with reduced motion. The quickstart prompt copies on a press.
+import { show, still } from "./figures.js";
+
 (() => {
   document.querySelectorAll("figure[data-step]").forEach((figure) => {
     const steps = figure.querySelectorAll("[data-step-to]");
+    const caption = figure.querySelector("figcaption");
+    let stop = () => {};
+    const dwell = Number(figure.dataset.autoplay);
+    if (dwell && !still) {
+      // A caption that changes by itself shouldn't be read out each time.
+      caption.setAttribute("aria-live", "off");
+      let timer = null;
+      const next = () => {
+        timer = setTimeout(() => {
+          show(figure, (Number(figure.dataset.step) + 1) % steps.length);
+          next();
+        }, dwell);
+      };
+      const watch = new IntersectionObserver(([entry]) => {
+        clearTimeout(timer);
+        if (entry.isIntersecting) next();
+      }, { threshold: 0.5 });
+      watch.observe(figure);
+      stop = () => {
+        clearTimeout(timer);
+        watch.disconnect();
+      };
+    }
     steps.forEach((step) => {
       step.addEventListener("click", () => {
-        figure.dataset.step = step.dataset.stepTo;
-        steps.forEach((other) => other.setAttribute("aria-pressed", String(other === step)));
+        stop();
+        caption.setAttribute("aria-live", "polite");
+        show(figure, step.dataset.stepTo);
+        figure.dispatchEvent(new CustomEvent("step", { detail: Number(step.dataset.stepTo) }));
       });
     });
   });

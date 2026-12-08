@@ -155,9 +155,28 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 
 .stats { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
 .stats b { font-size: 2rem; font-weight: 700; letter-spacing: -0.015em; line-height: 1.1; white-space: nowrap; }
-.git-art { margin: 0; padding: 1rem 1.25rem 0.5rem; background: var(--sky); border: var(--edge); border-radius: 14px; }
+.git-art { position: relative; margin: 0; padding: 1rem 1.25rem 0.5rem; background: var(--sky); border: var(--edge); border-radius: 14px; }
 .git-art svg { display: block; width: 100%; height: auto; }
-.git-trail { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 9; }
+.git-trail { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 9; opacity: 0; }
+.git-ground { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
+.git-hash { fill: var(--muted); font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; text-anchor: middle; }
+/* Each photo shows one of its two versions (git.js wipes between them); a changed one is boxed while it's sent. */
+.git-slot[data-v="0"] .git-v1, .git-slot[data-v="1"] .git-v0 { opacity: 0; }
+.git-mark { fill: none; stroke: var(--hot); stroke-width: 3; opacity: 0; transition: opacity 0.2s var(--ease-out); }
+/* The box appears at once, so it lands with its photo, and fades as it's cleared. */
+.git-slot.is-marked .git-mark { opacity: 1; transition: none; }
+.git-arm { transform-origin: 197px 158px; }
+.git-flash { opacity: 0; transform-box: fill-box; transform-origin: center; }
+/* Pauses and plays the exchange: white bars, or a white triangle while paused, on an ink disc. */
+.git-pause { position: absolute; top: 0.75rem; right: 0.75rem; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; background: var(--ink); border: 0; border-radius: 50%; cursor: pointer; transition: transform 0.12s var(--ease-out); }
+.git-pause svg { width: 1.125rem; height: 1.125rem; fill: #fff; }
+.git-pause:active { transform: scale(0.92); }
+.git-pause[hidden] { display: none; }
+.git-play, .git-pause.is-paused .git-pause-bars { display: none; }
+.git-pause.is-paused .git-play { display: inline; }
+/* The phone is out only while its robot takes a picture. */
+.git-phone { opacity: 0; transition: opacity 0.2s var(--ease-out); }
+.git-robot.is-snapping .git-phone { opacity: 1; }
 /* Under the text and the art, the timings run as one row. */
 .point.point-git { row-gap: 1.5rem; }
 .point-git .stats { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 2rem; }
@@ -170,7 +189,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 /* The 9-slice: two drawn versions of a list, with what each step has matched faded out. */
 .slice { margin: 0; }
 .slice svg { display: block; width: 100%; height: auto; overflow: visible; }
-.slice-label { fill: var(--muted); font: 600 15px "Jost", system-ui, sans-serif; }
+.art-label { fill: var(--muted); font: 600 15px "Jost", system-ui, sans-serif; }
 .mock-frame { fill: #fff; stroke: var(--ink); stroke-width: 2; }
 .mock-bar { fill: #eaeef2; }
 .mock-dot { fill: var(--muted); }
@@ -187,48 +206,95 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .anchor { fill: none; stroke: var(--ink); stroke-width: 2; }
 [data-step] [data-show] { opacity: 0; transition: opacity 0.2s var(--ease-out); }
 /* A layer may show on more than one step, as data-show="0 1". */
-[data-step="0"] [data-show~="0"], [data-step="1"] [data-show~="1"], [data-step="2"] [data-show~="2"] { opacity: 1; }
+[data-step="0"] [data-show~="0"], [data-step="1"] [data-show~="1"], [data-step="2"] [data-show~="2"], [data-step="3"] [data-show~="3"] { opacity: 1; }
+/* The 9-slice acts each step out. Geometry set in CSS beats the attribute, so a layer can start somewhere else and move to where its attributes put it. */
+.slice [data-show] { transform-box: fill-box; transition: opacity 0.3s var(--ease-out), transform 0.7s var(--ease-out), x 0.7s var(--ease-out), y 0.7s var(--ease-out), width 0.7s var(--ease-out), height 0.7s var(--ease-out); }
+.cut { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; transform-origin: left; }
+.piece { fill: transparent; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 6 4; }
+/* Into "Edges in": what matches sweeps in from the top and bottom, and the dashed outline closes from the whole image onto the middle that's left. */
+.slice .sweep-down { transform-origin: top; }
+.slice .sweep-up { transform-origin: bottom; }
+.slice[data-step="0"] :is(.sweep-down, .sweep-up) { transform: scaleY(0); }
+.slice[data-step="0"] .center { y: var(--y0); height: var(--h0); }
+/* Into "Recurse": cuts draw across at the rows found once in each image, the middle splits into pieces, the piece between the cuts matches, and the heading's piece is trimmed again from both sides down to its hunk. */
+.slice:is([data-step="0"], [data-step="1"]) .cut { transform: scaleX(0); }
+.slice[data-step="2"] .cut { transition: opacity 0.2s, transform 0.5s var(--ease-out); }
+.slice[data-step="2"] .center, .slice[data-step="2"] .piece { transition: opacity 0.3s 0.6s; }
+.slice[data-step="2"] .piece-match { fill: rgb(255 255 255 / 0.8); stroke: transparent; transition: opacity 0.3s 0.6s, fill 0.4s 1.1s, stroke 0.4s 1.1s; }
+.slice[data-step="2"] .anchor { transition: opacity 0.3s 1.1s; }
+.slice:is([data-step="0"], [data-step="1"]) .piece-trim { x: var(--x0); width: var(--w0); }
+.slice[data-step="2"] .piece-trim { transition: opacity 0.3s 0.6s, x 0.7s 1.6s var(--ease-out), width 0.7s 1.6s var(--ease-out); }
+.trim-left { transform-origin: left; }
+.trim-right { transform-origin: right; }
+.slice:is([data-step="0"], [data-step="1"]) :is(.trim-left, .trim-right) { transform: scaleX(0); }
+.slice[data-step="2"] :is(.trim-left, .trim-right) { transition: opacity 0.2s 1.6s, transform 0.7s 1.6s var(--ease-out); }
+.slice[data-step="2"] .hunk { transition: opacity 0.3s 2.3s; }
+/* Into "Find crosscuts": yesterday steps aside, each hunk gets its hash, and six other stories with the heading's hunk come in one by one, each linked to it. */
+.slice-then { transition: opacity 0.4s var(--ease-out); }
+.slice[data-step="3"] .slice-then { opacity: 0; }
+.hash-tag rect { fill: var(--hot); }
+.hash-tag text { fill: #fff; font: 700 10px ui-monospace, SFMono-Regular, Menlo, monospace; text-anchor: middle; }
+.slice[data-step="3"] .hash-tag { transition: opacity 0.3s 0.3s; }
+.mini { transform-origin: center; }
+.slice:not([data-step="3"]) .mini { transform: scale(0.8); }
+.slice[data-step="3"] .mini { transition: opacity 0.3s calc(0.6s + var(--i) * 0.12s), transform 0.5s calc(0.6s + var(--i) * 0.12s) var(--ease-out); }
+.mini-hunk { fill: none; stroke: var(--hot); stroke-width: 2; }
+.mock-rule-box { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1; }
+.link { fill: none; stroke: var(--hot); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0.1 5; }
+.slice[data-step="3"] .link { transition: opacity 0.3s calc(0.8s + var(--i) * 0.12s); }
 .steps { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.25rem; }
 .steps .btn { padding: 0.4rem 0.85rem; cursor: pointer; font: inherit; font-size: 1rem; font-weight: 600; color: var(--ink); }
 .steps .btn[aria-pressed="true"] { background: var(--yellow); }
 [data-step] figcaption { margin-top: 0.75rem; color: var(--muted); }
 [data-step] [data-caption] { display: none; }
-[data-step="0"] [data-caption="0"], [data-step="1"] [data-caption="1"], [data-step="2"] [data-caption="2"] { display: inline; }
+[data-step="0"] [data-caption="0"], [data-step="1"] [data-caption="1"], [data-step="2"] [data-caption="2"], [data-step="3"] [data-caption="3"] { display: inline; }
 
 
 .terminal { margin: 1.75rem 0 0; padding: 1.25rem 1.5rem; overflow-x: auto; background: #0f0f11; color: #fff; border: 1px solid rgb(255 255 255 / 0.14); border-radius: 14px; font-size: 1.125rem; line-height: 1.55; }
 .terminal code { color: inherit; }
 .terminal { scrollbar-color: var(--yellow) transparent; }
-.noted { --note: #bf00ff; margin: 0; }
+.noted { --note: #bf00ff; position: relative; margin: 0; }
 .noted-stage { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 1.25rem; align-items: center; }
-.noted svg { display: block; width: 100%; height: auto; overflow: visible; }
-.note-box { fill: none; stroke: var(--note); stroke-width: 2.5; stroke-dasharray: 6 4; }
+.noted-shot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.note-box { fill: none; stroke: var(--note); stroke-width: 2.5; stroke-dasharray: 6 4; transform-box: fill-box; transform-origin: 0 0; }
 .note-tag { fill: var(--note); }
 .note-tag-text { fill: #fff; font: 600 11px "Jost", system-ui, sans-serif; text-anchor: middle; }
-.noted-side { display: grid; align-items: center; }
+/* data-notes says how many notes are boxed on the image, and data-shelf how many are saved to the shelf; noted.js draws each one in. */
+.noted[data-notes="0"] .noted-mark, .noted[data-notes="1"] .noted-mark[data-note="2"],
+.noted[data-shelf="0"] .shelf-note, .noted[data-shelf="1"] .shelf-note[data-note="2"] { display: none; }
+/* The rejection window and the shelf share one cell: the window at the top while a note is written, the shelf at the bottom, unfolding upward over it. */
+.noted-side { display: grid; min-height: 14rem; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
 .noted-side > * { grid-area: 1 / 1; }
-/* The rejection window and the shelf, in the review UI's own look rather than the page's. */
+/* In the review UI's own look and system font, which also keeps a story name's "--" apart, where Jost's hyphens touch. */
 .reject, .shelf { overflow: hidden; border: 1px solid #d0d7de; box-shadow: 0 8px 24px rgb(31 35 40 / 0.12); background: #fff; color: var(--ink); border-radius: 10px; font-size: 0.875rem; line-height: 1.35; }
-.reject p, .shelf p, .shelf-closed { margin: 0; }
-/* The review UI's own system font, which also keeps a story name's "--" apart, where Jost's hyphens touch. */
-.noted-side { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+.reject p, .shelf p { margin: 0; }
+.reject { align-self: start; opacity: 0; transform: translateY(8px); transition: opacity 0.2s var(--ease-out), transform 0.2s var(--ease-out); }
+.noted.is-writing .reject { opacity: 1; transform: none; }
+.shelf { align-self: end; transition: opacity 0.25s var(--ease-out); }
+.noted[data-shelf="0"] .shelf { opacity: 0; }
 .shelf-head { display: flex; align-items: center; gap: 0.4rem; padding: 0.55rem 0.75rem; background: #24292f; color: #fff; font-weight: 600; }
-.shelf-count { padding: 0 0.45rem; background: #fff; color: #24292f; border-radius: 999px; font-size: 0.75rem; }
+.shelf-arrow { display: inline-block; transition: transform 0.3s var(--ease-out); }
+.noted.is-open .shelf-arrow { transform: rotate(90deg); }
+.shelf-count { display: inline-block; padding: 0 0.45rem; background: #fff; color: #24292f; border-radius: 999px; font-size: 0.75rem; }
+.shelf-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.45s var(--ease-out); }
+.shelf-fold > * { min-height: 0; overflow: hidden; }
+.noted.is-open .shelf-fold { grid-template-rows: 1fr; }
 .shelf-body { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.6rem 0.75rem 0.75rem; }
 .shelf-story { font-weight: 700; }
-.shelf-note + .shelf-story { margin-top: 0.35rem; }
 .shelf-copy { align-self: flex-end; margin-top: 0.4rem; }
-.noted-write { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
-.shelf-closed { justify-self: end; border-radius: 10px; font-size: 0.875rem; }
 .reject-head { padding: 0.5rem 0.75rem; border-bottom: 1px solid #d0d7de; color: var(--muted); }
 .reject-head b { color: var(--ink); }
 .reject-body { display: grid; gap: 0.5rem; padding: 0.6rem 0.75rem 0.75rem; }
-.reject-text { padding: 0.4rem 0.5rem; border: 2px solid #0969da; border-radius: 6px; }
+.reject-text { min-height: calc(2lh + 0.8rem); padding: 0.4rem 0.5rem; border: 2px solid #0969da; border-radius: 6px; }
+.reject-text.is-typing::after { content: ""; display: inline-block; width: 1px; height: 1em; margin-left: 1px; background: currentColor; vertical-align: -0.15em; animation: caret 0.9s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
 .reject-hint { color: var(--muted); font-size: 0.75rem; }
 .reject-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
-.ui-btn { padding: 0.25rem 0.55rem; border: 1px solid #d0d7de; border-radius: 6px; color: var(--muted); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.ui-btn { display: inline-block; padding: 0.25rem 0.55rem; border: 1px solid #d0d7de; border-radius: 6px; color: var(--muted); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
 .ui-btn-go { border-color: #1f883d; background: #1f883d; color: #fff; }
 .note-chip { display: inline-block; margin-right: 0.2rem; padding: 0 0.35rem; background: var(--note); color: #fff; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
+/* The pointer noted.js moves; its tip is 2px in from the corner. */
+.noted-cursor { position: absolute; top: 0; left: 0; z-index: 2; width: 20px; height: 24px; opacity: 0; pointer-events: none; }
 
 .early { padding-block: 4.5rem; background: var(--yellow); }
 .early-grid { display: grid; grid-template-columns: minmax(0, 1fr) min(100%, 22rem); gap: 3.5rem; align-items: start; }
