@@ -1,7 +1,7 @@
 ---
 version: 1
 slug: "public-index-html"
-primary_target: "public/index.html"
+primary_target: "index.html"
 related_targets: []
 ---
 

@@ -12,15 +12,15 @@
   <meta property="og:description" content="Distributed Storybook testing that runs on your machine beside your agent, in CI, and on GitHub, for $0 per snapshot.">
   <meta property="og:image" content="https://selfie.dev/img/og.png">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" type="image/svg+xml" href="icon.svg">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="preload" href="fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/Jost-Italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/Neucha.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="preload" href="/fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/Jost-Italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/Neucha.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
-  <script src="hero.js" defer></script>
-  <script src="join.js" defer></script>
-  <script src="points.js" defer></script>
+  <script type="module" src="hero.js"></script>
+  <script type="module" src="join.js"></script>
+  <script type="module" src="points.js"></script>
 </head>
 <body>
   <header class="hero">
@@ -38,7 +38,7 @@
 
     <figure class="shot" aria-label="A robot takes a selfie. Yesterday's photo of it had a red head plate, and today's has a blue one, circled with the note: this changed.">
       <div class="print" aria-hidden="true">
-        <picture><source srcset="img/plates/yesterday.webp" type="image/webp"><img src="img/plates/yesterday.png" alt="" width="1024" height="1052"></picture>
+        <picture><source srcset="/img/plates/yesterday.webp" type="image/webp"><img src="/img/plates/yesterday.png" alt="" width="1024" height="1052"></picture>
         <span>yesterday</span>
       </div>
       <div class="phone">
@@ -47,7 +47,7 @@
           <ul class="readouts">
             <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="9.2" r="5.6"/><path d="M8 9.2V6.2 M6.2 1.6h3.6 M8 1.6v2"/></svg>~500 stories per minute on M4 MacBook Air</li>
           </ul>
-          <picture><source srcset="img/plates/today.webp" type="image/webp"><img class="today" src="img/plates/today.png" alt="" width="1024" height="1536"></picture>
+          <picture><source srcset="/img/plates/today.webp" type="image/webp"><img class="today" src="/img/plates/today.png" alt="" width="1024" height="1536"></picture>
           <span class="brackets" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <div class="controls">
             <a class="shutter" href="#join"><span>Join the Beta</span></a>
@@ -59,10 +59,10 @@
       <svg class="arrow" viewBox="0 0 206 100" aria-hidden="true"><path class="arrow-line" pathLength="1" d="M200 14 C 160 34, 120 30, 80 40 C 50 48, 30 60, 12 80"/><path class="arrow-head" pathLength="1" d="M10 58 L 11 81 L 33 82"/></svg>
       <p class="note" aria-hidden="true">this changed</p>
       <div class="arm" aria-hidden="true">
-        <picture><source srcset="img/plates/arm-hand.webp" type="image/webp"><img class="hand" src="img/plates/arm-hand.png" alt="" width="1373" height="1145"></picture>
+        <picture><source srcset="/img/plates/arm-hand.webp" type="image/webp"><img class="hand" src="/img/plates/arm-hand.png" alt="" width="1373" height="1145"></picture>
         <div class="thumb-base">
-          <picture><source srcset="img/plates/arm-thumb-base.webp" type="image/webp"><img src="img/plates/arm-thumb-base.png" alt="" width="340" height="340"></picture>
-          <div class="thumb-tip"><picture><source srcset="img/plates/arm-thumb.webp" type="image/webp"><img src="img/plates/arm-thumb.png" alt="" width="260" height="210"></picture></div>
+          <picture><source srcset="/img/plates/arm-thumb-base.webp" type="image/webp"><img src="/img/plates/arm-thumb-base.png" alt="" width="340" height="340"></picture>
+          <div class="thumb-tip"><picture><source srcset="/img/plates/arm-thumb.webp" type="image/webp"><img src="/img/plates/arm-thumb.png" alt="" width="260" height="210"></picture></div>
         </div>
       </div>
     </figure>

@@ -11,7 +11,12 @@ const unloaded = (file: string) =>
   file === "_redirects" || file === "img/og.png" || file.endsWith(".json") || (file.endsWith(".png") && siteFiles.includes(file.replace(/\.png$/, ".webp")));
 const site = siteFiles
   .filter((file) => !unloaded(file))
-  .map((file) => ({ from: `../../site/public/${file}`, to: file === "index.html" ? "/home.html" : `/${file}` }));
+  .map((file) => ({ from: `../../site/public/${file}`, to: `/${file}` }));
+for (const file of readdirSync(new URL("../../site/", import.meta.url))) {
+  if (/\.(html|css|js)$/.test(file)) {
+    site.push({ from: `../../site/${file}`, to: file === "index.html" ? "/home.html" : `/${file}` });
+  }
+}
 
 const config: StorybookConfig = {
   stories: ["../src/**/*.stories.tsx"],

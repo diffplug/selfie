@@ -4,11 +4,11 @@ The landing page for [Selfie](https://github.com/diffplug/selfie), distributed S
 
 > Looking for the JVM/Python snapshot testing library (`expectSelfie`, `expect_selfie`)? It moved to [diffplug/selfie-lib](https://github.com/diffplug/selfie-lib), with docs at [lib.selfie.dev](https://lib.selfie.dev).
 
-Edit the plain HTML, CSS, and JavaScript in `public/`. Use plain paths like `style.css` in the HTML. The Pages build copies the site to `dist/` and adds a SHA-256 content hash to each local stylesheet and script URL in the copied HTML.
+Edit the three HTML pages, stylesheet, and scripts in this directory. Vite builds all three pages into `dist/` and writes the content-hashed CSS and JavaScript filenames into their HTML. Files in `public/` keep their URLs, including the images, fonts, and Cloudflare redirects.
 
 ```sh
 pnpm install
-pnpm dev     # serves public/ the way Pages does, including _redirects and 404.html, on every interface so phones can reach it
+pnpm dev     # rebuilds on edits and serves dist/ with Pages redirects and 404s, on every interface so phones can reach it
 pnpm build   # prepares dist/ for Cloudflare Pages
 pnpm test    # builds a temporary copy and checks its asset hashes, redirects, links, and 404
 ```

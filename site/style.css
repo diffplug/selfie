@@ -1,6 +1,6 @@
-@font-face { font-family: "Jost"; src: url("fonts/Jost.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-@font-face { font-family: "Jost"; src: url("fonts/Jost-Italic.woff2") format("woff2"); font-weight: 100 900; font-style: italic; font-display: swap; }
-@font-face { font-family: "Neucha"; src: url("fonts/Neucha.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Jost"; src: url("/fonts/Jost.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Jost"; src: url("/fonts/Jost-Italic.woff2") format("woff2"); font-weight: 100 900; font-style: italic; font-display: swap; }
+@font-face { font-family: "Neucha"; src: url("/fonts/Neucha.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 
 :root {
   --ink: #1f2328;
@@ -88,7 +88,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 @media (hover: hover) and (pointer: fine) { .shutter:hover { text-decoration: underline; text-decoration-thickness: 2px; } }
 .shutter:active, .shutter.pressed { transform: scale(0.95); }
 .shutter:focus-visible { outline: 0.6cqw solid var(--hot); outline-offset: 0.6cqw; }
-.last-photo { left: 3.769%; top: 54.222%; width: 15.578%; aspect-ratio: 1; background: url("img/plates/yesterday.webp") 50% 12% / 140% auto; border: 0.5cqw solid #fff; border-radius: 50%; }
+.last-photo { left: 3.769%; top: 54.222%; width: 15.578%; aspect-ratio: 1; background: url("/img/plates/yesterday.webp") 50% 12% / 140% auto; border: 0.5cqw solid #fff; border-radius: 50%; }
 .modes { left: 26.382%; top: 68.889%; width: 64.322%; height: 16.889%; display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 0 2%; list-style: none; color: #f2f3f3; font-size: 2.15cqw; font-weight: 500; letter-spacing: 0.02em; line-height: 1; }
 .modes .on { position: relative; color: var(--cam); }
 .modes .on::after { content: ""; position: absolute; left: -12%; right: -12%; bottom: -0.55em; height: 0.5cqw; background: var(--cam); border-radius: 1cqw; }
