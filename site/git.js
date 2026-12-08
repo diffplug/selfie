@@ -12,9 +12,10 @@ if (figure && !still) {
   const ease = "cubic-bezier(0.23, 1, 0.32, 1)";
   // Waits are animations too, so pausing every animation in the figure pauses the whole exchange.
   const sleep = (ms) => svg.animate([], { duration: ms }).finished;
-  // A photo's middle, from its slot's corner: the pink box is the photo, 5 wider on every side.
-  const mark = svg.querySelector(".git-mark");
-  const mid = ["width", "height"].map((k) => (Number(mark.getAttribute(k)) - 10) / 2);
+  // A photo's middle, from its slot's corner: the middle of the pink box round it.
+  const mark = svg.querySelector(".git-mark").getBBox();
+  const mid = [mark.x + mark.width / 2, mark.y + mark.height / 2];
+  const flight = 1300;
   const at = (slot) => slot.getAttribute("transform").match(/-?[\d.]+/g).map(Number);
 
   // A turn starts only while the figure is on screen and not paused; pausing mid-turn holds every animation where it is.
@@ -84,8 +85,8 @@ if (figure && !still) {
       return { transform: `translate(${x}px, ${y}px) scale(${1 + 0.18 * Math.sin(Math.PI * t)})` };
     });
     // The hash it will replace fades out as the photo nears, and stays out until the photo lands on it.
-    dst.querySelector(`.git-v${dst.dataset.v} .git-hash`).animate([{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0, offset: 0.7 }, { opacity: 0 }], { duration: 1400 });
-    await flyer.animate(frames, { duration: 1300, easing: glide }).finished;
+    dst.querySelector(`.git-v${dst.dataset.v} .git-hash`).animate([{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0, offset: 0.7 }, { opacity: 0 }], { duration: flight + 100 });
+    await flyer.animate(frames, { duration: flight, easing: glide }).finished;
     // The copy lands exactly on its slot, so the swap underneath can't be seen.
     dst.dataset.v = version;
     flyer.remove();

@@ -20,7 +20,7 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--sky); color: var(--ink); font: 400 1.1875rem/1.5 "Jost", system-ui, sans-serif; }
-/* Safari colours the strip behind a phone's status bar, and what shows past either end of the page, from the body's background: sky, and ink once page.js sees the footer. The bands below the hero paint their own white. */
+/* The body is sky, and ink at the footer (page.js), for Safari's status bar and overscroll: see DESIGN.md, Sky. */
 body.at-footer { background: var(--ink); }
 .hero + main { background: var(--paper); }
 img { display: block; max-width: 100%; height: auto; }
@@ -323,12 +323,12 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .footer a { color: var(--yellow); }
 .fine { margin: 0; color: #a9b4c0; font-size: 1rem; }
 
-.not-found { display: grid; min-height: 100vh; align-items: center; background: var(--sky); }
+.not-found { display: grid; min-height: 100vh; align-items: center; }
 .not-found main { padding-block: 3rem; }
 .not-found h1 { margin: 2.5rem 0 0.75rem; font-size: clamp(2.75rem, 7vw, 4.75rem); }
 .not-found p { max-width: 42em; }
 
-.welcome { min-height: 100vh; background: var(--sky); }
+.welcome { min-height: 100vh; }
 .welcome-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 22rem); gap: 3rem 4rem; align-items: center; min-height: 100vh; padding-block: 3rem; }
 .welcome h1 { margin: 2.5rem 0 0.75rem; font-size: clamp(2.75rem, 7vw, 4.75rem); font-weight: 600; }
 .welcome h1 em { font-weight: 600; }

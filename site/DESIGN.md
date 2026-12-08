@@ -152,7 +152,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 **Character:** Jost's geometric construction set heavy and tight reads confident and technical; its true italic gives one word per line a voice without a second family. Neucha is the marker on the print, never the page.
 
 ### Hierarchy
-- **Display** (600, clamp(2.6rem, 9vw, 4.75rem), 1.12; 82 comp-pixels and 1.06 at 1100px and up; 2.35rem and 1.05 under 600px): the hero headline. The italic word is set at the same weight, 600. "Selfie." is set in white.
+- **Display** (600, clamp(2.6rem, 9vw, 4.75rem), 1.12; 82 comp-pixels and 1.06 at 1100px and up; 2.35rem and 1.05 under 600px): the hero headline. The italic word is set at the same weight, 600.
 - **Headline** (700, clamp(2rem, 4vw, 2.75rem), 1.08, -0.015em): section heads, including each point on the white band ("It works just like Git", the 9-slice), which sits at the top of its point beside its figure. Section heads are set without italics.
 - **Title** (600, 1.5rem, 1.25, -0.01em): the hero argument line. The price line steps up to 700 at 2rem. The "Built for your agent" point's copy is plain prose, with no subheads.
 - **Body** (400, 1.1875rem, 1.5): running copy, held to about 42-48em.
