@@ -41,8 +41,8 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 
 /* First viewport: copy on the sky, and the robot's selfie on the right. Desktop sizes are comp pixels times --u. */
 .hero { position: relative; overflow: hidden; background: var(--sky); border-bottom: var(--edge); }
-.hero-copy { position: relative; z-index: 2; padding: 2rem 1.25rem 0; }
-.hero h1 { margin: 1.75rem 0 0; font-size: clamp(2.6rem, 9vw, 4.75rem); font-weight: 600; letter-spacing: -0.012em; line-height: 1.12; }
+.hero-copy { position: relative; z-index: 2; padding: 1.5rem 1.25rem 0; }
+.hero h1 { margin: 0; font-size: clamp(2.6rem, 9vw, 4.75rem); font-weight: 600; letter-spacing: -0.012em; line-height: 1.12; }
 .hero h1 em { font-weight: 600; }
 .hero h1 > span { display: block; }
 /* The name, in white. */
@@ -349,7 +349,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 }
 
 @media (max-width: 600px) {
-  .hero-copy { padding-top: 1.5rem; }
+  .hero-copy { padding-top: 1.25rem; }
   .hero h1 { font-size: 2.35rem; line-height: 1.05; }
   .argument-lead { margin-top: 0.9rem; font-size: 1.2rem; }
   .argument-rest { margin-top: 0.5rem; font-size: 1rem; line-height: 1.4; }
