@@ -101,7 +101,7 @@ components:
 
 Selfie's world is a flat sky-blue field with ink-outlined objects on it, and a serious, photoreal robot doing a playful thing: holding up a phone and checking today's selfie against yesterday's print. The premise is a joke; the art is not. The robot is a matte white ceramic and dark-metal studio robot, lit like product photography, and it is only ever shown in the selfie situation: the phone in its hand, yesterday's print beside it, and the one changed plate circled in hot pink. Never the robot alone as a mascot.
 
-Everything around the art is quiet and graphic so the photograph can carry the page. Copy is one typeface, Jost, set heavy and close, with a real italic only for the stressed word of the hero headline. Surfaces are flat fields of colour (sky, white paper, ink, yellow) divided by full-width bands rather than cards. Objects that can be touched or picked up (buttons, thumbnails, the print, the phone) get a 3px ink outline. The neighbouring product, the review app, is stock GitHub Primer, and the marketing world was chosen to sit beside it: Primer's ink and muted greys are this system's text colours.
+Everything around the art is quiet and graphic so the photograph can carry the page. Copy is one typeface, Jost, set heavy and close, with a real italic only for a single stressed word (see The One Family Rule). Surfaces are flat fields of colour (sky, white paper, ink, yellow) divided by full-width bands rather than cards. Objects that can be touched or picked up (buttons, thumbnails, the print, the phone) get a 3px ink outline. The neighbouring product, the review app, is stock GitHub Primer, and the marketing world was chosen to sit beside it: Primer's ink and muted greys are this system's text colours.
 
 Rejected and not to return: the cute anime or cartoon robot style, and the typefaces Bagel Fat One and Andika.
 
@@ -131,7 +131,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 - **Sky** (`sky`): the ground of the first viewport and the 404 page, chosen by the owner from the earlier homepage. It is also the body's background and the theme color, with the main column below the hero painted white, so the strip behind a phone's status bar, and overscroll past the top, is sky rather than white. Once the footer is on screen the body turns ink, so overscroll past the bottom matches the footer.
 - **Primer Ink** (`ink`): text, outlines, and the footer.
 - **Primer Muted** (`muted`): secondary text on white, such as the explainer's length.
-- **Paper** (`paper`): the body ground below the hero, and text on ink.
+- **Paper** (`paper`): the ground below the hero, text on ink, and the name "Selfie." in the hero headline, which is meant to be the quietest word there (about 1.5:1 on sky; a brand name is exempt from contrast minimums).
 - **Screen Black** (`screen-black`): the phone screen and the terminal block.
 - **Slate Note** (`slate-note`): fine print on ink.
 
