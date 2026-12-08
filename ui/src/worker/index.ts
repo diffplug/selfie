@@ -67,7 +67,9 @@ export default {
     };
     app ??= createCloudApp({
       projects: projects.map((project) => ({
-        ...project, defaultBranch: "main", db: env[`DB_${project.id}`], uploadToken: env[`SELFIE_UPLOAD_TOKEN_${project.id}`],
+        ...project,
+        db: env[`DB_${project.id}`],
+        uploadToken: env[`SELFIE_UPLOAD_TOKEN_${project.id}`],
       })),
       bucket: env.BLOBS,
       reviewOrigin: env.APP_ORIGIN,

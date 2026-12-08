@@ -154,6 +154,7 @@ def month_report(root, month):
 
 
 def main():
+    os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", default="1183663019", help="GitHub repository ID (default: Dormouse)")
     parser.add_argument("--archive", type=Path, default=Path.home() / ".config/selfie-cloud/usage")
@@ -188,6 +189,17 @@ def main():
     if not snapshot.exists():
         save(snapshot, inventory(cf, bucket, args.project, db))
     end = args.day + ONE_DAY if args.day else ready_before
+    if not args.day and start + ONE_DAY < end:
+        limits = cf.analytics("""settings {
+            d1AnalyticsAdaptiveGroups {notOlderThan}
+            r2OperationsAdaptiveGroups {notOlderThan}
+            workersInvocationsAdaptive {notOlderThan}
+        }""")["settings"]
+        window = min(v["notOlderThan"] for v in limits.values())
+        earliest = (now - dt.timedelta(seconds=window)).date() + ONE_DAY
+        if start < earliest:
+            print(f"Activity from {start} through {earliest - ONE_DAY} has expired.", flush=True)
+            start = earliest
     while start < end:
         save(days / f"{start}.json", daily(cf, config, args.project, db, bucket, start))
         start += ONE_DAY

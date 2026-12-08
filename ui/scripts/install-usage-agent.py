@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 
+os.umask(0o077)
 UI = Path(__file__).resolve().parents[1]
 archive = Path.home() / ".config/selfie-cloud/usage"
 label = "dev.selfie.project-usage"

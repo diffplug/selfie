@@ -79,6 +79,7 @@ Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish`
 ## Hosting usage
 
 - **Must attribute the app Worker's fetch requests and runtime CPU milliseconds to the UTC date the request began, the listed project, and sync, review, or hosted Storybook traffic.** Sign-in, shared assets, redirects from former origins, and requests outside a listed project's routes count as shared.
+- **Never expose the usage dataset or benchmark reports through a public route.**
 - **Must send only the project ID or `shared`, activity, UTC day, request count, and CPU total to the usage dataset.** Source of truth: `ui/src/worker/usage.ts`.
 - **Must preserve the provider's usage units and identify the coverage of a project's cost estimate**, including shared Worker totals and when physical storage was observed. Collection and invoice reconciliation: `OPERATIONS.md` → Hosting costs.
 
