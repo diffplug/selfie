@@ -20,7 +20,8 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--sky); color: var(--ink); font: 400 1.1875rem/1.5 "Jost", system-ui, sans-serif; }
-/* Safari colours the strip behind a phone's status bar from the page's background, which is the body's, so the body is sky and the bands below the hero paint their own white. */
+/* Safari colours the strip behind a phone's status bar, and what shows past either end of the page, from the body's background: sky, and ink once page.js sees the footer. The bands below the hero paint their own white. */
+body.at-footer { background: var(--ink); }
 .hero + main { background: var(--paper); }
 img { display: block; max-width: 100%; height: auto; }
 p { margin: 0 0 1em; }
