@@ -33,11 +33,14 @@ if (figure && !still) {
   });
 
   // The new version wipes in from the left as the old one is wiped off ahead of it, along one edge, so their hashes never overlap. The old one's animation holds it visible until it's gone.
+  // The old hash fades first, so it's gone before the new photo reaches it.
   const wipe = (slot, version) => {
     const next = slot.querySelector(`.git-v${version}`);
     const prev = slot.querySelector(`.git-v:not(.git-v${version})`);
-    const timing = { duration: 520, easing: "cubic-bezier(0.65, 0, 0.35, 1)" };
+    const fade = 240;
+    const timing = { duration: 520, delay: fade, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "backwards" };
     slot.dataset.v = version;
+    prev.querySelector(".git-hash").animate([{ opacity: 1 }, { opacity: 0, offset: fade / (fade + timing.duration) }, { opacity: 0 }], { duration: fade + timing.duration });
     next.animate([{ clipPath: "inset(-8% 108% -8% -8%)" }, { clipPath: "inset(-8% -8% -8% -8%)" }], timing);
     prev.animate([{ opacity: 1, clipPath: "inset(-8% -8% -8% -8%)" }, { opacity: 1, clipPath: "inset(-8% -8% -8% 108%)" }], timing);
   };
