@@ -222,17 +222,17 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .slice[data-step="0"] .center { y: var(--y0); height: var(--h0); }
 /* Into "Recurse": cuts draw across at the rows found once in each image, the middle splits into pieces, the piece between the cuts matches, and the heading's piece is trimmed again from both sides down to its hunk. */
 .slice:is([data-step="0"], [data-step="1"]) .cut { transform: scaleX(0); }
-.slice[data-step="2"] .cut { transition: opacity 0.2s, transform 0.5s var(--ease-out); }
-.slice[data-step="2"] .center, .slice[data-step="2"] .piece { transition: opacity 0.3s 0.6s; }
-.slice[data-step="2"] .piece-match { fill: rgb(255 255 255 / 0.8); stroke: transparent; transition: opacity 0.3s 0.6s, fill 0.4s 1.1s, stroke 0.4s 1.1s; }
-.slice[data-step="2"] .anchor { transition: opacity 0.3s 1.1s; }
+.slice[data-step="2"] .cut { transition: opacity 0.2s, transform 0.4s var(--ease-out); }
+.slice[data-step="2"] .center, .slice[data-step="2"] .piece { transition: opacity 0.25s 0.35s; }
+.slice[data-step="2"] .piece-match { fill: rgb(255 255 255 / 0.8); stroke: transparent; transition: opacity 0.25s 0.35s, fill 0.3s 0.6s, stroke 0.3s 0.6s; }
+.slice[data-step="2"] .anchor { transition: opacity 0.25s 0.6s; }
 .slice:is([data-step="0"], [data-step="1"]) .piece-trim { x: var(--x0); width: var(--w0); }
-.slice[data-step="2"] .piece-trim { transition: opacity 0.3s 0.6s, x 0.7s 1.6s var(--ease-out), width 0.7s 1.6s var(--ease-out); }
+.slice[data-step="2"] .piece-trim { transition: opacity 0.25s 0.35s, x 0.55s 0.85s var(--ease-out), width 0.55s 0.85s var(--ease-out); }
 .trim-left { transform-origin: left; }
 .trim-right { transform-origin: right; }
 .slice:is([data-step="0"], [data-step="1"]) :is(.trim-left, .trim-right) { transform: scaleX(0); }
-.slice[data-step="2"] :is(.trim-left, .trim-right) { transition: opacity 0.2s 1.6s, transform 0.7s 1.6s var(--ease-out); }
-.slice[data-step="2"] .hunk { transition: opacity 0.3s 2.3s; }
+.slice[data-step="2"] :is(.trim-left, .trim-right) { transition: opacity 0.2s 0.85s, transform 0.55s 0.85s var(--ease-out); }
+.slice[data-step="2"] .hunk { transition: opacity 0.25s 1.35s; }
 /* Into "Find crosscuts": yesterday steps aside, each hunk gets its hash, and six other stories with the heading's hunk come in one by one, each linked to it. */
 .slice-then { transition: opacity 0.4s var(--ease-out); }
 .slice[data-step="3"] .slice-then { opacity: 0; }
