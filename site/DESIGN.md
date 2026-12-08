@@ -160,7 +160,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 - **Hand** (Neucha 400, sized to its container): "this changed" and "yesterday". Rotated and skewed as if written.
 
 ### Named Rules
-**The One Family Rule.** Jost sets every word of UI and copy. Emphasis is Jost Italic, a real italic, applied to one stressed word ("*Distributed*", "*inside*", "*own*", "*early*"), not to whole phrases.
+**The One Family Rule.** Jost sets every word of UI and copy. Emphasis is Jost Italic, a real italic, applied to one stressed word ("*Distributed*" in the hero, "*on*" on the welcome page), not to whole phrases.
 
 **The Marker Rule.** Neucha appears only where a person would have written by hand on the artwork. It never sets a heading, button, or paragraph.
 
