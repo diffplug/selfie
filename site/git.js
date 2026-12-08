@@ -1,23 +1,43 @@
-// "It works just like Git": the robot on your machine and the one in the cloud take turns. Each photographs one changed component, boxes it, and sends only that photo, under its new hash, to the other. Still, with reduced motion.
+// "It works just like Git": the robot on your machine and the one in the cloud take turns. Each photographs one changed component, boxes it, and sends only that photo, under its new hash, to the other.
+// The button in its corner pauses and plays it. Still, with no button, with reduced motion.
 const figure = document.querySelector(".git-art");
 if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  const svg = figure.querySelector("svg");
+  const svg = figure.querySelector(":scope > svg");
   const trail = svg.querySelector(".git-trail");
   const slots = (side) => [...svg.querySelectorAll(`.git-slot[data-side="${side}"]`)];
   const sides = { ground: slots("ground"), cloud: slots("cloud") };
   const robot = (side) => svg.querySelector(`.git-robot[data-side="${side}"]`);
   const ease = "cubic-bezier(0.23, 1, 0.32, 1)";
-  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  // Waits are animations too, so pausing every animation in the figure pauses the whole exchange.
+  const sleep = (ms) => svg.animate([], { duration: ms }).finished;
   const at = (slot) => slot.getAttribute("transform").match(/-?[\d.]+/g).map(Number);
 
-  // Turns run only while the figure is on screen.
+  // A turn starts only while the figure is on screen and not paused; pausing mid-turn holds every animation where it is.
   let visible = false;
+  let paused = false;
   let resume = null;
-  const onScreen = () => (visible ? Promise.resolve() : new Promise((done) => { resume = done; }));
+  const ready = () => (visible && !paused ? Promise.resolve() : new Promise((done) => { resume = done; }));
+  const wake = () => {
+    if (visible && !paused && resume) { resume(); resume = null; }
+  };
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
-    if (visible && resume) { resume(); resume = null; }
+    wake();
   }, { threshold: 0.35 }).observe(figure);
+
+  const button = figure.querySelector(".git-pause");
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    paused = !paused;
+    // Only what's mid-flight: play() would rerun a finished animation that holds its end.
+    svg.getAnimations({ subtree: true }).forEach((animation) => {
+      if (paused && animation.playState === "running") animation.pause();
+      if (!paused && animation.playState === "paused") animation.play();
+    });
+    button.setAttribute("aria-label", paused ? "Play the animation" : "Pause the animation");
+    button.classList.toggle("is-paused", paused);
+    wake();
+  });
 
   async function turn(from, to, i) {
     const arm = robot(from).querySelector(".git-arm");
@@ -34,7 +54,7 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     src.classList.add("is-marked");
     arm.animate([{ transform: "rotate(-125deg)" }, { transform: "rotate(0deg)" }], { duration: 500, delay: 300, easing: ease, fill: "forwards" });
     // Put away as the arm starts down, so it never hangs past the feet.
-    setTimeout(() => robot(from).classList.remove("is-snapping"), 300);
+    sleep(300).then(() => robot(from).classList.remove("is-snapping"));
     await sleep(800);
 
     // Only the changed photo travels; the other two are already there.
@@ -65,10 +85,10 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
   (async () => {
     const order = [1, 2, 0];
     for (let n = 0; ; n += 2) {
-      await onScreen();
+      await ready();
       await sleep(700);
       await turn("ground", "cloud", order[n % 3]);
-      await onScreen();
+      await ready();
       await sleep(700);
       await turn("cloud", "ground", order[(n + 1) % 3]);
     }
