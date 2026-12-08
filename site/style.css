@@ -18,8 +18,10 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; background: var(--sky); }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.1875rem/1.5 "Jost", system-ui, sans-serif; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--sky); color: var(--ink); font: 400 1.1875rem/1.5 "Jost", system-ui, sans-serif; }
+/* Safari colours the strip behind a phone's status bar from the page's background, which is the body's, so the body is sky and the bands below the hero paint their own white. */
+.hero + main { background: var(--paper); }
 img { display: block; max-width: 100%; height: auto; }
 p { margin: 0 0 1em; }
 a { color: inherit; text-underline-offset: 0.15em; }
