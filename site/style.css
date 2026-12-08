@@ -349,6 +349,8 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 }
 
 @media (max-width: 600px) {
+  /* On a phone, the Git exchange runs edge to edge, without its frame, so its photos and hashes are as big as they can be. */
+  .git-art { margin-inline: -1.25rem; padding-inline: 0.25rem; border: 0; border-radius: 0; }
   .hero-copy { padding-top: 1.25rem; }
   .hero h1 { font-size: 2.35rem; line-height: 1.05; }
   .argument-lead { margin-top: 0.9rem; font-size: 1.2rem; }
