@@ -131,7 +131,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 - **Sky** (`sky`): the ground of the first viewport and the 404 page, chosen by the owner from the earlier homepage. It is also the body's background and the theme color, with the main column below the hero painted white, so the strip behind a phone's status bar, and overscroll past the top, is sky rather than white. Once the footer is on screen the body turns ink, so overscroll past the bottom matches the footer.
 - **Primer Ink** (`ink`): text, outlines, and the footer.
 - **Primer Muted** (`muted`): secondary text on white, such as the explainer's length.
-- **Paper** (`paper`): the ground below the hero, text on ink, and the name "Selfie." in the hero headline, which is meant to be the quietest word there (about 1.5:1 on sky; a brand name is exempt from contrast minimums).
+- **Paper** (`paper`): the ground below the hero, text on ink, and the name "Selfie." in the hero headline, set apart from the ink around it. On sky it is only about 1.5:1, which WCAG allows for a brand name.
 - **Screen Black** (`screen-black`): the phone screen and the terminal block.
 - **Slate Note** (`slate-note`): fine print on ink.
 
