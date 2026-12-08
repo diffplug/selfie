@@ -45,7 +45,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .hero h1 { margin: 1.75rem 0 0; font-size: clamp(2.6rem, 9vw, 4.75rem); font-weight: 600; letter-spacing: -0.012em; line-height: 1.12; }
 .hero h1 em { font-weight: 600; }
 .hero h1 > span { display: block; }
-/* The name: an outline of yellow light round its letters, with a brighter glint that travels slowly round it, as round Dormouse's founding card. The outline is a copy of the word behind it, stroked wide and painted with a turning gradient; the word's own ink covers the inner half of the stroke. Still, outline and all, with reduced motion. */
+/* The name: an iridescent outline round its letters, its pastels turning slowly round it, after the edge of Dormouse's founding card. The outline is a copy of the word behind it, stroked wide and painted with a turning gradient; the word's own ink covers the inner half of the stroke. Still, outline and all, with reduced motion. */
 @property --shimmer {
   syntax: "<angle>";
   inherits: false;
@@ -58,14 +58,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
   inset: 0;
   z-index: -1;
   -webkit-text-stroke: 0.1em transparent;
-  background: conic-gradient(
-    from var(--shimmer),
-    color-mix(in srgb, var(--yellow), white 55%) 0deg 270deg,
-    var(--yellow) 300deg,
-    #fffbe6 325deg,
-    var(--yellow) 345deg,
-    color-mix(in srgb, var(--yellow), white 55%) 360deg
-  );
+  background: conic-gradient(from var(--shimmer), #ffc9e3, #c3ecff, #fff1a8, #d8c6ff, #ffc9e3);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
