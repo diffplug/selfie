@@ -275,8 +275,8 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .reject { align-self: start; opacity: 0; transform: translateY(8px); transition: opacity 0.2s var(--ease-out), transform 0.2s var(--ease-out); }
 .noted.is-writing .reject { opacity: 1; transform: none; }
 .shelf { align-self: end; transition: opacity 0.25s var(--ease-out); }
-.noted[data-shelf="0"] .shelf { opacity: 0; }
-.shelf-head { display: flex; align-items: center; gap: 0.4rem; padding: 0.55rem 0.75rem; background: #24292f; color: #fff; font-weight: 600; }
+.noted[data-shelf="0"] .shelf { opacity: 0; pointer-events: none; }
+.shelf-head { cursor: pointer; display: flex; align-items: center; gap: 0.4rem; padding: 0.55rem 0.75rem; background: #24292f; color: #fff; font-weight: 600; }
 .shelf-arrow { display: inline-block; transition: transform 0.3s var(--ease-out); }
 .noted.is-open .shelf-arrow { transform: rotate(90deg); }
 .shelf-count { display: inline-block; padding: 0 0.45rem; background: #fff; color: #24292f; border-radius: 999px; font-size: 0.75rem; }
