@@ -25,6 +25,7 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const src = sides[from][i];
     const dst = sides[to][i];
 
+    robot(from).classList.add("is-snapping");
     await arm.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(-125deg)" }], { duration: 450, easing: ease, fill: "forwards" }).finished;
     flash.animate([{ opacity: 0, transform: "scale(0.4)" }, { opacity: 1, transform: "scale(1.1)", offset: 0.35 }, { opacity: 0, transform: "scale(1.3)" }], { duration: 500 });
     await sleep(140);
@@ -32,6 +33,8 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     src.dataset.v = version;
     src.classList.add("is-marked");
     arm.animate([{ transform: "rotate(-125deg)" }, { transform: "rotate(0deg)" }], { duration: 500, delay: 300, easing: ease, fill: "forwards" });
+    // Put away as the arm starts down, so it never hangs past the feet.
+    setTimeout(() => robot(from).classList.remove("is-snapping"), 300);
     await sleep(800);
 
     // Only the changed photo travels; the other two are already there.

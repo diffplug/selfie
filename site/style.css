@@ -168,6 +168,9 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .git-slot.is-marked .git-mark { opacity: 1; }
 .git-arm { transform-origin: 197px 158px; }
 .git-flash { opacity: 0; transform-box: fill-box; transform-origin: center; }
+/* The phone is out only while its robot takes a picture. */
+.git-phone { opacity: 0; transition: opacity 0.2s var(--ease-out); }
+.git-robot.is-snapping .git-phone { opacity: 1; }
 /* Under the text and the art, the timings run as one row. */
 .point.point-git { row-gap: 1.5rem; }
 .point-git .stats { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 2rem; }
