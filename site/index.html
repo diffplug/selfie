@@ -188,7 +188,7 @@
               <g class="hash-tag" data-show="3"><rect x="486" y="162" width="38" height="16" rx="3"/><text x="505" y="174">7e02</text></g>
             </svg>
             <div class="steps" role="group" aria-label="Steps of the 9-slice">
-              <button class="btn" type="button" data-step-to="0" aria-pressed="true">1. In place</button>
+              <button class="btn" type="button" data-step-to="0" aria-pressed="true">1. Naive</button>
               <button class="btn" type="button" data-step-to="1" aria-pressed="false">2. Edges in</button>
               <button class="btn" type="button" data-step-to="2" aria-pressed="false">3. Recurse</button>
               <button class="btn" type="button" data-step-to="3" aria-pressed="false">4. Find crosscuts</button>
@@ -197,7 +197,7 @@
               <span data-caption="0">Compared in place, the new row pushes everything below it out of line, so it all reads as changed.</span>
               <span data-caption="1">Trim what matches from all four sides. Matching up from the bottom lines up every row below the new one.</span>
               <span data-caption="2">Cut at rows that appear once in each image, then trim each piece again. Two small hunks are left: where the heading grew, and the new row.</span>
-              <span data-caption="3">Hash each hunk and look for it in every other story. The heading's change turns up in six more, so you approve it once, not seven times. The new row is only here.</span>
+              <span data-caption="3">Hash each hunk and look for it in every other story. Approve per change, not per snapshot.</span>
             </figcaption>
           </figure>
         </article>
