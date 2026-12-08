@@ -254,7 +254,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 [data-step="0"] [data-caption="0"], [data-step="1"] [data-caption="1"], [data-step="2"] [data-caption="2"], [data-step="3"] [data-caption="3"] { display: inline; }
 
 
-.terminal { margin: 1.75rem 0 0; padding: 1.25rem 1.5rem; overflow-x: auto; background: #0f0f11; color: #fff; border: 1px solid rgb(255 255 255 / 0.14); border-radius: 14px; font-size: 1.125rem; line-height: 1.55; }
+.terminal { margin: 1.75rem 0 0; padding: 1.25rem 1.5rem; overflow-x: auto; background: var(--ink); color: #fff; border: 1px solid rgb(255 255 255 / 0.14); border-radius: 14px; font-size: 1.125rem; line-height: 1.55; }
 .terminal code { color: inherit; }
 .terminal { scrollbar-color: var(--yellow) transparent; }
 .noted { --note: #bf00ff; position: relative; margin: 0; }
