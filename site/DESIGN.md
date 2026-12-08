@@ -118,7 +118,7 @@ Rejected and not to return: the cute anime or cartoon robot style, and the typef
 A cool sky and Primer ink carry the page; two yellows and one hot pink each own a single job.
 
 ### Primary
-- **Button Yellow** (`yellow`): the yellow of every primary button, the full-width "early" band, the highlighter stroke under the key number, the name "Selfie." in the hero headline, link colour on the ink footer, and text selection.
+- **Button Yellow** (`yellow`): the yellow of every primary button, the full-width "early" band, the highlighter stroke under the key number, link colour on the ink footer, and text selection.
 
 ### Secondary
 - **Camera Chrome Yellow** (`cam-yellow`): the phone's own UI only: the focus brackets around the head plate, the active "SELFIE" mode and its underline, and the robot's optical eyes in the UI mark. It stays distinct from Button Yellow so the phone reads as a device, not as page chrome.
@@ -131,7 +131,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 - **Sky** (`sky`): the ground of the first viewport and the 404 page, chosen by the owner from the earlier homepage. It is also the body's background and the theme color, with the main column below the hero painted white, so the strip behind a phone's status bar, and overscroll past the top, is sky rather than white. Once the footer is on screen the body turns ink, so overscroll past the bottom matches the footer.
 - **Primer Ink** (`ink`): text, outlines, and the footer.
 - **Primer Muted** (`muted`): secondary text on white, such as the explainer's length.
-- **Paper** (`paper`): the ground below the hero, and text on ink.
+- **Paper** (`paper`): the ground below the hero, text on ink, and the name "Selfie." in the hero headline, set apart from the ink around it. On sky it is only about 1.5:1, which WCAG allows for a brand name.
 - **Screen Black** (`screen-black`): the phone screen and the terminal block.
 - **Slate Note** (`slate-note`): fine print on ink.
 
@@ -152,7 +152,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 **Character:** Jost's geometric construction set heavy and tight reads confident and technical; its true italic gives one word per line a voice without a second family. Neucha is the marker on the print, never the page.
 
 ### Hierarchy
-- **Display** (600, clamp(2.6rem, 9vw, 4.75rem), 1.12; 82 comp-pixels and 1.06 at 1100px and up; 2.35rem and 1.05 under 600px): the hero headline. The italic word is set at the same weight, 600. "Selfie." is set like a sticker of the primary button: Button Yellow letters with a 0.04em ink outline outside them and a hard ink shadow offset 0.055em right and 0.07em down, raised 0.03em so it looks level with the rest of its line.
+- **Display** (600, clamp(2.6rem, 9vw, 4.75rem), 1.12; 82 comp-pixels and 1.06 at 1100px and up; 2.35rem and 1.05 under 600px): the hero headline. The italic word is set at the same weight, 600. "Selfie." is set in white.
 - **Headline** (700, clamp(2rem, 4vw, 2.75rem), 1.08, -0.015em): section heads, including each point on the white band ("It works just like Git", the 9-slice), which sits at the top of its point beside its figure. Section heads are set without italics.
 - **Title** (600, 1.5rem, 1.25, -0.01em): the hero argument line. The price line steps up to 700 at 2rem. The "Built for your agent" point's copy is plain prose, with no subheads.
 - **Body** (400, 1.1875rem, 1.5): running copy, held to about 42-48em.
