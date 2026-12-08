@@ -39,6 +39,18 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     wake();
   });
 
+  // The new version wipes in from the left as the old one is wiped off ahead of it, along one edge, so their hashes never overlap.
+  const wipe = (slot, version) => {
+    const next = slot.querySelector(`.git-v${version}`);
+    const prev = slot.querySelector(`.git-v:not(.git-v${version})`);
+    const timing = { duration: 520, easing: "cubic-bezier(0.65, 0, 0.35, 1)" };
+    prev.classList.add("is-under");
+    slot.dataset.v = version;
+    next.animate([{ clipPath: "inset(-8% 108% -8% -8%)" }, { clipPath: "inset(-8% -8% -8% -8%)" }], timing);
+    prev.animate([{ clipPath: "inset(-8% -8% -8% -8%)" }, { clipPath: "inset(-8% -8% -8% 108%)" }], timing)
+      .finished.then(() => prev.classList.remove("is-under"));
+  };
+
   async function turn(from, to, i) {
     const arm = robot(from).querySelector(".git-arm");
     const flash = robot(from).querySelector(".git-flash");
@@ -50,7 +62,7 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     flash.animate([{ opacity: 0, transform: "scale(0.4)" }, { opacity: 1, transform: "scale(1.1)", offset: 0.35 }, { opacity: 0, transform: "scale(1.3)" }], { duration: 500 });
     await sleep(140);
     const version = src.dataset.v === "0" ? "1" : "0";
-    src.dataset.v = version;
+    wipe(src, version);
     src.classList.add("is-marked");
     arm.animate([{ transform: "rotate(-125deg)" }, { transform: "rotate(0deg)" }], { duration: 500, delay: 300, easing: ease, fill: "forwards" });
     // Put away as the arm starts down, so it never hangs past the feet.
@@ -74,8 +86,9 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       return { transform: `translate(${x}px, ${y}px) scale(${1 + 0.18 * Math.sin(Math.PI * t)})` };
     });
     await flyer.animate(frames, { duration: 1300, easing: "cubic-bezier(0.45, 0, 0.25, 1)" }).finished;
-    flyer.remove();
+    // The copy lands exactly on its slot, so the swap underneath can't be seen.
     dst.dataset.v = version;
+    flyer.remove();
     dst.classList.add("is-marked");
     await sleep(900);
     src.classList.remove("is-marked");
