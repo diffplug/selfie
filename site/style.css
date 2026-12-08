@@ -211,12 +211,12 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .slice [data-show] { transform-box: fill-box; transition: opacity 0.3s var(--ease-out), transform 0.7s var(--ease-out), x 0.7s var(--ease-out), y 0.7s var(--ease-out), width 0.7s var(--ease-out), height 0.7s var(--ease-out); }
 .cut { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; transform-origin: left; }
 .piece { fill: transparent; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 6 4; }
-/* Into "Trim the edges": what matches sweeps in from the top and bottom, and the dashed outline closes from the whole image onto the middle that's left. */
+/* Into "Edges in": what matches sweeps in from the top and bottom, and the dashed outline closes from the whole image onto the middle that's left. */
 .slice .sweep-down { transform-origin: top; }
 .slice .sweep-up { transform-origin: bottom; }
 .slice[data-step="0"] :is(.sweep-down, .sweep-up) { transform: scaleY(0); }
 .slice[data-step="0"] .center { y: var(--y0); height: var(--h0); }
-/* Into "Cut and recurse": cuts draw across at the rows found once in each image, the middle splits into pieces, the piece between the cuts matches, and the heading's piece is trimmed again from both sides down to its hunk. */
+/* Into "Recurse": cuts draw across at the rows found once in each image, the middle splits into pieces, the piece between the cuts matches, and the heading's piece is trimmed again from both sides down to its hunk. */
 .slice:is([data-step="0"], [data-step="1"]) .cut { transform: scaleX(0); }
 .slice[data-step="2"] .cut { transition: opacity 0.2s, transform 0.5s var(--ease-out); }
 .slice[data-step="2"] .center, .slice[data-step="2"] .piece { transition: opacity 0.3s 0.6s; }
