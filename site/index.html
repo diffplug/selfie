@@ -54,7 +54,7 @@
           <picture><source srcset="/img/plates/today.webp" type="image/webp"><img class="today" src="/img/plates/today.png" alt="" width="1024" height="1536"></picture>
           <span class="brackets" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <div class="controls">
-            <a class="shutter" href="#join"><span>Join the Beta</span></a>
+            <a class="shutter" href="#join"><span>Join the beta</span></a>
             <span class="last-photo" aria-hidden="true"></span>
             <ul class="modes" aria-hidden="true"><li>VIDEO</li><li class="on">SELFIE</li><li>PHOTO</li></ul>
           </div>
@@ -109,7 +109,7 @@
           <div>
             <h2>Approve changes, not snapshots</h2>
             <p>Any differ can claim it's "smart." Selfie shows its work: it trims what matches from all four sides, cuts what's left at rows that appear once in each image, and does it again on each piece.</p>
-            <p>Once these smaller "change hunks" are found, Selfie hashes those to find changes which have been repeated across many snapshots. Approve cross-cutting changes once per change &ndash; not in every snapshot.</p>
+            <p>Then it hashes each of those smaller "change hunks" and looks for the same hunk in every other snapshot. One style tweak that changed 290 of 541 stories is one approval, not 290.</p>
             <p>Legacy snapshot systems can make a large suite of snapshots into a burden &ndash; expensive in $$$ to record, expensive in human time to review. Selfie slashes costs on both sides.</p>
           </div>
           <figure class="slice" data-step="0" data-autoplay="5000">
@@ -197,7 +197,7 @@
             </div>
             <figcaption aria-live="polite">
               <span data-caption="0">Compared in place, the new row pushes everything below it out of line, so it all reads as changed.</span>
-              <span data-caption="1">Trim what matches from all four sides. Matching up from the bottom lines up every row below the new one.</span>
+              <span data-caption="1">Trim what matches from all four sides. Matching from the bottom realigns every row below the new one.</span>
               <span data-caption="2">Cut at rows that appear once in each image, then trim each piece again. Two small hunks are left: where the heading grew, and the new row.</span>
               <span data-caption="3">Hash each hunk and look for it in every other story. Approve per change, not per snapshot.</span>
             </figcaption>
@@ -264,7 +264,7 @@
             <figcaption aria-live="polite">
               <span data-caption="0">Drag a box over what's wrong and say why. Save, and the note goes to the shelf.</span>
               <span data-caption="1">Keep going: each note waits on the shelf while you look through every story.</span>
-              <span data-caption="2">Open the shelf and Copy all, then paste into your agent: your words, each box in pixels, and each image by its hash, which <code>selfie review</code> hands it as a file.</span>
+              <span data-caption="2">Open the shelf and press &ldquo;Copy all&rdquo;, then paste into your agent. If you were commenting on a cloud session, your agent can always run <code>selfie pull</code> to grab the exact images you commented on.</span>
             </figcaption>
           </figure>
         </article>
@@ -287,8 +287,8 @@ npx @diffplug/selfie skill quickstart</code></pre>
         <div class="beta" id="join">
           <h3>Join the GitHub App beta</h3>
           <!--email_off-->
-          <p>The GitHub app renders every push and gives each commit a <code>selfie</code> status (<a href="https://app.selfie.dev/diffplug/dormouse">here's an example</a>). Email us at <a href="mailto:support@selfie.dev">support@selfie.dev</a> and we'll add you to the beta.</p>
-          <a class="btn" href="mailto:support@selfie.dev?subject=Selfie%20beta">Join the Beta</a>
+          <p>The GitHub App renders every push and gives each commit a <code>selfie</code> status (<a href="https://app.selfie.dev/diffplug/dormouse">here's an example</a>). Email us at <a href="mailto:support@selfie.dev">support@selfie.dev</a> and we'll add you to the beta.</p>
+          <a class="btn" href="mailto:support@selfie.dev?subject=Selfie%20beta">Join the beta</a>
           <!--/email_off-->
           <p class="beta-status" role="status" aria-live="polite"></p>
         </div>

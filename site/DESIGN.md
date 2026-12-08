@@ -191,7 +191,7 @@ Softly rounded rectangles with a heavy ink line. Buttons round at 12px; frames (
 Chunky and tactile, like a sticker with a shadow you can push.
 - **Shape:** gently rounded (12px), 3px ink outline.
 - **Primary:** Button Yellow with ink text, weight 600, padding 0.7rem 1.25rem. The hero version scales with the comp (33 units, weight 700, a 6-unit outline, 14-unit radius).
-- **Secondary:** white fill, ink text. On the yellow band, Join the Beta uses it, since an ink button's shadow merges into its fill. Copy, on the black prompt, uses it with a Button Yellow shadow, since an ink one vanishes there.
+- **Secondary:** white fill, ink text. On the yellow band, Join the beta uses it, since an ink button's shadow merges into its fill. Copy, on the black prompt, uses it with a Button Yellow shadow, since an ink one vanishes there.
 - **Hover / Focus / Active:** lifts 1px with a 5px shadow; presses 3px in with a 1px shadow; timed as Motion says. Focus is a 3px Signal Pink outline offset 3px.
 
 ### Cards / Containers
@@ -204,7 +204,7 @@ Chunky and tactile, like a sticker with a shadow you can push.
 There is no nav bar. The hero's primary button reads "Get started on GitHub", with the GitHub mark (Octicon) inline before "GitHub", in the text's color and at its size. The home page has no logo or wordmark; the 404 and welcome pages carry the icon-and-word lockup (`logo.svg` + "selfie", Jost 700, 1.875rem).
 
 ### Camera Interface (signature)
-The phone screen is built in code over the photo plate: a Screen Black screen, a white readout line with a stroke icon, Camera Chrome Yellow focus brackets around the subject, a white shutter ring that is a real link ("Join the Beta"), a round last-photo chip showing yesterday's plate, and a VIDEO / SELFIE / PHOTO mode row with the active mode in Camera Chrome Yellow and underlined. Pressing the shutter fires a 0.32s white flash; on fine pointers the robot's thumb tracks the cursor and presses it.
+The phone screen is built in code over the photo plate: a Screen Black screen, a white readout line with a stroke icon, Camera Chrome Yellow focus brackets around the subject, a white shutter ring that is a real link ("Join the beta"), a round last-photo chip showing yesterday's plate, and a VIDEO / SELFIE / PHOTO mode row with the active mode in Camera Chrome Yellow and underlined. Pressing the shutter fires a 0.32s white flash; on fine pointers the robot's thumb tracks the cursor and presses it.
 
 ### Annotation
 The annotation layer marks the one thing that changed. Handwriting in Neucha and Annotation Hot Pink, rotated about -12 degrees; an arrow drawn in SVG strokes (4.6 wide, round caps) from the note to the circled plate, drawing itself in on load (0.6s line, then 0.22s head) unless reduced motion is set. The circle is part of the raster plate.

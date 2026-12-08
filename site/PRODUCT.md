@@ -23,7 +23,7 @@ Selfie is distributed Storybook testing: a visual review gate that runs on your 
 
 selfie.dev is the product's home. It introduces Selfie, sends people to the repository and quickstart, and honors the permanent redirects for the older library.
 
-**Near-term milestone:** the local-only install is usable now, and the GitHub app is in a beta that people ask to join by email.
+**Near-term milestone:** the local-only install is usable now, and the GitHub App is in a beta that people ask to join by email.
 
 ## Positioning
 
@@ -50,7 +50,7 @@ Renders happen where the agent runs, with no cloud required and no bill per imag
 
 **Terminology:** the library and this product share a name and a general theme but no code. Keep them clearly separate.
 
-**Beta ask:** the home page closes on the quickstart prompt beside the beta ask: Selfie works locally now, and to use the GitHub app ([example](https://app.selfie.dev/diffplug/dormouse)) people email support@selfie.dev to join the beta. The hero's shutter, "Join the Beta", leads to it. Someone who signs in to app.selfie.dev before it's open to them lands on `/#join=<email>`, which says the GitHub app is in beta and points at the email. The MailerLite list from before (form "selfie.dev signup", group "selfie.dev launch") is no longer offered, and `welcome.html` stays for anyone confirming an old signup.
+**Beta ask:** the home page closes on the quickstart prompt beside the beta ask: Selfie works locally now, and to use the GitHub App ([example](https://app.selfie.dev/diffplug/dormouse)) people email support@selfie.dev to join the beta. The hero's shutter, "Join the beta", leads to it. Someone who signs in to app.selfie.dev before it's open to them lands on `/#join=<email>`, which says the GitHub App is in beta and points at the email. The MailerLite list from before (form "selfie.dev signup", group "selfie.dev launch") is no longer offered, and `welcome.html` stays for anyone confirming an old signup.
 
 ## Brand Commitments
 
