@@ -118,7 +118,7 @@ Rejected and not to return: the cute anime or cartoon robot style, and the typef
 A cool sky and Primer ink carry the page; two yellows and one hot pink each own a single job.
 
 ### Primary
-- **Button Yellow** (`yellow`): the yellow of every primary button, the full-width "early" band, the highlighter stroke under the key number, the name "Selfie." in the hero headline, link colour on the ink footer, and text selection.
+- **Button Yellow** (`yellow`): the yellow of every primary button, the full-width "early" band, the highlighter stroke under the key number, link colour on the ink footer, and text selection.
 
 ### Secondary
 - **Camera Chrome Yellow** (`cam-yellow`): the phone's own UI only: the focus brackets around the head plate, the active "SELFIE" mode and its underline, and the robot's optical eyes in the UI mark. It stays distinct from Button Yellow so the phone reads as a device, not as page chrome.
@@ -152,7 +152,7 @@ A cool sky and Primer ink carry the page; two yellows and one hot pink each own 
 **Character:** Jost's geometric construction set heavy and tight reads confident and technical; its true italic gives one word per line a voice without a second family. Neucha is the marker on the print, never the page.
 
 ### Hierarchy
-- **Display** (600, clamp(2.6rem, 9vw, 4.75rem), 1.12; 82 comp-pixels and 1.06 at 1100px and up; 2.35rem and 1.05 under 600px): the hero headline. The italic word is set at the same weight, 600. "Selfie." is set in Button Yellow.
+- **Display** (600, clamp(2.6rem, 9vw, 4.75rem), 1.12; 82 comp-pixels and 1.06 at 1100px and up; 2.35rem and 1.05 under 600px): the hero headline. The italic word is set at the same weight, 600. "Selfie." is set in marigold (`#ffc21a`), a deeper yellow than Button Yellow, with a hard ink shadow offset 0.04em down and right, like a button's.
 - **Headline** (700, clamp(2rem, 4vw, 2.75rem), 1.08, -0.015em): section heads, including each point on the white band ("It works just like Git", the 9-slice), which sits at the top of its point beside its figure. Section heads are set without italics.
 - **Title** (600, 1.5rem, 1.25, -0.01em): the hero argument line. The price line steps up to 700 at 2rem. The "Built for your agent" point's copy is plain prose, with no subheads.
 - **Body** (400, 1.1875rem, 1.5): running copy, held to about 42-48em.
