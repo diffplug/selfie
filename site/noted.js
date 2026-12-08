@@ -2,10 +2,11 @@
 // 1 and 2: drag a box, type a note, and save it to the shelf. 3: open the shelf and Copy all.
 // Until someone presses a step, the steps play in a loop while the figure is on screen; after that, each press plays its step once.
 // With reduced motion, nothing plays by itself, and a press shows where its step ends.
+// points.js handles the step buttons and sends a "step" event on a press.
+import { gate, glide, show, still } from "./figures.js";
+
 const figure = document.querySelector(".noted");
 if (figure) {
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const steps = [...figure.querySelectorAll("[data-step-to]")];
   const caption = figure.querySelector("figcaption");
   const cursor = figure.querySelector(".noted-cursor");
   const page = figure.querySelector(".noted-page");
@@ -16,7 +17,6 @@ if (figure) {
   const count = figure.querySelector(".shelf-count");
   const copy = figure.querySelector(".shelf-copy");
   const NOTES = ["The rows feel cramped.", "Too quiet. Should this be the page's main action?"];
-  const glide = "cubic-bezier(0.45, 0, 0.25, 1)";
 
   // Each play takes a turn; starting a new one ends the old one at its next wait.
   let turn = 0;
@@ -48,10 +48,6 @@ if (figure) {
   const fade = (el, show) => el.animate([{ opacity: show ? 0 : 1 }, { opacity: show ? 1 : 0 }], { duration: 200, fill: "forwards" });
   const press = (el) => el.animate([{ transform: "scale(1)" }, { transform: "scale(0.92)" }, { transform: "scale(1)" }], { duration: 240 });
 
-  const show = (n) => {
-    figure.dataset.step = n;
-    steps.forEach((step) => step.setAttribute("aria-pressed", String(step.dataset.stepTo === String(n))));
-  };
   // notes: boxes drawn on the image. shelf: notes saved to the shelf.
   const set = ({ notes, shelf = notes, writing = false, open = false }) => {
     figure.dataset.notes = notes;
@@ -100,9 +96,7 @@ if (figure) {
     const drop = reject.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${hx - rx}px, ${hy - ry}px) scale(0.15)`, opacity: 0 }], { duration: 480, easing: "cubic-bezier(0.55, 0, 1, 0.45)", fill: "forwards" });
     fade(cursor, false);
     await finish(drop, mine);
-    figure.classList.remove("is-writing");
-    figure.dataset.shelf = n + 1;
-    count.textContent = n + 1;
+    set({ notes: n + 1 });
     count.animate([{ transform: "scale(1)" }, { transform: "scale(1.6)" }, { transform: "scale(1)" }], { duration: 380, easing: glide });
     await sleep(300, mine);
     drop.cancel();
@@ -110,10 +104,11 @@ if (figure) {
 
   async function send(mine) {
     set({ notes: 2 });
-    place(middle(head, -60).map((v, i) => v + (i ? -70 : 20)));
+    const [hx, hy] = middle(head, -60);
+    place([hx + 20, hy - 70]);
     fade(cursor, true);
     await sleep(250, mine);
-    await move(middle(head, -60), 650, mine);
+    await move([hx, hy], 650, mine);
     press(head);
     await sleep(150, mine);
     figure.classList.add("is-open");
@@ -128,37 +123,28 @@ if (figure) {
 
   const play = (n, mine) => {
     figure.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
-    show(n);
+    show(figure, n);
     return n < 2 ? write(n, mine) : send(mine);
   };
   const quietly = (promise) => promise.catch((error) => { if (!(error instanceof Stale)) throw error; });
 
+  // A press ends the loop: its turn makes the loop's play stale.
   let looping = !still;
-  steps.forEach((step) => {
-    step.addEventListener("click", () => {
-      looping = false;
-      caption.setAttribute("aria-live", "polite");
-      const n = Number(step.dataset.stepTo);
-      const mine = ++turn;
-      if (!still) return quietly(play(n, mine));
-      show(n);
-      set({ notes: Math.min(n + 1, 2), open: n === 2 });
-    });
+  const screen = looping ? gate(figure, 0.5) : null;
+  figure.addEventListener("step", ({ detail: n }) => {
+    looping = false;
+    screen?.stop();
+    const mine = ++turn;
+    if (!still) return quietly(play(n, mine));
+    set({ notes: Math.min(n + 1, 2), open: n === 2 });
   });
 
   if (looping) {
     // A caption that changes by itself shouldn't be read out each time.
     caption.setAttribute("aria-live", "off");
-    let visible = false;
-    let resume = null;
-    const onScreen = () => (visible ? Promise.resolve() : new Promise((done) => { resume = done; }));
-    new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      if (visible && resume) { resume(); resume = null; }
-    }, { threshold: 0.5 }).observe(figure);
     quietly((async () => {
-      for (let n = 0; looping; n = (n + 1) % 3) {
-        await onScreen();
+      for (let n = 0; ; n = (n + 1) % 3) {
+        await screen.ready();
         if (!looping) return;
         const mine = ++turn;
         await play(n, mine);

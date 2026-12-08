@@ -1,7 +1,9 @@
 // "It works just like Git": the robot on your machine and the one in the cloud take turns. Each photographs one changed component, boxes it, and sends only that photo, under its new hash, to the other.
 // The button in its corner pauses and plays it. Still, with no button, with reduced motion.
+import { gate, glide, still } from "./figures.js";
+
 const figure = document.querySelector(".git-art");
-if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+if (figure && !still) {
   const svg = figure.querySelector(":scope > svg");
   const trail = svg.querySelector(".git-trail");
   const slots = (side) => [...svg.querySelectorAll(`.git-slot[data-side="${side}"]`)];
@@ -13,17 +15,8 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
   const at = (slot) => slot.getAttribute("transform").match(/-?[\d.]+/g).map(Number);
 
   // A turn starts only while the figure is on screen and not paused; pausing mid-turn holds every animation where it is.
-  let visible = false;
   let paused = false;
-  let resume = null;
-  const ready = () => (visible && !paused ? Promise.resolve() : new Promise((done) => { resume = done; }));
-  const wake = () => {
-    if (visible && !paused && resume) { resume(); resume = null; }
-  };
-  new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    wake();
-  }, { threshold: 0.35 }).observe(figure);
+  const { ready, wake } = gate(figure, 0.35, () => !paused);
 
   const button = figure.querySelector(".git-pause");
   button.hidden = false;
@@ -39,25 +32,24 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     wake();
   });
 
-  // The new version wipes in from the left as the old one is wiped off ahead of it, along one edge, so their hashes never overlap.
+  // The new version wipes in from the left as the old one is wiped off ahead of it, along one edge, so their hashes never overlap. The old one's animation holds it visible until it's gone.
   const wipe = (slot, version) => {
     const next = slot.querySelector(`.git-v${version}`);
     const prev = slot.querySelector(`.git-v:not(.git-v${version})`);
     const timing = { duration: 520, easing: "cubic-bezier(0.65, 0, 0.35, 1)" };
-    prev.classList.add("is-under");
     slot.dataset.v = version;
     next.animate([{ clipPath: "inset(-8% 108% -8% -8%)" }, { clipPath: "inset(-8% -8% -8% -8%)" }], timing);
-    prev.animate([{ clipPath: "inset(-8% -8% -8% -8%)" }, { clipPath: "inset(-8% -8% -8% 108%)" }], timing)
-      .finished.then(() => prev.classList.remove("is-under"));
+    prev.animate([{ opacity: 1, clipPath: "inset(-8% -8% -8% -8%)" }, { opacity: 1, clipPath: "inset(-8% -8% -8% 108%)" }], timing);
   };
 
   async function turn(from, to, i) {
-    const arm = robot(from).querySelector(".git-arm");
-    const flash = robot(from).querySelector(".git-flash");
+    const bot = robot(from);
+    const arm = bot.querySelector(".git-arm");
+    const flash = bot.querySelector(".git-flash");
     const src = sides[from][i];
     const dst = sides[to][i];
 
-    robot(from).classList.add("is-snapping");
+    bot.classList.add("is-snapping");
     await arm.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(-125deg)" }], { duration: 450, easing: ease, fill: "forwards" }).finished;
     flash.animate([{ opacity: 0, transform: "scale(0.4)" }, { opacity: 1, transform: "scale(1.1)", offset: 0.35 }, { opacity: 0, transform: "scale(1.3)" }], { duration: 500 });
     await sleep(140);
@@ -66,7 +58,7 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     src.classList.add("is-marked");
     arm.animate([{ transform: "rotate(-125deg)" }, { transform: "rotate(0deg)" }], { duration: 500, delay: 300, easing: ease, fill: "forwards" });
     // Put away as the arm starts down, so it never hangs past the feet.
-    sleep(300).then(() => robot(from).classList.remove("is-snapping"));
+    sleep(300).then(() => bot.classList.remove("is-snapping"));
     await sleep(800);
 
     // Only the changed photo travels; the other two are already there.
@@ -85,7 +77,7 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const [x, y] = point(t);
       return { transform: `translate(${x}px, ${y}px) scale(${1 + 0.18 * Math.sin(Math.PI * t)})` };
     });
-    await flyer.animate(frames, { duration: 1300, easing: "cubic-bezier(0.45, 0, 0.25, 1)" }).finished;
+    await flyer.animate(frames, { duration: 1300, easing: glide }).finished;
     // The copy lands exactly on its slot, so the swap underneath can't be seen.
     dst.dataset.v = version;
     flyer.remove();
@@ -97,13 +89,11 @@ if (figure && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
 
   (async () => {
     const order = [1, 2, 0];
-    for (let n = 0; ; n += 2) {
+    for (let n = 0; ; n++) {
       await ready();
       await sleep(700);
-      await turn("ground", "cloud", order[n % 3]);
-      await ready();
-      await sleep(700);
-      await turn("cloud", "ground", order[(n + 1) % 3]);
+      const up = n % 2 === 0;
+      await turn(up ? "ground" : "cloud", up ? "cloud" : "ground", order[n % 3]);
     }
   })();
 }

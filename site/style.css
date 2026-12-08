@@ -159,10 +159,9 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .git-art svg { display: block; width: 100%; height: auto; }
 .git-trail { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 9; opacity: 0; }
 .git-ground { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
-.git-label { fill: var(--muted); font: 600 15px "Jost", system-ui, sans-serif; }
 .git-hash { fill: var(--muted); font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; text-anchor: middle; }
 /* Each photo shows one of its two versions (git.js wipes between them); a changed one is boxed while it's sent. */
-.git-slot[data-v="0"] .git-v1:not(.is-under), .git-slot[data-v="1"] .git-v0:not(.is-under) { opacity: 0; }
+.git-slot[data-v="0"] .git-v1, .git-slot[data-v="1"] .git-v0 { opacity: 0; }
 .git-mark { fill: none; stroke: var(--hot); stroke-width: 3; opacity: 0; transition: opacity 0.2s var(--ease-out); }
 /* The box appears at once, so it lands with its photo, and fades as it's cleared. */
 .git-slot.is-marked .git-mark { opacity: 1; transition: none; }
@@ -190,7 +189,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 /* The 9-slice: two drawn versions of a list, with what each step has matched faded out. */
 .slice { margin: 0; }
 .slice svg { display: block; width: 100%; height: auto; overflow: visible; }
-.slice-label { fill: var(--muted); font: 600 15px "Jost", system-ui, sans-serif; }
+.art-label { fill: var(--muted); font: 600 15px "Jost", system-ui, sans-serif; }
 .mock-frame { fill: #fff; stroke: var(--ink); stroke-width: 2; }
 .mock-bar { fill: #eaeef2; }
 .mock-dot { fill: var(--muted); }
@@ -215,7 +214,7 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 /* Into "Trim the edges": what matches sweeps in from the top and bottom, and the dashed outline closes from the whole image onto the middle that's left. */
 .slice .sweep-down { transform-origin: top; }
 .slice .sweep-up { transform-origin: bottom; }
-.slice[data-step="0"] .sweep-down, .slice[data-step="0"] .sweep-up { transform: scaleY(0); }
+.slice[data-step="0"] :is(.sweep-down, .sweep-up) { transform: scaleY(0); }
 .slice[data-step="0"] .center { y: var(--y0); height: var(--h0); }
 /* Into "Cut and recurse": cuts draw across at the rows found once in each image, the middle splits into pieces, the piece between the cuts matches, and the heading's piece is trimmed again from both sides down to its hunk. */
 .slice:is([data-step="0"], [data-step="1"]) .cut { transform: scaleX(0); }
@@ -227,8 +226,8 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .slice[data-step="2"] .piece-trim { transition: opacity 0.3s 0.6s, x 0.7s 1.6s var(--ease-out), width 0.7s 1.6s var(--ease-out); }
 .trim-left { transform-origin: left; }
 .trim-right { transform-origin: right; }
-.slice:is([data-step="0"], [data-step="1"]) .trim-left, .slice:is([data-step="0"], [data-step="1"]) .trim-right { transform: scaleX(0); }
-.slice[data-step="2"] .trim-left, .slice[data-step="2"] .trim-right { transition: opacity 0.2s 1.6s, transform 0.7s 1.6s var(--ease-out); }
+.slice:is([data-step="0"], [data-step="1"]) :is(.trim-left, .trim-right) { transform: scaleX(0); }
+.slice[data-step="2"] :is(.trim-left, .trim-right) { transition: opacity 0.2s 1.6s, transform 0.7s 1.6s var(--ease-out); }
 .slice[data-step="2"] .hunk { transition: opacity 0.3s 2.3s; }
 /* Into "Find crosscuts": yesterday steps aside, each hunk gets its hash, and six other stories with the heading's hunk come in one by one, each linked to it. */
 .slice-then { transition: opacity 0.4s var(--ease-out); }
