@@ -80,6 +80,8 @@ if (figure && !still) {
       const [x, y] = point(t);
       return { transform: `translate(${x}px, ${y}px) scale(${1 + 0.18 * Math.sin(Math.PI * t)})` };
     });
+    // The hash it will replace fades out as the photo nears, and stays out until the photo lands on it.
+    dst.querySelector(`.git-v${dst.dataset.v} .git-hash`).animate([{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0, offset: 0.7 }, { opacity: 0 }], { duration: 1400 });
     await flyer.animate(frames, { duration: 1300, easing: glide }).finished;
     // The copy lands exactly on its slot, so the swap underneath can't be seen.
     dst.dataset.v = version;
