@@ -47,8 +47,6 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .hero h1 > span { display: block; }
 /* The name, in white. */
 .hero h1 .name { font-weight: inherit; color: var(--paper); }
-.flare::before { left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: linear-gradient(90deg, transparent, #fff, transparent); }
-.flare::after { top: 22.5%; bottom: 22.5%; left: calc(50% - 1px); width: 2px; background: linear-gradient(transparent, #fff, transparent); }
 .argument-lead { margin: 1.5rem 0 0; font-size: 1.5rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; text-wrap: pretty; }
 .argument-lead strong { font-weight: 700; white-space: nowrap; background: linear-gradient(transparent 58%, var(--yellow) 58%, var(--yellow) 92%, transparent 92%); }
 .argument-rest { margin: 0.75rem 0 0; font-size: 1.1875rem; line-height: 1.45; text-wrap: pretty; }
