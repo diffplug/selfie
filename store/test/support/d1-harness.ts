@@ -30,6 +30,14 @@ export interface D1Harness {
   readonly requests: number;
 }
 
+/** Drops every table except D1's own, on any D1, leaving the database empty. */
+export async function dropAllTables(sql: Sql): Promise<void> {
+  const tables = await sql.run({ sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~' AND name NOT LIKE '~_cf~_%' ESCAPE '~'" });
+  // D1 enforces foreign keys, and dropping a table deletes its rows first. Deferred to the
+  // end of the batch, by when no table is left to hold a row that points at another.
+  await sql.batch([{ sql: "PRAGMA defer_foreign_keys = on" }, ...tables.map(({ name }) => ({ sql: `DROP TABLE IF EXISTS "${String(name)}"` }))]);
+}
+
 export function createD1Harness({ accountId, databaseId, token, budget }: D1HarnessConfig): D1Harness {
   let requests = 0;
   let inFlight = 0;
@@ -68,11 +76,7 @@ export function createD1Harness({ accountId, databaseId, token, budget }: D1Harn
 
   return {
     connect,
-    sweep: async () => {
-      const sql = new Sql(connect());
-      const tables = await sql.run({ sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~' AND name NOT LIKE '~_cf~_%' ESCAPE '~'" });
-      await sql.batch(tables.map(({ name }) => ({ sql: `DROP TABLE IF EXISTS "${String(name)}"` })));
-    },
+    sweep: () => dropAllTables(new Sql(connect())),
     measureOverlap: async (work) => {
       peak = inFlight;
       const result = await work();
