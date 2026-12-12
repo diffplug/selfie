@@ -78,6 +78,7 @@ Source of truth: `RenderBatches.decide` in `store/src/core/render-batches.ts`.
 
 A decision is an approval, or an undo of one, by an actor, at the time it is recorded. An undo leaves the image undecided, and says who undid it. A rejection isn't a decision: it's a note, which nothing here stores (`docs/specs/feedback.md`, rationale).
 
+- **Must match every exact target against the comparison before deciding any.** `exactRows` requires the same story and current hash on a decidable row, and the same reference hash when supplied. A null current hash means a removal and a null reference means an addition. Older callers may omit the reference. The reference is checked at decision time only.
 - **Must record a decision against a render's name, an image hash or a removal, and the commit and batch it was made on.** A removal is a decision with no image, stored as an image key of 0, which [no image is ever given](store.md#image-keys). Its batch is held as [any batch ID is](#schema).
 - **Must keep one decision per name, hash, and commit, the one most recently recorded.** There is no history of replaced decisions.
 - **Must merge decisions for the same name, image hash or removal, and commit by decision time, with an undo winning an equal-time tie, and then the greater batch ID.** When the incoming time, verdict, and batch all match, the stored decision keeps its actor. Replaying a decision changes nothing (rationale).

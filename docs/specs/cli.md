@@ -51,6 +51,8 @@ Source of truth: `cli/src/index.ts`; tests in `cli/test/library.test.ts`.
 | `resolveRenderSettings(repo, { native })`, `gitUserEmail(repo)` | What the commands use for these |
 | `SelfieError` | Has a `code`, so a caller can tell cases apart without reading its message |
 
+Exact targets and their optional `goldenHash` follow `docs/specs/renders.md` → Decisions.
+
 - **Must keep facts in results and compute verdicts.** A result never says what needs attention: `summarizeBatch` does, from a comparison, so a verdict can be recomputed after any decision.
 - **Must keep command wording out of results.** `next` steps and refusal messages are built in `cli/src/document.ts`, and a refusal holds fields such as `stories` and `outsideFilter`.
 - **Must keep printing and exit codes in `cli/src/cli.ts`.**

@@ -131,7 +131,7 @@ export function inheritedFrom({ base, rows: since }: { readonly base: unknown; r
 }
 
 export const targetsOf = (rows: readonly RenderRow[]): DecisionTarget[] =>
-  rows.map(({ story, imageHash }) => ({ story, imageHash }));
+  rows.map(({ story, imageHash, goldenHash }) => ({ story, imageHash, goldenHash }));
 
 /** Where the keys go from a story, and how far along it is. */
 export interface StoryNavigation {
