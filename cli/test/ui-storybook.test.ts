@@ -561,7 +561,7 @@ describe("the hosted Storybook", () => {
       await built();
       const first = await reviewedBuild();
       await commit(h.repo, "something that doesn't change the built Storybook");
-      const reused = await reviewedBuild();
+      const reused = await reviewedBuild("--no-build");
       expect(reused).not.toBe(first);
       expect((await linkOf(reused))?.exactStorybook).toBe(true);
       expect((await linkOf(await reviewedBuild("--story", "a")))?.exactStorybook).toBe(true);
@@ -609,7 +609,7 @@ describe("the hosted Storybook", () => {
         h.stories = [{ id: "a", viewport: PHONE }, { id: "b" }];
         const first = await reviewedBuild();
         await commit(h.repo, "something that doesn't change the build");
-        const reused = await reviewedBuild();
+        const reused = await reviewedBuild("--no-build");
         expect(reused).not.toBe(first);
         expect((await project.batches.getBatch(reused))?.reusedFromBatch).toBe(first);
         expect((await hosted().batchView(reused)).storyViewports).toEqual({ a: PHONE });
@@ -632,10 +632,10 @@ describe("the hosted Storybook", () => {
       });
     });
 
-    test("not a built Storybook that changed while it rendered", async () => {
+    test("refuses a built Storybook that changed while it rendered", async () => {
       await built();
       h.onRender = () => writeFileSync(path.join(dir, "index.json"), '{"changed":true}');
-      expect((await linkOf(await reviewedBuild()))?.exactStorybook).toBe(false);
+      expect((await h.cli("review")).json.error.code).toBe("stale-build");
     });
 
     test("not a built Storybook that couldn't be kept, and the review says why", async () => {

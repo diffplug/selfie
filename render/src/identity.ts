@@ -91,9 +91,10 @@ export async function renderIdentity({
   readonly environment: RenderEnvironment;
   readonly initScript?: string | undefined;
   readonly settleMs?: number | undefined;
-}): Promise<string | null> {
+}, observedBuild?: string | null): Promise<string | null> {
   if (environment.runner.kind !== "container") return null;
-  const build = await storybookHash(storybookDir);
+  // A caller that also checks for a concurrent rebuild must use the same reading for both.
+  const build = observedBuild === undefined ? await storybookHash(storybookDir) : observedBuild;
   if (build === null) return null;
   const renderer = await hashTree(fileURLToPath(new URL(".", import.meta.url)));
   return sha256(JSON.stringify([build, environmentId(environment), initScriptHash(initScript), settleMs ?? null, renderer]));

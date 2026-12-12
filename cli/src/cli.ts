@@ -1,11 +1,11 @@
 // Arguments in, one document and an exit code out. The work is the library's.
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import type { render } from "selfie-render";
+import { storybookHash, type render } from "selfie-render";
 import { resolveRenderSettings } from "./config.ts";
 import { decide } from "./decisions.ts";
 import { buildDiffDocument, buildRenderDocument, buildReviewDocument } from "./document.ts";
 import { SelfieError } from "./errors.ts";
-import { gitUserEmail, resolveCommit } from "./git.ts";
+import { dirtyPaths, gitUserEmail, headSha, resolveCommit } from "./git.ts";
 import { selfieHome } from "./paths.ts";
 import { compareAsReviewed, openProject, type Project } from "./project.ts";
 import { diffStory, renderBatch, review, runBuild } from "./review.ts";
@@ -24,11 +24,13 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
   config's buildCommand, unless --no-build, and opens a browser if it's at a terminal, unless
   --no-open.
 
-  render [--build] [--story <pattern>]... [--native]
+  render [--build | --no-build] [--story <pattern>]... [--native]
       Always renders a built Storybook, and records a batch. Prints what it recorded, and judges
-      nothing. Exits 0 once a batch is recorded, even with failed stories, or 2 if it couldn't run.
+      nothing. On render and review, --no-build confirms that an existing build is current,
+      even if the checkout changed since it was used. --build runs the configured command.
+      Exits 0 once a batch is recorded, even with failed stories, or 2 if it couldn't run.
 
-  review [<batch>] [--baseline <commit-or-batch>] [--build] [--story <pattern>]... [--native]
+  review [<batch>] [--baseline <commit-or-batch>] [--build | --no-build] [--story <pattern>]... [--native]
       Prints a JSON diff of a batch against what history has approved. With no <batch>, uses the batch for this
       exact built Storybook, and records one only if there's none yet, so call render first to render
       again. --baseline compares with what that commit's history approved, or with that batch, for
@@ -150,6 +152,8 @@ const BUILD_OPTIONS = {
   story: { type: "string", multiple: true },
 } as const;
 
+const RECORD_OPTIONS = { ...BUILD_OPTIONS, "no-build": { type: "boolean" } } as const;
+
 const SERVING_OPTIONS = {
   port: { type: "string", default: "0" },
   native: { type: "boolean" },
@@ -183,6 +187,11 @@ async function serveReview(
   if (forStories !== undefined) {
     if (forStories.build) await runBuild(project, settings, context.signal, (line) => context.stderr(`${line}\n`));
     if (!isBuiltStorybook(dir)) context.stderr(`There's no built Storybook at ${dir} yet. The page says what to do.\n`);
+    else {
+      // Confirm this output only at startup. Later page renders still check for source edits.
+      const gitSha = await headSha(project.repo);
+      if (gitSha !== null) await project.checkBuild({ dir, hash: await storybookHash(dir), gitSha, dirty: await dirtyPaths(project.repo), confirmed: true });
+    }
   }
   const servers = await serveReviewWithStorybook({
     source: (url) =>
@@ -232,9 +241,10 @@ function openEveryStory(args: string[], context: Context): Promise<number> {
   );
 }
 
-function batchOptionsFrom(values: ReturnType<typeof parse<typeof BUILD_OPTIONS>>["values"], context: Context) {
+function batchOptionsFrom(values: ReturnType<typeof parse<typeof BUILD_OPTIONS>>["values"] & { "no-build"?: boolean }, context: Context) {
+  if (values.build && values["no-build"]) throw new SelfieError("usage", "Choose only one of --build and --no-build.");
   return {
-    build: values.build,
+    build: values["no-build"] ? false : values.build,
     native: values.native,
     stories: values.story,
     render: context.render,
@@ -251,7 +261,7 @@ function printTimings(context: Context, timings: Readonly<Record<string, number>
 async function dispatch(command: string | undefined, args: string[], context: Context): Promise<number> {
   switch (command) {
     case "render": {
-      const { values, positionals } = parse(args, BUILD_OPTIONS);
+      const { values, positionals } = parse(args, RECORD_OPTIONS);
       noPositionals(command, positionals);
       return withProject(context, async (project) => {
         const result = await renderBatch(project, batchOptionsFrom(values, context));
@@ -282,10 +292,10 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       return EXIT_OK;
     }
     case "review": {
-      const { values, positionals } = parse(args, { ...BUILD_OPTIONS, baseline: { type: "string" } });
+      const { values, positionals } = parse(args, { ...RECORD_OPTIONS, baseline: { type: "string" } });
       const [batch, ...extra] = positionals;
       if (extra.length > 0) throw new SelfieError("usage", "Expected at most one batch ID. A baseline goes in --baseline.");
-      const given = Object.keys(BUILD_OPTIONS).filter((flag) => values[flag as keyof typeof BUILD_OPTIONS] !== undefined);
+      const given = Object.keys(RECORD_OPTIONS).filter((flag) => values[flag as keyof typeof RECORD_OPTIONS] !== undefined);
       if (batch !== undefined && given.length > 0) {
         throw new SelfieError("usage", `${batch} is already recorded, so --${given.join(", --")} can't apply. Call selfie render first.`);
       }
