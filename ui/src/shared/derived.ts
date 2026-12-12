@@ -63,7 +63,7 @@ const isDiff = (value: unknown): value is PixelDiff => {
 
 /**
  * A kept record, or null for anything this code doesn't understand, which the reader then computes
- * for itself. Its keys are trusted as they are, since uploading takes the access approving does.
+ * for itself. Hosted crosscuts recompute the record from both images before relying on its keys.
  */
 export function readRecord(text: string): DiffRecord | null {
   let value: unknown;

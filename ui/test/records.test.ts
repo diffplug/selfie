@@ -113,6 +113,44 @@ describe("a pair's record", () => {
     expect((await recordsFrom(cloud.given).recordOf(pair(1))).diff.changedPixels).toBe(1_001);
   });
 
+  test("a verified look checks the images once and takes precedence over a readable preview", async () => {
+    const { given, computed } = sources({ 1: recordText(recordFor(1, "server")) });
+    const records = recordsFrom(given);
+    expect((await records.recordOf(pair(1))).diff.changedPixels).toBe(1);
+    expect(records.had(pair(1), true)).toBeUndefined();
+    const check = () => records.recordOf(pair(1), { verified: true });
+    expect(await changedPixels([check(), check()])).toEqual([1_001, 1_001]);
+    expect(computed).toHaveLength(1);
+    expect(records.had(pair(1), true)).toEqual(records.had(pair(1)));
+    expect((await records.recordOf(pair(1))).diff.changedPixels).toBe(1_001);
+  });
+
+  test("a preview that arrives late cannot replace a verified record", async () => {
+    const waiting = Promise.withResolvers<readonly HeldDerived[]>();
+    const records = recordsFrom(sources({}, { read: () => waiting.promise }).given);
+    const preview = records.recordOf(pair(1));
+    const verified = await records.recordOf(pair(1), { verified: true });
+    waiting.resolve([{ ...pair(1), text: recordText(recordFor(1, "server")) }]);
+    expect(await preview).toEqual(verified);
+    expect(records.had(pair(1))).toEqual(verified);
+    expect(records.had(pair(1), true)).toEqual(verified);
+  });
+
+  test("cannot fall back to a preview on a failed verification and can retry", async () => {
+    const { given } = sources({ 1: recordText(recordFor(1, "server")) });
+    let refuse = true;
+    const records = recordsFrom({ ...given, compute: async (...args) => {
+      if (refuse) throw new Error("Image unavailable");
+      return given.compute(...args);
+    } });
+    const preview = await records.recordOf(pair(1));
+    await expect(records.recordOf(pair(1), { verified: true })).rejects.toThrow("Image unavailable");
+    expect(records.had(pair(1), true)).toBeUndefined();
+    expect(records.had(pair(1))).toBe(preview);
+    refuse = false;
+    expect((await records.recordOf(pair(1), { verified: true })).diff.changedPixels).toBe(1_001);
+  });
+
   test("asked for ahead is worked out with what's on screen once someone asks for it", async () => {
     const { given, computed, hurried } = sources({});
     const records = recordsFrom(given);

@@ -107,6 +107,25 @@ describe("approving, and taking it back", () => {
     expect(approved.blockers.find(({ story }: any) => story === "a")).toBeUndefined();
   });
 
+  test("a changed reference refuses the whole selection, even when the current pixels still match", async () => {
+    const [a, b] = ["a", "b"].map((story) => ({ ...target(story), goldenHash: rows.find((row) => row.story === story).goldenHash }));
+    h.stories = [{ id: "a", color: BLUE }];
+    const other = await review();
+    await h.cli("approve", other.json.batchId, "--story", "a");
+    const current = (await viewOf(batchId)).rows.find((row: any) => row.story === "a");
+    expect(current.imageHash).toBe(a!.imageHash);
+    expect(current.goldenHash).not.toBe(a!.goldenHash);
+    expect((await decideOn(batchId, "approved", [a, b])).status).toBe(409);
+    expect((await viewOf(batchId)).rows.find((row: any) => row.story === "b").decision).toBeNull();
+    expect((await decideOn(batchId, "approved", [{ ...a, goldenHash: current.goldenHash }, b])).status).toBe(200);
+  });
+
+  test("checks an explicitly absent reference and refuses a malformed one", async () => {
+    expect((await decideOn(batchId, "approved", [{ ...target("a"), goldenHash: null }])).status).toBe(409);
+    expect((await decideOn(batchId, "approved", [{ ...target("d"), goldenHash: "bad" }])).status).toBe(400);
+    expect((await decideOn(batchId, "approved", [{ ...target("d"), goldenHash: null }])).status).toBe(200);
+  });
+
   test("decides on many at once, or refuses them all if one isn't what the batch holds", async () => {
     const stale = await decideOn(batchId, "approved", [target("a"), { story: "b", imageHash: UNKNOWN_HASH }]);
     expect(stale.status).toBe(409);

@@ -81,7 +81,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | `GET /api/batches/:id/unchanged` | `{ rows }` |
 | `GET /api/batches/:id/approved-since` | `{ base, rows }` |
 | `GET /api/batches/:id/since-base` | `{ base, rows }` |
-| `POST /api/batches/:id/decisions` | `{ decision, renders: [{ story, imageHash }] }` |
+| `POST /api/batches/:id/decisions` | `{ decision, renders: [{ story, imageHash, goldenHash? }] }` |
 | `GET /api/session` | `session`, as `{ latestBatchId, version, kept }`, with `?version=<n>` for `known`, and `kept` null when it's that version |
 | `PUT /api/kept/:key` | `{ value }`, text of at most `MAX_KEPT_CHARACTERS`, a million, or null, for a key under `selfie:` of at most `MAX_KEPT_KEY_CHARACTERS`, a thousand, and answers `{ kept: true }` |
 | `GET /api/images/:hash` | The stored file, with its media type |
@@ -105,7 +105,7 @@ On a hosted Storybook's own origin (`docs/specs/access.md` → Local review serv
 - **Must send a kept built Storybook's files gzipped, as they're kept, with `Content-Encoding: gzip`, whatever the request accepts** (`docs/specs/store.md` → Built Storybooks), since every browser takes gzip.
 - **Must refuse an image hash that isn't 64 lowercase hex digits before it reaches the store.**
 - **Must give images `Cache-Control: private, max-age=31536000, immutable`**, since they're addressed by content (`docs/specs/access.md` → Local review server), and every other API answer `no-store`.
-- **Must decide on exactly the images a request names, or none:** the library's `decide` refuses with `stale-decision` if any named story and hash isn't a changed or added image of that batch, or a null hash a removed story of it, and takes the names exactly, never as patterns (rationale).
+- **Must send both the current and reference hashes of each story being decided**, including a null for a missing side. On a comparison since the base, send the batch's own comparison with approvals. **Must refuse a stale request as a whole** with `stale-decision` (`docs/specs/renders.md` → Decisions, rationale).
 - **Must answer `derived/read` from what's kept alone, and never work out a record that's missing**, on someone's own machine as in the cloud, so a page has one way to get a record wherever it is: read it, or work it out itself (rationale).
 - **Must keep a derived blob a page sends as it's sent, never parsing it, checking only its two hashes, its tag's shape, and its size, refusing a larger one with `derived-too-large`**, as the sync routes keep what a push sends (`docs/specs/sync.md` → What a store takes). Only `selfie ui`'s source keeps one, and a hosted one refuses with `read-only` (`docs/specs/access.md` → Who can do what).
 - **Must read a body no further than its route takes, as the sync routes do** (`docs/specs/sync.md` → Routes): `derived/read`'s at most `SYNC_LIMITS.hashesBytes`, and `renders`' and `decisions`' at most `SYNC_LIMITS.jsonBytes`, refusing more with `body-too-large`.
@@ -169,7 +169,7 @@ Source of truth: `ui/src/client/`.
 
 **A pair's record** is where a page gets what the differ makes of two images: a list's pixel stats and its filter for moves and spacing, one render's stats and hunks, and the keys crosscuts are found by (`docs/specs/system.md` → A pair's record). Source of truth: `ui/src/client/records.ts`.
 
-- **Must take a pair's record from what this tab holds, then from what the server keeps, then from the browser's differ, and never from a review's stats**, which are by story, and of whatever its row was compared with when it was reviewed.
+- **Must take a pair's preview record from what this tab holds, then from what the server keeps, then from the browser's differ, and never from a review's stats**, which are by story, and of whatever its row was compared with when it was reviewed.
 - **Must read every record asked for at once in as few `derived/read` requests as `MAX_DERIVED_PAIRS` allows**, so a batch's records are one request, where its diffs were one a pair (rationale).
 - **Must work out, in the Web Worker, a pair the server holds no record of, or one `readRecord` can't make sense of, and every pair when the server answers the read with 404**, as one from before records does (rationale). It decodes both images, uses them only if they hash to the images they were fetched by, and makes the record with `recordOf`, so it's the record Node makes.
 - **Must keep a record it worked out on `selfie ui`'s server, and never in the cloud**, so no page on that machine works it out again (rationale). One past `SYNC_LIMITS.derivedBytes` isn't sent, and a refusal loses nothing but the keeping.
@@ -200,7 +200,7 @@ Source of truth: `ui/src/client/`.
 - **Must keep all of this out of the store.** It adds no route and no table, and sends only approvals, through the same route any decision takes. Which crosscuts are accepted is [kept](#kept), by batch, so a reload keeps them, and another batch or person doesn't have them (rationale).
 - **Must look for crosscuts only for someone who [may decide](#screens)**, since nothing else can come of it, and fitting stragglers decodes images.
 - **Must look for crosscuts on any of a batch's pages, and show how far along that is only on the batch's own** (rationale).
-- **Must find a crosscut from each changed pair's own record, with its hunks and their keys** ([Screens](#screens)), asked for all at once, so finding exact crosscuts decodes no image unless a record has to be worked out.
+- **Must find a crosscut from each changed pair's own record, with its hunks and their keys** (`docs/specs/system.md` → A pair's record). **Must ask for local records together and work through hosted pairs a few at a time.** A hosted pair the browser can't verify counts as one it couldn't look at, even when there's a preview.
 - **Must group raw hunks, not the groups a list shows, by the size of each side, and then by the SHA-256 of each side's pixels**, wherever in an image a hunk sits (rationale).
 - **Must key a hunk as `<golden width>x<golden height>><current width>x<current height>:<golden digest>:<current digest>`, each digest the lowercase hex SHA-256 of that side's pixels as RGB row by row, as the store has them, or empty for a side with no pixels**, through `hunkKeysOf`, so Node and a browser give one pair the same keys (rationale). A key accepted before keys were RGB matches no hunk, and is ignored.
 - **Must use pixels a browser decoded only if they hash to the image they were fetched by**, as the store computes an image's hash (`docs/specs/store.md` → Image identity). A pair either of whose images doesn't is one that can't be looked at, so it's in no crosscut, and counts among the stories it couldn't look at, without being tried again (rationale).

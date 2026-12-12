@@ -24,6 +24,7 @@ import {
 } from "../shared/crosscuts.ts";
 import { fetchImage, imageUrl, mightPassLater } from "./api.ts";
 import { highlightOf, hurry } from "./differ.ts";
+import { isHosted } from "./base.ts";
 import { useFetched } from "./hooks.ts";
 import { Known } from "./known.ts";
 import { decoded, pixelsOf } from "./pixels.ts";
@@ -93,10 +94,10 @@ async function withImages<T>({ imageHash, goldenHash }: Comparable, work: (curre
   }
 }
 
-/** Always of these two images, never a review's stats, which are by story, since a later approval can change what it's compared with. */
-const recordOfRow = (row: Comparable, ahead = false) => records.recordOf(pairOfRow(row), { ahead });
-
-const knownRecord = (row: Comparable) => records.had(pairOfRow(row));
+// A CI upload can supply a preview, but accepting a crosscut approves whole images. On the
+// hosted service only let the browser's own comparison supply the keys and the hunk list.
+const recordOfRow = (row: Comparable, ahead = false) => records.recordOf(pairOfRow(row), { ahead, verified: isHosted });
+const knownRecord = (row: Comparable) => records.had(pairOfRow(row), isHosted);
 
 interface Crops {
   readonly golden: Uint8Array;
@@ -271,9 +272,9 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
     const firstRow = (samples: readonly Sample[]) => samples[0]!.row;
     void (async () => {
       report(0);
-      // Asked for all at once, so what the server keeps is read in as few requests as it takes, and then gone through
-      // a few at a time, trying again what failed. What it doesn't keep, the differ works out behind what's on screen.
-      for (const row of pairs) recordOfRow(row, true).catch(() => undefined);
+      // Batch the local cache reads. Hosted verification goes through the bounded queue below
+      // so leaving the batch doesn't leave the entire Storybook queued in the differ.
+      if (!isHosted) for (const row of pairs) recordOfRow(row, true).catch(() => undefined);
       await part(pairs, itself, (row) => recordOfRow(row, true), 0, 90);
       if (stopped) return;
       const scanned = scansOf(pairs);

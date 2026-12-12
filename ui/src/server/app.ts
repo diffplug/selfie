@@ -156,11 +156,15 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
       throw new BadRequest("renders must list the images to decide on.");
     }
     const targets = renders.map((target: unknown): DecisionTarget => {
-      const { story, imageHash } = (target ?? {}) as Record<string, unknown>;
+      const { story, imageHash, goldenHash } = (target ?? {}) as Record<string, unknown>;
       if (typeof story !== "string" || story === "" || (imageHash !== null && (typeof imageHash !== "string" || !isImageHash(imageHash)))) {
         throw new BadRequest("Each render needs a story, and an image hash or null.");
       }
-      return { story, imageHash };
+      if (goldenHash === undefined) return { story, imageHash };
+      if (goldenHash !== null && (typeof goldenHash !== "string" || !isImageHash(goldenHash))) {
+        throw new BadRequest("A reference must be an image hash or null.");
+      }
+      return { story, imageHash, goldenHash };
     });
     return context.json(await source.decide(context.req.param("batchId"), decision, targets));
   });

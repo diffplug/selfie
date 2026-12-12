@@ -27,9 +27,9 @@ export interface RecordSources {
 
 export interface Records {
   /** A pair's record, from wherever it's quickest to have. `ahead` is for a story nobody's looking at yet. */
-  recordOf(pair: ImagePair, options?: { readonly ahead?: boolean }): Promise<DiffRecord>;
-  /** A pair's record if it's had. */
-  had(pair: ImagePair): DiffRecord | undefined;
+  recordOf(pair: ImagePair, options?: { readonly ahead?: boolean; readonly verified?: boolean }): Promise<DiffRecord>;
+  /** A verified record must have been computed from the two hash-checked images in this tab. */
+  had(pair: ImagePair, verified?: boolean): DiffRecord | undefined;
   /** The error a pair's record last couldn't be had for, until it's asked for again. */
   failed(pair: ImagePair): Error | undefined;
   /** Holds a record made somewhere else, as a story's fixture is. */
@@ -51,6 +51,9 @@ interface Asked {
 
 export function recordsFrom({ read, compute, hurry: hurryPair, keep }: RecordSources): Records {
   const records = new Known<DiffRecord>();
+  // Preview reads may finish after a computation. A server record never displaces a verified one.
+  const checked = new Known<DiffRecord>();
+  const had = (id: string, verified = false) => checked.peek(id) ?? (verified ? undefined : records.peek(id));
   const failures = new Map<string, Error>();
   /** Pairs someone's looking at, which are worked out with what's on screen, however they were first asked for. */
   const onScreen = new Set<string>();
@@ -90,12 +93,15 @@ export function recordsFrom({ read, compute, hurry: hurryPair, keep }: RecordSou
       asking.push({ pair, resolve, reject });
     });
 
+  const verify = (pair: ImagePair, ahead: boolean) =>
+    checked.of(pairId(pair), () => compute(pair, ahead && !onScreen.has(pairId(pair))));
+
   const work = async (pair: ImagePair, ahead: boolean): Promise<DiffRecord> => {
     const text = await heldText(pair);
     // Anything this code can't make sense of, as from another version of it, is worked out again.
     const held = text === null ? null : readRecord(text);
     if (held !== null) return held;
-    const record = await compute(pair, ahead && !onScreen.has(pairId(pair)));
+    const record = await verify(pair, ahead);
     const kept = recordText(record);
     // Larger than any server takes, which every reader works out for itself.
     if (keep !== null && encoder.encode(kept).length <= SYNC_LIMITS.derivedBytes) keep(pair, kept).catch(() => undefined);
@@ -103,28 +109,33 @@ export function recordsFrom({ read, compute, hurry: hurryPair, keep }: RecordSou
   };
 
   return {
-    recordOf(pair, { ahead = false } = {}) {
+    recordOf(pair, { ahead = false, verified = false } = {}) {
       const id = pairId(pair);
-      const held = records.peek(id);
+      const held = had(id, verified);
       if (held !== undefined) return Promise.resolve(held);
       if (!ahead) {
         onScreen.add(id);
         hurryPair(pair);
       }
       if (failures.delete(id)) changed();
-      return records.of(id, () => work(pair, ahead)).then(
+      const reading = verified ? verify(pair, ahead) : records.of(id, () => work(pair, ahead));
+      return reading.then(
         (record) => {
+          failures.delete(id);
           changed();
-          return record;
+          return checked.peek(id) ?? record;
         },
         (error: unknown) => {
-          failures.set(id, error instanceof Error ? error : new Error(String(error)));
+          // A failed verification must never substitute a preview for a decision.
+          const ready = checked.peek(id);
+          if (ready !== undefined) return ready;
+          if (!verified) failures.set(id, error instanceof Error ? error : new Error(String(error)));
           changed();
           throw error;
         },
       );
     },
-    had: (pair) => records.peek(pairId(pair)),
+    had: (pair, verified) => had(pairId(pair), verified),
     failed: (pair) => failures.get(pairId(pair)),
     hold(pair, record) {
       records.set(pairId(pair), record);

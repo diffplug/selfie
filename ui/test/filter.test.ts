@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { applyFilter, decidableIn, filterQuery, matchingStories, navigationThrough, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
+import { targetsOf, applyFilter, decidableIn, filterQuery, matchingStories, navigationThrough, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
 import { RequestError } from "../src/client/api.ts";
 import { textForAgent } from "../src/client/keptNotes.ts";
 import { batchLists, namesOf } from "../src/client/storyTree.ts";
@@ -28,6 +28,16 @@ const rows = [
   row("gone", { state: "removed", imageHash: null }),
   row("broken", { state: "failed", imageHash: null, goldenHash: null, failure: "boom" }),
 ];
+
+test("the page always sends both sides, including an absent reference or current image", () => {
+  const current = "a".repeat(64);
+  const golden = "b".repeat(64);
+  expect(targetsOf([rows[0]!, rows[2]!, rows[3]!])).toEqual([
+    { story: "button--large", imageHash: current, goldenHash: golden },
+    { story: "card--new", imageHash: current, goldenHash: null },
+    { story: "gone", imageHash: null, goldenHash: golden },
+  ]);
+});
 
 test("each option shows what it names", () => {
   const show = (value: Parameters<typeof applyFilter>[1]["show"]) => stories(applyFilter(rows, { text: "", show: value }));
