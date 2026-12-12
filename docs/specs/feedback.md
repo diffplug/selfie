@@ -67,7 +67,8 @@ Every pending note, as a toast at the bottom right of every screen, titled "Note
 - **Must offer one button to hand them over, Copy all**, which gives text with every pending note, under the render batch each was written on, naming each note's image by its hash and its box by its pixels.
 - **Must copy straight to the clipboard, saying so on the button, and show the text only if the browser refuses**, so copying is one click.
 - **Must copy exactly the notes the shelf lists**, so what someone sees is what their agent gets, whichever batch the page goes by.
-- **Must never name a path in that text.** It names the folder, and tells the agent to run `selfie review <batch>` there for each batch, which gives its images as files with their hashes (rationale).
+- **Never name a filesystem path in that text.** Name the folder and give `selfie review <batch>` for each batch's differences and failures (rationale).
+- **Must give a `selfie image` command for each note with an image**, using `imageHash` even when the rendered image differs, with `--box` for a nonempty selection. See `docs/specs/cli.md` → Image. Local text points to `selfie render --build` in a trusted checkout afterwards.
 
 ## A new batch
 
@@ -84,6 +85,7 @@ Every pending note, as a toast at the bottom right of every screen, titled "Note
 The cloud stores no notes yet (Scope: remote-notes), so a page there keeps them in the browser.
 
 - **Must give text that tells the agent to `selfie pull` each render batch, with this origin as its remote, before it reviews it**, since the batch isn't in the agent's store yet. An agent has the repository and the CLI, where a link to an image would need a browser signed in to a private repository (rationale).
+- **Must include the page's origin as `--remote` on the image command** (`docs/specs/sync.md` → Pushing and pulling).
 - **Must let anyone reject, signed in or not**, since nothing leaves the browser until the person copies it themselves.
 
 ## Future

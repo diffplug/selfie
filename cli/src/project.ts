@@ -195,11 +195,11 @@ export async function pruneOutput(project: Project, keepBatchId: string): Promis
 }
 
 /**
- * A new directory for one run of `selfie flakes`, so concurrent runs never share one. Drops those of
- * runs old enough that nobody is still reading their images.
+ * A private directory per export, so concurrent commands never overwrite each other's images.
+ * Drops those of earlier runs of this command after a day.
  */
-export async function newFlakesDirectory(project: Project): Promise<string> {
-  const root = path.join(project.directory, "flakes");
+export async function newExportDirectory(project: Project, kind: "flakes" | "images"): Promise<string> {
+  const root = path.join(project.directory, kind);
   await dropStale(root);
   return path.join(root, randomUUID());
 }

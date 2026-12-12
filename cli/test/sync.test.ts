@@ -794,6 +794,26 @@ describe("another machine", () => {
     });
   });
 
+  test("an image named in a hosted note needs only its hash, with no batch or decisions", async () => {
+    const batchId = await record();
+    const [hash] = await imagesOf(batchId);
+    expect((await laptop("ci", "push")).code).toBe(0);
+    const requested: string[] = [];
+    const agent = machine(desktopRepo, desktopHome, () => (async (url: string, init?: RequestInit) => {
+      requested.push(new URL(url).pathname);
+      return toCloud(url, init);
+    }) as typeof fetch);
+    // Even with SELFIE_REMOTE set, a local note never triggers a request.
+    expect((await agent("reader", "image", hash!)).json.error.code).toBe("missing-image");
+    expect(requested).toEqual([]);
+    const image = await agent("reader", "image", hash!, "--remote", REMOTE, "--box", "0,0,2,3");
+    expect(image).toMatchObject({ code: 0, json: { imageHash: hash, crop: { width: 2, height: 3 } } });
+    await readFile(image.json.crop.path);
+    expect((await agent("reader", "image", hash!, "--remote", REMOTE)).code).toBe(0);
+    expect(requested).toEqual(["/api/repositories/diffplug/selfie", `/api/projects/42/images/${hash}`]);
+    expect(await withStore(desktopRepo, desktopHome, (local) => local.batches.getBatch(batchId))).toBeNull();
+  });
+
   test("a batch already here reads differently once its approvals come, with no image to fetch", async () => {
     const batchId = await record();
     await laptop("ci", "push");
@@ -938,6 +958,7 @@ describe("another machine", () => {
     // A client took it on trust from someone else, and the first bytes stay, so the push doesn't correct it.
     await cloud.store.receiveImage(await bytes(), hash!);
     expect((await laptop("writer", "push")).json.images).toEqual({ sent: 1, alreadyThere: 1 });
+    expect((await desktop("reader", "image", hash!, "--remote", REMOTE)).json.error.code).toBe("corrupt-image");
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const { code, json } = await desktop("reader", "pull", headOf());

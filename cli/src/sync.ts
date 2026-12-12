@@ -231,6 +231,11 @@ async function fetchImage(project: Project, remote: Remote, route: string, hash:
   await notThatImage(project.store.putImage(await ask(remote, `${route}/images/${hash}`), hash), `The remote's copy of image ${hash} isn't that image`);
 }
 
+/** Fetch exactly the image a note named, even when the reference has since changed. */
+export async function pullImage(project: Project, remote: Remote, hash: string): Promise<void> {
+  await fetchImage(project, remote, await projectRoute(project, remote), hash);
+}
+
 /** What a server with no Git needs to know what this commit's history reaches. */
 async function uploadCommits(project: Project, remote: Remote, route: string, gitSha: string): Promise<void> {
   for (const group of chunks(await commitGraph(project.repo, gitSha), SYNC_LIMITS.commits)) {

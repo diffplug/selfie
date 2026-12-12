@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - `selfie ui` serves on `@hono/node-server` 2.1.11, up from 2.1.5, which clears two advisories `pnpm audit` reports against it: a backslash in a request path read as a path separator, and an unhandled `ECONNRESET` during a WebSocket upgrade crashing the process.
 
+### Changed
+
+- Copy all now gives the agent a `selfie image <hash>` command for each note with an image, including unchanged stories and earlier references. `--box` also exports the selected area and `--remote` can fetch a missing image.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added
