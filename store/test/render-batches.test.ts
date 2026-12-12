@@ -447,16 +447,23 @@ describe("RenderBatches", () => {
   });
 
   describe("batches reaching a commit", () => {
-    it("walks up to 1,000 commits from it, itself among them, nearest first", async () => {
+    it("walks past 1,000 commits in both directions and limits results after walking", async () => {
       const shaOf = (i: number) => i.toString(16).padStart(40, "0");
       // SHA 0 and a line of 1,001 commits on top of it.
       await batches.recordCommits(Array.from({ length: 1_001 }, (_, i) => ({ sha: shaOf(i + 1), parents: [shaOf(i)] })));
       const at = async (i: number) => (await recordBatch(shaOf(i), [])).id;
       const [at999, at1000] = [await at(999), await at(1_000)];
-      await at(1_001);
-      const reaching = async (i: number) => (await batches.batchesReaching(shaOf(i), ENV, 50)).map(({ id }) => id);
-      expect(await reaching(0)).toEqual([at999]);
-      expect(await reaching(1)).toEqual([at1000, at999]);
+      const tip = await at(1_001);
+      const root = await at(0);
+      await batches.decide({ on: { gitSha: shaOf(0), batchId: root }, environment: ENV, decision: "approved", actor: "ned", renders: [{ story: "gone", imageHash: hashOf(1) }] });
+      expect((await batches.compareReached(tip)).renders).toMatchObject([{ story: "gone", state: "removed" }]);
+      const reaching = async (limit: number) => (await batches.batchesReaching(shaOf(0), ENV, limit)).map(({ id }) => id);
+      expect(await reaching(50)).toEqual([tip, at1000, at999]);
+      expect(await reaching(1)).toEqual([tip]);
+      // Even malformed graphs from another store must terminate.
+      await batches.recordCommits([{ sha: shaOf(0), parents: [shaOf(1_001)] }]);
+      expect(await reaching(50)).toEqual([tip, at1000, at999]);
+      expect((await batches.compareReached(tip)).renders).toHaveLength(1);
     });
   });
 

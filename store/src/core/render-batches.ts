@@ -96,9 +96,6 @@ export const isGitSha = (value: string) => GIT_SHA.test(value);
 /** What leaves a store to name a batch. */
 export const isBatchId = (value: string) => BATCH_ID.test(value);
 
-// As `git rev-list` is asked for: see `docs/specs/renders.md` -> Scope: approvals-sync.
-const MAX_REACHED_COMMITS = 1_000;
-
 // Subqueries rather than joins, since a `RETURNING` can't join.
 const BATCH_COLUMNS = `lower(hex(id)) AS id_hex, (SELECT lower(hex(sha_bytes)) FROM commits WHERE key = commit_key) AS git_sha,
   (SELECT id FROM environments WHERE key = environment_key) AS environment,
@@ -214,12 +211,11 @@ CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)
 CROSS JOIN decisions d ON d.environment_key = ${environmentKey("?1")} AND d.commit_key = c.key
 ${NAMES_OF_DECISION}`;
 
-// What a batch's commit reaches, walked by key, so that a long history's SHAs never leave the database.
+// Both walks use UNION by key. A merge or even a cycle in a received graph visits each commit once.
 const REACH_OF_BATCH = `WITH RECURSIVE reach(key) AS (
   SELECT commit_key FROM ${BATCH_BY_ID}
   UNION
   SELECT p.parent_key FROM reach CROSS JOIN commit_parents p ON p.commit_key = reach.key
-  LIMIT ${MAX_REACHED_COMMITS}
 )`;
 
 // The commits whose history reaches the one named by ?1, itself first, walked by key as `REACH_OF_BATCH` is, the other way.
@@ -228,7 +224,6 @@ const BATCHES_REACHING = `WITH RECURSIVE descendants(key) AS (
   SELECT ${commitKey("?1")}
   UNION
   SELECT p.commit_key FROM descendants CROSS JOIN commit_parents p ON p.parent_key = descendants.key
-  LIMIT ${MAX_REACHED_COMMITS}
 )
 SELECT ${BATCH_COLUMNS} FROM render_batches
 WHERE key IN (
@@ -879,8 +874,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /**
    * The newest finished batch in this environment at each commit whose history reaches this one, by
-   * `recordCommits`, up to `limit` of them, newest first. Never one at this commit itself. It walks up to
-   * 1,000 commits, as what a batch reaches does, the other way.
+   * `recordCommits`, up to `limit` of them, newest first. Never one at this commit itself.
    */
   async batchesReaching(gitSha: string, environment: string, limit: number): Promise<RenderBatch[]> {
     assertGitSha(gitSha);

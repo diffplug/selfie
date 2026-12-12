@@ -407,7 +407,13 @@ export async function pullBatch(project: Project, remote: Remote, batchId: strin
 async function pullAt(project: Project, remote: Remote, route: string, { sha, environment }: { readonly sha: string; readonly environment: string }): Promise<PullResult> {
   const { batches, store, repo } = project;
   const commits = await ancestorsOf(repo, sha);
-  const { decisions } = await askJson<{ decisions: readonly PlacedDecision[] }>(remote, `${route}/decisions/reached`, "POST", { environment, commits });
+  // A page can discard everything after a story's second approval. Reduce across pages too,
+  // before asking for any images, since Git's traversal order says nothing about decision time.
+  let decisions: readonly PlacedDecision[] = [];
+  for (const page of chunks(commits, SYNC_LIMITS.shas)) {
+    const answer = await askJson<{ decisions: readonly PlacedDecision[] }>(remote, `${route}/decisions/reached`, "POST", { environment, commits: page });
+    decisions = decisionsThatCount([...decisions, ...answer.decisions]);
+  }
   const hashes = hashesIn(decisions);
   const missing = await store.missingImages(hashes);
   await mapConcurrently(missing, IMAGES_AT_ONCE, (hash) => fetchImage(project, remote, route, hash));
@@ -423,13 +429,19 @@ async function pullAt(project: Project, remote: Remote, route: string, { sha, en
 async function pullBase(project: Project, remote: Remote, route: string, { environment, sha, commits }: { readonly environment: string; readonly sha: string; readonly commits: readonly string[] }): Promise<PulledBase | null> {
   const { defaultBranch } = await defaultBranchOf(project.repo, sha);
   if (defaultBranch === null) return null;
-  const { batch } = await askJson<BaseAnswer>(remote, `${route}/batches/base`, "POST", { environment, branch: defaultBranch, gitSha: sha, commits } satisfies BaseRequest);
-  if (batch === null) return null;
-  const { id, gitSha, finishedAt } = batch;
-  if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.storyFilter !== null || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !commits.includes(gitSha)) {
-    throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the base asked for.`);
+  let newest: RenderBatch | null = null;
+  for (const page of chunks(commits, SYNC_LIMITS.shas)) {
+    const { batch }: BaseAnswer = await askJson<BaseAnswer>(remote, `${route}/batches/base`, "POST", { environment, branch: defaultBranch, gitSha: sha, commits: page } satisfies BaseRequest);
+    if (batch === null) continue;
+    const { id, gitSha, finishedAt } = batch;
+    if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.storyFilter !== null || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !page.includes(gitSha)) {
+      throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the base asked for.`);
+    }
+    // Same order as newestOfBranchWhere, including a tie at the page boundary.
+    if (newest === null || batch.startedAt > newest.startedAt || (batch.startedAt === newest.startedAt && id > newest.id)) newest = batch;
   }
-  return { batchId: id, gitSha, images: (await takeBatch(project, remote, route, id)).images };
+  if (newest === null) return null;
+  return { batchId: newest.id, gitSha: newest.gitSha, images: (await takeBatch(project, remote, route, newest.id)).images };
 }
 
 /** A finished batch the remote holds, recorded here under its own ID as the remote received it. Nothing is fetched if it's already here. */

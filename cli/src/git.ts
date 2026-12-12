@@ -7,9 +7,6 @@ import { SelfieError } from "./errors.ts";
 
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
-/** How far back history is read, for approvals. */
-const MAX_COMMITS = 1000;
-
 // origin/HEAD is what a clone records. The rest are the usual names, for a repository whose
 // remote was added by hand, or which has no remote at all.
 const ORIGIN_HEAD = "refs/remotes/origin/HEAD";
@@ -107,9 +104,17 @@ export async function resolveCommit(repo: Repo, ref: string): Promise<string | n
   return sha !== null && isGitSha(sha) ? sha : null;
 }
 
+/** A missing starting commit is normal for a pulled batch. A broken walk from a known commit is not. */
+async function history(repo: Repo, sha: string, options: readonly string[] = []): Promise<string | null> {
+  const result = await git(repo.root, ["rev-list", ...options, sha]);
+  if (result.code === 0) return result.stdout.trim();
+  if ((await resolveCommit(repo, sha)) === null) return null;
+  throw new SelfieError("git-failed", `Can't read the history of ${sha}: ${result.stderr.trim()}`);
+}
+
 /** Each commit this one reaches with what came right before it, for a server with no Git to ask. Nothing if this clone doesn't have it. */
 export async function commitGraph(repo: Repo, sha: string): Promise<readonly { readonly sha: string; readonly parents: readonly string[] }[]> {
-  const listed = await ask(repo.root, ["rev-list", "--parents", `--max-count=${MAX_COMMITS}`, sha]);
+  const listed = await history(repo, sha, ["--parents"]);
   return listed === null ? [] : listed.split("\n").map((line) => {
     const [commit, ...parents] = line.split(" ");
     return { sha: commit!, parents };
@@ -118,7 +123,7 @@ export async function commitGraph(repo: Repo, sha: string): Promise<readonly { r
 
 /** Every commit this one's history reaches, itself first, through every parent. Itself alone if this clone doesn't have it. */
 export async function ancestorsOf(repo: Repo, sha: string): Promise<readonly string[]> {
-  const listed = await ask(repo.root, ["rev-list", `--max-count=${MAX_COMMITS}`, sha]);
+  const listed = await history(repo, sha);
   return listed === null ? [sha] : listed.split("\n");
 }
 
@@ -149,5 +154,5 @@ export async function defaultBranchOf(repo: Repo, sha: string): Promise<{ readon
 export async function earliestAuthoredSince(repo: Repo, base: string | null, sha: string): Promise<number | null> {
   const listed = await ask(repo.root, ["log", "--format=%at", base === null ? sha : `${base}..${sha}`]);
   if (listed === null || listed === "") return null;
-  return Math.min(...listed.split("\n").map(Number)) * 1000;
+  return listed.split("\n").reduce((earliest, at) => Math.min(earliest, Number(at)), Infinity) * 1000;
 }
