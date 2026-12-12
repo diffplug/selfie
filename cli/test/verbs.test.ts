@@ -84,6 +84,7 @@ describe("selfie review <batch>", () => {
 
   test.each([
     ["--build"],
+    ["--no-build"],
     ["--story", "x"],
     ["--native"],
   ])("refuses %s, since the batch is already recorded", async (...flags) => {
@@ -245,7 +246,7 @@ describe("selfie review --baseline", () => {
       await h.cli("approve", one.json.batchId, "--all");
       await commit(h.repo, "moves on");
       h.stories = [{ id: "a--one", color: BLUE }, { id: "a--two" }];
-      const two = await record();
+      const two = await record("--no-build");
 
       const { code, json } = await h.cli("review", two.json.batchId, "--baseline", "HEAD~1");
       expect(code).toBe(1);
@@ -277,7 +278,7 @@ describe("selfie review --baseline", () => {
   test("exits 2 for a batch in another environment", async () => {
     const one = await record();
     await writeTestConfig(h.repo, { environment: { scale: 2 } });
-    const two = await record();
+    const two = await record("--no-build");
     const refused = await h.cli("review", two.json.batchId, "--baseline", one.json.batchId);
     expect(refused.code).toBe(2);
     expect(refused.json.error.code).toBe("no-baseline-batch");

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { PageFactsLine, type PageFacts } from "./PageFacts.tsx";
 import { SHA } from "./stories/fixtures.ts";
 
-const SETUP = { storybookDir: "storybook-static", buildCommand: "npm run build-storybook", uncommitted: [], builtBeforeHead: false, usesDocker: true };
+const SETUP = { storybookDir: "storybook-static", buildCommand: "npm run build-storybook", uncommitted: [], builtBeforeHead: false, staleBuild: false, usesDocker: true };
 const VIEW = { head: SHA, branch: "ui-selfie", storybookUrl: "http://127.0.0.1:1/", setup: SETUP };
 const CONTEXT = { head: SHA, branch: "ui-selfie", pullRequest: null };
 const BATCH = { gitSha: SHA, dirty: false };

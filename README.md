@@ -59,7 +59,7 @@ A project needs a `selfie.config.json` at its Git top level, which says where it
 
 | Command | Does |
 | - | - |
-| `render` | Always renders the Storybook, and records a batch |
+| `render` | Renders a built Storybook and records a batch. For both `render` and `review`, use `--build` in a trusted checkout to build first. If Selfie reports a stale build, rebuild or pass `--no-build` only if you can confirm the existing output is current |
 | `review` | Shows a batch's diff against what its history has approved, as one JSON document whose exit code says whether anything blocks. With no batch, it uses the one for this exact built Storybook, and records one only if there's none yet. `--baseline` compares with what a commit's history approved, or with another batch |
 | `diff` | Paints what changed in one story of a batch, highlighted on its current image, and prints the PNG's path |
 | `approve`, `unapprove` | Approves what a batch changed, added, or removed, or undoes that, on any branch, on a dirty tree if you like |

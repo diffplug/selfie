@@ -8,6 +8,7 @@ import { FilesystemBlobStorage } from "selfie-store/adapters/filesystem-blob";
 import { sharpCodec } from "selfie-store/adapters/sharp-codec";
 import { SqliteAdapter } from "selfie-store/adapters/sqlite";
 import { Blobs, initStoreSchema, isBatchId, RenderBatches, Sql, Store, BuiltStorybooks, DerivedBlobs, type ApprovedSince, type SinceBase, type CompareOptions, type Comparison, type RenderBatch } from "selfie-store";
+import { buildCheck } from "./builds.ts";
 import { SelfieError } from "./errors.ts";
 import { ancestorsOf, defaultBranchOf, earliestAuthoredSince, headSha, openRepo, type Repo } from "./git.ts";
 import { assertBatchId, projectSlug, selfieHome } from "./paths.ts";
@@ -64,6 +65,7 @@ export interface Project {
   readonly storybooks: BuiltStorybooks;
   readonly derived: DerivedBlobs;
   readonly batches: RenderBatches;
+  readonly checkBuild: Awaited<ReturnType<typeof buildCheck>>;
   readonly close: () => void;
 }
 
@@ -88,6 +90,7 @@ export async function openProject({ cwd, env }: { cwd: string; env: NodeJS.Proce
     storybooks: new BuiltStorybooks({ sql, blob }),
     derived: new DerivedBlobs(blob),
     batches: new RenderBatches({ sql }),
+    checkBuild: await buildCheck(sql, repo),
     close: () => adapter.close(),
   };
 }

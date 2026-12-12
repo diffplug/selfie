@@ -34,7 +34,7 @@
 
 **Why a kept record skips the differ.** A reused batch with 80 changes spent 1,086 ms of its 1.36 s on diffs it had already computed, about 13 ms a story, and the differ ran then for the diff image's mask, which no record holds. Measured 2026-11-30 on a Mac busy with other work, on 80 of Selfie's own stories with one 60×20 block changed in each: a review of the batch again spent 1.0 to 1.6 s in its diff phase while it still painted, and 0.49 to 0.77 s without the differ, which is now all exporting the two images. One at a time, the differ took 160 ms for the 80 pairs, and painting and encoding the diff image another 510 ms.
 
-**A gitignored built Storybook isn't dirty.** It usually is ignored, so counting it would make every review dirty. The cost is the [open question](cli.md#open-questions) about stale built Storybooks.
+**A gitignored built Storybook isn't dirty.** It usually is ignored, so counting it would make every review dirty. [Checking the build](cli.md#checking-the-build) handles stale output separately.
 
 **`--baseline` exits 1 on any difference.** Blockers answer "what has nobody approved", and two batches that differ can have every image approved. Someone looking for flakiness is asking what differs.
 
@@ -117,6 +117,10 @@ It takes 4 to 10 ms an image on average, 17 ms at worst, and a story's stats com
 The exit 0 row is from when dormouse's 2 `play` errors were advisories, which didn't change the exit code. Render is most of the time, as `docs/specs/render.rationale.md` found. Storing costs about 7.6 ms per image to decode and hash when it's already stored, and about 17 ms when it's new. A diff costs about 13 ms per changed story, for decoding two images, comparing 1.08 million pixels, and encoding. `approve` and `accept` take about 0.2 s on the same store, including on a batch of 541 whose directory had been deleted.
 
 **The loop on the 30-story sample** takes about 4.8 s, of which render is about 4.3 s, storing about 280 ms, and comparing about 1 ms. A CSS color change touching 10 of the 30 added about 175 ms of diff work.
+
+## Checking the build
+
+**Keeping a separate observation.** A rebuild after a documentation edit might produce exactly the same bytes. Reusing those pixels is valuable. Reusing them after a component edit because nobody ran the build can make a regression pass. The file stamp lets Selfie recognize a rewritten preview even when the pixels stay identical. A build that preserves file stamps can be confirmed explicitly. Selfie cannot infer which paths participate in an arbitrary build command, so even an unrelated edit can prompt that check. The stamps stay out of the render key.
 
 ## Recording only if necessary
 
