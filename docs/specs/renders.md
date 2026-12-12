@@ -22,11 +22,11 @@ Source of truth: `store/src/core/render-batches.ts`; the contract suite is `stor
 
 A batch is one recording of a set of renders against one full Git SHA in one environment. A SHA may have any number of batches, and each stays separate. A batch keeps its `id` and times in every store that receives it, and **must refuse with `batch-conflict` a different batch under an ID already held**, one that differs in anything it's told when it begins, since a batch never changes.
 
-| Status | Meaning | Compare | Accept |
+| Status | Meaning | Compare | Decide |
 |---|---|---|---|
 | `recording` | Not finished: still being written, or its writer crashed | Refused | Refused |
-| `failed` | Finished, and at least one story failed | Yes | Refused |
-| `complete` | Finished, and every story rendered | Yes | If approved and not `dirty` |
+| `failed` | Finished, and at least one story failed | Yes | [Decidable rows](#compare) |
+| `complete` | Finished, and every story rendered | Yes | [Decidable rows](#compare) |
 
 - **Must be told when it begins whether the working tree was dirty, and which branch HEAD was on, or null if detached**, and may be told any story filter, as `patterns` and the `unmatched` among them, and which batch really rendered its images, as `reusedFromBatch` (`docs/specs/cli.md` → Recording only if necessary). A batch keeps these for good, so nothing about it depends on a file outside the store.
 - **Must be told its environment's scale when it begins**, as image pixels per CSS pixel, a positive number that need not be whole. The environment's ID is a hash, and the batch's images hold only pixels, so this is the only place the store or a viewer can read it. It changes no state, comparison, or acceptance, since the ID already separates scales. **Must keep one image at its real pixels, and never a copy at another size**: a viewer calculates every size from the image and this.

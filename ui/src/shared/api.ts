@@ -144,7 +144,7 @@ export interface StoryRenderInfo {
   /** Its image, or null for a story that failed. */
   readonly imageHash: string | null;
   readonly renderedAt: number;
-  /** Recorded with uncommitted changes, so it can't become a golden. */
+  /** Recorded with uncommitted changes. Approvals still count from the batch's commit. */
   readonly dirty: boolean;
   /** Whether the hosted built Storybook rendered it, or null if that's not known. If not, it may be out of date. */
   readonly fromHostedStorybook: boolean | null;

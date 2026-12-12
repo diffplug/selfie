@@ -72,7 +72,7 @@ function Uncommitted({ head, setup: { uncommitted, storybookDir } }: { head: str
               <code>{file}</code>
             </span>
           ))}
-          {others > 0 && ` and ${others.toLocaleString()} more`}. A render now is marked as from uncommitted changes, since it may not show what <code>{shortSha(head)}</code> does, and it can't become a golden.
+          {others > 0 && ` and ${others.toLocaleString()} more`}. Selfie marks renders made with uncommitted changes. Approvals still count from <code>{shortSha(head)}</code>, even if the images include those changes.
           {uncommitted.some((file) => file.startsWith(`${storybookDir}/`)) && (
             <>
               {" "}
