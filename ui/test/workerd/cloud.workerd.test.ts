@@ -422,6 +422,10 @@ describe("the cloud service", () => {
     const found = (await (await app.request(`${ORIGIN}/api/repositories/diffplug/selfie-hackathon`)).json()) as { project: string };
     expect(found.project).toBe("42");
     expect((await app.request("https://selfie-app.example.workers.dev/diffplug/selfie")).status).toBe(421);
+    // An origin includes its scheme: the right hostname over plaintext is no alias for any configured origin.
+    expect((await app.request("http://review.test/diffplug/selfie")).status).toBe(421);
+    expect((await app.request("http://storybooks.test/42/built-storybooks/" + hash + "/")).status).toBe(421);
+    expect((await app.request("http://hackathon.test/diffplug/selfie")).status).toBe(421);
   });
 
   it("finds a project however its owner and name are capitalized, and sends a page to the spelling it's listed under", async () => {

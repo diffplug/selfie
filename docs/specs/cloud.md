@@ -17,7 +17,7 @@ Source of truth: `ui/src/worker/projects.ts`, `ui/src/worker/index.ts`, `ui/src/
 
 ## Origins
 
-- **Must serve the review page, its routes, the sync routes, and sign-in from `APP_ORIGIN`, `https://app.selfie.dev`, and kept built Storybooks only from `STORYBOOK_ORIGIN`, `https://selfieusercontent.com`, a different site**, since a built Storybook is the code of whatever branch was built, and on the app's site it could approve its own images (rationale).
+- **Must match each complete origin, its scheme included: serve the review page, its routes, the sync routes, and sign-in from `APP_ORIGIN`, `https://app.selfie.dev`, and kept built Storybooks only from `STORYBOOK_ORIGIN`, `https://selfieusercontent.com`, a different site**, since a built Storybook is the code of whatever branch was built, and on the app's site it could approve its own images (rationale).
 - **Must answer each of `FORMER_ORIGINS`, `https://hackathon.selfie.dev`, with a 308 to the same path and query on `APP_ORIGIN`**, so a link to one still lands. A `selfie push` or `selfie pull` pointed at one doesn't follow it, and says where it points (`docs/specs/sync.md` → Commands).
 - **Must answer any other host with 421**, so no other name for the Worker is an alias for the app. The Worker has no workers.dev name.
 - **Never serve the landing page from `APP_ORIGIN`.** `selfie.dev` is `site/`, on Cloudflare Pages, so nothing it loads shares an origin with the session cookie (rationale).

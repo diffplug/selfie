@@ -102,7 +102,7 @@ It takes 4 to 10 ms an image on average, 17 ms at worst, and a story's stats com
 
 **A build command in the config, only when asked.** This was once refused, since reading a command from a file lets a checkout run a shell, and rendering is otherwise safe on an untrusted one: stories run in a container with no network. But a project's build is a fact about that project, and retyping it is the friction `selfie` alone exists to remove. So it's in the config, and runs only for someone who asked for that build, by typing `selfie` or `--build`, and it prints first. What's given up: `selfie` in a stranger's checkout runs their command. `--no-build` is the way not to, and `selfie render`, `review`, and `ui` still never do it by themselves, so CI and agents can't run it by accident.
 
-**A config can't name a file outside itself.** A checkout's config file isn't the user's choice in the way a flag is. An init script is only ever run in the browser, with no network, so this is a small precaution at the cost of one check.
+**A config can't name a file outside itself.** A checkout's config file isn't the user's choice in the way a flag is. A lexical path inside the checkout isn't enough, since a committed symlink can lead from it to a file or directory elsewhere on the machine. An init script is only ever run in the browser, with no network, and a Storybook is served on an isolated origin; keeping both paths physically inside is a small precaution at the cost of one check.
 
 ## End to end
 

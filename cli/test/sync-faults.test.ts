@@ -17,6 +17,10 @@ import { BLUE, commit, createHarness, fakeRender, git, GREEN, RED, type FakeStor
 type Fault = "cut" | "killed";
 
 const BUILD = "b".repeat(64);
+// The root test command runs every package in parallel; these exhaustive SQLite and HTTP matrices slow down
+// substantially while the renderer's native-browser suite is competing for the same machine.
+const SETUP_TIMEOUT_MS = 30_000;
+const FAULT_MATRIX_TIMEOUT_MS = 120_000;
 let h: Harness;
 let cloudHome: string | undefined;
 let cloud: Project | undefined;
@@ -121,7 +125,7 @@ beforeEach(async () => {
     await storybooks.putStorybook(BUILD, files);
     await storybooks.recordBatchStorybook(second, BUILD);
   });
-});
+}, SETUP_TIMEOUT_MS);
 afterEach(async () => {
   await dropCloud();
   cloud = cloudHome = undefined;
@@ -167,7 +171,7 @@ test("a push whose answer is cut off, or that is killed, at any request, ends wi
       expect({ kind, at, build: await cloud!.storybooks.storybookOfBatch(second), record: await cloud!.derived.has(pair, DIFF_TAG) }).toEqual({ kind, at, build: BUILD, record: true });
     }
   }
-}, 60_000);
+}, FAULT_MATRIX_TIMEOUT_MS);
 
 test("a pull of a batch whose answer is cut off, or that is killed, at any request, ends with this store holding what the remote does", async () => {
   await pushing(first);
@@ -190,7 +194,7 @@ test("a pull of a batch whose answer is cut off, or that is killed, at any reque
       expect({ kind, at, ...(await heldThere(home)) }).toEqual({ kind, at, ...expected });
     }
   }
-}, 60_000);
+}, FAULT_MATRIX_TIMEOUT_MS);
 
 test("the same push run twice at once finishes both times, and the remote holds it once", async () => {
   await pushing(first);
