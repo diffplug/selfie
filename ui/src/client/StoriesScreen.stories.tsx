@@ -33,7 +33,7 @@ function StoriesScreen({
   return (
     <StoriesLayout view={shown} stale={stale} notes={[]} story={null} search={search}>
       <RenderingStatus renders={renders} progress={progress} now={now} />
-      <StoriesOverview view={shown} standing={reviews === undefined ? <Checklist view={shown} renders={renders} recheck={() => undefined} /> : <Reviews reviews={reviews} />} />
+      <StoriesOverview view={shown} standing={reviews === undefined ? <Checklist view={shown} renders={renders} /> : <Reviews reviews={reviews} />} />
     </StoriesLayout>
   );
 }

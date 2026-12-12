@@ -1,7 +1,7 @@
 // Where this commit and its Storybook stand, on the way to a render, on the page people land on.
 import { AlertFillIcon, CheckCircleFillIcon, CircleIcon } from "@primer/octicons-react";
 import { Banner, Button, Stack, Text } from "@primer/react";
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { StoriesView, StorySetup } from "../shared/api.ts";
 import type { RenderingState } from "./hooks.ts";
 import { plural } from "../shared/plural.ts";
@@ -198,15 +198,8 @@ function RendersItem({ view, setup, renders }: { view: StoriesView; setup: Story
   );
 }
 
-export function Checklist({ view, renders, recheck }: { view: StoriesView; renders: RenderingState; recheck: () => void }) {
+export function Checklist({ view, renders }: { view: StoriesView; renders: RenderingState }) {
   const { head, branch, setup } = view;
-  // What's next, or a fix to what it warns of, happens in a terminal or an editor.
-  const waiting = setup !== null && (head === null || view.storybookUrl === null || view.stories.length === 0 || setup.staleBuild || setup.builtBeforeHead || setup.uncommitted.length > 0);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(recheck, 2000);
-    return () => clearInterval(timer);
-  }, [waiting, recheck]);
   return (
     <ul className="selfie-checklist" aria-label="Where this commit stands">
       {head === null ? (

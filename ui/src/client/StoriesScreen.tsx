@@ -311,7 +311,7 @@ function OneStory({
 }
 
 export function StoriesRoutes({ story, search }: { story: string | null; search: string }) {
-  const stories = useStories(useSession().latestBatchId);
+  const stories = useStories(useSession().latestBatchId, story === null);
   const feedback = useFeedback(stories.view === null ? null : { branch: stories.view.branch, gitSha: stories.view.head });
   // Here, since each batch a story is from has a page of its own.
   const liveStories = useState(false);
@@ -332,7 +332,7 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
       <Shelf feedback={feedback} pending={pending} current={story} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
       {story === null ? (
-        <StoriesOverview view={stories.view} standing={isHosted ? <LiveReviews /> : <Checklist view={stories.view} renders={renders} recheck={stories.recheck} />} />
+        <StoriesOverview view={stories.view} standing={isHosted ? <LiveReviews /> : <Checklist view={stories.view} renders={renders} />} />
       ) : (
         <OneStory
           view={stories.view}
