@@ -298,6 +298,7 @@ Source of truth: `cli/src/config.ts`.
 - **May let `--native` win over its `runner`.**
 - **Never take a flag or environment variable for anything about the project.** Those describe this machine or this one command, such as `--native`, `--story`, and `SELFIE_HOME`, or a server, as `--remote` does (`docs/specs/sync.md` → Commands) (rationale).
 - **Must refuse an unknown key**, so a typo can't silently render the wrong environment.
+- **Must refuse an `initScript` or `storybookDir` that is outside the Git top level or passes through an existing symlink.** A missing `storybookDir` remains valid.
 - **Must refuse a `hunkMergeDistance` that isn't a non-negative number in every command that reads the config**, so `selfie render` can't record a batch no review can show.
 - **Must run `buildCommand` only when a person asks: `selfie` alone, or `--build` on `render`, `review`, or `flakes`, and never from a page or by default**, printing it first, so a checkout can only run a command on someone who asked for its built Storybook (rationale).
 
