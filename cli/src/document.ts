@@ -21,7 +21,7 @@ function reviewNext({ comparison, given, differences }: ReviewResult, reviewHash
     next.push(`Highlight a change with selfie diff ${batch.id} <story>${against}`);
   }
   if (given !== null) next.push(`This compared with ${baselineName(given)} for this review alone. selfie approve still decides on what differs from what history has approved.`);
-  if (!grouped && reviewHash !== null && shown.counts.undecided > 0) next.push(`After inspecting the images, use selfie approve ${batch.id} --review ${reviewHash} --all or replace --all with --story <pattern>.`);
+  if (!grouped && reviewHash !== null && shown.counts.undecided > 0) next.push(`After inspecting the images, use selfie approve ${batch.id} --review ${reviewHash} --all, or replace --all with --story <pattern>. A decision changes the review hash, so run selfie review ${batch.id} again before the next one.`);
   if (given === null && shown.failed.length > 0) next.push("Stories that failed to render have no image to approve. Fix them and review again.");
   return next;
 }
