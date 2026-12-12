@@ -41,6 +41,14 @@ describe("a commit's status", () => {
     expect(description.length).toBeLessThanOrEqual(140);
   });
 
+  it("needs a nonempty, unfiltered batch for green, even after every approval", () => {
+    const partial = { ...batch, storyFilter: { patterns: ["a"], unmatched: [] } };
+    expect(commitStatusOf({ ...comparison([], 1), batch: partial }, base())).toMatchObject({ state: "pending", description: expect.stringContaining("Filtered") });
+    expect(commitStatusOf({ ...comparison([render("a", "failed")]), batch: partial }).state).toBe("failure");
+    expect(commitStatusOf(comparison([])).state).toBe("pending");
+    expect(commitStatusOf(comparison([render("gone", "removed", { decision: "approved", actor: "ned", at: 1 })])).state).toBe("pending");
+  });
+
   it("keeps red and green as they are, whatever the base", () => {
     const approved = { decision: "approved", actor: "ned", at: 1 } as const;
     expect(commitStatusOf(comparison([render("a", "failed"), render("b", "changed", { ...approved, decision: "undone" })]), base())).toEqual({

@@ -96,9 +96,6 @@ export const isGitSha = (value: string) => GIT_SHA.test(value);
 /** What leaves a store to name a batch. */
 export const isBatchId = (value: string) => BATCH_ID.test(value);
 
-// As `git rev-list` is asked for: see `docs/specs/renders.md` -> Scope: approvals-sync.
-const MAX_REACHED_COMMITS = 1_000;
-
 // Subqueries rather than joins, since a `RETURNING` can't join.
 const BATCH_COLUMNS = `lower(hex(id)) AS id_hex, (SELECT lower(hex(sha_bytes)) FROM commits WHERE key = commit_key) AS git_sha,
   (SELECT id FROM environments WHERE key = environment_key) AS environment,
@@ -201,53 +198,64 @@ LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN stories s ON s.key = rs.story_key
 ${BATCH_PAGE_TAIL}`;
 
-// What `toPlacedDecision` reads, of a row of `d` and its commit `c`.
-const PLACED_DECISION = `SELECT s.id AS story, ${hexOrNull("i.hash")} AS image_hash, ${DECISION_WORD} AS decision, a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha`;
-const NAMES_OF_DECISION = `CROSS JOIN actors a ON a.key = d.actor_key
+// Read one range of the primary key per commit. A page can end among decisions on the same
+// story at one commit, including removals (key 0) and collisions (negative image keys).
+const decisionPage = (environment: string, commits: string) => `SELECT d.commit_key, d.story_key, d.image_key,
+  s.id AS story, ${hexOrNull("i.hash")} AS image_hash, ${DECISION_WORD} AS decision,
+  a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha
+FROM decisions d
+CROSS JOIN commits c ON c.key = d.commit_key
+CROSS JOIN actors a ON a.key = d.actor_key
 CROSS JOIN stories s ON s.key = d.story_key
-LEFT JOIN images i ON i.key = d.image_key`;
+LEFT JOIN images i ON i.key = d.image_key
+WHERE d.environment_key = ${environment} AND d.commit_key IN (${commits})
+  AND (d.commit_key, d.story_key, d.image_key) > (CAST(?2 AS INTEGER), CAST(?3 AS INTEGER), CAST(?4 AS INTEGER))
+ORDER BY d.commit_key, d.story_key, d.image_key
+LIMIT CAST(?5 AS INTEGER)`;
 
-// A commit at a time, each of which is a range of the primary key. A commit this store has never heard of finds nothing.
-const DECISIONS_AT = `${PLACED_DECISION}
-FROM json_each(?2) j
-CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)
-CROSS JOIN decisions d ON d.environment_key = ${environmentKey("?1")} AND d.commit_key = c.key
-${NAMES_OF_DECISION}`;
+const decisionCursor = (after?: SqlRow) =>
+  after === undefined ? [0, 0, 0, ROWS_PER_PAGE] : [String(after.commit_key), String(after.story_key), String(after.image_key), ROWS_PER_PAGE];
 
-// What a batch's commit reaches, walked by key, so that a long history's SHAs never leave the database.
+const DECISIONS_AT = decisionPage(
+  environmentKey("?1"),
+  "SELECT c.key FROM json_each(?6) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value) WHERE c.key >= CAST(?2 AS INTEGER)",
+);
+
+const decisionsAtPage = (environment: string, commits: readonly string[]) => {
+  const list = JSON.stringify(commits);
+  return (after?: SqlRow): SqlStatement => ({ sql: DECISIONS_AT, params: [environment, ...decisionCursor(after), list], idempotent: true });
+};
+
+// Both walks use UNION by key. A merge or even a cycle in a received graph visits each commit once.
 const REACH_OF_BATCH = `WITH RECURSIVE reach(key) AS (
   SELECT commit_key FROM ${BATCH_BY_ID}
   UNION
   SELECT p.parent_key FROM reach CROSS JOIN commit_parents p ON p.commit_key = reach.key
-  LIMIT ${MAX_REACHED_COMMITS}
 )`;
 
-// The commits whose history reaches the one named by ?1, itself first, walked by key as `REACH_OF_BATCH` is, the other way.
-// At each of those but the commit itself, its newest finished batch in the environment named by ?2, as `batchesAt` orders them.
+// Walk from every changed commit at once. UNION visits a shared descendant just once.
+// A caller that already posted for a commit can leave it out of the result with ?4.
 const BATCHES_REACHING = `WITH RECURSIVE descendants(key) AS (
-  SELECT ${commitKey("?1")}
+  SELECT c.key FROM json_each(?1) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)
   UNION
   SELECT p.commit_key FROM descendants CROSS JOIN commit_parents p ON p.parent_key = descendants.key
-  LIMIT ${MAX_REACHED_COMMITS}
 )
 SELECT ${BATCH_COLUMNS} FROM render_batches
 WHERE key IN (
   SELECT (SELECT b.key FROM render_batches b
     WHERE b.commit_key = descendants.key AND b.environment_key = ${environmentKey("?2")} AND b.finished_at IS NOT NULL
     ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
-  FROM descendants WHERE descendants.key != ${commitKey("?1")}
+  FROM descendants WHERE descendants.key IS NOT ${commitKey("?4")}
 )
 ORDER BY started_at DESC, id DESC
 LIMIT CAST(?3 AS INTEGER)`;
 
-const decisionsReached = (batchId: string): SqlStatement => ({
-  sql: `${REACH_OF_BATCH}
-${PLACED_DECISION}
-FROM reach r
-CROSS JOIN decisions d ON d.environment_key = ${BATCH_ENVIRONMENT_KEY} AND d.commit_key = r.key
-CROSS JOIN commits c ON c.key = d.commit_key
-${NAMES_OF_DECISION}`,
-  params: [batchId],
+const DECISIONS_REACHED = `${REACH_OF_BATCH}
+${decisionPage(BATCH_ENVIRONMENT_KEY, "SELECT key FROM reach WHERE key >= CAST(?2 AS INTEGER)")}`;
+
+const decisionsReached = (batchId: string, after?: SqlRow): SqlStatement => ({
+  sql: DECISIONS_REACHED,
+  params: [batchId, ...decisionCursor(after)],
   idempotent: true,
 });
 
@@ -787,10 +795,10 @@ ORDER BY started_at DESC, id DESC`,
     return compareWithApprovals(batch, rendered, decisions, options);
   }
 
-  /** As `compareFromHistory`, with what the batch's commit reaches by `recordCommits`, for a store with no Git to ask. One request, for a batch shorter than a page. */
+  /** As `compareFromHistory`, with what the batch's commit reaches by `recordCommits`, for a store with no Git to ask. One request when both renders and decisions are shorter than a page. */
   async compareReached(batchId: string, options?: CompareOptions): Promise<Comparison> {
     const { batch, rendered, alongside: [decisionRows] } = await this.#renderedOf(batchId, await this.#sql.batch(withRenders(batchId, [decisionsReached(batchId)])));
-    return compareWithApprovals(batch, rendered, decisionRows!.map(toPlacedDecision), options);
+    return compareWithApprovals(batch, rendered, await this.#forComparison(batch, rendered, batchId, decisionRows!), options);
   }
 
   /** The finished batch and its renders in story order, from what `withRenders` read, with the rows of what it read alongside. */
@@ -814,10 +822,10 @@ ORDER BY started_at DESC, id DESC`,
       await this.#sql.batch(withRenders(batchId, [decisionsReached(batchId), { sql: BASE_REACHED, params: [batchId, defaultBranch], idempotent: true }])),
     );
     const base = baseRows![0] === undefined ? null : toBatch(baseRows![0]);
-    const baseDecisions = base === null ? [] : await this.#sql.run(decisionsReached(base.id));
-    const decisions = decisionRows!.map(toPlacedDecision);
+    const decisions = await this.#forComparison(batch, rendered, batchId, decisionRows!);
+    const baseDecisions = base === null ? [] : await this.#forComparison(batch, rendered, base.id);
     const current = compareWithApprovals(batch, rendered, decisions);
-    return { base, current, renders: approvedSinceBase(current, rendered, decisions, baseDecisions.map(toPlacedDecision)) };
+    return { base, current, renders: approvedSinceBase(current, rendered, decisions, baseDecisions) };
   }
 
   /**
@@ -841,7 +849,7 @@ ORDER BY started_at DESC, id DESC`,
     const [found, rows] = await Promise.all([this.compareWithBaseReached(batchId, defaultBranch), this.#sql.batch(withRenders(batchId, [decisionsReached(batchId)]))]);
     if (found === null) return { base: null, renders: [] };
     const { batch, rendered, alongside: [decisionRows] } = await this.#renderedOf(batchId, rows);
-    const decisions = decisionRows!.map(toPlacedDecision);
+    const decisions = await this.#forComparison(batch, rendered, batchId, decisionRows!);
     const approvals = compareWithApprovals(batch, rendered, decisions, { includeUnchanged: true });
     return { base: found.base, renders: changedSinceBase(found.comparison, approvals, decisions, found.base) };
   }
@@ -852,10 +860,54 @@ ORDER BY started_at DESC, id DESC`,
     return changedSinceBase(againstBase, approvals, decisions, base);
   }
 
-  /** Every decision made at these commits. One parameter however many, so a long history is one statement. */
+  /** A page can come with the batch's first renders, in the same request. */
+  async *#decisionPages(read: (after?: SqlRow) => SqlStatement, first?: readonly SqlRow[]) {
+    let page = first ?? (await this.#sql.run(read()));
+    while (page.length > 0) {
+      yield page.map(toPlacedDecision);
+      if (page.length < ROWS_PER_PAGE) return;
+      page = await this.#sql.run(read(page.at(-1)!));
+    }
+  }
+
+  /** For a fixed batch only two rows per story can matter. Keep the newest approval made on
+   * another batch and the newest decision on the current image (or removal). Even when reading
+   * the base's history, the batch left out is the one being compared, not the base. */
+  async #forComparison(batch: RenderBatch, rendered: readonly RenderedStory[], from: string, first?: readonly SqlRow[]) {
+    const images = new Map(rendered.map(({ story, imageHash }) => [story, imageHash]));
+    const references = new Map<string, PlacedDecision>();
+    const current = new Map<string, PlacedDecision>();
+    const take = (map: Map<string, PlacedDecision>, row: PlacedDecision) => {
+      const held = map.get(row.story);
+      if (held === undefined || newestFirst(row, held) < 0) map.set(row.story, row);
+    };
+    for await (const page of this.#decisionPages((after) => decisionsReached(from, after), first)) {
+      for (const row of page) {
+        if (row.decision === "approved" && row.batchId !== batch.id) take(references, row);
+        if (row.imageHash === (images.get(row.story) ?? null)) take(current, row);
+      }
+    }
+    // When a current approval is itself the reference, both maps hold the same object.
+    return [...new Set([...references.values(), ...current.values()])];
+  }
+
+  /** Every decision made at these commits. The whole commit list is one parameter per page. */
   async decisionsAt(environment: string, commits: readonly string[]): Promise<readonly PlacedDecision[]> {
-    const rows = await this.#sql.run({ sql: DECISIONS_AT, params: [environment, JSON.stringify(commits)], idempotent: true });
-    return rows.map(toPlacedDecision);
+    const decisions: PlacedDecision[] = [];
+    for await (const page of this.#decisionPages(decisionsAtPage(environment, commits))) decisions.push(...page);
+    return decisions;
+  }
+
+  /** Same as decisionsThatCount(await decisionsAt(...)), without holding discarded history. */
+  async decisionsForSync(environment: string, commits: readonly string[]): Promise<readonly PlacedDecision[]> {
+    const kept = new Map<string, PlacedDecision[]>();
+    for await (const page of this.#decisionPages(decisionsAtPage(environment, commits))) {
+      for (const [story, rows] of decisionsByStory(page)) {
+        const previous = kept.get(story);
+        kept.set(story, throughSecondApproval(previous === undefined ? rows : previous.concat(rows).sort(newestFirst)));
+      }
+    }
+    return [...kept.values()].flat();
   }
 
   /** Says which commits came before which, for a store with no Git to ask. Sending one again changes nothing. */
@@ -879,12 +931,17 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
 
   /**
    * The newest finished batch in this environment at each commit whose history reaches this one, by
-   * `recordCommits`, up to `limit` of them, newest first. Never one at this commit itself. It walks up to
-   * 1,000 commits, as what a batch reaches does, the other way.
+   * `recordCommits`, up to `limit` of them, newest first. Never one at this commit itself.
    */
   async batchesReaching(gitSha: string, environment: string, limit: number): Promise<RenderBatch[]> {
-    assertGitSha(gitSha);
-    const rows = await this.#sql.run({ sql: BATCHES_REACHING, params: [gitSha, environment, limit], idempotent: true });
+    return this.batchesAffected([gitSha], environment, limit, gitSha);
+  }
+
+  /** Newest finished batch per changed commit or descendant, sharing one limit across the whole sync. */
+  async batchesAffected(commits: readonly string[], environment: string, limit: number, alreadyPosted?: string): Promise<RenderBatch[]> {
+    commits.forEach(assertGitSha);
+    if (commits.length === 0) return [];
+    const rows = await this.#sql.run({ sql: BATCHES_REACHING, params: [JSON.stringify(commits), environment, limit, alreadyPosted ?? ""], idempotent: true });
     return rows.map(toBatch);
   }
 
@@ -987,6 +1044,30 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
   }
 
   /**
+   * Which commits a merge can change. Read before writing so a retry of the idempotent write
+   * can't lose a notification. A concurrent winner can only cause an extra refresh.
+   */
+  async commitsChangedBy(environment: string, incoming: readonly PlacedDecision[]): Promise<string[]> {
+    const commits = [...new Set(incoming.map(({ gitSha }) => gitSha))];
+    if (commits.length === 0) return [];
+    const key = ({ gitSha, story, imageHash }: PlacedDecision) => JSON.stringify([gitSha, story, imageHash]);
+    const wanted = new Set(incoming.map(key));
+    const held = new Map<string, PlacedDecision>();
+    for await (const page of this.#decisionPages(decisionsAtPage(environment, commits))) {
+      for (const row of page) {
+        const id = key(row);
+        if (wanted.has(id)) held.set(id, row);
+      }
+    }
+    const changed = new Set<string>();
+    for (const row of incoming) {
+      const previous = held.get(key(row));
+      if (previous === undefined || newestFirst(row, previous) < 0) changed.add(row.gitSha);
+    }
+    return [...changed];
+  }
+
+  /**
    * Takes decisions from another store. For one name, hash, and commit the latest wins, and at the
    * same moment an undo does, so two stores reach one verdict whichever order they hear
    * in. Who made it travels with it, and isn't compared, so sending a decision back to where
@@ -1071,11 +1152,13 @@ const newestFirst = (a: PlacedDecision, b: PlacedDecision) =>
  * is compared with. Anything older can't change what a story reads as, so its images needn't be fetched.
  */
 export function decisionsThatCount(decisions: readonly PlacedDecision[]): readonly PlacedDecision[] {
-  return [...decisionsByStory(decisions).values()].flatMap((list) => {
-    let approvals = 0;
-    const end = list.findIndex(({ decision }) => decision === "approved" && ++approvals === 2);
-    return end === -1 ? list : list.slice(0, end + 1);
-  });
+  return [...decisionsByStory(decisions).values()].flatMap(throughSecondApproval);
+}
+
+function throughSecondApproval(list: PlacedDecision[]): PlacedDecision[] {
+  let approvals = 0;
+  const end = list.findIndex(({ decision }) => decision === "approved" && ++approvals === 2);
+  return end === -1 ? list : list.slice(0, end + 1);
 }
 
 /** Each story's decisions, newest first. */

@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { ancestorsOf, defaultBranchOf, dirtyPaths, headSha, openRepo, resolveCommit } from "../src/git.ts";
+import { ancestorsOf, commitGraph, defaultBranchOf, dirtyPaths, headSha, openRepo, resolveCommit } from "../src/git.ts";
 import { commit, createRepo, git } from "./support.ts";
 
 let scratch: string;
@@ -96,6 +96,18 @@ describe("ancestorsOf", () => {
     expect(ancestors[0]).toBe(merged);
     expect([...ancestors].sort()).toEqual([a, side, main, merged].sort());
     expect(await ancestorsOf(await openRepo(repo), side)).toEqual([side, a]);
+  });
+
+  test("fails a broken walk from a known commit instead of losing its approvals", async () => {
+    const repo = await createRepo(scratch);
+    const raw = path.join(scratch, "broken");
+    const tree = git(repo, "rev-parse", "HEAD^{tree}");
+    const who = "Tester <tester@example.com> 1700000000 +0000";
+    await writeFile(raw, `tree ${tree}\nparent ${"9".repeat(tree.length)}\nauthor ${who}\ncommitter ${who}\n\nmissing parent\n`);
+    const broken = git(repo, "hash-object", "-t", "commit", "-w", raw);
+    const opened = await openRepo(repo);
+    await expect(ancestorsOf(opened, broken)).rejects.toMatchObject({ code: "git-failed" });
+    await expect(commitGraph(opened, broken)).rejects.toMatchObject({ code: "git-failed" });
   });
 
   test("is the commit alone if this clone doesn't have it, and all a shallow clone does have", async () => {

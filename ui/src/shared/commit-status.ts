@@ -25,6 +25,8 @@ export interface SinceBase {
 export function commitStatusOf(comparison: Comparison, base?: SinceBase): CommitStatus {
   const { failed, undecided, counts } = summarizeBatch(comparison);
   if (failed.length > 0) return { state: "failure", description: `${plural(failed.length, "story", "stories")} failed` };
+  if (comparison.batch.storyFilter !== null) return { state: "pending", description: "Filtered render, waiting for a full batch" };
+  if (counts.stories === 0) return { state: "pending", description: "No stories rendered, waiting for a full batch" };
   if (undecided.length === 0) {
     return { state: "success", description: counts.stories === 1 ? "1 story matches what's approved" : `${plural(counts.stories, "story", "stories")} match what's approved` };
   }

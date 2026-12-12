@@ -1,6 +1,6 @@
 // The local half of the seam: which hosts may ask a server on this machine, and how Node serves it.
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { existsSync, lstatSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
 import type { Server } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,8 +38,44 @@ function cacheAs(value: string): MiddlewareHandler {
   };
 }
 
-/** What a built Storybook has, so that a directory that isn't one is never served. */
-export const isBuiltStorybook = (dir: string): boolean => existsSync(path.join(dir, "iframe.html"));
+/** What a built Storybook has, so that a directory that isn't one is never served. Neither may be a symlink. */
+export function isBuiltStorybook(dir: string): boolean {
+  try {
+    return lstatSync(dir).isDirectory() && lstatSync(path.join(dir, "iframe.html")).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The regular files a build owns, without following a symlink to a file or directory. A fresh list for each request
+ * lets a running `selfie ui` see a rebuild, while keeping a checkout from making the server read outside the build.
+ */
+async function buildFiles(root: string): Promise<ReadonlySet<string>> {
+  const files = new Set<string>();
+  const list = async (directory: string): Promise<void> => {
+    const entries = await readdir(path.join(root, directory), { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (entry.isFile()) files.add(directory + entry.name);
+      else if (entry.isDirectory()) await list(`${directory}${entry.name}/`);
+    }
+  };
+  await list("");
+  return files;
+}
+
+/** The exactly listed file a URL path names, or a directory's index, with no filesystem-dependent lookup. */
+function servedBuildFile(files: ReadonlySet<string>, pathname: string): string | null {
+  let named: string;
+  try {
+    named = path.posix.normalize(`.${decodeURIComponent(pathname)}`);
+  } catch {
+    return null;
+  }
+  if (files.has(named)) return named;
+  const index = path.posix.join(named, "index.html");
+  return files.has(index) ? index : null;
+}
 
 /**
  * A built Storybook, read only, ready for any Hono caller. It's the code of whatever branch was
@@ -68,7 +104,11 @@ export function createStorybookApp({
     if (!isBuiltStorybook(dir)) return context.text("There's no built Storybook here.", 404);
     return next();
   });
-  app.use("*", serveStatic({ root: dir }));
+  app.use("*", async (context, next) => {
+    const file = servedBuildFile(await buildFiles(dir), context.req.path);
+    if (file === null) return next();
+    return serveStatic({ root: dir, path: file })(context, next);
+  });
   return app;
 }
 

@@ -144,7 +144,7 @@ export interface StoryRenderInfo {
   /** Its image, or null for a story that failed. */
   readonly imageHash: string | null;
   readonly renderedAt: number;
-  /** Recorded with uncommitted changes, so it can't become a golden. */
+  /** Recorded with uncommitted changes. Approvals still count from the batch's commit. */
   readonly dirty: boolean;
   /** Whether the hosted built Storybook rendered it, or null if that's not known. If not, it may be out of date. */
   readonly fromHostedStorybook: boolean | null;
@@ -170,6 +170,8 @@ export interface StorySetup {
   readonly uncommitted: readonly string[];
   /** The hosted built Storybook is older than HEAD's last move, so it can't be of this commit. */
   readonly builtBeforeHead: boolean;
+  /** A render would be refused until the build is refreshed or explicitly confirmed. */
+  readonly staleBuild: boolean;
   /** Renders in the pinned container, and not in this machine's browser. */
   readonly usesDocker: boolean;
 }

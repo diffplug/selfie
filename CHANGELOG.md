@@ -13,7 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- `selfie render` and `selfie review` now stop on stale output after a source change and on builds that change during rendering. Use `--build` to rebuild or `--no-build` to confirm current output.
 - `selfie ui` serves on `@hono/node-server` 2.1.11, up from 2.1.5, which clears two advisories `pnpm audit` reports against it: a backslash in a request path read as a path separator, and an unhandled `ECONNRESET` during a WebSocket upgrade crashing the process.
+- The local Storybook server never follows a symlink in a built Storybook, and `selfie.config.json` refuses an `initScript` or `storybookDir` reached through one, so a checkout can't make the server read a file outside its build.
+- The cloud Worker accepts only the complete configured origins, scheme included, so an `http` request to an `https` origin's hostname is refused rather than routed. The migration toolchain uses patched dependency versions for its published glob advisories.
+
+### Changed
+
+- Copy all now gives the agent a `selfie image <hash>` command for each note with an image, including unchanged stories and earlier references. `--box` also exports the selected area and `--remote` can fetch a missing image.
 
 ## [0.3.0] - 2026-12-06
 

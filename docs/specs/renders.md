@@ -22,11 +22,11 @@ Source of truth: `store/src/core/render-batches.ts`; the contract suite is `stor
 
 A batch is one recording of a set of renders against one full Git SHA in one environment. A SHA may have any number of batches, and each stays separate. A batch keeps its `id` and times in every store that receives it, and **must refuse with `batch-conflict` a different batch under an ID already held**, one that differs in anything it's told when it begins, since a batch never changes.
 
-| Status | Meaning | Compare | Accept |
+| Status | Meaning | Compare | Decide |
 |---|---|---|---|
 | `recording` | Not finished: still being written, or its writer crashed | Refused | Refused |
-| `failed` | Finished, and at least one story failed | Yes | Refused |
-| `complete` | Finished, and every story rendered | Yes | If approved and not `dirty` |
+| `failed` | Finished, and at least one story failed | Yes | [Decidable rows](#compare) |
+| `complete` | Finished, and every story rendered | Yes | [Decidable rows](#compare) |
 
 - **Must be told when it begins whether the working tree was dirty, and which branch HEAD was on, or null if detached**, and may be told any story filter, as `patterns` and the `unmatched` among them, and which batch really rendered its images, as `reusedFromBatch` (`docs/specs/cli.md` → Recording only if necessary). A batch keeps these for good, so nothing about it depends on a file outside the store.
 - **Must be told its environment's scale when it begins**, as image pixels per CSS pixel, a positive number that need not be whole. The environment's ID is a hash, and the batch's images hold only pixels, so this is the only place the store or a viewer can read it. It changes no state, comparison, or acceptance, since the ID already separates scales. **Must keep one image at its real pixels, and never a copy at another size**: a viewer calculates every size from the image and this.
@@ -81,6 +81,7 @@ A decision is an approval, or an undo of one, by an actor, at the time it is rec
 - **Must record a decision against a render's name, an image hash or a removal, and the commit and batch it was made on.** A removal is a decision with no image, stored as an image key of 0, which [no image is ever given](store.md#image-keys). Its batch is held as [any batch ID is](#schema).
 - **Must keep one decision per name, hash, and commit, the one most recently recorded.** There is no history of replaced decisions.
 - **Must merge decisions for the same name, image hash or removal, and commit by decision time, with an undo winning an equal-time tie, and then the greater batch ID.** When the incoming time, verdict, and batch all match, the stored decision keeps its actor. Replaying a decision changes nothing (rationale).
+- **Must use the same merge order to identify commits a sync can change** in `RenderBatches.commitsChangedBy`, against the decisions held before the merge. A concurrent decision can make a refresh redundant.
 - **Must order every decision a comparison reads by that same rule, then by the greater commit SHA and image hash**, a total order, so two stores holding the same decisions read them alike, whatever order they were given them in (rationale).
 - **Must take an undo only on an approved image, as its caller compares it**, since one on anything else would only say it's still undecided. `takesDecision` is the rule, which `selfie unapprove` and the cloud's decisions route apply; the store records what it's given.
 - **Must refuse every decision in a request if any names an image this store doesn't hold**, with `unknown-image`, as a render already must, so a decision can hold the image's key (rationale). Sync sends a batch's images before its decisions (`docs/specs/sync.md` → Pushing and pulling).
@@ -92,7 +93,7 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory` i
 **A story's reference at a commit is the image of its newest approval that commit's history reaches.** Nothing has to be accepted, promoted, or rendered again on the default branch.
 
 - **May assume a repository only ever merges with merge commits**, never a squash, or a rebase onto its default branch, so that what was approved on a pull request's commits stays in the merged commit's history (rationale).
-- **Must reach, from a batch: its commit's ancestors through every parent, up to 1,000 commits, and if it's on a branch other than the default, every commit its branch's batches were recorded at, from the earliest author time of the commits that branch has and the default doesn't, up to when this batch started** (rationale). A branch with no commits of its own reaches only its ancestors. A detached batch reaches only its ancestors, and so does every batch in a repository with no default branch (`docs/specs/cli.md` → Git). A commit this clone doesn't have reaches only itself.
+- **Must reach, from a batch: its commit's ancestors through every parent to the end of known history, and if it's on a branch other than the default, every commit its branch's batches were recorded at, from the earliest author time of the commits that branch has and the default doesn't, up to when this batch started** (rationale). A branch with no commits of its own reaches only its ancestors. A detached batch reaches only its ancestors, and so does every batch in a repository with no default branch (`docs/specs/cli.md` → Git). A commit this clone doesn't have reaches only itself.
 - **Must leave Git to the caller.** The store is told which commits are reachable, and runs no Git.
 - **Must leave out approvals made on the batch being compared**, or a story would read as unchanged the moment someone approved it, and vanish from its review. Later batches see them, including later ones at the same commit (rationale).
 - **Must count an image's decision only if it's no older than the reference's approval**, so a bug that brings back an image approved long ago asks again, and an undo on an older image doesn't stick to a newer reference (rationale).
@@ -100,7 +101,7 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory` i
 - **Must make a removal a decision like any other.** Once approved, the story has no reference for later batches, and reads as `added` if it comes back.
 - **Never read a story that a batch's filter left out as gone.** A comparison lists it as `removed`, and `leftOutByFilter` tells it apart, for `summarizeBatch` (`docs/specs/cli.md` → What blocks) and [Changed since a base](#changed-since-a-base). It takes no decision.
 - **Must let a batch recorded on a dirty tree take approvals**, which count from its commit.
-- **Must read one commit list as one statement**, however long, so that history isn't a statement per commit (rationale).
+- **Must bind the whole commit list as one parameter per page** (rationale). A repeated commit counts once. See [Requests](#requests).
 
 ## Approved since a base
 
@@ -168,6 +169,8 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 Source of truth: `store/src/core/render-batches.ts`; `store/test/render-batches.test.ts` measures these at 10,000 renders.
 
 - **Must send at most 400 statements per request, and at most 5,000 rows per page**, so that a batch under about 18,600 renders records in one request (rationale). A request also gives its stories their keys, in a statement per 1,000. A statement holds 49 renders, or 200 decisions, as one JSON parameter.
+- **Must page decision reads by commit, story and image key together**, starting strictly after the last row read, even for several decisions at one commit on the same story. This applies to a supplied list of commits and a batch's recorded ancestry. Pages share no transaction (rationale).
+- **Must return all matching decisions from `decisionsAt`.** For a hosted comparison, **must keep only the latest eligible reference and the latest decision on the batch's image or removal for each story** as pages arrive. When comparing against the base's approvals, exclude approvals on the batch being compared. For `decisionsForSync`, see `docs/specs/sync.md` → Pushing and pulling.
 - **Must run the model's contract against every SQL adapter.** `pnpm test` runs it on local SQLite with both parameter forms, and inside workerd on local D1 through the binding (`docs/specs/store.md` → D1 binding adapter). In `store/`, `pnpm test:d1:render-batches` runs it on real D1 at about 90 requests, and `pnpm test:d1` runs it after the SQL contract (`docs/specs/store.md` → D1 REST adapter).
 
 ## Future
@@ -179,9 +182,6 @@ Source of truth: `store/src/core/render-batches.ts`; `store/test/render-batches.
 Open:
 
 - **Squash and rebase merges.** Out of scope for now. Supporting them would need a commit's history to also reach the commits of any pull request merged at one of its ancestors, and a pull request tied to its merge commit when it merges.
-- **Known limit: history stops at 1,000 commits.** A story whose newest approval is further back has no reference, and reads as added. It's accepted for now, and a cache will replace it. Only approvals count, so this starts to matter 1,000 commits after a project's first approval, however long its history was before that.
-- **Equal-time approvals.** Two approvals of the same image at the same commit in the same millisecond can leave stores with different originating batch IDs. A batch excludes its own approval, so this can change its reference. When approvals of different images tie in reachable history, commit order can also change the reference. A portable tie-break is deferred.
-- **Decision history size on D1.** `decisionsAt` and `compareReached` read reachable decisions before reducing them. When one query result exceeds D1's 50 MB limit, sync or comparison can fail. Bounding those queries is deferred.
 - Whether the reference needs a derived table for the cloud. Locally it doesn't (rationale). If it does, that table can always be rebuilt, and is never a source of truth.
 - A shallow clone can't walk its history, so CI needs a full clone.
 - An approval on a branch with no commits of its own lands on a commit the default branch also has, so it counts there too.

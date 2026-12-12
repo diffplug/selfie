@@ -8,6 +8,7 @@ import { FilesystemBlobStorage } from "selfie-store/adapters/filesystem-blob";
 import { sharpCodec } from "selfie-store/adapters/sharp-codec";
 import { SqliteAdapter } from "selfie-store/adapters/sqlite";
 import { Blobs, initStoreSchema, isBatchId, RenderBatches, Sql, Store, BuiltStorybooks, DerivedBlobs, type ApprovedSince, type SinceBase, type CompareOptions, type Comparison, type RenderBatch } from "selfie-store";
+import { buildCheck } from "./builds.ts";
 import { SelfieError } from "./errors.ts";
 import { ancestorsOf, defaultBranchOf, earliestAuthoredSince, headSha, openRepo, type Repo } from "./git.ts";
 import { assertBatchId, projectSlug, selfieHome } from "./paths.ts";
@@ -69,6 +70,7 @@ export interface Project {
   readonly storybooks: BuiltStorybooks;
   readonly derived: DerivedBlobs;
   readonly batches: RenderBatches;
+  readonly checkBuild: Awaited<ReturnType<typeof buildCheck>>;
   readonly close: () => void;
 }
 
@@ -107,6 +109,7 @@ export async function openProject({ cwd, env }: { cwd: string; env: NodeJS.Proce
     storybooks: new BuiltStorybooks({ sql, blob }),
     derived: new DerivedBlobs(blob),
     batches: new RenderBatches({ sql }),
+    checkBuild: await buildCheck(sql, repo),
     close: () => adapter.close(),
   };
 }
@@ -214,11 +217,11 @@ export async function pruneOutput(project: Project, keepBatchId: string): Promis
 }
 
 /**
- * A new directory for one run of `selfie flakes`, so concurrent runs never share one. Drops those of
- * runs old enough that nobody is still reading their images.
+ * A private directory per export, so concurrent commands never overwrite each other's images.
+ * Drops those of earlier runs of this command after a day.
  */
-export async function newFlakesDirectory(project: Project): Promise<string> {
-  const root = path.join(project.directory, "flakes");
+export async function newExportDirectory(project: Project, kind: "flakes" | "images"): Promise<string> {
+  const root = path.join(project.directory, kind);
   await dropStale(root);
   return path.join(root, randomUUID());
 }

@@ -705,6 +705,51 @@ describe("another machine", () => {
     desktop = machine(desktopRepo, desktopHome);
   });
 
+  // Make an old approval cross a wire page without starting a thousand Git processes.
+  function advance(repo: string) {
+    const head = git(repo, "rev-parse", "HEAD");
+    const input = Array.from({ length: SYNC_LIMITS.shas + 1 }, (_, i) =>
+      `commit refs/heads/long-history\ncommitter Tester <tester@example.com> ${1_800_000_000 + i} +0000\ndata 4\ntest\n${i === 0 ? "from " + head + "\n" : ""}\n`,
+    ).join("");
+    execFileSync("git", ["fast-import", "--quiet"], { cwd: repo, input });
+    git(repo, "merge", "--ff-only", "long-history");
+  }
+
+  test("a removal still blocks locally, on the remote and after a pull past a thousand commits", async () => {
+    const base = await approved();
+    expect((await laptop("writer", "push")).code).toBe(0);
+    advance(desktopRepo);
+    stories = [{ id: "a", color: RED }];
+    const tip = await record(desktop);
+    const pulled = await desktop("reader", "pull");
+    expect(pulled.json).toMatchObject({ decisions: 2, base: { batchId: base } });
+    const review = await desktop(null, "review", tip);
+    expect(review.code).toBe(1);
+    expect(review.json.counts).toMatchObject({ unchanged: 1, removed: 1, undecided: 1 });
+    expect((await desktop("ci", "push", tip)).code).toBe(0);
+    expect((await cloud.batches.compareReached(tip)).renders).toMatchObject([{ story: "b", state: "removed" }]);
+    expect((await cloud.batches.approvedSinceReached(tip, "main")).base?.id).toBe(base);
+  });
+
+  test("takes only the winning base and the images of decisions that count across pages", async () => {
+    await approved();
+    expect((await laptop("writer", "push")).code).toBe(0);
+    advance(h.repo);
+    stories = [{ id: "a", color: BLUE }, { id: "b", color: GREEN }];
+    await approved();
+    expect((await laptop("writer", "push")).code).toBe(0);
+    await commit(h.repo, "one more approval");
+    stories = [{ id: "a", color: GREEN }, { id: "b", color: GREEN }];
+    const newest = await approved();
+    expect((await laptop("writer", "push")).code).toBe(0);
+    await commit(h.repo, "tip");
+    git(desktopRepo, "fetch", h.repo, "main");
+    git(desktopRepo, "merge", "--ff-only", "FETCH_HEAD");
+    // Two approvals of a from the first page and b from the second. The old red image stays there.
+    const pulled = await desktop("reader", "pull");
+    expect(pulled.json).toMatchObject({ decisions: 3, images: { received: 2 }, base: { batchId: newest } });
+  });
+
   test("takes the decisions a commit reaches, and their images, and no batch", async () => {
     const batchId = await approved();
     await laptop("writer", "push");
@@ -747,6 +792,26 @@ describe("another machine", () => {
       const decisions = await local.batches.decisionsAt(environment, [headOf()]);
       expect((await local.batches.compareFromHistory(own, decisions, { includeUnchanged: true })).renders.map(({ story, state }) => [story, state])).toEqual([["a", "unchanged"], ["b", "unchanged"]]);
     });
+  });
+
+  test("an image named in a hosted note needs only its hash, with no batch or decisions", async () => {
+    const batchId = await record();
+    const [hash] = await imagesOf(batchId);
+    expect((await laptop("ci", "push")).code).toBe(0);
+    const requested: string[] = [];
+    const agent = machine(desktopRepo, desktopHome, () => (async (url: string, init?: RequestInit) => {
+      requested.push(new URL(url).pathname);
+      return toCloud(url, init);
+    }) as typeof fetch);
+    // Even with SELFIE_REMOTE set, a local note never triggers a request.
+    expect((await agent("reader", "image", hash!)).json.error.code).toBe("missing-image");
+    expect(requested).toEqual([]);
+    const image = await agent("reader", "image", hash!, "--remote", REMOTE, "--box", "0,0,2,3");
+    expect(image).toMatchObject({ code: 0, json: { imageHash: hash, crop: { width: 2, height: 3 } } });
+    await readFile(image.json.crop.path);
+    expect((await agent("reader", "image", hash!, "--remote", REMOTE)).code).toBe(0);
+    expect(requested).toEqual(["/api/repositories/diffplug/selfie", `/api/projects/42/images/${hash}`]);
+    expect(await withStore(desktopRepo, desktopHome, (local) => local.batches.getBatch(batchId))).toBeNull();
   });
 
   test("a batch already here reads differently once its approvals come, with no image to fetch", async () => {
@@ -893,6 +958,7 @@ describe("another machine", () => {
     // A client took it on trust from someone else, and the first bytes stay, so the push doesn't correct it.
     await cloud.store.receiveImage(await bytes(), hash!);
     expect((await laptop("writer", "push")).json.images).toEqual({ sent: 1, alreadyThere: 1 });
+    expect((await desktop("reader", "image", hash!, "--remote", REMOTE)).json.error.code).toBe("corrupt-image");
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const { code, json } = await desktop("reader", "pull", headOf());

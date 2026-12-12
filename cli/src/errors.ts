@@ -7,6 +7,7 @@ export type SelfieErrorCode =
   | "old-store"
   | "newer-store"
   | "build-failed"
+  | "stale-build"
   | "no-stories"
   | "head-moved"
   | "bad-batch-id"

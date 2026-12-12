@@ -1,5 +1,5 @@
 // The commands against real Git, a real store, and real files, with only the browser replaced.
-import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
@@ -451,6 +451,24 @@ describe("selfie.config.json", () => {
     const { code, json } = await review();
     expect(code).toBe(2);
     expect(json.error).toMatchObject({ code: "bad-config", message: expect.stringContaining(message) });
+  });
+
+  test("refuses config paths that leave the repository through a symlink", async () => {
+    const outsideScript = path.join(h.scratch, "outside.js");
+    await writeFile(outsideScript, "outside();");
+    await symlink(outsideScript, path.join(h.repo, "linked.js"));
+    await writeConfig({ initScript: "linked.js" });
+    expect((await review()).json.error).toMatchObject({ code: "bad-config", message: expect.stringContaining("symlink") });
+
+    await mkdir(path.join(h.scratch, "outside-storybook"));
+    await symlink(path.join(h.scratch, "outside-storybook"), path.join(h.repo, "linked-storybook"));
+    await writeConfig({ storybookDir: "linked-storybook" });
+    expect((await review()).json.error).toMatchObject({ code: "bad-config", message: expect.stringContaining("symlink") });
+  });
+
+  test("reports an unusable config path as bad config", async () => {
+    await writeConfig({ initScript: "bad\0path" });
+    expect((await review()).json.error).toMatchObject({ code: "bad-config" });
   });
 
   test("refuses what isn't JSON", async () => {

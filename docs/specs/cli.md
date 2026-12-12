@@ -16,6 +16,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`, and `cli/src/main.ts` 
 | `selfie flakes` | Renders a built Storybook several times, and prints what wasn't the same each time ([Flakes](#flakes)) |
 | `selfie skill <name>` | Prints a guide for a coding agent ([Flakes](#flakes)) |
 | `selfie review [<batch>] [--compact]` | Prints the diff of a batch against what history has approved. With no batch, uses the one for this built Storybook, and records one [only if necessary](#recording-only-if-necessary). See [Compact review](#compact-review) |
+| `selfie image <hash>` | Exports the pixels named in a note ([Image](#image)) |
 | `selfie diff <batch> <story>` | Paints what one story the batch changed differs by, as a PNG, and prints its path ([selfie diff](#selfie-diff)) |
 | `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or undoes what's approved there, with `--all` or `--story <pattern>` |
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
@@ -50,6 +51,7 @@ Source of truth: `cli/src/index.ts`; tests in `cli/test/library.test.ts`.
 | `isDecidable(state)` | Whether a render in this state can take a decision (`docs/specs/renders.md` → Compare). Defined in `selfie-store` |
 | `compareAsReviewed(project, batchId, options)` | A batch compared with what history has approved |
 | `resolveRenderSettings(repo, { native })`, `gitUserEmail(repo)` | What the commands use for these |
+| `project.checkBuild({ dir, hash, gitSha, dirty, mode })` | [Checking the build](#checking-the-build). `inspect` returns whether rendering can proceed, with no write. `check` refuses stale output and remembers fresh output. `confirm` remembers the caller's choice |
 | `SelfieError` | Has a `code`, so a caller can tell cases apart without reading its message |
 
 - **Must keep facts in results and compute verdicts.** A result never says what needs attention: `summarizeBatch` does, from a comparison, so a verdict can be recomputed after any decision.
@@ -70,6 +72,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
   blobs/derived/<current>/<golden>/<tag> A pair's record, per docs/specs/store.md -> Derived blobs, from selfie review, selfie push, or a page of selfie ui
   batches/<batch id>/stories/<name>/*.png     current and golden, from selfie review, and diff, from selfie diff
   batches/<batch id>/against/<baseline>/stories/<name>/*.png     the same, for a --baseline
+  images/<uuid>/image.png, crop.png      Image export and optional selection, from selfie image
   render/<uuid>/                        One render's output, deleted when recording ends
   flakes/<uuid>/<n>/, flakes/<uuid>/diffs/    One run of selfie flakes: each render's output, and its diff images
 ```
@@ -92,9 +95,9 @@ Source of truth: `cli/src/review.ts`, `cli/src/diff.ts`, the differ in `ui/src/s
 A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, always renders, and prints what it recorded. Otherwise, in order, a review:
 
 1. With `--build`, runs the config's `buildCommand` in a shell. Its stdout goes to stderr. **Never guess a project's build system.** **Never use a shell for anything else.**
-2. Reads HEAD and the working tree.
+2. Reads HEAD and the working tree and checks [the build](#checking-the-build).
 3. Unless that exact built Storybook [already rendered](#recording-only-if-necessary), renders the config's `storybookDir` in a new render directory, with `--story` patterns, and the project's [init script](#configuration).
-4. Checks HEAD didn't move.
+4. Checks HEAD and the recognized build are still the same.
 5. Unless a batch [already says all this](#recording-only-if-necessary), begins a batch recording whether the tree was dirty, its branch, and any filter. Stores each PNG with `Store.putImages`, which keeps new ones as WebP, or takes an earlier render's rows, and records and finishes the batch with `RenderBatches`. Rows carry the failure message and the `play` error.
 6. Compares the batch with `--baseline`, or else what history has approved (`docs/specs/renders.md` → Approvals).
 7. Exports images and pixel diffs for what isn't unchanged, keeps each changed pair's record, and prunes [output](#output-directories). It paints no diff image: [`selfie diff`](#selfie-diff) does, when asked.
@@ -141,6 +144,16 @@ Source of truth: `summarizeBatch` in `store/src/core/summary.ts`.
 
 - **Must not list what's approved**: it is still in `differences`, with its `decision`, for the batch it was approved on. A later batch finds it as the reference (`docs/specs/renders.md` → Approvals).
 
+### Checking the build
+
+Source of truth: `cli/src/builds.ts`, `renderAndRecord` and `runBuild` in `cli/src/review.ts`, and `cli/test/reuse.test.ts`.
+
+- **Must check a recognizable build before rendering or reusing it**, including a filtered batch. A named batch never needs this check. An unhashable build or one without `iframe.html` has no observation.
+- **Must refuse with `stale-build` if the last observed output is unchanged and HEAD or the working tree has changed**, unless confirmed. The output is its Storybook hash and the file stamp of `iframe.html`. The source is HEAD and the names and file stamps of the modified, staged and untracked files, including files in untracked directories. A stamp covers modification time, change time, inode and size. Deleted paths have no stamp. Keep one observation per resolved build directory in the local store's `observed_builds` table (rationale).
+- **Must on first use refuse an unconfirmed build whose `iframe.html` predates HEAD's last move**, using the commit time if there is no reflog.
+- **Must accept a successful `--build` or an explicit `--no-build` as confirmation of that output for the current checkout** on `render` and `review`. They are mutually exclusive. The library's `build: false` confirms existing output and omitting `build` checks it. Starting `selfie` alone confirms the build once at startup. Renders from a page still check for later changes.
+- **Must fail with `head-moved` if a build command changes HEAD and with `stale-build` if a recognized build or its render identity changes during rendering**, before recording a batch. Confirmation never overrides these checks.
+
 ### Recording only if necessary
 
 Source of truth: `replay` and `renderFresh` in `cli/src/review.ts`, `renderIdentity` in `render/src/identity.ts`; tests in `cli/test/reuse.test.ts`, `render/test/identity.test.ts`.
@@ -158,7 +171,7 @@ A review recognizes a built Storybook that already rendered, and skips rendering
 - **Must always render in `selfie render`.** That render still updates what's remembered, so it is also how to replace one, and a later review shows the batch it recorded.
 - **Must make it visible:** `batch.reusedFromBatch` (`docs/specs/renders.md` → Render batches), which is `reusedFromBatch` in `review`'s document; one line on stderr; and the batch screen (`docs/specs/ui.md` → Screens).
 - **Must say why on stderr when a plain render of every story can't be reused**, naming the story and the error, since that's how a project finds out why it never hits.
-- **Must keep the built Storybook that rendered each new batch, reused or filtered or failed or not, named by `storybookHash` (`docs/specs/render.md` → Render identity), unless it changed while it rendered**, so `selfie ui` can open the very build that rendered a batch (`docs/specs/store.md` → Built Storybooks, rationale).
+- **Must keep the built Storybook that rendered each new batch, reused or filtered or failed or not, named by `storybookHash` (`docs/specs/render.md` → Render identity), unless it changed before it could be kept**, so `selfie ui` can open the very build that rendered a batch (`docs/specs/store.md` → Built Storybooks, rationale).
 - **Must keep the bytes it read for that hash**, so a built Storybook rewritten meanwhile can't be kept under another's name, **and must not fail a batch for failing to keep its built Storybook**, since the batch is sound, and only its stories' links are lost.
 - **Must keep what's remembered in one table in the local `store.db`, `render_keys(key, batch_id)`, reached only through `Project.renderKeys`' `find` and `remember`, and out of the store's schema**, so D1 has no counterpart and a pruned batch directory loses nothing.
 
@@ -210,6 +223,15 @@ Source of truth: `diffStory` in `cli/src/review.ts`, `buildDiffDocument` in `cli
 
 It prints `{ schemaVersion: 1, batchId, story, comparedWith, imageHash, goldenHash, diff, pixelDiff }`, with `comparedWith` as in [The document](#the-document) and `diff` an absolute path. It exits 0 once the PNG is written.
 
+## Image
+
+Source of truth: `cli/src/image.ts`, `cli/test/image.test.ts`, and `cli/test/sync.test.ts`.
+
+- **Must take one full lowercase image hash and export exactly those pixels as a PNG**, independently of any review, decision, current build or batch directory. `selfie image` prints `schemaVersion: 1`, `imageHash`, `width`, `height`, the absolute `path`, and `crop`, null unless requested.
+- **Must keep the whole image and also give `crop` with its own PNG path and box for `--box x,y,width,height`** in image pixels. Accept only nonnegative integer coordinates and positive integer dimensions wholly inside the image. A bad hash or box is `usage`.
+- **Must check the decoded pixels against the requested hash before exporting**, with `corrupt-image` on a mismatch or undecodable file and `missing-image` on a local miss without a remote. See `docs/specs/sync.md` → Pushing and pulling.
+- **Must use a fresh directory under `images/` for each export and prune previous image exports over 24 hours old** on the next export.
+
 ## Output directories
 
 Source of truth: `cli/src/project.ts`.
@@ -242,6 +264,7 @@ A first batch needs every image approved: `selfie approve <batch> --all`. That's
 Source of truth: `cli/src/git.ts`; tests in `cli/test/git.test.ts`, on real Git repositories.
 
 - **Must run Git only by argument arrays, never through a shell.**
+- **Must ask Git for the full reachable history** for `ancestorsOf` and `commitGraph` (`docs/specs/renders.md` → Approvals). A complete walk in a shallow clone ends at its shallow boundary. A failed walk from a known commit fails with `git-failed`.
 - **Must choose the default branch as the first of these that exists:** `origin/HEAD`'s target, `origin/main`, `origin/master`, local `main`, local `master`, and name it without its remote, as a batch names the branch it was on, so a clone's `origin/main` is `main`.
 
 ## ui
@@ -311,6 +334,7 @@ Source of truth: `cli/src/config.ts`.
 - **May let `--native` win over its `runner`.**
 - **Never take a flag or environment variable for anything about the project.** Those describe this machine or this one command, such as `--native`, `--story`, and `SELFIE_HOME`, or a server, as `--remote` does (`docs/specs/sync.md` → Commands) (rationale).
 - **Must refuse an unknown key**, so a typo can't silently render the wrong environment.
+- **Must refuse an `initScript` or `storybookDir` that is outside the Git top level or passes through an existing symlink.** A missing `storybookDir` remains valid.
 - **Must refuse a `hunkMergeDistance` that isn't a non-negative number in every command that reads the config**, so `selfie render` can't record a batch no review can show.
 - **Must run `buildCommand` only when a person asks: `selfie` alone, or `--build` on `render`, `review`, or `flakes`, and never from a page or by default**, printing it first, so a checkout can only run a command on someone who asked for its built Storybook (rationale).
 
@@ -356,5 +380,5 @@ A reused batch at a new commit writes every row again, about 450 to 670 MB of `s
 
 ### Open questions
 
-- **A stale gitignored build.** Nothing ties a built Storybook to the commit it came from, so a clean tree with an old `storybook-static` records the old pixels against the new SHA. `--build` avoids it, and only a hash recorded at build time would catch it.
+- **External build provenance.** A first observation, a replaced output, ignored inputs, and filesystems with coarse timestamps can hide a stale build. [Checking the build](#checking-the-build) cannot establish which inputs an external builder used.
 - **Two Storybooks in one repository.** They share a slug and an environment, so their story IDs share names, and neither can render without the other reading as removed.
