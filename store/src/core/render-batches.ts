@@ -222,10 +222,10 @@ const REACH_OF_BATCH = `WITH RECURSIVE reach(key) AS (
   LIMIT ${MAX_REACHED_COMMITS}
 )`;
 
-// The commits whose history reaches the one named by ?1, itself first, walked by key as `REACH_OF_BATCH` is, the other way.
-// At each of those but the commit itself, its newest finished batch in the environment named by ?2, as `batchesAt` orders them.
+// Walk from every changed commit at once. UNION visits a shared descendant just once.
+// A caller that already posted for a commit can leave it out of the result with ?4.
 const BATCHES_REACHING = `WITH RECURSIVE descendants(key) AS (
-  SELECT ${commitKey("?1")}
+  SELECT c.key FROM json_each(?1) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)
   UNION
   SELECT p.commit_key FROM descendants CROSS JOIN commit_parents p ON p.parent_key = descendants.key
   LIMIT ${MAX_REACHED_COMMITS}
@@ -235,7 +235,7 @@ WHERE key IN (
   SELECT (SELECT b.key FROM render_batches b
     WHERE b.commit_key = descendants.key AND b.environment_key = ${environmentKey("?2")} AND b.finished_at IS NOT NULL
     ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
-  FROM descendants WHERE descendants.key != ${commitKey("?1")}
+  FROM descendants WHERE descendants.key IS NOT ${commitKey("?4")}
 )
 ORDER BY started_at DESC, id DESC
 LIMIT CAST(?3 AS INTEGER)`;
@@ -883,8 +883,14 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
    * 1,000 commits, as what a batch reaches does, the other way.
    */
   async batchesReaching(gitSha: string, environment: string, limit: number): Promise<RenderBatch[]> {
-    assertGitSha(gitSha);
-    const rows = await this.#sql.run({ sql: BATCHES_REACHING, params: [gitSha, environment, limit], idempotent: true });
+    return this.batchesAffected([gitSha], environment, limit, gitSha);
+  }
+
+  /** Newest finished batch per changed commit or descendant, sharing one limit across the whole sync. */
+  async batchesAffected(commits: readonly string[], environment: string, limit: number, alreadyPosted?: string): Promise<RenderBatch[]> {
+    commits.forEach(assertGitSha);
+    if (commits.length === 0) return [];
+    const rows = await this.#sql.run({ sql: BATCHES_REACHING, params: [JSON.stringify(commits), environment, limit, alreadyPosted ?? ""], idempotent: true });
     return rows.map(toBatch);
   }
 
@@ -984,6 +990,23 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
       })),
       next: rows.length > limit ? String(page.at(-1)!.story_key) : null,
     };
+  }
+
+  /**
+   * Which commits a merge can change. Read before writing so a retry of the idempotent write
+   * can't lose a notification. A concurrent winner can only cause an extra refresh.
+   */
+  async commitsChangedBy(environment: string, incoming: readonly PlacedDecision[]): Promise<string[]> {
+    const commits = [...new Set(incoming.map(({ gitSha }) => gitSha))];
+    if (commits.length === 0) return [];
+    const key = ({ gitSha, story, imageHash }: PlacedDecision) => JSON.stringify([gitSha, story, imageHash]);
+    const held = new Map((await this.decisionsAt(environment, commits)).map((row) => [key(row), row]));
+    const changed = new Set<string>();
+    for (const row of incoming) {
+      const previous = held.get(key(row));
+      if (previous === undefined || newestFirst(row, previous) < 0) changed.add(row.gitSha);
+    }
+    return [...changed];
   }
 
   /**

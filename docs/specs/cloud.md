@@ -56,20 +56,22 @@ Source of truth: `ui/src/server/hosted.ts`, `RenderBatches.compareReached` and `
 
 ## Commit status
 
-Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish` and `publishDecided` in `ui/src/worker/app.ts`, `RenderBatches.compareWithBaseReached` and `RenderBatches.batchesReaching` in `store/src/core/render-batches.ts`, `.github/actions/selfie/action.yml`.
+Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish` and `publishDecided` in `ui/src/worker/app.ts`, `RenderBatches.compareWithBaseReached` and `RenderBatches.batchesAffected` in `store/src/core/render-batches.ts`, `.github/actions/selfie/action.yml`.
 
 | State | When | Says, for example |
 |---|---|---|
 | `failure`, red | A story failed, so someone has to change the code | "1 story failed" |
+| `pending`, yellow | Only a filtered batch, or zero stories rendered, with no failures | "Filtered render, waiting for a full batch" |
 | `pending`, yellow | Something is changed, added, or removed and not approved, so a writer has to look. That includes one whose approval was undone | "21 changed, 11 added, waiting for approval"; on a branch, "Changes nothing from main; 32 inherited changes wait for approval" or "3 changed by this branch, and 29 inherited from main, waiting for approval" |
-| `success`, green | Every story matches what its history approved | "145 stories match what's approved" |
+| `success`, green | An unfiltered batch rendered at least one story and every story matches what its history approved | "145 stories match what's approved" |
 
 - **Must post one status per commit, in the context `selfie`, linking to its batch's page.**
 - **Must post it from the newest finished batch at that commit, as [Pages](#pages) takes it, at the end of a push and on every decision made here, after answering**, so nobody waits on GitHub to see their decision.
 - **Must read a commit again after posting its status, and post again if it reads differently, up to three posts in all**, so the status GitHub ends on is what the commit reads as, whichever post reached it last (rationale).
-- **Must tell apart, in a yellow status, what a commit's branch changed from what it inherited**, unless the commit has a batch of the default branch or its batch has no base (`docs/specs/renders.md` → Approved since a base), when it counts each state alone (rationale). A story waiting for approval is inherited when the base has the very same image, or, for a removal, lacks it too, and the branch's own otherwise. The state and what blocks never depend on it.
+- **Must tell apart, in a yellow status waiting for approval, what a commit's branch changed from what it inherited**, unless the commit has a batch of the default branch or its batch has no base (`docs/specs/renders.md` → Approved since a base), when it counts each state alone (rationale). A story waiting for approval is inherited when the base has the very same image, or, for a removal, lacks it too, and the branch's own otherwise. The state and what blocks never depend on it.
 - **Must keep a description within GitHub's 140 characters**, naming the default branch as "the default branch" if its own name would go past them.
 - **Must, on a decision made here, after its own commit's, post it again for each later commit whose history reaches that commit, by `commit_parents`, and has a finished batch in the same environment**, so a stack of pull requests turns green when one low in it is approved (rationale). It walks up to 1,000 commits from the decided one, as [Without Git or a decoder](#without-git-or-a-decoder) does the other way, and posts at most 50 of these, newest batch first. **May post a state a commit already has.** A later commit beyond those keeps its status until its next push, or a decision on it.
+- **Must refresh statuses after a sync changes decisions**, using the same walk from all the changed commits together, including those commits themselves. Post at most 50 in total, once per commit, newest batch first. A replay or a losing decision alone triggers no refresh. An explicit end-of-push status is independent of this refresh.
 - **Must keep a decision if GitHub can't take its status**, and log why, and go on to the next commit. The next decision or push says it again.
 - **Must leave a repository's own tools alone in that action**, installing Selfie's dependencies with its own pnpm, since a repository may pin another for its build.
 - **Must render on every pushed branch, through `.github/actions/selfie` on an arm64 runner, with all of a commit's history**, so what's pinned matches (`docs/specs/render.md`) and what it reaches is known. A failed story is a result the status says, and only a push that fails fails the action.

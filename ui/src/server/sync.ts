@@ -29,6 +29,8 @@ export interface SyncProject {
   hasCommit(gitSha: string): Promise<boolean>;
   /** Told when what a commit's batch reads as may have changed, so it can say so where people look. */
   commitChanged?(gitSha: string, environment: string): Promise<void>;
+  /** Commits whose decisions changed in one merge, including decisions on earlier batches. */
+  decisionsChanged?(commits: readonly string[], environment: string): Promise<void>;
 }
 
 /** What the routes are given by a platform. */
@@ -244,7 +246,8 @@ export function createSyncApi(host: SyncHost): Hono {
     return context.json({ asked: true });
   }));
 
-  api.post("/projects/:project/decisions", needing("decide", async (context, { batches, access }) => {
+  api.post("/projects/:project/decisions", needing("decide", async (context, project) => {
+    const { batches, access } = project;
     const { environment, decisions } = await bodyOf(context, SYNC_LIMITS.jsonBytes);
     const at = now();
     const received = listOf(decisions, SYNC_LIMITS.decisions, "decisions").map((value): PlacedDecision => {
@@ -252,7 +255,10 @@ export function createSyncApi(host: SyncHost): Hono {
       if (decision !== "approved" && decision !== "undone") throw badRequest('decision must be "approved" or "undone".');
       return { story: readText(story, "story"), imageHash: imageHash === null ? null : readHash(imageHash), decision, actor: access.decider!, at: Math.min(readWhole(decidedAt, "at"), at), gitSha: readSha(gitSha, "gitSha"), batchId: readBatchId(batchId) };
     });
-    await batches.mergeDecisions(readText(environment, "environment"), received);
+    const name = readText(environment, "environment");
+    const changed = project.decisionsChanged === undefined ? [] : await batches.commitsChangedBy(name, received);
+    await batches.mergeDecisions(name, received);
+    if (changed.length > 0 && project.decisionsChanged !== undefined) await afterResponse(context, project.decisionsChanged(changed, name));
     return context.json({ merged: received.length });
   }));
 

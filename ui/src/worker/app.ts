@@ -145,10 +145,9 @@ export function createCloudApp(config: CloudConfig): Hono {
    * After a decision, says again what its commit reads as, then each later commit with a batch here whose history
    * reaches it, newest first, since what they're compared with may have changed too. Up to a bound, after answering.
    */
-  const publishDecided = async (found: Opened, comparison: Comparison) => {
-    const { gitSha, environment } = comparison.batch;
-    await publish(found, gitSha, environment, comparison);
-    const reaching = await found.hosted.batches.batchesReaching(gitSha, environment, MAX_STATUSES_REACHING).catch((error: unknown) => {
+  const publishDecided = async (found: Opened, commits: readonly string[], environment: string, comparison?: Comparison) => {
+    if (comparison !== undefined) await publish(found, comparison.batch.gitSha, environment, comparison);
+    const reaching = await found.hosted.batches.batchesAffected(commits, environment, MAX_STATUSES_REACHING, comparison?.batch.gitSha).catch((error: unknown) => {
       console.error(error);
       return [];
     });
@@ -228,6 +227,7 @@ export function createCloudApp(config: CloudConfig): Hono {
           derived,
           hasCommit: (sha) => github.hasCommit(found.project, sha),
           commitChanged: (gitSha, environment) => publish(found, gitSha, environment),
+          decisionsChanged: (commits, environment) => publishDecided(found, commits, environment),
         } satisfies SyncProject;
       },
       findProject: async (owner, name) => byName(owner, name)?.project.id ?? null,
@@ -258,7 +258,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       await found.ready();
       return hostedReviewSource(found.hosted, found.views, {
         actor: () => login.writerOf(context.req.raw),
-        decided: (comparison) => afterResponse(context, publishDecided(found, comparison)),
+        decided: (comparison) => afterResponse(context, publishDecided(found, [comparison.batch.gitSha], comparison.batch.environment, comparison)),
       });
     }),
   );

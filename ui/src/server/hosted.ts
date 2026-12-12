@@ -77,7 +77,7 @@ export async function statusOfBatch(
 ): Promise<CommitStatus> {
   const comparison = known?.batch.id === batch.id ? known : await batches.compareReached(batch.id);
   const alone = commitStatusOf(comparison);
-  if (alone.state !== "pending" || atCommit.some(({ branch }) => branch === defaultBranch)) return alone;
+  if (alone.state !== "pending" || batch.storyFilter !== null || atCommit.some(({ branch }) => branch === defaultBranch)) return alone;
   const found = await batches.compareWithBaseReached(batch.id, defaultBranch);
   return found === null ? alone : commitStatusOf(comparison, { branch: defaultBranch, comparison: found.comparison });
 }
