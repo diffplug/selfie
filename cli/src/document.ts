@@ -1,5 +1,7 @@
 // What the CLI prints, as pure functions from the library's results. All command wording lives
 // here, since none of it belongs in anything a store or a UI would keep.
+import { finishedBy, offeredCrosscuts, type ScannedRow } from "selfie-ui/crosscuts";
+import { reviewHashOf } from "./decisions.ts";
 import { groupHunks } from "selfie-ui/hunks";
 import { baselineName, type GivenBaseline, type RenderBatchResult, type ReviewResult, type StoryDiff } from "./review.ts";
 import { summarizeBatch } from "selfie-store";
@@ -9,21 +11,31 @@ const DIRTY_PATHS_SHOWN = 20;
 const comparedWith = (given: GivenBaseline | null) =>
   given === null ? { source: "approvals", sha: null, batch: null } : { source: "given", sha: given.sha ?? null, batch: given.batch ?? null };
 
-/** The one document `selfie review` prints. */
-export function buildReviewDocument({ comparison, given, hunkMergeDistance, dirtyPaths, differences, failures, warnings }: ReviewResult) {
+function reviewNext({ comparison, given, differences }: ReviewResult, reviewHash: string | null, grouped = false) {
   const { batch } = comparison;
   const shown = summarizeBatch(comparison);
   const next: string[] = [];
+  const against = given === null ? "" : ` --baseline ${baselineName(given)}`;
+  if (grouped) next.push(`Inspect all image pairs with selfie review ${batch.id}${against}. Each group shows one example of the repeated pixels.`);
   if (differences.some(({ state }) => state === "changed")) {
-    const against = given === null ? "" : ` --baseline ${baselineName(given)}`;
-    next.push(`For a picture of what changed in a story, highlighted on its current image: selfie diff ${batch.id} <story>${against}`);
+    next.push(`Highlight a change with selfie diff ${batch.id} <story>${against}`);
   }
   if (given !== null) next.push(`This compared with ${baselineName(given)} for this review alone. selfie approve still decides on what differs from what history has approved.`);
-  if (given === null && shown.counts.undecided > 0) next.push(`Look at the images, then: selfie approve ${batch.id} --all, or with --story <pattern>.`);
+  if (!grouped && reviewHash !== null && shown.counts.undecided > 0) next.push(`After inspecting the images, use selfie approve ${batch.id} --review ${reviewHash} --all or replace --all with --story <pattern>.`);
   if (given === null && shown.failed.length > 0) next.push("Stories that failed to render have no image to approve. Fix them and review again.");
+  return next;
+}
+
+/** The full document `selfie review` prints. */
+export function buildReviewDocument(result: ReviewResult) {
+  const { comparison, given, hunkMergeDistance, dirtyPaths, differences, failures, warnings } = result;
+  const { batch } = comparison;
+  const shown = summarizeBatch(comparison);
+  const reviewHash = given === null ? reviewHashOf(comparison) : null;
   return {
     // 2 took out each difference's `diff`, a diff image's path, which `selfie diff` paints on demand.
     schemaVersion: 2,
+    reviewHash,
     batchId: batch.id,
     reusedFromBatch: batch.reusedFromBatch,
     gitSha: batch.gitSha,
@@ -37,7 +49,7 @@ export function buildReviewDocument({ comparison, given, hunkMergeDistance, dirt
         : { patterns: batch.storyFilter.patterns, notRendered: shown.notRendered.length },
     counts: shown.counts,
     blockers: shown.blockers,
-    differences: differences.map((difference) => ({
+    differences: differences.map(({ hunkKeys: _, ...difference }) => ({
       ...difference,
       hunkGroups:
         difference.pixelDiff === null
@@ -46,7 +58,45 @@ export function buildReviewDocument({ comparison, given, hunkMergeDistance, dirt
     })),
     failures,
     warnings,
-    next,
+    next: reviewNext(result, reviewHash),
+  };
+}
+
+/** Only collapse a story if every hunk matches an exact repeated change. Even one more
+ * pixel outside those changes keeps the entire story in the individual differences. */
+export function compactReview(result: ReviewResult, full: ReturnType<typeof buildReviewDocument>) {
+  const scans: ScannedRow[] = [];
+  for (const { story, state, decision, imageHash, goldenHash, pixelDiff, hunkKeys } of result.differences) {
+    if (pixelDiff === null || imageHash === null || goldenHash === null) continue;
+    scans.push({
+      row: { story, state, decision, imageHash, goldenHash, failure: null, goldenViewport: null, goldenStorybookUrl: null },
+      diff: pixelDiff,
+      keys: hunkKeys,
+    });
+  }
+  const repeated = offeredCrosscuts(scans, new Set());
+  const grouped = new Set(finishedBy(scans, new Set(repeated.map(({ key }) => key))).map(({ story }) => story));
+  const byStory = new Map(result.differences.map((difference) => [difference.story, difference]));
+  const groups = repeated.map(({ kind, examples }) => {
+    const { story, golden, current } = examples[0]!;
+    const images = byStory.get(story)!;
+    return {
+      kind,
+      stories: examples.map(({ story }) => story),
+      example: { story, golden: images.golden, current: images.current, goldenBoxes: golden.boxes, currentBoxes: current.boxes },
+    };
+  });
+  const { schemaVersion: _, differences, blockers, next, ...common } = full;
+  return {
+    format: "compact",
+    schemaVersion: 1,
+    ...common,
+    blockerCount: blockers.length,
+    groupedStories: grouped.size,
+    groups,
+    individualBlockers: blockers.filter(({ story }) => story === null || !grouped.has(story)),
+    individualDifferences: differences.filter(({ story }) => !grouped.has(story)),
+    next: grouped.size === 0 ? next : reviewNext(result, full.reviewHash, true),
   };
 }
 

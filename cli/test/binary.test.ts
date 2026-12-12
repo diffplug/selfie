@@ -85,6 +85,7 @@ test("--help prints usage and exits 0", () => {
   const { status, stdout } = selfie(repo, "--help");
   expect(status).toBe(0);
   expect(stdout).toContain("selfie <command>");
+  expect(stdout).toMatch(/^  review .*\[--compact\]/m);
 });
 
 test("data lands under SELFIE_HOME only", async () => {

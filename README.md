@@ -43,7 +43,7 @@ You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`@d
 
 ## How it works
 
-**An agent's loop:** `selfie review`, then look at the images it names, with `selfie diff <batch> <story>` for a picture of what changed in a story, then `selfie approve <batch> --all`, commit, and `selfie review` again, which has nothing left to ask.
+**An agent's loop** starts with `selfie review --build --compact` in a trusted checkout. Repeated pixel changes share an example. A story with another change stays in full. Inspect every pair with `selfie review <batch>` and highlight a story with `selfie diff <batch> <story>`. To approve what you saw, use `selfie approve <batch> --review <reviewHash> --all` with the hash from that review. If the comparison has changed, Selfie asks you to look again. You can replace `--all` with `--story <pattern>` to approve a subset.
 
 **A person's loop** is the same, with `selfie ui` for the looking and deciding.
 

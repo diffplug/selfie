@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `selfie review --compact` groups exact repeated changes and keeps stories with extra changes in full.
+- `selfie approve` and `unapprove` take `--review <reviewHash>` to check the comparison before deciding. By default `--all` checks the image pairs against the last local CLI review of that batch.
+
 ### Fixed
 
 - `selfie render` and `selfie review` now stop on stale output after a source change and on builds that change during rendering. Use `--build` to rebuild or `--no-build` to confirm current output.

@@ -1,5 +1,6 @@
 // Deciding on a batch, from what the store knows about it, whether or not its exported images are
 // still on disk.
+import { createHash } from "node:crypto";
 import { filterStories } from "selfie-render";
 import { exactRows, takesDecision, staleDecisionMessage, summarizeBatch, type ComparedRender, type Comparison, type DecisionKind } from "selfie-store";
 import type { DecisionTarget } from "selfie-ui/app";
@@ -10,6 +11,8 @@ export interface DecideRequest {
   readonly batchId: string;
   readonly decision: DecisionKind;
   readonly actor: string;
+  /** Pin this decision to one particular review, even if another caller has reviewed since. */
+  readonly reviewHash?: string | undefined;
   /**
    * Everything changed, added, or removed, those whose story IDs match these patterns, or exactly these
    * images, for a caller that showed them, which refuses all of them if any is out of date.
@@ -28,10 +31,27 @@ export interface DecideResult {
   readonly comparison: Comparison;
 }
 
-export async function decide(project: Project, { batchId, decision, actor, stories }: DecideRequest): Promise<DecideResult> {
+/** Stable across machines and exports. A bare --all may follow a partial approval, so only
+ * an explicitly supplied review hash also checks who decided what in the meantime. */
+export function reviewHashOf(comparison: Comparison, includeDecisions = true): string {
+  const rows = summarizeBatch(comparison).inFilter.filter(({ state }) => state !== "unchanged");
+  const hash = createHash("sha256").update(comparison.batch.id);
+  for (const { story, state, imageHash, goldenHash, decision } of rows) {
+    const verdict = includeDecisions && decision !== null ? [decision.decision, decision.actor, decision.at] : null;
+    hash.update(JSON.stringify([story, state, imageHash, goldenHash, verdict]));
+  }
+  return hash.digest("hex");
+}
+
+export async function decide(project: Project, { batchId, decision, actor, stories, reviewHash }: DecideRequest): Promise<DecideResult> {
   const patterns = stories === "all" || "targets" in stories ? null : stories;
   // Unchanged rows only say whether a pattern matched anything.
   const before = await compareAsReviewed(project, batchId, { includeUnchanged: patterns !== null });
+  // Compare and select from the very same read. A later change can never add a target to this write.
+  const expected = reviewHash ?? (stories === "all" ? await project.reviews.find(batchId) : null);
+  if (expected !== null && expected !== reviewHashOf(before, reviewHash !== undefined)) {
+    throw new SelfieError("stale-decision", `This batch no longer matches that review. Nothing was decided. Run selfie review ${batchId} and look again.`);
+  }
   const renders = summarizeBatch(before).inFilter;
   const matching =
     patterns === null
