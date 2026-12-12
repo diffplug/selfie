@@ -339,7 +339,7 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
   if (access.decide) {
     // Only on what the remote now holds: this batch's images, and a story being gone.
     const images = new Set(hashes);
-    const reached = decisionsThatCount(await batches.decisionsAt(batch.environment, await ancestorsOf(project.repo, batch.gitSha)));
+    const reached = await batches.decisionsForSync(batch.environment, await ancestorsOf(project.repo, batch.gitSha));
     const decided = reached.filter(({ imageHash }) => imageHash === null || images.has(imageHash)).map(({ actor: _, ...decision }): SentDecision => decision);
     for (const group of chunks(decided, SYNC_LIMITS.decisions)) {
       await askJson(remote, `${route}/decisions`, "POST", { environment: batch.environment, decisions: group });

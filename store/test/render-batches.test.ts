@@ -24,7 +24,7 @@ import {
   replaying,
 } from "./contract/render-batches-contract.ts";
 import { pngOf } from "./support/png-builder.ts";
-import { hashOf } from "./support/sql-params.ts";
+import { hashOf, withParamMode } from "./support/sql-params.ts";
 import { createTempStore } from "./support/temp-store.ts";
 import { sharpCodec } from "../src/adapters/sharp-codec.ts";
 import { STORE_TABLES } from "../src/core/store.ts";
@@ -645,6 +645,65 @@ describe("RenderBatches", () => {
       }
     };
 
+    it("resumes within a story across a collision, a removal and a full-width image key", async () => {
+      const collision = hashOf(123, 1);
+      const large = hashOf(234, Number.MAX_SAFE_INTEGER);
+      await sql.batch([imageInsertStatement(collision), imageInsertStatement(large)]);
+      const filler = Array.from({ length: 4_999 }, (_, i) => ({ story: pad(i), imageHash: hashOf(1) }));
+      await batches.decide({ environment: ENV, decision: "approved", actor: "first", on: ON, renders: filler });
+      const boundary = [collision, null, large].map((imageHash) => ({ story: "last", imageHash }));
+      await batches.decide({ environment: ENV, decision: "approved", actor: "first", on: ON, renders: boundary });
+      await batches.decide({ environment: ENV, decision: "undone", actor: "next", on: { ...ON, gitSha: SHA_A }, renders: [boundary[2]!] });
+      // Neither a repeated SHA nor a different commit order may duplicate a decision or change the sync cutoff.
+      for (const mode of ["number", "string"] as const) {
+        const { adapter: measured, sent } = counting(withParamMode(adapter, mode));
+        const model = new RenderBatches({ sql: new Sql(measured) });
+        const commits = [SHA_A, ON.gitSha, SHA_B, ON.gitSha];
+        const rows = await model.decisionsAt(ENV, commits);
+        expect(sent).toHaveLength(2);
+        expect(sent[1]![0]!.params?.[3]).toBe("-1");
+        expect(rows).toHaveLength(5_003);
+        expect(rows.slice(-4).map((d) => d.imageHash)).toEqual([collision, null, large, large]);
+        expect(await model.decisionsForSync(ENV, commits)).toEqual(decisionsThatCount(rows));
+        const last = rows.at(-1)!;
+        expect(await model.commitsChangedBy(ENV, rows)).toEqual([]);
+        expect(await model.commitsChangedBy(ENV, [rows[0]!, { ...last, at: last.at + 1 }])).toEqual([SHA_A]);
+      }
+    });
+
+    it("keeps the same comparisons when the base and tip both reach multiple pages of decisions", async () => {
+      const base = await batches.beginBatch({ gitSha: SHA_A, environment: ENV, scale: 1, viewport: { width: 100, height: 100 }, dirty: false, branch: "main" });
+      await batches.recordRenders(base.id, [rendered("changed", 1), rendered("gone", 1)]);
+      await batches.finishBatch(base.id, 2);
+      const tip = await recordBatch(SHA_C, [rendered("changed", 3), rendered("same", 2), { story: "broken", failure: "failed" }]);
+      await batches.recordCommits([{ sha: SHA_C, parents: [SHA_B] }, { sha: SHA_B, parents: [SHA_A] }]);
+      const filler = Array.from({ length: 5_001 }, (_, i) => ({ story: pad(i), imageHash: null }));
+      await batches.decide({
+        environment: ENV, decision: "approved", actor: "base", on: { batchId: base.id, gitSha: SHA_A },
+        renders: [...filler, ...["changed", "gone", "same", "broken"].map((story) => ({ story, imageHash: hashOf(1) }))],
+      });
+      await batches.decide({
+        environment: ENV, decision: "approved", actor: "middle", on: { ...ON, gitSha: SHA_B },
+        renders: [{ story: "changed", imageHash: hashOf(2) }, { story: "same", imageHash: hashOf(2) }],
+      });
+      await batches.decide({
+        environment: ENV, decision: "approved", actor: "tip", on: { batchId: tip.id, gitSha: SHA_C },
+        renders: [{ story: "changed", imageHash: hashOf(3) }, { story: "gone", imageHash: null }],
+      });
+      const history = await batches.decisionsAt(ENV, [SHA_C, SHA_B, SHA_A]);
+      const atBase = await batches.decisionsAt(ENV, [SHA_A]);
+      expect(history).toHaveLength(5_009);
+      const expected = await batches.compareFromHistory(tip.id, history, { includeUnchanged: true });
+      expect(await batches.compareReached(tip.id, { includeUnchanged: true })).toEqual(expected);
+      expect(expected.renders.find(({ story }) => story === "changed")).toMatchObject({ goldenHash: hashOf(2), decision: { actor: "tip" } });
+      expect(expected.renders.find(({ story }) => story === "gone")).toMatchObject({ state: "removed", decision: { actor: "tip" } });
+      const approved = await batches.approvedSinceReached(tip.id, "main");
+      expect(approved.renders).toEqual(await batches.approvedSinceFromHistory(tip.id, history, atBase));
+      expect(approved.renders.map(({ story }) => story)).toEqual(["same"]);
+      const since = await batches.sinceBaseReached(tip.id, "main");
+      expect(since.renders).toEqual(await batches.sinceBaseFromHistory(tip.id, base, history));
+    });
+
     it("records and compares 10,000 renders in few requests", { timeout: 120_000 }, async () => {
       seedMany(1_000_000, N + 1_000);
       const { adapter: counted, sent, responseBytes } = counting(adapter);
@@ -712,7 +771,7 @@ describe("RenderBatches", () => {
       expect(report["compareWithBatch (differences)"]!.requests).toBe(1);
       // 10,000 rows at 5,000 per page, and one more that finds none.
       expect(report["compareWithBatch (includeUnchanged)"]!.requests).toBe(3);
-      expect(report.decisionsAt!.requests).toBe(1);
+      expect(report.decisionsAt!.requests).toBe(3);
       // Every render is read here, whichever are listed, so also 10,000 rows, and one more that finds none.
       expect(report.compareFromHistory!.requests).toBe(3);
     });
@@ -737,6 +796,7 @@ describe("RenderBatches", () => {
       await model.compareWithBatch(head.id, baseline.id);
       await model.compareWithBatch(head.id, baseline.id, { includeUnchanged: true });
       await model.compareFromHistory(head.id, await model.decisionsAt(ENV, [SHA_A, SHA_B]));
+      await model.compareReached(head.id);
       await model.compareWithBaseReached(head.id, "main");
       await model.commitsOfBranch("topic", ENV, 0, Number.MAX_SAFE_INTEGER);
       await model.newestFinished();

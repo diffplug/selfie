@@ -101,7 +101,7 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory` i
 - **Must make a removal a decision like any other.** Once approved, the story has no reference for later batches, and reads as `added` if it comes back.
 - **Never read a story that a batch's filter left out as gone.** A comparison lists it as `removed`, and `leftOutByFilter` tells it apart, for `summarizeBatch` (`docs/specs/cli.md` → What blocks) and [Changed since a base](#changed-since-a-base). It takes no decision.
 - **Must let a batch recorded on a dirty tree take approvals**, which count from its commit.
-- **Must read one commit list as one statement**, however long, so that history isn't a statement per commit (rationale).
+- **Must bind the whole commit list as one parameter per page** (rationale). A repeated commit counts once. See [Requests](#requests).
 
 ## Approved since a base
 
@@ -169,6 +169,8 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 Source of truth: `store/src/core/render-batches.ts`; `store/test/render-batches.test.ts` measures these at 10,000 renders.
 
 - **Must send at most 400 statements per request, and at most 5,000 rows per page**, so that a batch under about 18,600 renders records in one request (rationale). A request also gives its stories their keys, in a statement per 1,000. A statement holds 49 renders, or 200 decisions, as one JSON parameter.
+- **Must page decision reads by commit, story and image key together**, starting strictly after the last row read, even for several decisions at one commit on the same story. This applies to a supplied list of commits and a batch's recorded ancestry. Pages share no transaction (rationale).
+- **Must return all matching decisions from `decisionsAt`.** For a hosted comparison, **must keep only the latest eligible reference and the latest decision on the batch's image or removal for each story** as pages arrive. When comparing against the base's approvals, exclude approvals on the batch being compared. For `decisionsForSync`, see `docs/specs/sync.md` → Pushing and pulling.
 - **Must run the model's contract against every SQL adapter.** `pnpm test` runs it on local SQLite with both parameter forms, and inside workerd on local D1 through the binding (`docs/specs/store.md` → D1 binding adapter). In `store/`, `pnpm test:d1:render-batches` runs it on real D1 at about 90 requests, and `pnpm test:d1` runs it after the SQL contract (`docs/specs/store.md` → D1 REST adapter).
 
 ## Future
@@ -180,7 +182,6 @@ Source of truth: `store/src/core/render-batches.ts`; `store/test/render-batches.
 Open:
 
 - **Squash and rebase merges.** Out of scope for now. Supporting them would need a commit's history to also reach the commits of any pull request merged at one of its ancestors, and a pull request tied to its merge commit when it merges.
-- **Decision history size on D1.** `decisionsAt` and `compareReached` read reachable decisions before reducing them. When one query result exceeds D1's 50 MB limit, sync or comparison can fail. Bounding those queries is deferred.
 - Whether the reference needs a derived table for the cloud. Locally it doesn't (rationale). If it does, that table can always be rebuilt, and is never a source of truth.
 - A shallow clone can't walk its history, so CI needs a full clone.
 - An approval on a branch with no commits of its own lands on a commit the default branch also has, so it counts there too.
