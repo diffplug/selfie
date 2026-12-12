@@ -82,7 +82,7 @@ Then report, briefly:
   1. In the browser, pick a story and press `c` to render it.
   2. To set what later renders compare with: **Render all**, **Review the newest batch**, **Approve all**. Any branch will do.
   3. Then change a component, commit, restart `selfie`, and **Render all**. The tree shows only what changed since what was approved.
-  4. A coding agent does the same from a terminal: `selfie review --build --compact` builds the Storybook and prints JSON naming each changed story's `current` and `golden` images, `selfie diff <batch> <story>` paints what changed in one of them and prints the picture's path, and then `selfie approve <batch> --review <reviewHash> --all` approves what that review showed. Without `--build`, `selfie review` refuses a Storybook built before the last source change.
+  4. A coding agent does the same from a terminal. `selfie review --build --compact` builds the Storybook and prints JSON naming changed stories' `current` and `golden` images, with stories that share one repeated change grouped under a single example. `selfie review <batch>` lists every pair, and `selfie diff <batch> <story>` paints what changed in one story and prints the picture's path. Then `selfie approve <batch> --review <reviewHash> --all` approves what that review showed. Without `--build`, `selfie review` refuses a Storybook built before the last source change.
 
 If `selfie flakes` reported anything, mention `selfie skill fix-flakes`. Say that a story whose play function throws reads as failed, and can't be approved until it's fixed, so a project with some will show them on its first full render.
 
