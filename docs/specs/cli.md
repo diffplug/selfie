@@ -15,7 +15,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`, and `cli/src/main.ts` 
 | `selfie render` | Always renders a built Storybook and records a batch, and judges nothing |
 | `selfie flakes` | Renders a built Storybook several times, and prints what wasn't the same each time ([Flakes](#flakes)) |
 | `selfie skill <name>` | Prints a guide for a coding agent ([Flakes](#flakes)) |
-| `selfie review [<batch>] [--compact]` | Prints the diff of a batch against what history has approved. With no batch, uses the one for this built Storybook, and records one [only if necessary](#recording-only-if-necessary) |
+| `selfie review [<batch>]` | Prints the diff of a batch against what history has approved. With no batch, uses the one for this built Storybook, and records one [only if necessary](#recording-only-if-necessary) |
 | `selfie diff <batch> <story>` | Paints what one story the batch changed differs by, as a PNG, and prints its path ([selfie diff](#selfie-diff)) |
 | `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or undoes what's approved there, with `--all` or `--story <pattern>` |
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
@@ -41,9 +41,10 @@ Source of truth: `cli/src/index.ts`; tests in `cli/test/library.test.ts`.
 
 | Export | Does |
 |---|---|
-| `openProject({ cwd, env })` | The repository's `Project`: its `repo`, `directory`, `renderKeys`, `store`, `storybooks`, `derived`, `batches`, and `close()` |
+| `openProject({ cwd, env })` | The repository's `Project`: its `repo`, `home`, `directory`, `renderKeys`, `reviews`, `store`, `storybooks`, `derived`, `batches`, and `close()` |
 | `renderBatch(project, options)` | Returns a `RenderBatchResult`: the `batch`, `dirtyPaths`, `warnings`, and `timings`. `options.onProgress` is `render`'s (`docs/specs/render.md` → Render) |
 | `review(project, options)` | `options` is a `batch`, or what `renderBatch` takes. Returns a `ReviewResult`: the `comparison`, `given`, `dirtyPaths`, `differences`, `failures`, `hunkMergeDistance`, `warnings`, and `timings` |
+| `reviewHashOf(comparison, includeDecisions = true)` | With the default, the hash for `decide`'s `reviewHash`. For the implicit `"all"` check, the CLI calls `project.reviews.remember(comparison.batch.id, reviewHashOf(comparison, false))` after reviewing against approvals. A library caller can do the same. Calling `review` alone leaves the remembered hash untouched |
 | `decide(project, { batchId, decision, actor, stories, reviewHash? })` | `stories` is `"all"`, patterns, or `{ targets }`: exact stories and image hashes, for a caller that showed them, refused whole with `stale-decision` if any isn't a changed or added image the batch holds, or a removed story of it, with a null hash. Returns `decided`, `skipped`, `unmatchedPatterns`, and the `comparison` after it. It compares twice, and reads unchanged rows only for patterns |
 | `summarizeBatch(comparison)` | Returns `blockers`, `counts`, `inFilter`, `undecided`, `failed`, `removed`, and `notRendered` |
 | `isDecidable(state)` | Whether a render in this state can take a decision (`docs/specs/renders.md` → Compare). Defined in `selfie-store` |

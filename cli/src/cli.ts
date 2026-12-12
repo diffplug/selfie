@@ -28,7 +28,7 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       Always renders a built Storybook, and records a batch. Prints what it recorded, and judges
       nothing. Exits 0 once a batch is recorded, even with failed stories, or 2 if it couldn't run.
 
-  review [<batch>] [--compact] [--baseline <commit-or-batch>] [--build] [--story <pattern>]... [--native]
+  review [<batch>] [--baseline <commit-or-batch>] [--build] [--story <pattern>]... [--native]
       Prints a JSON diff of a batch against what history has approved. With no <batch>, uses the batch for this
       exact built Storybook, and records one only if there's none yet, so call render first to render
       again. --compact groups exact repeated changes and keeps every exception in full.
