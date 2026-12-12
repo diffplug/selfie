@@ -155,7 +155,8 @@ describe("a batch that reused an earlier render", () => {
     h.stories = [{ id: "a--one" }];
     const rendered = (await h.cli("review")).json;
     await commit(h.repo, "elsewhere");
-    const reused = (await h.cli("review")).json;
+    expect((await h.cli("review")).json.error.code).toBe("stale-build");
+    const reused = (await h.cli("review", "--no-build")).json;
     expect(reused.reusedFromBatch).toBe(rendered.batchId);
     expect((await viewOf(rendered.batchId)).batch.reusedFromBatch).toBeNull();
     expect((await viewOf(reused.batchId)).batch.reusedFromBatch).toBe(rendered.batchId);

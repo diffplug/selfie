@@ -26,6 +26,7 @@ function ViewFacts({ view: { head, branch, storybookUrl, setup } }: { view: Extr
     </>
   );
   if (storybookUrl === null) return <>No built Storybook for {at}</>;
+  if (setup?.staleBuild) return <>Built Storybook may be out of date for {at}</>;
   return (
     <>
       Built Storybook {setup?.builtBeforeHead === true ? "from before" : "for"} {at}

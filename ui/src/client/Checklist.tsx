@@ -73,13 +73,27 @@ function Uncommitted({ head, setup: { uncommitted, storybookDir } }: { head: str
             </span>
           ))}
           {others > 0 && ` and ${others.toLocaleString()} more`}. A render now is marked as from uncommitted changes, since it may not show what <code>{shortSha(head)}</code> does, and it can't become a golden.
-          {/* Git shows an untracked directory as `dir/`, and a tracked file in it by its own path. */}
           {uncommitted.some((file) => file.startsWith(`${storybookDir}/`)) && (
             <>
               {" "}
               Your built Storybook is one of them: add <code>{storybookDir}</code> to <code>.gitignore</code>.
             </>
           )}
+        </>
+      }
+    />
+  );
+}
+
+export function StaleBuild({ setup }: { setup: StorySetup }) {
+  return (
+    <Banner
+      variant="warning"
+      title="Rebuild before rendering"
+      description={
+        <>
+          The checkout changed since this Storybook was built. Run <code>{setup.buildCommand}</code> in another terminal.
+          If the existing build is still current, restart Selfie with <code>selfie --no-build</code>.
         </>
       }
     />
@@ -102,6 +116,14 @@ function StorybookItem({ view, setup }: { view: StoriesView; setup: StorySetup |
   }
   if (setup === null || view.head === null) return <Item mark="done" title={`Built Storybook with ${count}`} />;
   const { builtBeforeHead, uncommitted } = setup;
+  if (setup.staleBuild) {
+    return (
+      <Item mark="warn" title={`Built Storybook may be out of date, with ${count}`}>
+        <StaleBuild setup={setup} />
+        {uncommitted.length > 0 && <Uncommitted head={view.head} setup={setup} />}
+      </Item>
+    );
+  }
   if (!builtBeforeHead && uncommitted.length === 0) return <Item mark="done" title={`Built Storybook on a clean checkout with ${count}`} />;
   const whatsOff = [builtBeforeHead && "from before this commit", uncommitted.length > 0 && "on a checkout with uncommitted changes"].filter(Boolean).join(", ");
   return (
@@ -135,6 +157,7 @@ function RendersItem({ view, setup, renders }: { view: StoriesView; setup: Story
     </Button>
   );
   if (rendered === 0) {
+    if (setup?.staleBuild) return <Item mark="later" title="No renders yet" />;
     return (
       <Item mark="todo" title="No renders yet">
         <Text as="p">
@@ -178,7 +201,7 @@ function RendersItem({ view, setup, renders }: { view: StoriesView; setup: Story
 export function Checklist({ view, renders, recheck }: { view: StoriesView; renders: RenderingState; recheck: () => void }) {
   const { head, branch, setup } = view;
   // What's next, or a fix to what it warns of, happens in a terminal or an editor.
-  const waiting = setup !== null && (head === null || view.storybookUrl === null || view.stories.length === 0 || setup.builtBeforeHead || setup.uncommitted.length > 0);
+  const waiting = setup !== null && (head === null || view.storybookUrl === null || view.stories.length === 0 || setup.staleBuild || setup.builtBeforeHead || setup.uncommitted.length > 0);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(recheck, 2000);

@@ -61,11 +61,11 @@ export interface Project {
   /** `<home>/<slug>` */
   readonly directory: string;
   readonly renderKeys: RenderKeys;
-  readonly checkBuild: Awaited<ReturnType<typeof buildCheck>>;
   readonly store: Store;
   readonly storybooks: BuiltStorybooks;
   readonly derived: DerivedBlobs;
   readonly batches: RenderBatches;
+  readonly checkBuild: Awaited<ReturnType<typeof buildCheck>>;
   readonly close: () => void;
 }
 
@@ -86,11 +86,11 @@ export async function openProject({ cwd, env }: { cwd: string; env: NodeJS.Proce
     home,
     directory,
     renderKeys: renderKeysIn(sql),
-    checkBuild: await buildCheck(sql, repo),
     store: new Store({ sql, blob, codec: sharpCodec }),
     storybooks: new BuiltStorybooks({ sql, blob }),
     derived: new DerivedBlobs(blob),
     batches: new RenderBatches({ sql }),
+    checkBuild: await buildCheck(sql, repo),
     close: () => adapter.close(),
   };
 }

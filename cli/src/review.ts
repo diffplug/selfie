@@ -118,7 +118,7 @@ export interface ReviewResult {
 }
 
 /** Runs the config's build, from the Git top level, which only someone asking leads to. Nothing else ever runs a shell. */
-export async function runBuild(project: Project, { buildCommand: command }: RenderSettings, signal: AbortSignal | undefined, log: (line: string) => void): Promise<void> {
+export async function runBuild(project: Project, { buildCommand: command }: RenderSettings, signal: AbortSignal | undefined, log: (line: string) => void): Promise<string | null> {
   const before = await headSha(project.repo);
   log(`Building: ${command}`);
   await new Promise<void>((resolve, reject) => {
@@ -131,7 +131,8 @@ export async function runBuild(project: Project, { buildCommand: command }: Rend
       else reject(new SelfieError("build-failed", `The build command failed with ${killedBy ?? `exit code ${code}`}.`));
     });
   });
-  if (before !== await headSha(project.repo)) throw new SelfieError("head-moved", "HEAD moved during the build. Build again at the new commit.");
+  if (before !== (await headSha(project.repo))) throw new SelfieError("head-moved", "HEAD moved during the build. Build again at the new commit.");
+  return before;
 }
 
 /** No stories means nothing to record, and a typo must not pass. */
@@ -384,10 +385,8 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
     // 1. Build. Whatever it writes is part of what this describes, so it comes first.
     // Before building, so a bad config doesn't cost a whole built Storybook to find out.
     const settings = await resolveRenderSettings(repo, { native: options.native });
-    if (options.build === true) await runBuild(project, settings, options.signal, log);
-
-    // 2. Read where we are.
-    const gitSha = await headSha(repo);
+    // 2. Read where we are, keeping the exact HEAD the build checked.
+    const gitSha = options.build === true ? await runBuild(project, settings, options.signal, log) : await headSha(repo);
     if (gitSha === null) {
       throw new SelfieError("no-commits", "This repository has no commits yet, and a batch is recorded against a Git SHA.");
     }
@@ -397,7 +396,7 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
     // 3. Render, unless asked to reuse and this exact built Storybook already rendered.
     const renderStarted = Date.now();
     const buildBefore = await storybookHash(storybookDir);
-    await project.checkBuild({ dir: storybookDir, hash: buildBefore, gitSha, dirty: dirtyBefore, confirmed: options.build !== undefined });
+    await project.checkBuild({ dir: storybookDir, hash: buildBefore, gitSha, dirty: dirtyBefore, mode: options.build === undefined ? "check" : "confirm" });
     const identity = await renderIdentity(settings, buildBefore);
     const replayed = identity !== null && reuse ? await replay(project, identity, options.stories, log) : null;
     const recording = replayed ?? (await renderFresh(project, renderDir, { identity, settings, options, log }));

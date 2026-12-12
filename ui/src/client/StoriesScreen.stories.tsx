@@ -61,6 +61,16 @@ export const NoBuiltStorybookAndTheServerGone: Story = {
 };
 export const NoStories: Story = { args: { view: view([], { newestBatchId: null, canRender: false }), search: "", renders: rendering({ can: false }) } };
 export const BuiltBeforeThisCommit: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, setup: setupOf({ builtBeforeHead: true }) }), search: "", renders: rendering() } };
+export const StaleBuild: Story = {
+  args: { view: view(NOT_RENDERED, { canRender: false, newestBatchId: null, setup: setupOf({ staleBuild: true, uncommitted: ["src/button.tsx"] }) }), search: "", renders: rendering({ can: false }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Rebuild before rendering")).toBeVisible();
+    await expect(canvas.getByText("selfie --no-build")).toBeVisible();
+    await expect(canvas.getByText("src/button.tsx")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: /^Render/ })).toBeNull();
+  },
+};
 export const DetachedHead: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null, branch: null }), search: "", renders: rendering() } };
 export const NothingRendered: Story = { args: { view: view(NOT_RENDERED, { newestBatchId: null }), search: "", renders: rendering() } };
 // Rendering the first story opens its page, but not over another story someone opened while it rendered.

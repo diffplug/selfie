@@ -21,7 +21,7 @@ import type { RequestError } from "./api.ts";
 import { anyStoryPath, navigate, storiesPath } from "./router.tsx";
 import { StoryNavLayout } from "./StoryNav.tsx";
 import { inTreeOrder, shownBatch, type ShownBatch } from "./storyTree.ts";
-import { Checklist } from "./Checklist.tsx";
+import { Checklist, StaleBuild } from "./Checklist.tsx";
 import { LiveReviews } from "./Reviews.tsx";
 import { isHosted } from "./base.ts";
 import { LoadFailure, Loading } from "./Status.tsx";
@@ -223,6 +223,8 @@ export function UnrenderedStory({ view, story, navigation, renders, onWriteNote 
           </Button>
           <Text className="selfie-muted">A rejection is on an image, so rejecting renders this story first.</Text>
         </Stack>
+      ) : view.setup?.staleBuild ? (
+        <StaleBuild setup={view.setup} />
       ) : (
         <Banner
           variant="info"
@@ -276,6 +278,7 @@ function OneStory({
   if (held.batchId === null) return <UnrenderedStory view={view} story={story} navigation={navigation} renders={renders} onWriteNote={() => setRejecting(story)} />;
   return (
     <>
+      {view.setup?.staleBuild && <StaleBuild setup={view.setup} />}
       {held.batchId !== newest && (
         <div className="selfie-newer-batch">
           <Banner

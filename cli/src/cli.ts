@@ -145,14 +145,14 @@ async function withProject(context: Context, work: (project: Project) => Promise
   }
 }
 
-/** What says how to get a batch from a built Storybook, for `render` and for a `review` that may need one. */
-const BUILD_OPTIONS = {
+const RENDER_OPTIONS = {
   build: { type: "boolean" },
   native: { type: "boolean" },
   story: { type: "string", multiple: true },
 } as const;
 
-const RECORD_OPTIONS = { ...BUILD_OPTIONS, "no-build": { type: "boolean" } } as const;
+/** Only commands that record batches can confirm an existing build. */
+const BUILD_OPTIONS = { ...RENDER_OPTIONS, "no-build": { type: "boolean" } } as const;
 
 const SERVING_OPTIONS = {
   port: { type: "string", default: "0" },
@@ -185,12 +185,11 @@ async function serveReview(
   const dir = settings.storybookDir;
   await moveOldKept(project).catch((error: unknown) => context.stderr(`What this folder's pages kept before couldn't all be moved, and what wasn't is left where it was: ${(error as Error).message}\n`));
   if (forStories !== undefined) {
-    if (forStories.build) await runBuild(project, settings, context.signal, (line) => context.stderr(`${line}\n`));
+    const gitSha = forStories.build ? await runBuild(project, settings, context.signal, (line) => context.stderr(`${line}\n`)) : await headSha(project.repo);
     if (!isBuiltStorybook(dir)) context.stderr(`There's no built Storybook at ${dir} yet. The page says what to do.\n`);
     else {
       // Confirm this output only at startup. Later page renders still check for source edits.
-      const gitSha = await headSha(project.repo);
-      if (gitSha !== null) await project.checkBuild({ dir, hash: await storybookHash(dir), gitSha, dirty: await dirtyPaths(project.repo), confirmed: true });
+      if (gitSha !== null) await project.checkBuild({ dir, hash: await storybookHash(dir), gitSha, dirty: await dirtyPaths(project.repo), mode: "confirm" });
     }
   }
   const servers = await serveReviewWithStorybook({
@@ -241,7 +240,7 @@ function openEveryStory(args: string[], context: Context): Promise<number> {
   );
 }
 
-function batchOptionsFrom(values: ReturnType<typeof parse<typeof BUILD_OPTIONS>>["values"] & { "no-build"?: boolean }, context: Context) {
+function batchOptionsFrom(values: ReturnType<typeof parse<typeof BUILD_OPTIONS>>["values"], context: Context) {
   if (values.build && values["no-build"]) throw new SelfieError("usage", "Choose only one of --build and --no-build.");
   return {
     build: values["no-build"] ? false : values.build,
@@ -261,7 +260,7 @@ function printTimings(context: Context, timings: Readonly<Record<string, number>
 async function dispatch(command: string | undefined, args: string[], context: Context): Promise<number> {
   switch (command) {
     case "render": {
-      const { values, positionals } = parse(args, RECORD_OPTIONS);
+      const { values, positionals } = parse(args, BUILD_OPTIONS);
       noPositionals(command, positionals);
       return withProject(context, async (project) => {
         const result = await renderBatch(project, batchOptionsFrom(values, context));
@@ -271,7 +270,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       });
     }
     case "flakes": {
-      const { values, positionals } = parse(args, { ...BUILD_OPTIONS, times: { type: "string", default: "3" }, concurrency: { type: "string" } });
+      const { values, positionals } = parse(args, { ...RENDER_OPTIONS, times: { type: "string", default: "3" }, concurrency: { type: "string" } });
       noPositionals(command, positionals);
       const times = positiveInteger("--times", values.times);
       if (times < 2) throw new SelfieError("usage", "--times must be at least 2, since a flake is a difference between renders.");
@@ -292,10 +291,10 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       return EXIT_OK;
     }
     case "review": {
-      const { values, positionals } = parse(args, { ...RECORD_OPTIONS, baseline: { type: "string" } });
+      const { values, positionals } = parse(args, { ...BUILD_OPTIONS, baseline: { type: "string" } });
       const [batch, ...extra] = positionals;
       if (extra.length > 0) throw new SelfieError("usage", "Expected at most one batch ID. A baseline goes in --baseline.");
-      const given = Object.keys(RECORD_OPTIONS).filter((flag) => values[flag as keyof typeof RECORD_OPTIONS] !== undefined);
+      const given = Object.keys(BUILD_OPTIONS).filter((flag) => values[flag as keyof typeof BUILD_OPTIONS] !== undefined);
       if (batch !== undefined && given.length > 0) {
         throw new SelfieError("usage", `${batch} is already recorded, so --${given.join(", --")} can't apply. Call selfie render first.`);
       }

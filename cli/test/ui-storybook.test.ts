@@ -271,7 +271,7 @@ describe("the hosted Storybook", () => {
 
     test("says where a first render stands", async () => {
       const setup = async () => (await live()).setup;
-      expect(await setup()).toEqual({ storybookDir: expect.any(String), buildCommand: TEST_CONFIG.buildCommand, uncommitted: [], builtBeforeHead: false, usesDocker: true });
+      expect(await setup()).toEqual({ storybookDir: expect.any(String), buildCommand: TEST_CONFIG.buildCommand, uncommitted: [], builtBeforeHead: false, staleBuild: false, usesDocker: true });
       expect((await live()).branch).toBe("main");
       await writeTestConfig(h.repo, { buildCommand: "make stories" });
       expect(await setup()).toMatchObject({ buildCommand: "make stories", uncommitted: ["selfie.config.json"] });
@@ -417,6 +417,20 @@ describe("the hosted Storybook", () => {
         }).toBe(true);
         return (await source.renderProgress())!;
       };
+
+      test("the page can't render stale output, inspecting it never confirms it, and an external rebuild unblocks it", async () => {
+        await withStories("a");
+        h.stories = [{ id: "a" }];
+        const source = realRenders();
+        await source.render(["a"]);
+        await writeFile(path.join(h.repo, "edit.txt"), "edit");
+        expect(await source.storiesView()).toMatchObject({ canRender: false, setup: { staleBuild: true } });
+        await expect(source.render(["a"])).rejects.toThrow("restart Selfie with selfie --no-build");
+        expect(await source.storiesView()).toMatchObject({ canRender: false, setup: { staleBuild: true } });
+        await writeFile(path.join(dir, "iframe.html"), "<title>rebuilt</title>");
+        expect(await source.storiesView()).toMatchObject({ canRender: true, setup: { staleBuild: false } });
+        await expect(source.render(["a"])).resolves.toHaveProperty("batchId");
+      });
 
       test("is nothing with no render", async () => {
         await withStories("a");

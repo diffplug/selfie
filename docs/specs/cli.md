@@ -49,6 +49,7 @@ Source of truth: `cli/src/index.ts`; tests in `cli/test/library.test.ts`.
 | `isDecidable(state)` | Whether a render in this state can take a decision (`docs/specs/renders.md` → Compare). Defined in `selfie-store` |
 | `compareAsReviewed(project, batchId, options)` | A batch compared with what history has approved |
 | `resolveRenderSettings(repo, { native })`, `gitUserEmail(repo)` | What the commands use for these |
+| `project.checkBuild({ dir, hash, gitSha, dirty, mode })` | [Checking the build](#checking-the-build). `inspect` returns whether rendering can proceed, with no write. `check` refuses stale output and remembers fresh output. `confirm` remembers the caller's choice |
 | `SelfieError` | Has a `code`, so a caller can tell cases apart without reading its message |
 
 - **Must keep facts in results and compute verdicts.** A result never says what needs attention: `summarizeBatch` does, from a comparison, so a verdict can be recomputed after any decision.
@@ -145,7 +146,7 @@ Source of truth: `summarizeBatch` in `store/src/core/summary.ts`.
 Source of truth: `cli/src/builds.ts`, `renderAndRecord` and `runBuild` in `cli/src/review.ts`, and `cli/test/reuse.test.ts`.
 
 - **Must check a recognizable build before rendering or reusing it**, including a filtered batch. A named batch never needs this check. An unhashable build or one without `iframe.html` has no observation.
-- **Must refuse with `stale-build` if the last observed output is unchanged and HEAD or the working tree has changed**, unless confirmed. The output is its Storybook hash and the file stamp of `iframe.html`. The source is HEAD and the names and file stamps of the modified, staged and untracked files, including files in untracked directories. A stamp covers modification time, change time, inode and size. Deleted paths have no stamp. Keep one observation per build directory in the local store's `observed_builds` table (rationale).
+- **Must refuse with `stale-build` if the last observed output is unchanged and HEAD or the working tree has changed**, unless confirmed. The output is its Storybook hash and the file stamp of `iframe.html`. The source is HEAD and the names and file stamps of the modified, staged and untracked files, including files in untracked directories. A stamp covers modification time, change time, inode and size. Deleted paths have no stamp. Keep one observation per resolved build directory in the local store's `observed_builds` table (rationale).
 - **Must on first use refuse an unconfirmed build whose `iframe.html` predates HEAD's last move**, using the commit time if there is no reflog.
 - **Must accept a successful `--build` or an explicit `--no-build` as confirmation of that output for the current checkout** on `render` and `review`. They are mutually exclusive. The library's `build: false` confirms existing output and omitting `build` checks it. Starting `selfie` alone confirms the build once at startup. Renders from a page still check for later changes.
 - **Must fail with `head-moved` if a build command changes HEAD and with `stale-build` if a recognized build or its render identity changes during rendering**, before recording a batch. Confirmation never overrides these checks.

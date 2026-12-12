@@ -170,6 +170,8 @@ export interface StorySetup {
   readonly uncommitted: readonly string[];
   /** The hosted built Storybook is older than HEAD's last move, so it can't be of this commit. */
   readonly builtBeforeHead: boolean;
+  /** A render would be refused until the build is refreshed or explicitly confirmed. */
+  readonly staleBuild: boolean;
   /** Renders in the pinned container, and not in this machine's browser. */
   readonly usesDocker: boolean;
 }
