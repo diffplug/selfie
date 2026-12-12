@@ -13,7 +13,7 @@ import { advanceRenderProgress, describeRenderProgress } from "selfie-ui/render-
 import { resolveRenderSettings } from "./config.ts";
 import type { PixelDiff } from "./diff.ts";
 import { regularFileInside } from "./paths.ts";
-import { newFlakesDirectory, type Project } from "./project.ts";
+import { newExportDirectory, type Project } from "./project.ts";
 import { encodePng } from "./png.ts";
 import { assertStoriesRendered, renderInput, runBuild, type RenderBatchOptions } from "./review.ts";
 
@@ -122,7 +122,7 @@ export async function findFlakes(project: Project, options: FlakeOptions): Promi
   const settings = await resolveRenderSettings(repo, { native: options.native });
   if (options.build === true) await runBuild(project, settings, options.signal, log);
 
-  const directory = await newFlakesDirectory(project);
+  const directory = await newExportDirectory(project, "flakes");
   try {
     const manifests: Manifest[] = [];
     for (let at = 0; at < options.times; at++) {

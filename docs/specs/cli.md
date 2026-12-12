@@ -16,6 +16,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`, and `cli/src/main.ts` 
 | `selfie flakes` | Renders a built Storybook several times, and prints what wasn't the same each time ([Flakes](#flakes)) |
 | `selfie skill <name>` | Prints a guide for a coding agent ([Flakes](#flakes)) |
 | `selfie review [<batch>]` | Prints the diff of a batch against what history has approved. With no batch, uses the one for this built Storybook, and records one [only if necessary](#recording-only-if-necessary) |
+| `selfie image <hash>` | Exports the pixels named in a note ([Image](#image)) |
 | `selfie diff <batch> <story>` | Paints what one story the batch changed differs by, as a PNG, and prints its path ([selfie diff](#selfie-diff)) |
 | `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or undoes what's approved there, with `--all` or `--story <pattern>` |
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
@@ -69,6 +70,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
   blobs/derived/<current>/<golden>/<tag> A pair's record, per docs/specs/store.md -> Derived blobs, from selfie review, selfie push, or a page of selfie ui
   batches/<batch id>/stories/<name>/*.png     current and golden, from selfie review, and diff, from selfie diff
   batches/<batch id>/against/<baseline>/stories/<name>/*.png     the same, for a --baseline
+  images/<uuid>/image.png, crop.png      Image export and optional selection, from selfie image
   render/<uuid>/                        One render's output, deleted when recording ends
   flakes/<uuid>/<n>/, flakes/<uuid>/diffs/    One run of selfie flakes: each render's output, and its diff images
 ```
@@ -199,6 +201,15 @@ Source of truth: `diffStory` in `cli/src/review.ts`, `buildDiffDocument` in `cli
 - **Must report the `PixelDiff` of the record the store keeps, if `readRecord` can read it, and otherwise the differ's, which it then keeps**, so it says what `selfie review` said. The differ runs either way, for the mask.
 
 It prints `{ schemaVersion: 1, batchId, story, comparedWith, imageHash, goldenHash, diff, pixelDiff }`, with `comparedWith` as in [The document](#the-document) and `diff` an absolute path. It exits 0 once the PNG is written.
+
+## Image
+
+Source of truth: `cli/src/image.ts`, `cli/test/image.test.ts`, and `cli/test/sync.test.ts`.
+
+- **Must take one full lowercase image hash and export exactly those pixels as a PNG**, independently of any review, decision, current build or batch directory. `selfie image` prints `schemaVersion: 1`, `imageHash`, `width`, `height`, the absolute `path`, and `crop`, null unless requested.
+- **Must keep the whole image and also give `crop` with its own PNG path and box for `--box x,y,width,height`** in image pixels. Accept only nonnegative integer coordinates and positive integer dimensions wholly inside the image. A bad hash or box is `usage`.
+- **Must check the decoded pixels against the requested hash before exporting**, with `corrupt-image` on a mismatch or undecodable file and `missing-image` on a local miss without a remote. See `docs/specs/sync.md` → Pushing and pulling.
+- **Must use a fresh directory under `images/` for each export and prune previous image exports over 24 hours old** on the next export.
 
 ## Output directories
 

@@ -47,7 +47,7 @@ You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`@d
 
 **A person's loop** is the same, with `selfie ui` for the looking and deciding.
 
-**To work together,** a person rejects any story in `selfie ui` with notes on what's wrong, and copies them into any agent. The agent acts on them and runs `selfie render`. The person flips against the image they wrote on, and a note goes from the shelf once a new image replaces the one it's on.
+**To work together,** a person rejects any story in `selfie ui` with notes on what's wrong, and copies them into any agent. The copied commands give the agent the exact image you saw and a crop of any box you drew, even on an unchanged story. After making the change, the agent runs `selfie render --build` in a trusted checkout. The person flips against the image they wrote on, and a note goes from the shelf once a new image replaces the one it's on.
 
 **In the cloud,** a GitHub Action renders every pushed branch and uploads its batch. Each commit gets a `selfie` status: red if a story failed, yellow if a change isn't approved yet, and green if everything matches what's approved.
 
@@ -61,6 +61,7 @@ A project needs a `selfie.config.json` at its Git top level, which says where it
 | - | - |
 | `render` | Always renders the Storybook, and records a batch |
 | `review` | Shows a batch's diff against what its history has approved, as one JSON document whose exit code says whether anything blocks. With no batch, it uses the one for this exact built Storybook, and records one only if there's none yet. `--baseline` compares with what a commit's history approved, or with another batch |
+| `image <hash>` | Exports a note's original image and, with `--box x,y,width,height`, its selected pixels. Add `--remote <url>` to fetch a missing image from the project |
 | `diff` | Paints what changed in one story of a batch, highlighted on its current image, and prints the PNG's path |
 | `approve`, `unapprove` | Approves what a batch changed, added, or removed, or undoes that, on any branch, on a dirty tree if you like |
 | `ui` | Serves a local review page, to look at a batch's images, approve them, or reject them, saying what's wrong for your agent. It renders only when you ask it to on the page |

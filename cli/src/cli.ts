@@ -7,6 +7,7 @@ import { buildDiffDocument, buildRenderDocument, buildReviewDocument } from "./d
 import { SelfieError } from "./errors.ts";
 import { gitUserEmail, resolveCommit } from "./git.ts";
 import { selfieHome } from "./paths.ts";
+import { noteImage } from "./image.ts";
 import { compareAsReviewed, openProject, type Project } from "./project.ts";
 import { diffStory, renderBatch, review, runBuild } from "./review.ts";
 import { isBatchId, StoreSchemaError, summarizeBatch } from "selfie-store";
@@ -42,6 +43,10 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       beside the images review exports, and prints its path and pixel diff. Exits 0 once it's
       written, or 2 if it couldn't be, as for a story that isn't changed.
 
+  image <hash> [--box x,y,width,height] [--remote <url>]
+      Exports the exact image a note names as a PNG, plus a crop if a box is given.
+      Prints the paths and sizes. Only --remote can fetch a missing image.
+
   flakes [--times <n>] [--concurrency <n>] [--build] [--story <pattern>]... [--native]
       Renders a built Storybook --times times, 3 by default, and prints what wasn't the same each
       time, biggest difference first, with the images to look at. Records no batch and stores
@@ -74,7 +79,7 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       name, so a review here reads that commit as the remote does. Takes that commit's base too,
       the newest batch of the default branch it reaches that CI pushed, so a branch here can be told
       apart from it. Given a batch ID, takes that batch and its images, such as one CI rendered, and
-      then does all that for its commit, so selfie review <batch> shows its images. Safe to run again.
+      then does all that for its commit, so selfie review <batch> shows its differences. Safe to run again.
 
 Local data lives under ~/.config/selfie/<git-origin-slugified>/, or $SELFIE_HOME instead of
 ~/.config/selfie. A project configures Selfie in selfie.config.json at its Git top level, and
@@ -335,6 +340,16 @@ async function dispatch(command: string | undefined, args: string[], context: Co
           unmatchedPatterns: result.unmatchedPatterns,
         });
         return result.unmatchedPatterns.length > 0 ? EXIT_NEEDS_ATTENTION : EXIT_OK;
+      });
+    }
+    case "image": {
+      const { values, positionals } = parse(args, { box: { type: "string" }, remote: { type: "string" } });
+      const [hash, ...extra] = positionals;
+      if (hash === undefined || extra.length > 0) throw new SelfieError("usage", "Expected one image hash.");
+      const remote = values.remote === undefined ? null : requireRemote(values.remote, context.env, context.fetch);
+      return withProject(context, async (project) => {
+        printJson(context, await noteImage(project, hash, values.box, remote));
+        return EXIT_OK;
       });
     }
     case "push": {

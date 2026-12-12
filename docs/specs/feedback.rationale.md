@@ -22,7 +22,7 @@
 
 ## The shelf
 
-**Why only copying.** There used to be Send to agent as well, to an agent blocked in `selfie agent-await-feedback`, and `selfie notes`, which printed each note with a picture of it. Pasting does the same for any agent, with nothing left running and nothing kept in the store to say who's waiting. A batch and a hash name the image exactly, and `selfie review <batch>` gives it as a file beside the image it's compared with, which is all the picture was.
+**Why only copying.** There used to be Send to agent as well, to an agent blocked in `selfie agent-await-feedback`, and `selfie notes`, which printed each note with a picture of it. Pasting does the same for any agent, with nothing left running and nothing kept in the store to say who's waiting. A review shows differences and failures. A note can also be on an unchanged story, or on a reference that has since changed. Looking up the image by hash makes both available without keeping a copy per note.
 
 **No paths in Copy all.** The cloud's page knows no one's paths, and a path from one machine is wrong in another worktree or for an agent elsewhere, while a batch and a hash name the same image everywhere.
 
@@ -38,4 +38,4 @@
 
 ## In the cloud
 
-**Hashes, not links.** An agent acting on a rejection has the repository and `selfie`, and a link to an image works only in a browser signed in to a private repository, which an agent's fetch isn't. A batch and a hash name the image exactly, `selfie pull <batch>` brings it, and `selfie review <batch>` gives it as a file, beside the image it's compared with.
+**Hashes, not links.** An agent acting on a rejection has the repository and `selfie`, and a link to an image works only in a browser signed in to a private repository, which an agent's fetch isn't. A pull can leave out an older reference once newer approvals have replaced it. The image command can still request that one image through the same project and access check.
