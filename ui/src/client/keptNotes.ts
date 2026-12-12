@@ -1,6 +1,7 @@
 // Notes, kept for the page as anything else it keeps is (./kept.ts), and handed to an agent by copy and paste: see
 // docs/specs/feedback.md -> The shelf.
 import { useCallback, useMemo, useState } from "react";
+import { isImageHash } from "selfie-store";
 import type { NewNote, Note } from "../shared/api.ts";
 import { adding, describeNote, nextId, notesKey, notesOf, removing, type NotesPlace } from "../shared/notes.ts";
 import { plural } from "../shared/plural.ts";
@@ -20,20 +21,27 @@ export interface FeedbackState {
   readonly textFor: (pending: readonly Note[]) => string;
 }
 
-/**
- * What to paste into an agent: these notes, under the batch each was written on, naming its image by hash, which
- * `selfie review <batch>` gives as a file. From the cloud, it first pulls the batch from `remote`, since an agent has
- * the repository and the CLI, where a link would need a browser signed in to a private repository.
- */
+/** An image may be unchanged, or the reference may have changed since the note was written.
+ * Give the agent the exact image independently of what a fresh comparison would export. */
+function noteForAgent(note: Note, remote: string | null): string {
+  const { imageHash, box } = note;
+  const text = describeNote(note);
+  if (imageHash === null || !isImageHash(imageHash)) return text;
+  const coords = box === null ? [] : [box.x, box.y, box.width, box.height];
+  const crop = box !== null && coords.every((n) => Number.isSafeInteger(n) && n >= 0) && box.width > 0 && box.height > 0 ? ` --box ${coords.join(",")}` : "";
+  const from = remote === null ? "" : ` --remote ${remote}`;
+  return `${text}\nOpen the image with \`selfie image ${imageHash}${crop}${from}\`.`;
+}
+
 export function textForAgent(notes: readonly Note[], { folder, remote }: { readonly folder: string; readonly remote: string | null }): string {
   const count = plural(notes.length, "note");
   const [about, review, after] =
     remote === null
-      ? [`the Storybook stories in the folder \`${folder}\`, as ${count}, written in Selfie's review`, "run `selfie review <batch>` there", "run `selfie render`, so the person sees the change"]
-      : [`Storybook stories of ${folder}, as ${count}, written in Selfie's review in the cloud`, `run \`selfie pull --remote ${remote} <batch>\` to bring it here, then \`selfie review <batch>\``, "push, so Selfie renders the change"];
-  const header = `Feedback on ${about}. For each render batch below, ${review}, which gives each story's images as files with their hashes. Each note names the image it's about by its hash. When you've acted on them, ${after}.`;
+      ? [`the Storybook stories in the folder \`${folder}\`, as ${count}, written in Selfie's review`, "run `selfie review <batch>` there", "in a trusted checkout run `selfie render --build` to show the changes"]
+      : [`Storybook stories of ${folder}, as ${count}, written in Selfie's review in the cloud`, `run \`selfie pull --remote ${remote} <batch>\` and then \`selfie review <batch>\``, "Selfie will render the changes on the next push"];
+  const header = `Feedback on ${about}. For each batch below, ${review} for differences and failures. Each image command exports a PNG of the image as seen and any selected area. When you've acted on the notes, ${after}.`;
   const batches = [...new Set(notes.map(({ batchId }) => batchId))];
-  const bodies = batches.flatMap((batchId) => [`Render batch ${batchId}:`, ...notes.filter((note) => note.batchId === batchId).map(describeNote)]);
+  const bodies = batches.flatMap((batchId) => [`Render batch ${batchId}:`, ...notes.filter((note) => note.batchId === batchId).map((note) => noteForAgent(note, remote))]);
   return [header, ...bodies].join("\n\n");
 }
 

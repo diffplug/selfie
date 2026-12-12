@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - The local Storybook server never follows a symlink in a built Storybook, and `selfie.config.json` refuses an `initScript` or `storybookDir` reached through one, so a checkout can't make the server read a file outside its build.
 - The cloud Worker accepts only the complete configured origins, scheme included, so an `http` request to an `https` origin's hostname is refused rather than routed. The migration toolchain uses patched dependency versions for its published glob advisories.
 
+### Changed
+
+- Copy all now gives the agent a `selfie image <hash>` command for each note with an image, including unchanged stories and earlier references. `--box` also exports the selected area and `--remote` can fetch a missing image.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added
