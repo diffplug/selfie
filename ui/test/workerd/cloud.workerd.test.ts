@@ -649,6 +649,23 @@ describe("the cloud service", () => {
     }
   });
 
+  it("rejects a stale removal together with every image in its decision", async () => {
+    const [root, tip] = ["b1".repeat(20), "b2".repeat(20)];
+    const batch = crypto.randomUUID();
+    await api("POST", "/commits", UPLOAD, { commits: [{ sha: tip, parents: [root] }] });
+    await pushBatch(crypto.randomUUID(), root, { images: { gone: hash }, approve: ["gone"] });
+    await pushBatch(batch, tip, { images: { new: hash } });
+    const decide = (goldenHash: string) => review("POST", `/batches/${batch}/decisions`, {
+      signedIn: true,
+      body: { decision: "approved", renders: [{ story: "new", imageHash: hash, goldenHash: null }, { story: "gone", imageHash: null, goldenHash }] },
+    });
+    const stale = await decide("0".repeat(64));
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ error: { code: "stale-decision" } });
+    expect((await (await review("GET", `/batches/${batch}`)).json())).toMatchObject({ counts: { undecided: 2 } });
+    expect((await decide(hash)).status).toBe(200);
+  });
+
   it("serves a kept built Storybook only from its own origin", async () => {
     const file = new TextEncoder().encode("<html>story</html>");
     const fileHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", file))].map((byte) => byte.toString(16).padStart(2, "0")).join("");

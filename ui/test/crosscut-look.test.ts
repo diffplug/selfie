@@ -11,6 +11,14 @@ import { useCrosscuts, type CrosscutState } from "../src/client/crosscuts.ts";
 import { kept } from "../src/client/kept.ts";
 import { pairOfRow, records } from "../src/client/records.ts";
 
+import * as differ from "../src/client/differ.ts";
+
+const platform = vi.hoisted(() => ({ hosted: false }));
+vi.mock("../src/client/base.ts", async (original) => ({
+  ...(await original<object>()),
+  get isHosted() { return platform.hosted; },
+}));
+
 const images = vi.hoisted(() => new Map<string, unknown>());
 /** Until this settles, no image is decoded. */
 const decoding = vi.hoisted(() => ({ held: null as Promise<void> | null }));
@@ -131,4 +139,33 @@ test("a record that comes while a look runs waits for it to finish, and is looke
   expect(hook.now().missed).toBe(0);
   expect(looks()).toBe(3);
   asked.mockRestore();
+});
+
+test("a hosted crosscut can only finish stories the browser compared in full", async () => {
+  const square = (x: number) => page({ x, y: 8, level: 24 });
+  const a = await changed("a", square(4));
+  const b = await changed("b", square(12));
+  const extra = square(28);
+  extra.pixels.fill(60, (SIZE * 50 + 50) * 3, (SIZE * 50 + 51) * 3);
+  const c = await changed("c", extra);
+  const missing = await changed("missing", square(41));
+  // The cached previews report one identical change, even on the story with an extra hunk.
+  const rows = [a, b, c, missing].map(({ row }) => row);
+  for (const row of rows) records.hold(pairOfRow(row), a.record);
+  platform.hosted = true;
+  const compute = vi.spyOn(differ, "computedRecord").mockImplementation(async (current) => {
+    const found = [a, b, c].find(({ row }) => row.imageHash === current);
+    if (!found) throw new Error("Missing image");
+    return found.record;
+  });
+  try {
+    const hook = hookOf(rows, "hosted-verification");
+    await vi.waitFor(() => expect(offered(hook.now())).toEqual([["a", "b", "c"]]));
+    expect(hook.now().missed).toBe(1);
+    expect(hook.now().finishes(hook.now().offers[0]!).map(({ story }) => story)).toEqual(["a", "b"]);
+    expect(compute).toHaveBeenCalledTimes(4);
+  } finally {
+    platform.hosted = false;
+    compute.mockRestore();
+  }
 });

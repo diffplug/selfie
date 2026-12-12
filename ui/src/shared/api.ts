@@ -2,7 +2,7 @@
 // Types only, so the client's bundle holds none of the server, and the server none of the client.
 // `selfie-cli` takes its own result types from here, so each has one definition.
 import type { CommitStatus } from "./commit-status.ts";
-import type { Attention, ComparedRender, DecisionKind, ImagePair, RenderBatch, Viewport } from "selfie-store";
+import type { Attention, ComparedRender, DecisionKind, ExactTarget as DecisionTarget, ImagePair, RenderBatch, Viewport } from "selfie-store";
 
 export type { ComparedRender, DecisionKind, ImagePair, RenderBatch, RenderState } from "selfie-store";
 
@@ -221,11 +221,7 @@ export interface ApiError {
   readonly error: { readonly code: string; readonly message: string; readonly id?: string };
 }
 
-export interface DecisionTarget {
-  readonly story: string;
-  /** Null for a story that's gone. */
-  readonly imageHash: string | null;
-}
+export type { DecisionTarget };
 
 /**
  * What a person says is wrong with an image, for an agent to act on: on a story, on one image of it, and maybe a box
