@@ -705,6 +705,51 @@ describe("another machine", () => {
     desktop = machine(desktopRepo, desktopHome);
   });
 
+  // Make an old approval cross a wire page without starting a thousand Git processes.
+  function advance(repo: string) {
+    const head = git(repo, "rev-parse", "HEAD");
+    const input = Array.from({ length: SYNC_LIMITS.shas + 1 }, (_, i) =>
+      `commit refs/heads/long-history\ncommitter Tester <tester@example.com> ${1_800_000_000 + i} +0000\ndata 4\ntest\n${i === 0 ? "from " + head + "\n" : ""}\n`,
+    ).join("");
+    execFileSync("git", ["fast-import", "--quiet"], { cwd: repo, input });
+    git(repo, "merge", "--ff-only", "long-history");
+  }
+
+  test("a removal still blocks locally, on the remote and after a pull past a thousand commits", async () => {
+    const base = await approved();
+    expect((await laptop("writer", "push")).code).toBe(0);
+    advance(desktopRepo);
+    stories = [{ id: "a", color: RED }];
+    const tip = await record(desktop);
+    const pulled = await desktop("reader", "pull");
+    expect(pulled.json).toMatchObject({ decisions: 2, base: { batchId: base } });
+    const review = await desktop(null, "review", tip);
+    expect(review.code).toBe(1);
+    expect(review.json.counts).toMatchObject({ unchanged: 1, removed: 1, undecided: 1 });
+    expect((await desktop("ci", "push", tip)).code).toBe(0);
+    expect((await cloud.batches.compareReached(tip)).renders).toMatchObject([{ story: "b", state: "removed" }]);
+    expect((await cloud.batches.approvedSinceReached(tip, "main")).base?.id).toBe(base);
+  });
+
+  test("takes only the winning base and the images of decisions that count across pages", async () => {
+    await approved();
+    expect((await laptop("writer", "push")).code).toBe(0);
+    advance(h.repo);
+    stories = [{ id: "a", color: BLUE }, { id: "b", color: GREEN }];
+    await approved();
+    expect((await laptop("writer", "push")).code).toBe(0);
+    await commit(h.repo, "one more approval");
+    stories = [{ id: "a", color: GREEN }, { id: "b", color: GREEN }];
+    const newest = await approved();
+    expect((await laptop("writer", "push")).code).toBe(0);
+    await commit(h.repo, "tip");
+    git(desktopRepo, "fetch", h.repo, "main");
+    git(desktopRepo, "merge", "--ff-only", "FETCH_HEAD");
+    // Two approvals of a from the first page and b from the second. The old red image stays there.
+    const pulled = await desktop("reader", "pull");
+    expect(pulled.json).toMatchObject({ decisions: 3, images: { received: 2 }, base: { batchId: newest } });
+  });
+
   test("takes the decisions a commit reaches, and their images, and no batch", async () => {
     const batchId = await approved();
     await laptop("writer", "push");

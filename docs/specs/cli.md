@@ -229,6 +229,7 @@ A first batch needs every image approved: `selfie approve <batch> --all`. That's
 Source of truth: `cli/src/git.ts`; tests in `cli/test/git.test.ts`, on real Git repositories.
 
 - **Must run Git only by argument arrays, never through a shell.**
+- **Must ask Git for the full reachable history** for `ancestorsOf` and `commitGraph` (`docs/specs/renders.md` → Approvals). A complete walk in a shallow clone ends at its shallow boundary. A failed walk from a known commit fails with `git-failed`.
 - **Must choose the default branch as the first of these that exists:** `origin/HEAD`'s target, `origin/main`, `origin/master`, local `main`, local `master`, and name it without its remote, as a batch names the branch it was on, so a clone's `origin/main` is `main`.
 
 ## ui
