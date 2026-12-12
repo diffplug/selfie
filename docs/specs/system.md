@@ -126,7 +126,7 @@ flowchart LR
   subgraph hunkGroups["Hunk groups: Node and browser"]
     near["groupHunks: within hunkMergeDistance"]
   end
-  subgraph crosscuts["Crosscuts: browser only"]
+  subgraph crosscuts["Crosscuts: exact in Node and browser"]
     same["Same size and pixels in 2 or more stories"]
     fit["Stragglers within a level join"]
   end
@@ -136,11 +136,13 @@ flowchart LR
   near --> json(["JSON of selfie review: hunkGroups"])
   near --> story(["Story page: hunk list and outlines"])
   record --> same --> fit --> offered(["Batch page: repeated changes"])
+  same --> compact(["selfie review --compact"])
   both --> fit
 ```
 
 | Grouping | Where it runs | From | Kept |
 |---|---|---|---|
+| Exact crosscuts in `selfie review --compact` (`docs/specs/cli.md` → Compact review) | Node | A pair's diff record | Only in the output |
 | Hunk groups: a pair's hunks within `hunkMergeDistance` of each other (`docs/specs/cli.md` → Review) | Node, for `hunkGroups` in `selfie review`'s JSON. A browser, for a story's page | A pair's `PixelDiff` alone, a browser's from its record. The distance is the project's, or 12 in the cloud (`docs/specs/cloud.md` → Future), times the batch's scale | Nowhere |
 | Crosscuts: one change repeated across stories (`docs/specs/ui.md` → Screens, Repeated changes) | A browser, on a batch's page, for someone who may decide | Every changed pair's record, with each hunk's key, read all at once, or worked out in the Web Worker. Then the images of each straggler and of each crosscut it could join, decoded on the page, to fit it within a level | What's found, in memory, for the tab. What's accepted, in `localStorage`, by batch |
 

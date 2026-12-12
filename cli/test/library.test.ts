@@ -6,6 +6,7 @@ import {
   isDecidable,
   openProject,
   review,
+  reviewHashOf,
   SelfieError,
   summarizeBatch,
   type Project,
@@ -33,6 +34,22 @@ test("isDecidable is true only of what differs", () => {
     "added",
     "removed",
   ]);
+});
+
+test("a library caller can pin an explicit review or remember the pairs it showed for all", async () => {
+  h.stories = [{ id: "a" }, { id: "b" }];
+  const { comparison } = await review(project, options());
+  const batchId = comparison.batch.id;
+  expect(await project.reviews.find(batchId)).toBeNull();
+  const pairs = reviewHashOf(comparison, false);
+  await project.reviews.remember(batchId, pairs);
+  const request = { batchId, actor: "ui", decision: "approved" } as const;
+  const reviewHash = reviewHashOf(comparison);
+  const one = await decide(project, { ...request, reviewHash, stories: ["a"] });
+  expect(reviewHashOf(one.comparison)).not.toBe(reviewHash);
+  expect(reviewHashOf(one.comparison, false)).toBe(pairs);
+  await expect(decide(project, { ...request, reviewHash, stories: "all" })).rejects.toMatchObject({ code: "stale-decision" });
+  expect((await decide(project, { ...request, stories: "all" })).decided.map(({ story }) => story)).toContain("b");
 });
 
 test("a decision on exact images takes each as itself", async () => {

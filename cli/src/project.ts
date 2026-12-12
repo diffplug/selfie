@@ -60,6 +60,11 @@ export interface Project {
   /** `<home>/<slug>` */
   readonly directory: string;
   readonly renderKeys: RenderKeys;
+  /** The image pairs last shown by a CLI review of each batch against approvals. */
+  readonly reviews: {
+    find(batchId: string): Promise<string | null>;
+    remember(batchId: string, pairs: string): Promise<void>;
+  };
   readonly store: Store;
   readonly storybooks: BuiltStorybooks;
   readonly derived: DerivedBlobs;
@@ -78,12 +83,26 @@ export async function openProject({ cwd, env }: { cwd: string; env: NodeJS.Proce
   const sql = new Sql(adapter);
   await initStoreSchema(sql);
   await sql.run({ sql: "CREATE TABLE IF NOT EXISTS render_keys (key TEXT PRIMARY KEY, batch_id TEXT NOT NULL) WITHOUT ROWID" });
+  await sql.run({ sql: "CREATE TABLE IF NOT EXISTS reviewed_pairs (batch_id TEXT PRIMARY KEY, digest TEXT NOT NULL) WITHOUT ROWID" });
   const blob = new Blobs(new FilesystemBlobStorage(path.join(directory, "blobs")));
   return {
     repo,
     home,
     directory,
     renderKeys: renderKeysIn(sql),
+    reviews: {
+      async find(batchId) {
+        const [row] = await sql.run({ sql: "SELECT digest FROM reviewed_pairs WHERE batch_id = ?1", params: [batchId], idempotent: true });
+        return (row?.digest as string | undefined) ?? null;
+      },
+      async remember(batchId, pairs) {
+        await sql.run({
+          sql: "INSERT INTO reviewed_pairs(batch_id, digest) VALUES (?1, ?2) ON CONFLICT(batch_id) DO UPDATE SET digest = excluded.digest",
+          params: [batchId, pairs],
+          idempotent: true,
+        });
+      },
+    },
     store: new Store({ sql, blob, codec: sharpCodec }),
     storybooks: new BuiltStorybooks({ sql, blob }),
     derived: new DerivedBlobs(blob),
