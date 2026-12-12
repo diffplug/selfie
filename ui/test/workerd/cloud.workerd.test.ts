@@ -496,7 +496,7 @@ describe("the cloud service", () => {
     expect(since.rows).toEqual([]);
   });
 
-  it("says a commit's status only at the end of a push, or on a decision made here", async () => {
+  it("ignores a stale decision and still posts on an explicit push", async () => {
     const posted = statuses.length;
     const decision = { story: "a", imageHash: hash, decision: "approved", at: 900, gitSha: FIRST_SHA, batchId: FIRST };
     expect((await api("POST", "/decisions", WRITER_TOKEN, { environment: ENV, decisions: [decision] })).status).toBe(200);
@@ -621,6 +621,32 @@ describe("the cloud service", () => {
     expect(statuses.at(-1)).toMatchObject({ sha: mainSha, url: `${ORIGIN}/diffplug/selfie/batches/${filteredOnMain}` });
     const stories = (await (await review("GET", "/stories")).json()) as { newestBatchId: string };
     expect(stories.newestBatchId).toBe("77777777-7777-4777-8777-777777777777");
+  });
+
+  it("keeps a filtered-only commit pending even if every rendered story is approved", async () => {
+    const sha = "d1".repeat(20);
+    await pushBatch(crypto.randomUUID(), sha, { approve: ["a"], storyFilter: { patterns: ["a", "typo"], unmatched: ["typo"] } });
+    expect(statuses.at(-1)).toMatchObject({ sha, status: { state: "pending", description: expect.stringContaining("Filtered") } });
+  });
+
+  it("refreshes a stack once per affected commit when a writer syncs undos, and skips replays", async () => {
+    const [left, right, tip] = ["d2".repeat(20), "d3".repeat(20), "d4".repeat(20)];
+    const [onLeft, onRight] = [crypto.randomUUID(), crypto.randomUUID()];
+    expect((await api("POST", "/commits", UPLOAD, { commits: [{ sha: tip, parents: [left, right] }] })).status).toBe(200);
+    await pushBatch(onLeft, left, { approve: ["a"] });
+    await pushBatch(onRight, right, { images: { b: hash }, approve: ["b"] });
+    await pushBatch(crypto.randomUUID(), tip, { images: { a: hash, b: hash } });
+    expect(statuses.at(-1)).toMatchObject({ sha: tip, status: { state: "success" } });
+
+    const decisions = [
+      { story: "a", imageHash: hash, decision: "undone", at: 900, gitSha: left, batchId: onLeft },
+      { story: "b", imageHash: hash, decision: "undone", at: 901, gitSha: right, batchId: onRight },
+    ];
+    const posted = statuses.length;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await api("POST", "/decisions", WRITER_TOKEN, { environment: ENV, decisions })).status).toBe(200);
+      expect(statuses.slice(posted).map(({ sha, status }) => [sha, status.state]).sort()).toEqual([[left, "pending"], [right, "pending"], [tip, "pending"]]);
+    }
   });
 
   it("serves a kept built Storybook only from its own origin", async () => {
