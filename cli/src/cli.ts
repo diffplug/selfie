@@ -2,8 +2,8 @@
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { render } from "selfie-render";
 import { resolveRenderSettings } from "./config.ts";
-import { decide } from "./decisions.ts";
-import { buildDiffDocument, buildRenderDocument, buildReviewDocument } from "./document.ts";
+import { decide, reviewHashOf } from "./decisions.ts";
+import { compactReview, buildDiffDocument, buildRenderDocument, buildReviewDocument } from "./document.ts";
 import { SelfieError } from "./errors.ts";
 import { gitUserEmail, resolveCommit } from "./git.ts";
 import { selfieHome } from "./paths.ts";
@@ -28,10 +28,11 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       Always renders a built Storybook, and records a batch. Prints what it recorded, and judges
       nothing. Exits 0 once a batch is recorded, even with failed stories, or 2 if it couldn't run.
 
-  review [<batch>] [--baseline <commit-or-batch>] [--build] [--story <pattern>]... [--native]
+  review [<batch>] [--compact] [--baseline <commit-or-batch>] [--build] [--story <pattern>]... [--native]
       Prints a JSON diff of a batch against what history has approved. With no <batch>, uses the batch for this
       exact built Storybook, and records one only if there's none yet, so call render first to render
-      again. --baseline compares with what that commit's history approved, or with that batch, for
+      again. --compact groups exact repeated changes and keeps every exception in full.
+      --baseline compares with what that commit's history approved, or with that batch, for
       this review alone, and is how to look for flakiness: render twice, then review the second
       --baseline the first. Exits 0 if nothing blocks it, 1 if something does or
       anything differs from a --baseline, 2 if the review couldn't run.
@@ -52,8 +53,9 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       sets Selfie up in a repository, and selfie skill fix-flakes makes every story render the same
       way every time.
 
-  approve <batch> (--all | --story <pattern>...) [--actor <who>]
-  unapprove <batch> (--all | --story <pattern>...) [--actor <who>]
+  approve <batch> (--all | --story <pattern>...) [--review <hash>] [--actor <who>]
+  unapprove <batch> (--all | --story <pattern>...) [--review <hash>] [--actor <who>]
+      Use --review with the reviewHash from review to refuse a changed comparison.
       Approves what a batch changed, added, or removed, or undoes what's approved there. An
       approval counts from the batch's commit, for that commit and whatever comes after it, without
       rendering again. Works on a dirty tree. To say what's wrong with an image, write a note.
@@ -282,7 +284,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       return EXIT_OK;
     }
     case "review": {
-      const { values, positionals } = parse(args, { ...BUILD_OPTIONS, baseline: { type: "string" } });
+      const { values, positionals } = parse(args, { ...BUILD_OPTIONS, baseline: { type: "string" }, compact: { type: "boolean" } });
       const [batch, ...extra] = positionals;
       if (extra.length > 0) throw new SelfieError("usage", "Expected at most one batch ID. A baseline goes in --baseline.");
       const given = Object.keys(BUILD_OPTIONS).filter((flag) => values[flag as keyof typeof BUILD_OPTIONS] !== undefined);
@@ -294,7 +296,9 @@ async function dispatch(command: string | undefined, args: string[], context: Co
         const result = await review(project, batch === undefined ? { ...batchOptionsFrom(values, context), baseline } : { batch, baseline });
         printTimings(context, result.timings);
         const document = buildReviewDocument(result);
-        printJson(context, document);
+        const output = values.compact ? compactReview(result, document) : document;
+        if (result.given === null) await project.reviews.remember(document.batchId, reviewHashOf(result.comparison, false));
+        printJson(context, output);
         const differs = result.given !== null && document.differences.length > 0;
         return document.blockers.length > 0 || differs ? EXIT_NEEDS_ATTENTION : EXIT_OK;
       });
@@ -314,6 +318,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
         all: { type: "boolean" },
         story: { type: "string", multiple: true },
         actor: { type: "string" },
+        review: { type: "string" },
       });
       const [batchId, ...extra] = positionals;
       if (batchId === undefined || extra.length > 0) throw new SelfieError("usage", "Expected exactly one batch ID.");
@@ -324,7 +329,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
         const actor = values.actor ?? (await gitUserEmail(project.repo));
         if (actor === null) throw new SelfieError("usage", "No actor: set git config user.email, or pass --actor.");
         const decision = command === "approve" ? "approved" : "undone";
-        const result = await decide(project, { batchId, decision, actor, stories: values.story ?? "all" });
+        const result = await decide(project, { batchId, decision, actor, reviewHash: values.review, stories: values.story ?? "all" });
         printJson(context, {
           batchId,
           decision,

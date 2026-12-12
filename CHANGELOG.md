@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `selfie review --compact` groups exact repeated changes and keeps stories with extra changes in full.
+- `selfie approve` and `unapprove` take `--review <reviewHash>` to check the comparison before deciding. By default `--all` checks the image pairs against the last local CLI review of that batch.
+
 ### Fixed
 
 - `selfie ui` serves on `@hono/node-server` 2.1.11, up from 2.1.5, which clears two advisories `pnpm audit` reports against it: a backslash in a request path read as a path separator, and an unhandled `ECONNRESET` during a WebSocket upgrade crashing the process.

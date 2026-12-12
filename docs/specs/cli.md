@@ -15,7 +15,7 @@ Source of truth: `cli/src/cli.ts`, `cli/src/document.ts`, and `cli/src/main.ts` 
 | `selfie render` | Always renders a built Storybook and records a batch, and judges nothing |
 | `selfie flakes` | Renders a built Storybook several times, and prints what wasn't the same each time ([Flakes](#flakes)) |
 | `selfie skill <name>` | Prints a guide for a coding agent ([Flakes](#flakes)) |
-| `selfie review [<batch>]` | Prints the diff of a batch against what history has approved. With no batch, uses the one for this built Storybook, and records one [only if necessary](#recording-only-if-necessary) |
+| `selfie review [<batch>] [--compact]` | Prints the diff of a batch against what history has approved. With no batch, uses the one for this built Storybook, and records one [only if necessary](#recording-only-if-necessary) |
 | `selfie diff <batch> <story>` | Paints what one story the batch changed differs by, as a PNG, and prints its path ([selfie diff](#selfie-diff)) |
 | `selfie approve <batch>`, `selfie unapprove <batch>` | Approves what a batch changed, added, or removed, or undoes what's approved there, with `--all` or `--story <pattern>` |
 | `selfie push`, `selfie pull` | Sends a batch to a remote, and takes the decisions a commit reaches, and its base, or a batch by its ID, from one (`docs/specs/sync.md`) |
@@ -44,7 +44,7 @@ Source of truth: `cli/src/index.ts`; tests in `cli/test/library.test.ts`.
 | `openProject({ cwd, env })` | The repository's `Project`: its `repo`, `directory`, `renderKeys`, `store`, `storybooks`, `derived`, `batches`, and `close()` |
 | `renderBatch(project, options)` | Returns a `RenderBatchResult`: the `batch`, `dirtyPaths`, `warnings`, and `timings`. `options.onProgress` is `render`'s (`docs/specs/render.md` → Render) |
 | `review(project, options)` | `options` is a `batch`, or what `renderBatch` takes. Returns a `ReviewResult`: the `comparison`, `given`, `dirtyPaths`, `differences`, `failures`, `hunkMergeDistance`, `warnings`, and `timings` |
-| `decide(project, { batchId, decision, actor, stories })` | `stories` is `"all"`, patterns, or `{ targets }`: exact stories and image hashes, for a caller that showed them, refused whole with `stale-decision` if any isn't a changed or added image the batch holds, or a removed story of it, with a null hash. Returns `decided`, `skipped`, `unmatchedPatterns`, and the `comparison` after it. It compares twice, and reads unchanged rows only for patterns |
+| `decide(project, { batchId, decision, actor, stories, reviewHash? })` | `stories` is `"all"`, patterns, or `{ targets }`: exact stories and image hashes, for a caller that showed them, refused whole with `stale-decision` if any isn't a changed or added image the batch holds, or a removed story of it, with a null hash. Returns `decided`, `skipped`, `unmatchedPatterns`, and the `comparison` after it. It compares twice, and reads unchanged rows only for patterns |
 | `summarizeBatch(comparison)` | Returns `blockers`, `counts`, `inFilter`, `undecided`, `failed`, `removed`, and `notRendered` |
 | `isDecidable(state)` | Whether a render in this state can take a decision (`docs/specs/renders.md` → Compare). Defined in `selfie-store` |
 | `compareAsReviewed(project, batchId, options)` | A batch compared with what history has approved |
@@ -64,7 +64,7 @@ Source of truth: `cli/src/paths.ts`, `cli/src/project.ts`; tests in `cli/test/un
 
 ```
 <home>/<slug>/
-  store.db                               SQLite, per docs/specs/store.md, with a table of its own (Recording only if necessary)
+  store.db                               SQLite, per docs/specs/store.md, with local tables for render keys and reviewed pairs
   blobs/images/<image hash>              Filesystem blobs, per docs/specs/store.md
   blobs/derived/<current>/<golden>/<tag> A pair's record, per docs/specs/store.md -> Derived blobs, from selfie review, selfie push, or a page of selfie ui
   batches/<batch id>/stories/<name>/*.png     current and golden, from selfie review, and diff, from selfie diff
@@ -168,6 +168,7 @@ Every path is absolute, and names a file that exists until it is pruned.
 | Field | Meaning |
 |---|---|
 | `schemaVersion` | 2 |
+| `reviewHash` | The comparison for `--review`, null with `--baseline` |
 | `batchId`, `gitSha` | The batch, and what it was recorded against |
 | `reusedFromBatch` | The batch that really rendered these images, or null if this one did ([Recording only if necessary](#recording-only-if-necessary)) |
 | `dirty` | Whether the tree had changes when the batch was recorded |
@@ -186,6 +187,14 @@ Every path is absolute, and names a file that exists until it is pruned.
 
 - **Must keep a difference's hashes**, so a UI can cache images by content.
 - **Must raise `schemaVersion` whenever a field is taken out or changes meaning.** 2 took out each difference's `diff`, the path of a diff image, which `selfie diff` paints on demand.
+
+### Compact review
+
+Source of truth: `compactReview` in `cli/src/document.ts` and `cli/test/agent-review.test.ts`. See `docs/specs/system.md` → Diffs and grouping.
+
+- **Must keep the full review's verdict, counts, exports and review hash with `--compact`.** Its document has `format: "compact"`, `schemaVersion: 1`, `blockerCount` before grouping, and `individualBlockers` and `individualDifferences` in place of `blockers` and `differences`.
+- **Must list exact repeated changes among undecided stories as `groups`**, each with its kind, story IDs and one example's story, image paths and boxes on both sides. The library's `Difference.hunkKeys` holds the keys from the diff record. The CLI omits those keys.
+- **Must count a story once in `groupedStories` and omit it from the individual lists only if every hunk belongs to a group.** A story with even one extra hunk stays in full. A group takes no decision. When stories are grouped, `next` directs the caller to the full review.
 
 ### selfie diff
 
@@ -216,6 +225,9 @@ Source of truth: `decide` in `cli/src/decisions.ts`.
 `selfie approve` approves, and `selfie unapprove` undoes an approval (`docs/specs/renders.md` → Decisions). Rejecting isn't a decision: it's the review UI's, which writes a note (`docs/specs/feedback.md` → Rejections).
 
 - **Must decide on exactly the batch's `changed`, `added`, and `removed` renders selected by `--all` or `--story`, and require exactly one of those.** Unchanged images get no decision. Failed ones have no image, and are listed under `skipped`, as is what `unapprove` selected that isn't approved here. A story its filter left out isn't selected.
+- **Must check `--review <reviewHash>` against the fresh comparison used to choose targets**, with either selector. `reviewHashOf` covers the batch ID and each in-filter difference or failure in comparison order, with story, state, current and golden hashes and decision including actor and time. It excludes unchanged stories and local paths.
+- **Must guard `--all` without an explicit hash against the image pairs in the last CLI review of that batch against approvals here.** `reviewed_pairs` in the local store keeps one digest per batch, computed as above with decisions omitted. A baseline review never replaces it. A batch with no such review can still be decided on directly.
+- **Must refuse a mismatched review with `stale-decision` before writing anything.** An explicit hash takes precedence over the last local review.
 - **Must work on a dirty tree**, so a user can approve work before committing it (`docs/specs/renders.md` → Approvals).
 - **Must take the actor from `--actor`, or else `git config user.email`**, and fail if there's neither.
 - **Must record each decision at the batch's commit**, and compare against what history has approved (`docs/specs/renders.md` → Approvals).

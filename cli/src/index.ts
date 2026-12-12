@@ -3,6 +3,7 @@
 export { resolveRenderSettings, type RenderSettings } from "./config.ts";
 export {
   decide,
+  reviewHashOf,
   type DecideRequest,
   type DecideResult,
 } from "./decisions.ts";

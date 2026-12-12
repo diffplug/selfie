@@ -88,6 +88,8 @@ export interface Difference {
   readonly golden: string | null;
   /** Null unless `changed`. */
   readonly pixelDiff: PixelDiff | null;
+  /** One key per hunk for finding exact repeated changes. Empty for an addition or removal. */
+  readonly hunkKeys: readonly (string | null)[];
 }
 
 export interface ReviewResult {
@@ -222,10 +224,13 @@ async function exportDifference(project: Project, batchDir: string, render: Comp
   const golden = goldenHash === null ? null : await exportImage(project, directory, "golden.png", goldenHash);
 
   let pixelDiff: PixelDiff | null = null;
+  let hunkKeys: readonly (string | null)[] = [];
   // A changed render always has both images.
   if (render.state === "changed") {
     const images = async () => ({ current: current!.image, golden: golden!.image });
-    pixelDiff = (await keptRecord(project.derived, { current: imageHash!, golden: goldenHash! }, images)).record.diff;
+    const { record } = await keptRecord(project.derived, { current: imageHash!, golden: goldenHash! }, images);
+    pixelDiff = record.diff;
+    hunkKeys = record.keys;
   }
   return {
     story,
@@ -236,6 +241,7 @@ async function exportDifference(project: Project, batchDir: string, render: Comp
     current: current?.file ?? null,
     golden: golden?.file ?? null,
     pixelDiff,
+    hunkKeys,
   };
 }
 
