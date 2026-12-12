@@ -73,7 +73,7 @@ describe.runIf(process.env.SELFIE_CLI_CONTAINER === "1")("in the pinned containe
       `addEventListener("DOMContentLoaded", () => { document.documentElement.style.filter = "invert(1)"; });`,
     );
     await writeTestConfig(repo, { initScript: "paint.js" });
-    const changed = await review(...STORIES);
+    const changed = await review("--no-build", ...STORIES);
     expect(changed.status).toBe(1);
     expect(changed.json.counts.changed).toBe(2);
     expect(changed.json.dirtyPaths).toContain("selfie.config.json");
@@ -106,7 +106,8 @@ describe.runIf(process.env.SELFIE_CLI_CONTAINER === "1")("in the pinned containe
     expect(same.stderr).not.toContain("render 2/2");
 
     await commit(repo, "elsewhere");
-    const reused = await reviewBuild();
+    expect((await reviewBuild()).json.error.code).toBe("stale-build");
+    const reused = await reviewBuild("--no-build");
     expect(reused.json.reusedFromBatch).toBe(first.json.batchId);
     expect(reused.stderr).not.toContain("render 2/2");
 

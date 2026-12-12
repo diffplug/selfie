@@ -51,7 +51,7 @@ const IMAGES_PER_GROUP = 100;
 const MAX_CONCURRENT_DIFFS = 6;
 
 export interface RenderBatchOptions {
-  /** Run the config's `buildCommand`, from the Git top level. Only ever because someone asked. */
+  /** Run the config's `buildCommand`, from the Git top level. False confirms the existing output. Omit to check for a stale build. */
   readonly build?: boolean | undefined;
   /** Story ID patterns. Defaults to every story. */
   readonly stories?: readonly string[] | undefined;
@@ -118,7 +118,8 @@ export interface ReviewResult {
 }
 
 /** Runs the config's build, from the Git top level, which only someone asking leads to. Nothing else ever runs a shell. */
-export async function runBuild(project: Project, { buildCommand: command }: RenderSettings, signal: AbortSignal | undefined, log: (line: string) => void): Promise<void> {
+export async function runBuild(project: Project, { buildCommand: command }: RenderSettings, signal: AbortSignal | undefined, log: (line: string) => void): Promise<string | null> {
+  const before = await headSha(project.repo);
   log(`Building: ${command}`);
   await new Promise<void>((resolve, reject) => {
     const child = spawn(command, { shell: true, cwd: project.repo.root, stdio: ["ignore", 2, 2], ...(signal ? { signal } : {}) });
@@ -130,6 +131,8 @@ export async function runBuild(project: Project, { buildCommand: command }: Rend
       else reject(new SelfieError("build-failed", `The build command failed with ${killedBy ?? `exit code ${code}`}.`));
     });
   });
+  if (before !== (await headSha(project.repo))) throw new SelfieError("head-moved", "HEAD moved during the build. Build again at the new commit.");
+  return before;
 }
 
 /** No stories means nothing to record, and a typo must not pass. */
@@ -357,9 +360,7 @@ async function renderFresh(
         log("This render won't be reused: a native environment, or a built Storybook holding a symlink, can't be recognized.");
         return;
       }
-      // A built Storybook that changed while it rendered has no identity that describes these images.
-      const after = await renderIdentity(settings);
-      const whyNot = after === identity ? whyNotReusable(manifest, stored) : "the built Storybook changed while it rendered";
+      const whyNot = whyNotReusable(manifest, stored);
       await project.renderKeys.remember(identity, whyNot === null ? batch.id : null);
       if (whyNot !== null) log(`This render won't be reused: ${whyNot}.`);
     },
@@ -384,10 +385,8 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
     // 1. Build. Whatever it writes is part of what this describes, so it comes first.
     // Before building, so a bad config doesn't cost a whole built Storybook to find out.
     const settings = await resolveRenderSettings(repo, { native: options.native });
-    if (options.build === true) await runBuild(project, settings, options.signal, log);
-
-    // 2. Read where we are.
-    const gitSha = await headSha(repo);
+    // 2. Read where we are, keeping the exact HEAD the build checked.
+    const gitSha = options.build === true ? await runBuild(project, settings, options.signal, log) : await headSha(repo);
     if (gitSha === null) {
       throw new SelfieError("no-commits", "This repository has no commits yet, and a batch is recorded against a Git SHA.");
     }
@@ -397,13 +396,20 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
     // 3. Render, unless asked to reuse and this exact built Storybook already rendered.
     const renderStarted = Date.now();
     const buildBefore = await storybookHash(storybookDir);
-    const identity = await renderIdentity(settings);
+    await project.checkBuild({ dir: storybookDir, hash: buildBefore, gitSha, dirty: dirtyBefore, mode: options.build === undefined ? "check" : "confirm" });
+    const identity = await renderIdentity(settings, buildBefore);
     const replayed = identity !== null && reuse ? await replay(project, identity, options.stories, log) : null;
     const recording = replayed ?? (await renderFresh(project, renderDir, { identity, settings, options, log }));
     const rendered = Date.now();
     assertStoriesRendered(recording.storyIds.length, storybookDir, options.stories);
 
     // 4. Check one commit still describes what rendered.
+    if (buildBefore !== null) {
+      const after = await storybookHash(storybookDir);
+      if (after !== buildBefore || (identity !== null && (await renderIdentity(settings, after)) !== identity)) {
+        throw new SelfieError("stale-build", "The built Storybook or renderer changed while it rendered. Finish building and try again.");
+      }
+    }
     const shaAfter = await headSha(repo);
     if (shaAfter !== gitSha) {
       throw new SelfieError("head-moved", `HEAD moved from ${gitSha} to ${shaAfter} during the render, so try again.`);

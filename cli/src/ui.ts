@@ -161,8 +161,10 @@ export function localReviewSource(
       };
       const renders = await newestRenders(finished, rowsOf, index.length > 0 ? new Set(index.map(({ id }) => id)) : undefined);
 
-      // Hashing a whole build isn't worth it until there's a render to compare it with.
-      const hosted = built && renders.size > 0 ? await hostedStorybook(storybook.dir) : null;
+      const renderable = built && head !== null && storybook.renderStories !== undefined;
+      const hosted = built && (renderable || renders.size > 0) ? await hostedStorybook(storybook.dir) : null;
+      const uncommitted = storybook === undefined ? [] : await dirtyPaths(repo);
+      const staleBuild = renderable && !(await project.checkBuild({ dir: storybook.dir, hash: hosted, gitSha: head, dirty: uncommitted, mode: "inspect" }));
       const storybooks = new Map<string, string | null>();
       const buildOf = async (batchId: string) => {
         if (!storybooks.has(batchId)) storybooks.set(batchId, await project.storybooks.storybookOfBatch(batchId));
@@ -197,14 +199,15 @@ export function localReviewSource(
           }),
         ),
         newestBatchId: finished[0]?.id ?? null,
-        canRender: built && head !== null && storybook.renderStories !== undefined,
+        canRender: renderable && !staleBuild,
         setup:
           storybook === undefined
             ? null
             : {
                 storybookDir: path.relative(repo.root, storybook.dir) || ".",
                 buildCommand: settings.buildCommand,
-                uncommitted: await dirtyPaths(repo),
+                uncommitted,
+                staleBuild,
                 builtBeforeHead: built && head !== null && (await builtBeforeHead(storybook.dir)),
                 usesDocker: settings.environment.runner.kind === "container",
               },
@@ -230,6 +233,9 @@ export function localReviewSource(
         return { batchId: await storybook.renderStories(new Set(stories).size === index.size ? undefined : stories, onProgress) };
       } catch (error) {
         if (error instanceof SelfieError && error.code === "unknown-story") throw error;
+        if (error instanceof SelfieError && error.code === "stale-build") {
+          throw new SelfieError("render-failed", "The Storybook may be out of date. Finish rebuilding it and retry, or restart Selfie with selfie --no-build if this output is current.");
+        }
         throw new SelfieError("render-failed", `That didn't render: ${(error as Error).message}`);
       } finally {
         progress = null;

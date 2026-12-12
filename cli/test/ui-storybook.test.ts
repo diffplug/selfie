@@ -271,7 +271,7 @@ describe("the hosted Storybook", () => {
 
     test("says where a first render stands", async () => {
       const setup = async () => (await live()).setup;
-      expect(await setup()).toEqual({ storybookDir: expect.any(String), buildCommand: TEST_CONFIG.buildCommand, uncommitted: [], builtBeforeHead: false, usesDocker: true });
+      expect(await setup()).toEqual({ storybookDir: expect.any(String), buildCommand: TEST_CONFIG.buildCommand, uncommitted: [], builtBeforeHead: false, staleBuild: false, usesDocker: true });
       expect((await live()).branch).toBe("main");
       await writeTestConfig(h.repo, { buildCommand: "make stories" });
       expect(await setup()).toMatchObject({ buildCommand: "make stories", uncommitted: ["selfie.config.json"] });
@@ -418,6 +418,20 @@ describe("the hosted Storybook", () => {
         return (await source.renderProgress())!;
       };
 
+      test("the page can't render stale output, inspecting it never confirms it, and an external rebuild unblocks it", async () => {
+        await withStories("a");
+        h.stories = [{ id: "a" }];
+        const source = realRenders();
+        await source.render(["a"]);
+        await writeFile(path.join(h.repo, "edit.txt"), "edit");
+        expect(await source.storiesView()).toMatchObject({ canRender: false, setup: { staleBuild: true } });
+        await expect(source.render(["a"])).rejects.toThrow("restart Selfie with selfie --no-build");
+        expect(await source.storiesView()).toMatchObject({ canRender: false, setup: { staleBuild: true } });
+        await writeFile(path.join(dir, "iframe.html"), "<title>rebuilt</title>");
+        expect(await source.storiesView()).toMatchObject({ canRender: true, setup: { staleBuild: false } });
+        await expect(source.render(["a"])).resolves.toHaveProperty("batchId");
+      });
+
       test("is nothing with no render", async () => {
         await withStories("a");
         await expect(realRenders().renderProgress()).resolves.toBeNull();
@@ -561,7 +575,7 @@ describe("the hosted Storybook", () => {
       await built();
       const first = await reviewedBuild();
       await commit(h.repo, "something that doesn't change the built Storybook");
-      const reused = await reviewedBuild();
+      const reused = await reviewedBuild("--no-build");
       expect(reused).not.toBe(first);
       expect((await linkOf(reused))?.exactStorybook).toBe(true);
       expect((await linkOf(await reviewedBuild("--story", "a")))?.exactStorybook).toBe(true);
@@ -609,7 +623,7 @@ describe("the hosted Storybook", () => {
         h.stories = [{ id: "a", viewport: PHONE }, { id: "b" }];
         const first = await reviewedBuild();
         await commit(h.repo, "something that doesn't change the build");
-        const reused = await reviewedBuild();
+        const reused = await reviewedBuild("--no-build");
         expect(reused).not.toBe(first);
         expect((await project.batches.getBatch(reused))?.reusedFromBatch).toBe(first);
         expect((await hosted().batchView(reused)).storyViewports).toEqual({ a: PHONE });
@@ -632,10 +646,10 @@ describe("the hosted Storybook", () => {
       });
     });
 
-    test("not a built Storybook that changed while it rendered", async () => {
+    test("refuses a built Storybook that changed while it rendered", async () => {
       await built();
       h.onRender = () => writeFileSync(path.join(dir, "index.json"), '{"changed":true}');
-      expect((await linkOf(await reviewedBuild()))?.exactStorybook).toBe(false);
+      expect((await h.cli("review")).json.error.code).toBe("stale-build");
     });
 
     test("not a built Storybook that couldn't be kept, and the review says why", async () => {

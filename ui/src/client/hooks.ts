@@ -289,7 +289,7 @@ export function useFetched<T>(key: string | null, load: (signal: AbortSignal) =>
  * Every story of the hosted Storybook, as the server last described them. Read again whenever the
  * page regains focus, or something new is recorded, since an agent records from outside this page.
  */
-export function useStories(latestBatchId: string | null): { readonly view: StoriesView | null; readonly error: RequestError | null; readonly reload: () => Promise<void>; readonly recheck: () => void } {
+export function useStories(latestBatchId: string | null, overview: boolean): { readonly view: StoriesView | null; readonly error: RequestError | null; readonly reload: () => Promise<void> } {
   const [view, setView] = useState<StoriesView | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
   // A render waits on a read the session's poll or the window's focus may replace, so a replaced read settles with its replacement.
@@ -307,10 +307,18 @@ export function useStories(latestBatchId: string | null): { readonly view: Stori
     [],
   );
   const reload = reads.start;
-  /** For a timer: nothing's waiting on it, so it lets a read finish, and rests while nobody's looking. */
-  const recheck = useCallback(() => {
-    if (!document.hidden && !reads.reading()) void reload();
-  }, [reads, reload]);
+  // A rebuild can finish without recording a batch or bringing the page back into focus.
+  // On a story, stop polling as soon as the build is usable again, even on a dirty tree.
+  const waiting = view !== null && view.setup !== null && (
+    view.setup.staleBuild || (overview && (view.head === null || view.storybookUrl === null || view.stories.length === 0 || view.setup.builtBeforeHead || view.setup.uncommitted.length > 0))
+  );
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => {
+      if (!document.hidden && !reads.reading()) void reload();
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [waiting, reads, reload]);
   useEffect(() => {
     const onFocus = () => void reload();
     void reload();
@@ -327,7 +335,7 @@ export function useStories(latestBatchId: string | null): { readonly view: Stori
     lastBatch.current = latestBatchId;
     if (known !== latestBatchId) void reload();
   }, [latestBatchId, reload]);
-  return { view, error, reload, recheck };
+  return { view, error, reload };
 }
 
 export interface RenderingState {
@@ -341,7 +349,7 @@ export interface RenderingState {
 }
 
 /** Asks the server to render stories, and reads every story again once it has. */
-export function useRender(can: boolean, onRendered: () => Promise<void>): RenderingState {
+export function useRender(can: boolean, reload: () => Promise<void>): RenderingState {
   const [rendering, setRendering] = useState(0);
   const [error, setError] = useState<RequestError | null>(null);
   return {
@@ -354,10 +362,13 @@ export function useRender(can: boolean, onRendered: () => Promise<void>): Render
       setError(null);
       try {
         const { batchId } = await postRender(stories);
-        await onRendered();
+        await reload();
         return batchId;
       } catch (failed) {
-        setError(asRequestError(failed));
+        const error = asRequestError(failed);
+        setError(error);
+        // An edit may have made the hosted build stale since the page was read.
+        if (error.code === "render-failed") void reload();
         return null;
       } finally {
         setRendering(0);

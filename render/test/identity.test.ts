@@ -28,6 +28,15 @@ afterEach(async () => {
 });
 
 describe("the build", () => {
+  test("can share one observation of a build with the caller checking it for changes", async () => {
+    const hash = await storybookHash(build);
+    const first = await identity();
+    await writeFile(inBuild("iframe.html"), "new preview");
+    expect(await identity()).not.toBe(first);
+    expect(await renderIdentity({ storybookDir: build, environment }, hash)).toBe(first);
+    expect(await renderIdentity({ storybookDir: build, environment }, null)).toBeNull();
+  });
+
   test("is the same for the same bytes, whatever their times", async () => {
     const before = await identity();
     expect(before).toMatch(/^[0-9a-f]{64}$/);

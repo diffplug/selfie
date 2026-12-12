@@ -2,7 +2,7 @@
 // files, and only the browser replaced. `render/test/identity.test.ts` covers what makes two
 // builds the same.
 import { writeFileSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { defineEnvironment, renderIdentity } from "selfie-render";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -23,7 +23,11 @@ const review = (...flags: string[]) => onBuild("review", flags);
 const record = (...flags: string[]) => onBuild("render", flags);
 let commits = 0;
 /** A new commit the built Storybook doesn't hold, since a batch is per commit. */
-const newCommit = () => commit(h.repo, `elsewhere ${++commits}`);
+async function newCommit() {
+  await commit(h.repo, `elsewhere ${++commits}`);
+  // A rebuild with the same bytes.
+  await writeFile(inBuild("iframe.html"), "<html></html>");
+}
 const writeConfig = (config: object) => writeTestConfig(h.repo, config);
 const inBuild = (file: string) => path.join(build, file);
 const reasons = (list: readonly any[]) => list.map(({ reason }) => reason);
@@ -44,6 +48,66 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await h.destroy();
+});
+
+describe("checking the built Storybook before recording", () => {
+  test("never relabels old pixels at a new clean commit, even if HEAD moved within the same second", async () => {
+    const first = await review();
+    await h.cli("approve", first.json.batchId, "--all");
+    const sha = await commit(h.repo, "new source", "component.ts");
+    for (const run of [review, record]) {
+      const stale = await run();
+      expect(stale).toMatchObject({ code: 2, rendered: false, json: { error: { code: "stale-build", message: expect.stringContaining("--build") } } });
+    }
+    const project = await openProject({ cwd: h.repo, env: { SELFIE_HOME: h.home } });
+    try {
+      expect(await project.batches.batchesAt(sha, first.json.environment)).toEqual([]);
+    } finally {
+      project.close();
+    }
+    expect((await review(first.json.batchId)).code).toBe(0);
+    // Rebuilding identical output is still a cache hit.
+    const rebuilt = await review("--build");
+    expect(rebuilt).toMatchObject({ code: 0, rendered: false, json: { gitSha: sha, reusedFromBatch: first.json.batchId } });
+    expect((await review()).json.batchId).toBe(rebuilt.json.batchId);
+  });
+
+  test("a rebuild after a source edit actually reviews the new pixels", async () => {
+    await writeConfig({ buildCommand: "cp component.css storybook-static/assets/app.css" });
+    const source = path.join(h.repo, "component.css");
+    await writeFile(source, "red");
+    const first = await review("--build");
+    await h.cli("approve", first.json.batchId, "--all");
+    await writeFile(source, "tan");
+    expect((await review()).json.error.code).toBe("stale-build");
+    expect(await readFile(inBuild("assets/app.css"), "utf8")).toBe("red");
+    h.stories = [{ id: "a--one", color: BLUE }, { id: "a--two", color: BLUE }];
+    expect(await review("--build")).toMatchObject({ code: 1, rendered: true, json: { counts: { changed: 1 } } });
+  });
+
+  test("detects later edits in an untracked directory and lets a caller confirm an external build", async () => {
+    const dir = path.join(h.repo, "src");
+    await mkdir(dir);
+    await writeFile(path.join(dir, "story.js"), "original");
+    await review();
+    await writeFile(path.join(dir, "story.js"), "edited again");
+    expect((await record("--story", "a--one")).json.error.code).toBe("stale-build");
+    expect((await record("--no-build")).code).toBe(0);
+    expect((await review()).code).toBe(1);
+    expect((await review("--no-build", "--build")).json.error.code).toBe("usage");
+  });
+
+  test("also notices a build older than HEAD on first use", async () => {
+    await utimes(inBuild("iframe.html"), 1, 1);
+    expect((await review()).json.error.code).toBe("stale-build");
+    expect((await review("--no-build")).code).toBe(1);
+    expect((await review()).code).toBe(1);
+  });
+
+  test("refuses a build command that changes HEAD", async () => {
+    await writeConfig({ buildCommand: "git commit --quiet --allow-empty -m moved" });
+    expect(await review("--build")).toMatchObject({ code: 2, rendered: false, json: { error: { code: "head-moved" } } });
+  });
 });
 
 describe("an unchanged build", () => {
@@ -67,7 +131,7 @@ describe("an unchanged build", () => {
   test("at this commit, records a new batch if the tree is now dirty", async () => {
     const first = await review();
     await writeFile(path.join(h.repo, "untracked.txt"), "changed");
-    const second = await review();
+    const second = await review("--no-build");
     expect(second.rendered).toBe(false);
     expect(second.json.batchId).not.toBe(first.json.batchId);
     expect(second.json.reusedFromBatch).toBe(first.json.batchId);
@@ -150,15 +214,15 @@ describe("a change to what decides pixels renders", () => {
   test("the init script, by its contents", async () => {
     await writeFile(path.join(h.repo, "freeze.js"), "window.a = 1;");
     await writeConfig({ initScript: "freeze.js" });
-    expect((await review()).rendered).toBe(true);
+    expect((await review("--no-build")).rendered).toBe(true);
     expect((await review()).rendered).toBe(false);
     await writeFile(path.join(h.repo, "freeze.js"), "window.a = 2;");
-    expect((await review()).rendered).toBe(true);
+    expect((await review("--no-build")).rendered).toBe(true);
   });
 
   test("the environment", async () => {
     await writeConfig({ environment: { viewport: { width: 800, height: 600 } } });
-    const { rendered, json } = await review();
+    const { rendered, json } = await review("--no-build");
     expect(rendered).toBe(true);
     expect(json.reusedFromBatch).toBeNull();
   });
@@ -239,7 +303,8 @@ describe("a render that isn't reusable", () => {
       writeFileSync(inBuild("assets/during.txt"), "written during the render");
     };
     const first = await review();
-    expect(first.stderr).toContain("the built Storybook changed while it rendered");
+    expect(first).toMatchObject({ code: 2, json: { error: { code: "stale-build" } } });
+    expect(first.stderr).not.toContain("Recorded batch");
     // The build as it now stands has no render that saw all of it from the start.
     h.onRender = () => {
       renders += 1;
@@ -396,7 +461,7 @@ describe("a reused batch is a real batch", () => {
     await h.cli("approve", first.json.batchId, "--all");
 
     const sha = await commit(h.repo, "touches nothing the built Storybook holds");
-    const reused = await review();
+    const reused = await review("--no-build");
     expect(reused.rendered).toBe(false);
     expect(reused.json.gitSha).toBe(sha);
     expect(reused.json.gitSha).not.toBe(first.json.gitSha);
@@ -409,14 +474,14 @@ describe("a reused batch is a real batch", () => {
     await h.cli("approve", first.json.batchId, "--all");
 
     await writeFile(path.join(h.repo, "edit.txt"), "not committed\n");
-    const dirty = await review();
+    const dirty = await review("--no-build");
     expect(dirty.rendered).toBe(false);
     expect(dirty.json.dirty).toBe(true);
     expect(dirty.json.dirtyPaths).toEqual(["edit.txt"]);
 
     git(h.repo, "add", "edit.txt");
     git(h.repo, "commit", "--quiet", "-m", "commit it");
-    const clean = await review();
+    const clean = await review("--no-build");
     expect(clean.rendered).toBe(false);
     expect(clean.json.dirty).toBe(false);
     expect(clean.json.dirtyPaths).toEqual([]);
