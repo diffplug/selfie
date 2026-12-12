@@ -58,7 +58,7 @@ const PULL_REQUESTS_REFUSED_MS = 15 * 1000;
 export function createCloudApp(config: CloudConfig): Hono {
   const { github, projects, bucket, login, writerToken, reviewOrigin, storybookOrigin } = config;
   const now = config.now ?? Date.now;
-  const storybookHost = new URL(storybookOrigin).host;
+  const storybookSite = new URL(storybookOrigin).origin;
 
   /** Each project's store, kept for a Worker's life, along with what it holds on to of kept built Storybooks. */
   const open = (project: CloudProject) => {
@@ -167,8 +167,8 @@ export function createCloudApp(config: CloudConfig): Hono {
   storybooks.route("/:project", keptStorybookRoutes((build, file, context) => byId(context.req.param("project"))?.hosted.storybooks.readGzippedFile(build, file) ?? Promise.resolve(null)));
   storybooks.all("*", (context) => context.text("Not found.", 404));
 
-  const reviewHost = new URL(reviewOrigin).host;
-  const formerHosts = new Set((config.formerOrigins ?? []).map((origin) => new URL(origin).host));
+  const reviewSite = new URL(reviewOrigin).origin;
+  const formerSites = new Set((config.formerOrigins ?? []).map((origin) => new URL(origin).origin));
   const app = new Hono();
   // First, so it sees every answer, from every origin.
   app.use("*", errorCodes);
@@ -176,11 +176,11 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.onError((error, context) => (error instanceof HTTPException ? error.getResponse() : context.text("Something went wrong in the Selfie server.", 500)));
   app.use("*", async (context, next) => {
     const url = new URL(context.req.url);
-    if (url.host === storybookHost) return storybooks.fetch(context.req.raw);
+    if (url.origin === storybookSite) return storybooks.fetch(context.req.raw);
     // 308, so a link to an old origin still lands. It can't carry a `selfie push`, since fetch drops the token on the way.
-    if (formerHosts.has(url.host)) return context.redirect(`${reviewOrigin}${url.pathname}${url.search}`, 308);
+    if (formerSites.has(url.origin)) return context.redirect(`${reviewOrigin}${url.pathname}${url.search}`, 308);
     // Any other name for this Worker, such as its workers.dev one, is never an alias for the review origin.
-    if (url.host !== reviewHost) return context.text("Unknown origin.", 421);
+    if (url.origin !== reviewSite) return context.text("Unknown origin.", 421);
     return next();
   });
 

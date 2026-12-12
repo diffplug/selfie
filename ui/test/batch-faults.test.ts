@@ -64,6 +64,7 @@ afterEach(() => {
 const decisionOf = (view: BatchView | null, story: string) => view?.rows.find((row) => row.story === story)?.decision?.decision ?? null;
 
 describe("a decision under a fault", () => {
+  // The root test command runs every package in parallel, and a timeout does not cancel this test's pending mutation.
   test.each(Object.keys(ACTED) as Fault[])("%s: the page ends showing what the server holds, and says it failed only if it did", async (fault) => {
     const server = batchServer();
     const page = await batchPage();
@@ -78,5 +79,5 @@ describe("a decision under a fault", () => {
     expect(page.current().actionError === null).toBe(acted);
     expect(page.current().busy).toBe(false);
     page.unmount();
-  });
+  }, 15_000);
 });

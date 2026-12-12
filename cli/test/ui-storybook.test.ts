@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { chmod, mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RenderProgress, ReviewSource } from "selfie-ui/app";
 import { createLocalApp, createStorybookApp, serveLocal, serveStorybook } from "selfie-ui/local";
@@ -50,6 +50,7 @@ describe("the hosted Storybook", () => {
       expect(page.headers.get("cache-control")).toBe("no-store");
       expect(page.headers.get("x-content-type-options")).toBe("nosniff");
       expect(await (await read("/assets/story.js")).text()).toBe("export {};");
+      expect((await read("/INDEX.HTML")).status).toBe(404);
     });
 
     test("lets Storybook and the review page frame it, and nobody else", async () => {
@@ -63,6 +64,13 @@ describe("the hosted Storybook", () => {
       for (const url of ["/..%2fsecret.txt", "/%2e%2e%2fsecret.txt", "/assets/..%2f..%2fsecret.txt"]) {
         expect((await read(url)).status, url).toBe(404);
       }
+    });
+
+    test("never follows a symlink outside the built Storybook", async () => {
+      await symlink(path.join(h.scratch, "secret.txt"), path.join(dir, "linked.txt"));
+      await symlink(h.scratch, path.join(dir, "linked-directory"));
+      expect((await read("/linked.txt")).status).toBe(404);
+      expect((await read("/linked-directory/secret.txt")).status).toBe(404);
     });
 
     test("is only to read", async () => {

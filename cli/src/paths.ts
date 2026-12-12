@@ -76,6 +76,28 @@ export function resolveInside(root: string, relative: string): string | null {
 }
 
 /**
+ * `relative` under `root`, reached through no existing symlink, or null if either boundary is crossed. A missing
+ * component is allowed, for a configured output directory that has not been built yet.
+ */
+export async function resolveInsideWithoutSymlinks(root: string, relative: string): Promise<string | null> {
+  const resolved = resolveInside(root, relative);
+  if (resolved === null) return null;
+  let at = path.resolve(root);
+  for (const name of path.relative(at, resolved).split(path.sep)) {
+    at = path.join(at, name);
+    let stats: Stats;
+    try {
+      stats = await lstat(at);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" || (error as NodeJS.ErrnoException).code === "ENOTDIR") return resolved;
+      return null;
+    }
+    if (stats.isSymbolicLink()) return null;
+  }
+  return resolved;
+}
+
+/**
  * The manifest's path for a file, or why it can't be trusted. The manifest and the directory
  * are both within reach of the worker, so the file must lie under `root`, reached through no symlink, and be a
  * regular file.

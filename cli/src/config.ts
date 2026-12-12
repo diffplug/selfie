@@ -3,7 +3,7 @@ import path from "node:path";
 import { checkTimings, defineEnvironment, EnvironmentError, environmentId, type EnvironmentOverrides, type RenderEnvironment } from "selfie-render";
 import { SelfieError } from "./errors.ts";
 import type { Repo } from "./git.ts";
-import { resolveInside } from "./paths.ts";
+import { resolveInsideWithoutSymlinks } from "./paths.ts";
 
 /** At the Git top level. It's the only place a project configures Selfie. */
 const CONFIG_FILE = "selfie.config.json";
@@ -98,16 +98,16 @@ export async function resolveRenderSettings(
   let initScript: string | undefined;
   if (config.initScript !== undefined) {
     // A config file arrives with a checkout, so it stays home.
-    const file = resolveInside(repo.root, config.initScript);
-    if (file === null) throw new SelfieError("bad-config", `The config's initScript must be inside ${repo.root}.`);
+    const file = await resolveInsideWithoutSymlinks(repo.root, config.initScript);
+    if (file === null) throw new SelfieError("bad-config", `The config's initScript must be inside ${repo.root}, without passing through a symlink.`);
     try {
       initScript = await readFile(file, "utf8");
     } catch (error) {
       throw new SelfieError("bad-config", `Can't read the init script at ${file}: ${(error as Error).message}`);
     }
   }
-  const storybookDir = resolveInside(repo.root, config.storybookDir);
-  if (storybookDir === null) throw new SelfieError("bad-config", `The config's storybookDir must be inside ${repo.root}.`);
+  const storybookDir = await resolveInsideWithoutSymlinks(repo.root, config.storybookDir);
+  if (storybookDir === null) throw new SelfieError("bad-config", `The config's storybookDir must be inside ${repo.root}, without passing through a symlink.`);
   try {
     checkTimings(config);
   } catch (error) {
