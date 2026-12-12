@@ -11,7 +11,10 @@ export interface WriteLockInput {
 }
 
 const { path, holdMs } = workerData as WriteLockInput;
-const db = new DatabaseSync(path);
+// With a busy timeout, as every connection openSqlite makes has: the connection under
+// test holds a read lock for a moment on each try at switching to WAL, and a COMMIT
+// that meets it without one fails at once with "database is locked".
+const db = new DatabaseSync(path, { timeout: 30_000 });
 db.exec("BEGIN IMMEDIATE");
 parentPort!.postMessage("locked");
 Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, holdMs);
