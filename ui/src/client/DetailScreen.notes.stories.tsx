@@ -317,7 +317,7 @@ function OnToAnotherStoryMidDrag() {
   const [story, setStory] = useState(BUTTON.story);
   return (
     <>
-      <button type="button" onClick={() => setStory(SEVERAL.story)}>
+      <button type="button" onClick={() => setStory(story === BUTTON.story ? SEVERAL.story : BUTTON.story)}>
         Go to the other story
       </button>
       <BatchFrame view={view} state={stateOf(view)} story={story}>
@@ -326,7 +326,10 @@ function OnToAnotherStoryMidDrag() {
     </>
   );
 }
-/** A drag begun on one story and carried on after leaving it draws nothing on the next, which isn't rejected by its release. */
+/**
+ * A drag begun on one story and carried on after leaving it draws nothing on the next, which isn't rejected by its
+ * release, and what it drew before leaving is gone on coming back.
+ */
 export const DragCarriedOntoTheNextStoryDrawsNothing: Story = {
   args: { row: BUTTON },
   render: () => <OnToAnotherStoryMidDrag />,
@@ -338,6 +341,8 @@ export const DragCarriedOntoTheNextStoryDrawsNothing: Story = {
     const { left, top } = stack.getBoundingClientRect();
     const mouse = { pointerId: 1, button: 0 };
     await fireEvent.pointerDown(stack, { ...mouse, clientX: left + 100, clientY: top + 60 });
+    await fireEvent.pointerMove(stack, { ...mouse, clientX: left + 300, clientY: top + 120 });
+    await moveRendered();
     await fireEvent.click(canvas.getByRole("button", { name: "Go to the other story" }));
     await canvas.findByRole("heading", { name: SEVERAL.story });
     await stackedImagesLoaded(canvasElement);
@@ -348,5 +353,32 @@ export const DragCarriedOntoTheNextStoryDrawsNothing: Story = {
     await fireEvent.pointerUp(next, { ...mouse, clientX: left + 400, clientY: top + 160 });
     await moveRendered();
     await expect(canvas.queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
+    await fireEvent.click(canvas.getByRole("button", { name: "Go to the other story" }));
+    await canvas.findByRole("heading", { name: BUTTON.story });
+    await stackedImagesLoaded(canvasElement);
+    await expect(canvasElement.querySelector(".selfie-note-box[data-drawing]")).toBeNull();
+  },
+};
+/** A click on the image while a note is written about the box drawn there, as to look at it again, keeps the box. */
+export const AClickKeepsTheBoxDrawn: Story = {
+  args: { row: BUTTON, add: fn(async () => undefined) },
+  play: async ({ args, canvasElement }) => {
+    await press("f")();
+    await stackedImagesLoaded(canvasElement);
+    const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
+    const { left, top } = stack.getBoundingClientRect();
+    const mouse = { pointerId: 1, button: 0 };
+    await fireEvent.pointerDown(stack, { ...mouse, clientX: left + 100, clientY: top + 60 });
+    await fireEvent.pointerMove(stack, { ...mouse, clientX: left + 400, clientY: top + 160 });
+    await fireEvent.pointerUp(stack, { ...mouse, clientX: left + 400, clientY: top + 160 });
+    const window = await rejectionWindow(canvasElement);
+    await moveRendered();
+    await fireEvent.pointerDown(stack, { ...mouse, clientX: left + 250, clientY: top + 100 });
+    await fireEvent.pointerUp(stack, { ...mouse, clientX: left + 250, clientY: top + 100 });
+    await moveRendered();
+    await expect(canvasElement.querySelector(".selfie-note-box[data-drawing]")).not.toBeNull();
+    writeIn(window, "The label is clipped");
+    await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
+    await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ box: expect.anything() }));
   },
 };
