@@ -970,14 +970,6 @@ code {
   color: var(--fgColor-danger);
 }
 
-.selfie-checklist-file {
-  margin: 0;
-  padding: var(--base-size-8) var(--base-size-12);
-  overflow-x: auto;
-  background: var(--bgColor-muted);
-  border-radius: var(--borderRadius-medium);
-}
-
 /* Flush with the page's edges, as Storybook's sidebar is. */
 .selfie-main:has(> .selfie-stories) {
   max-width: none;

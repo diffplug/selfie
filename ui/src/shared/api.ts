@@ -282,7 +282,7 @@ export interface RenderProgress {
 
 /**
  * The seam between the routes and a platform: how they reach a project's data. `cli/src/ui.ts`
- * implements it for a local repository. An error with a `code` from `ERROR_STATUS` becomes that
+ * implements it for a local repository, and `hostedReviewSource` in `ui/src/server/hosted.ts` for the cloud. An error with a `code` from `ERROR_STATUS` becomes that
  * status with its message.
  */
 export interface ReviewSource {
