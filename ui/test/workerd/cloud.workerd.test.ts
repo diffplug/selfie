@@ -110,13 +110,16 @@ const review = (method: string, route: string, { body, signedIn = false, session
 
 const facts = (gitSha: string, branch = "main") => ({ gitSha, environment: ENV, startedAt: 500, dirty: false, storyFilter: null, reusedFromBatch: null, scale: 1, viewport: { width: 1200, height: 900 }, branch });
 
+/** What GitHub was last told of a commit. */
+const statusOf = (sha: string) => statuses.findLast((posted) => posted.sha === sha)!.status;
+
 /** A push from CI: a batch of these stories' images on a branch, the writer's decisions synced, and then its status. */
-async function pushBatch(id: string, sha: string, { images = { a: hash } as Record<string, string>, branch = "main", approve = [] as string[], storyFilter = null as { patterns: string[]; unmatched: string[] } | null } = {}) {
+async function pushBatch(id: string, sha: string, { images = { a: hash } as Record<string, string>, branch = "main", approve = [] as string[], approvedAt = 900, storyFilter = null as { patterns: string[]; unmatched: string[] } | null } = {}) {
   const renders = Object.entries(images).map(([story, imageHash]) => ({ story, imageHash }));
   expect((await api("PUT", `/batches/${id}`, UPLOAD, { ...facts(sha, branch), storyFilter })).status).toBe(200);
   expect((await api("POST", `/batches/${id}/renders`, UPLOAD, { renders })).status).toBe(200);
   expect((await api("POST", `/batches/${id}/finish`, UPLOAD, { count: renders.length, finishedAt: 600 })).status).toBe(200);
-  const decisions = approve.map((story) => ({ story, imageHash: images[story], decision: "approved", at: 900, gitSha: sha, batchId: id }));
+  const decisions = approve.map((story) => ({ story, imageHash: images[story], decision: "approved", at: approvedAt, gitSha: sha, batchId: id }));
   if (decisions.length > 0) expect((await api("POST", "/decisions", WRITER_TOKEN, { environment: ENV, decisions })).status).toBe(200);
   expect((await api("POST", `/batches/${id}/status`, UPLOAD, {})).status).toBe(200);
 }
@@ -516,14 +519,13 @@ describe("the cloud service", () => {
     for (const image of [changedOnMain, changedOnBranch]) expect((await api("PUT", `/images/${image}`, UPLOAD, png)).status).toBe(200);
     const commits = [{ sha: MAIN_SHA, parents: [NEXT_SHA] }, { sha: SAME_SHA, parents: [MAIN_SHA] }, { sha: OWN_SHA, parents: [SAME_SHA] }];
     expect((await api("POST", "/commits", UPLOAD, { commits })).status).toBe(200);
-    const statusOf = (sha: string) => statuses.findLast((posted) => posted.sha === sha)!.status;
 
     // main approves a new story, and changes one it doesn't approve.
     await pushBatch("33333333-3333-4333-8333-333333333333", MAIN_SHA, { images: { a: changedOnMain, b: hash }, approve: ["b"] });
     expect(statusOf(MAIN_SHA)).toEqual({ state: "pending", description: "1 changed, waiting for approval" });
 
     await pushBatch("44444444-4444-4444-8444-444444444444", SAME_SHA, { images: { a: changedOnMain, b: hash }, branch: "topic" });
-    expect(statusOf(SAME_SHA)).toEqual({ state: "pending", description: "Changes nothing from main; 1 inherited change waits for approval" });
+    expect(statusOf(SAME_SHA)).toEqual({ state: "success", description: "Changes nothing from main; main has 1 change waiting for approval" });
 
     await pushBatch("55555555-5555-4555-8555-555555555555", OWN_SHA, { images: { a: changedOnMain, b: changedOnBranch }, branch: "topic" });
     expect(statusOf(OWN_SHA)).toEqual({ state: "pending", description: "1 changed by this branch, and 1 inherited from main, waiting for approval" });
@@ -533,8 +535,7 @@ describe("the cloud service", () => {
     const [MAIN_SHA, OWN_SHA, NEWER_SHA] = ["1".repeat(40), "3".repeat(40), "9".repeat(40)];
     const pull = (number: number, branch: string, headSha: string, fromFork = false): OpenPullRequest => ({ number, title: `Pull ${number}`, url: `https://github.test/pull/${number}`, branch, headSha, fromFork, draft: false });
     const reviews = async () => ((await (await review("GET", "/reviews")).json()) as { reviews: ReviewsView }).reviews;
-    const posted = (sha: string) => statuses.findLast((status) => status.sha === sha)!.status;
-    const mainRow = { branch: "main", batch: { id: "33333333-3333-4333-8333-333333333333", gitSha: MAIN_SHA, status: posted(MAIN_SHA) } };
+    const mainRow = { branch: "main", batch: { id: "33333333-3333-4333-8333-333333333333", gitSha: MAIN_SHA, status: statusOf(MAIN_SHA) } };
 
     // GitHub refusing is remembered for a while, so it isn't asked on every look.
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -551,7 +552,7 @@ describe("the cloud service", () => {
     const listed = await reviews();
     expect(listed.defaultBranch).toEqual(mainRow);
     expect(listed.pullRequests!.map(({ pullRequest, batch }) => [pullRequest.number, batch])).toEqual([
-      [7, { id: "55555555-5555-4555-8555-555555555555", gitSha: OWN_SHA, status: posted(OWN_SHA) }],
+      [7, { id: "55555555-5555-4555-8555-555555555555", gitSha: OWN_SHA, status: statusOf(OWN_SHA) }],
       [8, null],
       [9, null],
     ]);
@@ -625,6 +626,19 @@ describe("the cloud service", () => {
     expect(statuses.at(-1)).toMatchObject({ sha: mainSha, url: `${ORIGIN}/diffplug/selfie/batches/${filteredOnMain}` });
     const stories = (await (await review("GET", "/stories")).json()) as { newestBatchId: string };
     expect(stories.newestBatchId).toBe("77777777-7777-4777-8777-777777777777");
+  });
+
+  it("stays yellow for a branch back at its base's image after approving another, which the default branch would wait for once merged", async () => {
+    const [BASE_SHA, AWAY_SHA, BACK_SHA, MERGE_SHA] = ["a1", "a2", "a3", "a4"].map((digits) => digits.repeat(20)) as [string, string, string, string];
+    const other = "7".repeat(64);
+    const commits = [{ sha: BASE_SHA, parents: [] }, { sha: AWAY_SHA, parents: [BASE_SHA] }, { sha: BACK_SHA, parents: [AWAY_SHA] }, { sha: MERGE_SHA, parents: [BASE_SHA, BACK_SHA] }];
+    expect((await api("POST", "/commits", UPLOAD, { commits })).status).toBe(200);
+    await pushBatch("a1a1a1a1-1111-4111-8111-111111111111", BASE_SHA, { approve: ["a"] });
+    await pushBatch("a2a2a2a2-2222-4222-8222-222222222222", AWAY_SHA, { images: { a: other }, branch: "back", approve: ["a"], approvedAt: 901 });
+    await pushBatch("a3a3a3a3-3333-4333-8333-333333333333", BACK_SHA, { branch: "back" });
+    expect(statusOf(BACK_SHA)).toEqual({ state: "pending", description: "1 changed by this branch, waiting for approval" });
+    await pushBatch("a4a4a4a4-4444-4444-8444-444444444444", MERGE_SHA);
+    expect(statusOf(MERGE_SHA)).toEqual({ state: "pending", description: "1 changed, waiting for approval" });
   });
 
   it("keeps a filtered-only commit pending even if every rendered story is approved", async () => {

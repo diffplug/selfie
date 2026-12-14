@@ -10,17 +10,22 @@ export interface CommitStatus {
   readonly description: string;
 }
 
-/** A batch's base on the default branch, and how the batch compares with its images. */
+/** A batch's base on the default branch, how the batch compares with its images, and what it still waits for itself. */
 export interface SinceBase {
   /** The default branch's name, as the description says it. */
   readonly branch: string;
   /** From `RenderBatches.compareWithBaseReached`: what differs from the base, and nothing else. */
   readonly comparison: Comparison;
+  /**
+   * From `RenderBatches.compareReached` of the base: how it compares with what its own history approved. Null if every
+   * story waiting for approval differs from the base, so none can be inherited.
+   */
+  readonly approvals: Comparison | null;
 }
 
 /**
- * Red if someone has to change the code, yellow if someone has to look, and green if neither. Given its base, what waits
- * for approval is told apart: what the branch changed, and what it inherited, where the base has the very same image.
+ * Red if someone has to change the code, yellow if someone has to look, and green if neither. Given its base, only what
+ * the branch changed itself keeps it yellow, and what it inherited is counted apart.
  */
 export function commitStatusOf(comparison: Comparison, base?: SinceBase): CommitStatus {
   const { failed, undecided, counts } = summarizeBatch(comparison);
@@ -32,16 +37,20 @@ export function commitStatusOf(comparison: Comparison, base?: SinceBase): Commit
   }
   if (base === undefined) return { state: "pending", description: `${byState(undecided)}, waiting for approval` };
   const differs = new Set(base.comparison.renders.map(({ story }) => story));
-  const own = undecided.filter(({ story }) => differs.has(story));
+  const waitsAtBase = new Set(base.approvals === null ? [] : summarizeBatch(base.approvals).undecided.map(({ story }) => story));
+  const own = undecided.filter(({ story }) => differs.has(story) || !waitsAtBase.has(story));
   const inherited = undecided.length - own.length;
-  const description = (branch: string) =>
-    own.length === 0
-      ? `Changes nothing from ${branch}; ${inherited} inherited ${inherited === 1 ? "change waits" : "changes wait"} for approval`
-      : inherited === 0
-        ? `${byState(own)} by this branch, waiting for approval`
-        : `${byState(own)} by this branch, and ${inherited} inherited from ${branch}, waiting for approval`;
-  const named = description(base.branch);
-  return { state: "pending", description: named.length <= 140 ? named : description("the default branch") };
+  /** Names the default branch generically if its own name would go past GitHub's limit. */
+  const naming = (describe: (branch: string) => string) => {
+    const named = describe(base.branch);
+    return named.length <= 140 ? named : describe("the default branch");
+  };
+  if (own.length === 0) {
+    const did = (branch: string) => (differs.size === 0 ? `Changes nothing from ${branch}` : "Every change by this branch is approved");
+    return { state: "success", description: naming((branch) => `${did(branch)}; ${branch} has ${plural(inherited, "change")} waiting for approval`) };
+  }
+  const also = (branch: string) => (inherited === 0 ? "" : `, and ${inherited} inherited from ${branch}`);
+  return { state: "pending", description: naming((branch) => `${byState(own)} by this branch${also(branch)}, waiting for approval`) };
 }
 
 /** "21 changed, 11 added", leaving out a state with none. */

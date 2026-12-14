@@ -12,19 +12,33 @@ const render = (story: string, state: RenderState, decision: ComparedRender["dec
   decision,
 });
 const comparison = (renders: readonly ComparedRender[], unchangedCount = 0): Comparison => ({ batch, renders, unchangedCount });
-/** A base that differs from the head in just these stories. */
-const base = (...stories: string[]) => ({ branch: "main", comparison: comparison(stories.map((story) => render(story, "changed"))) });
+
+const approved = { decision: "approved", actor: "ned", at: 1 } as const;
 
 describe("a commit's status", () => {
   const waiting = comparison([render("a", "changed"), render("b", "changed"), render("c", "added"), render("d", "removed")], 5);
+
+  /** A base that differs from the head in just these stories, and waits for the same ones itself. */
+  const base = (...stories: string[]) => ({ branch: "main", comparison: comparison(stories.map((story) => render(story, "changed"))), approvals: waiting });
 
   it("counts what waits by its state, with no base", () => {
     expect(commitStatusOf(waiting)).toEqual({ state: "pending", description: "2 changed, 1 added, 1 removed, waiting for approval" });
   });
 
-  it("says a branch that changes nothing from its base only inherits what waits", () => {
-    expect(commitStatusOf(waiting, base())).toEqual({ state: "pending", description: "Changes nothing from main; 4 inherited changes wait for approval" });
-    expect(commitStatusOf(comparison([render("a", "added")]), base()).description).toBe("Changes nothing from main; 1 inherited change waits for approval");
+  it("is green when the branch only inherits what waits", () => {
+    expect(commitStatusOf(waiting, base())).toEqual({ state: "success", description: "Changes nothing from main; main has 4 changes waiting for approval" });
+    expect(commitStatusOf(comparison([render("a", "changed")]), base()).description).toBe("Changes nothing from main; main has 1 change waiting for approval");
+  });
+
+  it("doesn't say a branch changes nothing when what it changed is approved", () => {
+    expect(commitStatusOf(waiting, base("e"))).toEqual({ state: "success", description: "Every change by this branch is approved; main has 4 changes waiting for approval" });
+  });
+
+  it("counts as the branch's own what its base has too, but doesn't wait for", () => {
+    expect(commitStatusOf(waiting, { ...base(), approvals: comparison([render("a", "changed"), render("b", "changed", approved), render("d", "removed")]) })).toEqual({
+      state: "pending",
+      description: "1 changed, 1 added by this branch, and 2 inherited from main, waiting for approval",
+    });
   });
 
   it("counts what the branch changed by its state, apart from what it inherited", () => {
@@ -46,11 +60,10 @@ describe("a commit's status", () => {
     expect(commitStatusOf({ ...comparison([], 1), batch: partial }, base())).toMatchObject({ state: "pending", description: expect.stringContaining("Filtered") });
     expect(commitStatusOf({ ...comparison([render("a", "failed")]), batch: partial }).state).toBe("failure");
     expect(commitStatusOf(comparison([])).state).toBe("pending");
-    expect(commitStatusOf(comparison([render("gone", "removed", { decision: "approved", actor: "ned", at: 1 })])).state).toBe("pending");
+    expect(commitStatusOf(comparison([render("gone", "removed", approved)])).state).toBe("pending");
   });
 
   it("keeps red and green as they are, whatever the base", () => {
-    const approved = { decision: "approved", actor: "ned", at: 1 } as const;
     expect(commitStatusOf(comparison([render("a", "failed"), render("b", "changed", { ...approved, decision: "undone" })]), base())).toEqual({
       state: "failure",
       description: "1 story failed",

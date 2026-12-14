@@ -65,9 +65,9 @@ export function hostedViews(project: HostedProject): BatchViews {
 }
 
 /**
- * What a commit's status says from one of its batches, given every batch at that commit. A yellow one tells apart what
- * the branch changed from what it inherited from its base on the default branch, so only a yellow one asks for the base,
- * and not when the commit has a batch of the default branch, which is then its own base. See docs/specs/cloud.md -> Commit status.
+ * What a commit's status says from one of its batches, given every batch at that commit. Reads the base only for a
+ * commit that'd be yellow without one, and not when the commit has a batch of the default branch, which is then its
+ * own base. See docs/specs/cloud.md -> Commit status.
  */
 export async function statusOfBatch(
   { batches, defaultBranch }: Pick<HostedProject, "batches" | "defaultBranch">,
@@ -79,7 +79,11 @@ export async function statusOfBatch(
   const alone = commitStatusOf(comparison);
   if (alone.state !== "pending" || batch.storyFilter !== null || atCommit.some(({ branch }) => branch === defaultBranch)) return alone;
   const found = await batches.compareWithBaseReached(batch.id, defaultBranch);
-  return found === null ? alone : commitStatusOf(comparison, { branch: defaultBranch, comparison: found.comparison });
+  if (found === null) return alone;
+  const differs = new Set(found.comparison.renders.map(({ story }) => story));
+  const mayInherit = summarizeBatch(comparison).undecided.some(({ story }) => !differs.has(story));
+  const approvals = mayInherit ? await batches.compareReached(found.base.id) : null;
+  return commitStatusOf(comparison, { branch: defaultBranch, comparison: found.comparison, approvals });
 }
 
 export function hostedReviewSource(

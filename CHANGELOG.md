@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- In the cloud, a branch's commit status is green when everything waiting for approval was inherited from the default branch, where it was yellow. It still says how many changes the default branch has waiting, and the default branch's own status stays yellow for them.
 - Copy all now gives the agent a `selfie image <hash>` command for each note with an image, including unchanged stories and earlier references. `--box` also exports the selected area and `--remote` can fetch a missing image.
 
 ## [0.3.0] - 2026-12-06

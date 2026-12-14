@@ -49,7 +49,7 @@ You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`@d
 
 **To work together,** a person rejects any story in `selfie ui` with notes on what's wrong, and copies them into any agent. The copied commands give the agent the exact image you saw and a crop of any box you drew, even on an unchanged story. After making the change, the agent runs `selfie render --build` in a trusted checkout. The person flips against the image they wrote on, and a note goes from the shelf once a new image replaces the one it's on.
 
-**In the cloud,** a GitHub Action renders every pushed branch and uploads its batch. Each commit gets a `selfie` status: red if a story failed, yellow if a change isn't approved yet, and green if everything matches what's approved.
+**In the cloud,** a GitHub Action renders every pushed branch and uploads its batch. Each commit gets a `selfie` status: red if a story failed, yellow if it changed something nobody's approved yet, and green otherwise.
 
 A project needs a `selfie.config.json` at its Git top level, which says where its built Storybook is and how to build it, and may also set its environment, init script, and how close changed hunks join.
 
