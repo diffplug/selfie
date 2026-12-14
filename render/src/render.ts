@@ -110,7 +110,7 @@ export async function render(options: RenderOptions): Promise<Manifest> {
 
   // Before clearing the output, so neither a runner that can't run nor an abort costs the previous
   // results. An abort is named here, since it can make the check fail as anything, or let it pass.
-  await prepareRunner(runner, options.signal).finally(() => {
+  await prepareRunner(runner, options.signal, log).finally(() => {
     if (options.signal?.aborted) throw new RenderError("Render aborted.");
   });
 

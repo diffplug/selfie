@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { type ContainerRunner, currentNativeRunner, type RenderEnvironment } from "./environment.ts";
 import { RenderError } from "./storybook.ts";
@@ -19,26 +20,60 @@ const CONTAINER_BUILD = `${CONTAINER_ROOT}/build`;
 const CONTAINER_OUT = `${CONTAINER_ROOT}/out`;
 
 const DOCKER_QUERY_TIMEOUT_MS = 15_000;
-const DOCKER_PULL_TIMEOUT_MS = 15 * 60_000;
+// Recover early from a stalled connection, but give a slow link time to finish
+// a cold pull. Together the attempts fit inside the old 15-minute timeout.
+const FIRST_PULL_MS = 3 * 60_000;
+const RETRY_PULL_MS = 11 * 60_000;
 const KILL_GRACE_MS = 5_000;
+
+class DockerTimeout extends Error {}
 
 function docker(args: string[], timeoutMs: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile("docker", args, { timeout: timeoutMs, killSignal: "SIGKILL", signal }, (error, stdout, stderr) => {
-      if (error) reject(new Error(stderr.trim() || error.message));
+      if (error?.killed && error.signal === "SIGKILL" && !signal?.aborted)
+        reject(new DockerTimeout(`docker ${args[0]} timed out after ${timeoutMs / 1000}s`));
+      else if (error) reject(new Error(stderr.trim() || error.message));
       else resolve(stdout);
     });
   });
 }
 
+// Docker reports registry errors on stderr with the same exit code for a
+// connection reset, missing manifest or bad credentials. Retry only known transients.
+function transientPullError(error: unknown): boolean {
+  if (error instanceof DockerTimeout) return true;
+  if (!(error instanceof Error)) return false;
+  return (
+    /i\/o timeout|TLS handshake timeout|context deadline exceeded|connection reset by peer|unexpected EOF/i.test(error.message) ||
+    /(?:status(?: code)?[: ]+|HTTP\/\S+ )(?:429|50[0234])\b/i.test(error.message)
+  );
+}
+
+async function pull(runner: ContainerRunner, signal?: AbortSignal, log?: (line: string) => void): Promise<void> {
+  const args = ["pull", "--platform", runner.platform, runner.image];
+  try {
+    await docker(args, FIRST_PULL_MS, signal);
+  } catch (error) {
+    if (signal?.aborted || !transientPullError(error)) throw error;
+    log?.("Docker image pull stalled or failed temporarily. Retrying once.");
+    await delay(1_000, undefined, { signal });
+    await docker(args, RETRY_PULL_MS, signal);
+  }
+}
+
 /**
  * Checks a runner can run here, before anything else depends on it. A native environment
  * must have been recorded on this machine. A container needs Docker, and the image on the
- * declared platform, which is pulled once if absent and works offline after that. An abort
+ * declared platform, which is pulled if absent and works offline after that. An abort
  * stops whichever Docker command is running, and the caller reports it, since what this throws
  * by then may say anything.
  */
-export async function prepareRunner(runner: RenderEnvironment["runner"], signal?: AbortSignal): Promise<void> {
+export async function prepareRunner(
+  runner: RenderEnvironment["runner"],
+  signal?: AbortSignal,
+  log?: (line: string) => void,
+): Promise<void> {
   if (runner.kind === "native") {
     const here = currentNativeRunner();
     const { os, osRelease, arch } = runner;
@@ -64,7 +99,7 @@ export async function prepareRunner(runner: RenderEnvironment["runner"], signal?
   };
   await inspect()
     .catch(async () => {
-      await docker(["pull", "--platform", runner.platform, runner.image], DOCKER_PULL_TIMEOUT_MS, signal);
+      await pull(runner, signal, log);
       await inspect();
     })
     .catch((error: Error) => {
