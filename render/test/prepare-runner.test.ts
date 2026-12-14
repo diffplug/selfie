@@ -25,7 +25,7 @@ vi.mock(import("node:child_process"), async (importOriginal) => {
   ) => {
     if (pullTimeouts && file === "docker" && args[0] === "pull") {
       pullTimeouts.push(options.timeout!);
-      if (pullTimeouts.length === 1) options = { ...options, timeout: 5_000 };
+      if (options.timeout === 180_000) options = { ...options, timeout: 5_000 };
     }
     return cp.execFile(file, args, { ...options, encoding: "utf8" }, callback);
   };
@@ -89,6 +89,7 @@ describe("prepareRunner with a container", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     process.env["PATH"] = savedPath;
     delete process.env["FAKE_DIR"];
     await rm(dir, { recursive: true, force: true });
@@ -106,12 +107,23 @@ describe("prepareRunner with a container", () => {
     expect(await pulls()).toHaveLength(1);
   });
 
-  test("bounds a stalled pull, then gives the same digest and platform a longer attempt", async () => {
+  test("gives a cold pull outside GitHub Actions the full budget", async () => {
+    vi.stubEnv("GITHUB_ACTIONS", undefined);
+    pullTimeouts = [];
+    await fake({ local: "", pulled: runner.platform });
+    await prepareRunner(runner);
+    expect(pullTimeouts).toEqual([900_000]);
+  });
+
+  test("on GitHub Actions retries a stalled pull with the same digest and platform within the budget", async () => {
+    vi.stubEnv("GITHUB_ACTIONS", "true");
     pullTimeouts = [];
     await fake({ local: "", pulled: runner.platform });
     await writeFile(path.join(dir, "stall-once"), "");
     await prepareRunner(runner);
-    expect(pullTimeouts).toEqual([180_000, 660_000]);
+    expect(pullTimeouts[0]).toBe(180_000);
+    expect(pullTimeouts[1]).toBeGreaterThan(180_000);
+    expect(pullTimeouts[1]).toBeLessThan(900_000 - 5_000);
     const pull = `pull --platform ${runner.platform} ${runner.image}`;
     expect(await pulls()).toEqual([pull, pull]);
     expect((await calls()).at(-1)).toMatch(/^image inspect /);

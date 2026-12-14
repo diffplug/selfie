@@ -20,10 +20,9 @@ const CONTAINER_BUILD = `${CONTAINER_ROOT}/build`;
 const CONTAINER_OUT = `${CONTAINER_ROOT}/out`;
 
 const DOCKER_QUERY_TIMEOUT_MS = 15_000;
-// Recover early from a stalled connection, but give a slow link time to finish
-// a cold pull. Together the attempts fit inside the old 15-minute timeout.
-const FIRST_PULL_MS = 3 * 60_000;
-const RETRY_PULL_MS = 11 * 60_000;
+const PULL_BUDGET_MS = 15 * 60_000;
+const ACTIONS_FIRST_PULL_MS = 3 * 60_000;
+const RETRY_DELAY_MS = 1_000;
 const KILL_GRACE_MS = 5_000;
 
 class DockerTimeout extends Error {}
@@ -52,13 +51,21 @@ function transientPullError(error: unknown): boolean {
 
 async function pull(runner: ContainerRunner, signal?: AbortSignal, log?: (line: string) => void): Promise<void> {
   const args = ["pull", "--platform", runner.platform, runner.image];
+  // A stalled pull on an Actions runner can take the whole job. Elsewhere
+  // let a slow cold pull finish, since Docker may discard a partial layer.
+  const first = process.env.GITHUB_ACTIONS === "true" ? ACTIONS_FIRST_PULL_MS : PULL_BUDGET_MS;
+  const deadline = performance.now() + PULL_BUDGET_MS;
   try {
-    await docker(args, FIRST_PULL_MS, signal);
+    await docker(args, first, signal);
   } catch (error) {
     if (signal?.aborted || !transientPullError(error)) throw error;
+    if (deadline - performance.now() <= RETRY_DELAY_MS) throw error;
     log?.("Docker image pull stalled or failed temporarily. Retrying once.");
-    await delay(1_000, undefined, { signal });
-    await docker(args, RETRY_PULL_MS, signal);
+    await delay(RETRY_DELAY_MS, undefined, { signal });
+    // execFile treats a zero timeout as unbounded.
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) throw error;
+    await docker(args, remaining, signal);
   }
 }
 
