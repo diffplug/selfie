@@ -1,13 +1,12 @@
 // Tells the terminal that's running Selfie as a Dor Tool where its page is, so it shows it in the same pane:
 // https://dor.tools/protocol/ and docs/specs/cli.md -> As a Dor Tool.
 import { closeSync, openSync, writeSync } from "node:fs";
+import { serveSequence, TOOL_KEY_ENV, validToolKey } from "@dor-tools/api/osc";
 
 /** The terminal that's showing this run's page. */
 export interface ToolHost {
   readonly serving: (page: { readonly port: number; readonly path: string }) => void;
 }
-
-const KEY = "DOR_TOOL_KEY";
 
 /** Its controlling terminal, never stdout, which is a command's one document. */
 function writeToTerminal(text: string): void {
@@ -28,8 +27,8 @@ function writeToTerminal(text: string): void {
  * can speak for Selfie, and a project's build command is started with the same environment.
  */
 export function takeToolHost(env: NodeJS.ProcessEnv, write = writeToTerminal): ToolHost | undefined {
-  const key = env[KEY];
-  delete env[KEY];
-  if (key === undefined || !/^[A-Za-z0-9_-]{22}$/.test(key)) return undefined;
-  return { serving: ({ port, path }) => write(`\x1b]367;serve;${JSON.stringify({ v: 1, port, path })};${key}\x1b\\`) };
+  const key = env[TOOL_KEY_ENV];
+  delete env[TOOL_KEY_ENV];
+  if (!validToolKey(key)) return undefined;
+  return { serving: (page) => write(serveSequence(page, key)) };
 }

@@ -143,7 +143,14 @@ describe("selfie ui", () => {
       expect(policy).toContain(`script-src 'self' 'nonce-${nonce}';`);
       expect(policy).toContain("frame-ancestors 'none'");
       const favicon = /rel="icon"[^>]*href="([^"]+)"/.exec(text)![1]!;
-      for (const module of ["src/client/main.tsx", "@vite/client", favicon.slice(1)]) expect((await fetch(`${url}${module}`)).status, module).toBe(200);
+      for (const module of ["src/client/main.tsx", "@vite/client", favicon.slice(1)]) {
+        const answer = await fetch(`${url}${module}`);
+        expect(answer.status, module).toBe(200);
+        // Vite answers these itself, with the headers every response gets.
+        expect(answer.headers.get("content-security-policy"), module).toBe(policy);
+        expect(answer.headers.get("x-frame-options"), module).toBe("DENY");
+        expect(answer.headers.get("cross-origin-resource-policy"), module).toBe("same-origin");
+      }
       expect((await fetch(`${url}assets/nope.js`)).status).toBe(404);
       expect((await fetch(`${url}api/stories`)).status).toBe(200);
       expect((await fetch(`${url}src/client/main.tsx`, { headers: { origin: "https://evil.example" } })).status).toBe(403);

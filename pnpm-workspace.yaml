@@ -10,3 +10,6 @@ catalog:
   vitest: ^5.0.5
 strictPeerDependencies: true
 minimumReleaseAge: 1440
+# Our own, published the day Selfie first used it.
+minimumReleaseAgeExclude:
+  - "@dor-tools/api@1.0.0"

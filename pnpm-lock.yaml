@@ -22,6 +22,9 @@ importers:
 
   cli:
     dependencies:
+      '@dor-tools/api':
+        specifier: 1.0.0
+        version: 1.0.0
       selfie-render:
         specifier: workspace:*
         version: link:../render
@@ -443,6 +446,9 @@ packages:
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
+
+  '@dor-tools/api@1.0.0':
+    resolution: {integrity: sha512-BkuZTQRz5XgnmILrvC0O3W0ATHm3x7pyw2FPC5EWaM8nh9oKrFVo3d8oaRBTd+V3GqfE8TDOo9Upoqg228x7Yg==}
 
   '@emnapi/core@1.11.0':
     resolution: {integrity: sha512-l9Oo58x0HOP5znGzVhYW9U3e5wVuA4LAZU2AGezTmkhO1CgQRFDhDg4nneHsu/t3WniXg9QrG2nIXL/ZS8ln8Q==}
@@ -2833,6 +2839,8 @@ snapshots:
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
+
+  '@dor-tools/api@1.0.0': {}
 
   '@emnapi/core@1.11.0':
     dependencies:

@@ -194,7 +194,7 @@ Without leaving these out, every built Storybook hashed differently and the feat
 
 **Not `dehydrate`, `save`, or `state`.** Notes and decisions are kept as they're made, so there's never anything unsaved to ask about. `dehydrate` would let the terminal stop Selfie out of sight and run the same command again later, which for `selfie` alone builds the Storybook again, and could stop a render.
 
-**Writing the message here, and not through `@dor-tools/api`.** It's one line, and as of 2026-12-13 the newest release, 0.1.1, writes it with no key, which Dormouse ignores.
+**Writing the message to the terminal here.** `@dor-tools/api` makes the message, but leaves where it goes to the Tool: Selfie opens the controlling terminal for it, since stdout is its JSON.
 
 ## Flakes
 

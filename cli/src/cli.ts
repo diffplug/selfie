@@ -194,7 +194,9 @@ async function serveReview(
 ): Promise<number> {
   const { native, forStories } = options;
   // Only here, so that no other command loads a web server.
-  const [{ isBuiltStorybook, serveReviewWithStorybook }, { localReviewSource, moveOldKept }] = await Promise.all([import("selfie-ui/local"), import("./ui.ts")]);
+  const [{ isBuiltStorybook, requireClientSource, serveReviewWithStorybook }, { localReviewSource, moveOldKept }] = await Promise.all([import("selfie-ui/local"), import("./ui.ts")]);
+  // Before a build, which takes a while.
+  if (options.dev === true) requireClientSource();
   const settings = await resolveRenderSettings(project.repo, { native });
   const dir = settings.storybookDir;
   await moveOldKept(project).catch((error: unknown) => context.stderr(`What this folder's pages kept before couldn't all be moved, and what wasn't is left where it was: ${(error as Error).message}\n`));

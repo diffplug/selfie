@@ -15,6 +15,15 @@ import { coded, errorCodes, failure } from "./http.ts";
 import { keptStorybookRoutes, storybookHeaders, type StorybookFileReader } from "./storybook.ts";
 
 const LOOPBACK = "127.0.0.1";
+/** The `selfie-ui` package's own folder. */
+const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+/** Refuses `--dev` where there's no client source to serve, as in the published package. */
+export function requireClientSource(): void {
+  if (!existsSync(path.join(UI, "src/client/main.tsx"))) {
+    throw coded("usage", "--dev runs the review UI from its source, which only a checkout of Selfie has.");
+  }
+}
 
 /** Both names this server answers to, since each is its own origin to a browser. */
 const loopbackOrigins = (port: number): readonly string[] => [`http://${LOOPBACK}:${port}`, `http://localhost:${port}`];
@@ -115,8 +124,11 @@ export function createStorybookApp({
 
 /** What the review page is: its one document, and the files it loads. */
 export interface ReviewClient {
-  /** Answers for the files the document loads. */
-  readonly mount: (app: Hono) => void;
+  /**
+   * Answers for the files the document loads. `headers` are the ones every response gets, for one this writes to the
+   * socket itself, which no middleware sees.
+   */
+  readonly mount: (app: Hono, headers: () => Promise<Headers>) => void;
   /** The document for a page at this path, or null if there's none. */
   readonly page: (path: string) => Promise<string | null>;
   /** What the document's own inline scripts carry, if it has any, so its policy can let them alone run. */
@@ -149,11 +161,13 @@ export function createLocalApp({
 }): Hono {
   const app = new Hono();
   app.use(errorCodes);
-  app.use(pageHeaders(storybookOrigin, client.scriptNonce));
+  const headers = pageHeaders(storybookOrigin, client.scriptNonce);
+  app.use(headers);
   app.use(loopbackHosts(port));
   app.use(sameOriginWrites((context) => `http://${context.req.header("host")}`));
   app.route("/api", createReviewApi(source));
-  client.mount(app);
+  let written: Promise<Headers> | undefined;
+  client.mount(app, () => (written ??= headersFrom(headers)));
   // Vite names an asset by its content, so a missing one is never the page below.
   app.all("/assets/*", (context) => context.notFound());
   // The client routes for itself, so any other page is its one document, named for what it's on as the Worker names
@@ -164,6 +178,12 @@ export function createLocalApp({
     return page === null ? context.notFound() : context.html(page.replace("<head>", () => named));
   });
   return app;
+}
+
+/** What `middleware` puts on a response. */
+async function headersFrom(middleware: MiddlewareHandler): Promise<Headers> {
+  const answer = await new Hono().use(middleware).all("*", (context) => context.body(null)).request("/");
+  return answer.headers;
 }
 
 export interface LocalServer {
@@ -177,7 +197,7 @@ export async function serveLocal({
   source,
   port,
   // Where `vite build` puts the client.
-  clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist"),
+  clientDir = path.join(UI, "dist"),
   dev = false,
   log = (line) => void process.stderr.write(`${line}\n`),
   storybookOrigin,
@@ -200,7 +220,7 @@ export async function serveLocal({
   return listen(
     port,
     async (actual, server) => {
-      client = sourceClient === undefined ? builtClient(clientDir) : await sourceClient(server, log);
+      client = sourceClient === undefined ? builtClient(clientDir) : await sourceClient(UI, server, log);
       return createLocalApp({ source, port: actual, client, storybookOrigin });
     },
     async () => client?.close?.(),
