@@ -2,9 +2,10 @@
 import { existsSync, lstatSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { serve, type ServerType } from "@hono/node-server";
+import { createAdaptorServer } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
@@ -91,8 +92,8 @@ export function createStorybookApp({
   readonly port: () => number;
   /** A file of a kept built Storybook, or null. */
   readonly readStorybookFile: StorybookFileReader;
-  /** The review pages allowed to show its stories in a frame. */
-  readonly reviewOrigins: () => readonly string[];
+  /** The review pages allowed to show its stories in a frame, or undefined for anything to be. */
+  readonly reviewOrigins: (() => readonly string[]) | undefined;
 }): Hono {
   const app = new Hono();
   app.use(storybookHeaders(reviewOrigins));
@@ -112,34 +113,54 @@ export function createStorybookApp({
   return app;
 }
 
+/** What the review page is: its one document, and the files it loads. */
+export interface ReviewClient {
+  /** Answers for the files the document loads. */
+  readonly mount: (app: Hono) => void;
+  /** The document for a page at this path, or null if there's none. */
+  readonly page: (path: string) => Promise<string | null>;
+  /** What the document's own inline scripts carry, if it has any, so its policy can let them alone run. */
+  readonly scriptNonce?: string | undefined;
+  /** Ends what it holds open, before its server closes. */
+  readonly close?: (() => Promise<void>) | undefined;
+}
+
+/** The client as `vite build` made it, in `dir`. */
+export function builtClient(dir: string): ReviewClient {
+  return {
+    mount: (app) => void app.use("/assets/*", cacheAs("public, max-age=31536000, immutable"), serveStatic({ root: dir })),
+    page: () => readFile(path.join(dir, "index.html"), "utf8").catch(() => null),
+  };
+}
+
 /** The whole local app, ready for any Hono caller, which lets a test skip the socket. */
 export function createLocalApp({
   source,
   port,
-  clientDir,
+  client,
   storybookOrigin,
 }: {
   readonly source: LocalReviewSource;
   readonly port: () => number;
-  /** The built client, served for everything that isn't `/api`. */
-  readonly clientDir: string;
+  /** Served for everything that isn't `/api`. */
+  readonly client: ReviewClient;
   /** Where a hosted Storybook is, whose stories the page may show in a frame. */
   readonly storybookOrigin?: string | undefined;
 }): Hono {
   const app = new Hono();
   app.use(errorCodes);
-  app.use(pageHeaders(storybookOrigin));
+  app.use(pageHeaders(storybookOrigin, client.scriptNonce));
   app.use(loopbackHosts(port));
   app.use(sameOriginWrites((context) => `http://${context.req.header("host")}`));
   app.route("/api", createReviewApi(source));
-  app.use("/assets/*", cacheAs("public, max-age=31536000, immutable"), serveStatic({ root: clientDir }));
+  client.mount(app);
   // Vite names an asset by its content, so a missing one is never the page below.
   app.all("/assets/*", (context) => context.notFound());
   // The client routes for itself, so any other page is its one document, named for what it's on as the Worker names
   // a cloud page for its project (docs/specs/ui.md -> Kept). A function, so a `$` in a folder's name is never a replacement pattern.
   const named = html`<head><meta name="selfie-scope" content="${source.scope}"><meta name="selfie-folder" content="${source.folder}">`.toString();
   app.get("*", cacheAs("no-store"), async (context) => {
-    const page = await readFile(path.join(clientDir, "index.html"), "utf8").catch(() => null);
+    const page = await client.page(context.req.path);
     return page === null ? context.notFound() : context.html(page.replace("<head>", () => named));
   });
   return app;
@@ -157,17 +178,33 @@ export async function serveLocal({
   port,
   // Where `vite build` puts the client.
   clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist"),
+  dev = false,
+  log = (line) => void process.stderr.write(`${line}\n`),
   storybookOrigin,
 }: {
   readonly source: LocalReviewSource;
   readonly port: number;
   readonly clientDir?: string | undefined;
+  /** Serve the client from its source, updating as it changes, and not the built one. */
+  readonly dev?: boolean | undefined;
+  /** Where what serves the client says anything, one line at a time. */
+  readonly log?: ((line: string) => void) | undefined;
   readonly storybookOrigin?: string | undefined;
 }): Promise<LocalServer> {
-  if (!existsSync(path.join(clientDir, "index.html"))) {
+  // Only with `--dev`, so that nothing else loads Vite, which a published Selfie doesn't have.
+  const sourceClient = dev ? (await import("./dev.ts")).sourceClient : undefined;
+  if (sourceClient === undefined && !existsSync(path.join(clientDir, "index.html"))) {
     throw coded("ui-not-built", "The review UI isn't built yet. Run: pnpm --filter selfie-ui build");
   }
-  return listen(port, (actual) => createLocalApp({ source, port: actual, clientDir, storybookOrigin }));
+  let client: ReviewClient | undefined;
+  return listen(
+    port,
+    async (actual, server) => {
+      client = sourceClient === undefined ? builtClient(clientDir) : await sourceClient(server, log);
+      return createLocalApp({ source, port: actual, client, storybookOrigin });
+    },
+    async () => client?.close?.(),
+  );
 }
 
 /** Hosts a built Storybook on a free loopback port, whether or not it has been built yet. */
@@ -178,14 +215,18 @@ export function serveStorybook({
 }: {
   readonly dir: string;
   readonly readStorybookFile: StorybookFileReader;
-  readonly reviewOrigins: () => readonly string[];
+  readonly reviewOrigins: (() => readonly string[]) | undefined;
 }): Promise<LocalServer> {
   return listen(0, (actual) => createStorybookApp({ dir, port: actual, readStorybookFile, reviewOrigins }));
 }
 
-async function listen(requested: number, appFor: (port: () => number) => Hono): Promise<LocalServer> {
+async function listen(
+  requested: number,
+  appFor: (port: () => number, server: Server) => Hono | Promise<Hono>,
+  /** Ends what the app holds open on the server, before the server closes. */
+  release: () => Promise<void> = async () => {},
+): Promise<LocalServer> {
   let port = requested;
-  const app = appFor(() => port);
   // What's still being answered, which may read a store its caller closes once this server has.
   const answering = new Set<Response | Promise<Response>>();
   const fetch = async (request: Request, env: unknown) => {
@@ -197,21 +238,30 @@ async function listen(requested: number, appFor: (port: () => number) => Hono): 
       answering.delete(answer);
     }
   };
-  const server = await new Promise<ServerType>((resolve, reject) => {
-    const listening = serve({ fetch, hostname: LOOPBACK, port: requested }, (info) => {
-      port = info.port;
-      resolve(listening);
+  // Keeping Node's own Response lets the adapter know a response that something else has sent, whenever that was made.
+  const server = createAdaptorServer({ fetch, overrideGlobalObjects: false }) as Server;
+  const app = await appFor(() => port, server);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(requested, LOOPBACK, () => {
+        port = (server.address() as AddressInfo).port;
+        resolve();
+      });
     });
-    listening.once("error", reject);
-  });
+  } catch (error) {
+    await release();
+    throw error;
+  }
   return {
     url: `http://${LOOPBACK}:${port}/`,
     port,
     close: async () => {
+      await release();
       const closed = new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
       // A browser's idle keep-alive connection would otherwise hold this open, and a request whose
       // body is still arriving would hold its answer open.
-      (server as Server).closeAllConnections();
+      server.closeAllConnections();
       // Its own failure is the request's to answer, not the close's.
       await Promise.allSettled(answering);
       await closed;
@@ -228,19 +278,26 @@ export async function serveReviewWithStorybook({
   source,
   port,
   clientDir,
+  dev,
+  log,
+  inToolHost = false,
   dir,
   readStorybookFile,
 }: {
   readonly source: (storybookUrl: string) => LocalReviewSource;
   readonly port: number;
   readonly clientDir?: string | undefined;
+  readonly dev?: boolean | undefined;
+  readonly log?: ((line: string) => void) | undefined;
+  /** A terminal shows the page in a frame of its own, at an origin only it knows, so the Storybook can't name who frames it. */
+  readonly inToolHost?: boolean | undefined;
   readonly dir: string;
   readonly readStorybookFile: StorybookFileReader;
 }): Promise<{ readonly review: LocalServer; readonly storybook: LocalServer; readonly close: () => Promise<void> }> {
   let reviewOrigins: readonly string[] = [];
-  const storybook = await serveStorybook({ dir, readStorybookFile, reviewOrigins: () => reviewOrigins });
+  const storybook = await serveStorybook({ dir, readStorybookFile, reviewOrigins: inToolHost ? undefined : () => reviewOrigins });
   try {
-    const review = await serveLocal({ source: source(storybook.url), port, clientDir, storybookOrigin: new URL(storybook.url).origin });
+    const review = await serveLocal({ source: source(storybook.url), port, clientDir, dev, log, storybookOrigin: new URL(storybook.url).origin });
     reviewOrigins = loopbackOrigins(review.port);
     return { review, storybook, close: async () => void (await Promise.all([review.close(), storybook.close()])) };
   } catch (error) {

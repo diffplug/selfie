@@ -10,11 +10,12 @@ import { CONTENT_ADDRESSED } from "./http.ts";
 /**
  * Storybook loads its own preview in a frame and runs inline scripts, so the review page's headers
  * are too strict for it. Its own origin is what keeps it from the review API. Only it and the review
- * page may frame it, which `X-Frame-Options` has no way to say, so that's left to the CSP.
+ * page may frame it, which `X-Frame-Options` has no way to say, so that's left to the CSP. With no
+ * `reviewOrigins`, anything may.
  */
-export const storybookHeaders = (reviewOrigins: () => readonly string[]): MiddlewareHandler =>
+export const storybookHeaders = (reviewOrigins: (() => readonly string[]) | undefined): MiddlewareHandler =>
   secureHeaders({
-    contentSecurityPolicy: { frameAncestors: ["'self'", () => reviewOrigins().join(" ")] },
+    ...(reviewOrigins === undefined ? {} : { contentSecurityPolicy: { frameAncestors: ["'self'", () => reviewOrigins().join(" ")] } }),
     crossOriginResourcePolicy: "same-origin",
     referrerPolicy: "no-referrer",
     xFrameOptions: false,

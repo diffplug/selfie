@@ -279,6 +279,7 @@ Source of truth: `cli/src/ui.ts`, and `selfie ui` in `cli/src/cli.ts`; tests in 
 - **Must take an optional batch**, and refuse a bad or unknown one with exit 2 before listening. With none, the page opens at every story (`docs/specs/ui.md` → Screens), in this project's environment, or `--native`'s.
 - **Must ask the system for a free port unless given `--port`**, so two projects can both be served.
 - **Never open a browser.** Whoever ran it decides what to do with the URL. [`selfie` alone](#selfie-alone) is the one that does.
+- **Must take `--dev`, here and on [`selfie` alone](#selfie-alone)**, and refuse it with `usage` and exit 2 where there's no source, as in the published package. What it serves: `docs/specs/ui.md` → Package.
 - **Must load `selfie-ui` and Hono only in the commands that serve**, by a dynamic `import()`, so no other command pays for a web server. `cli/test/ui-*.test.ts` checks what `cli/src/cli.ts` loads.
 - **Must fail with `ui-not-built` and exit 2 if the client isn't built**, saying what to run: `pnpm --filter selfie-ui build`. `pnpm install` builds it, through `prepare`.
 - **Must take a decision's actor from `git config user.email`, or refuse with `no-actor`.** There's no `--actor` here, since a page has no way to be anyone else.
@@ -293,6 +294,18 @@ It's [`selfie ui`](#ui) with no batch, except as below.
 - **Must serve anyway if there's no built Storybook after that**, saying so on stderr, since the page says what to do (`docs/specs/ui.md` → Screens). A build command that fails still fails with `build-failed` and exit 2.
 - **Must open a browser at its URL if it's at a terminal, unless `--no-open`, and never for anything else**, such as an agent or a script (rationale).
 - **Must say on stderr what address it's serving**, since a browser may not open.
+
+## As a Dor Tool
+
+Source of truth: `cli/src/tool-host.ts`, and `serveReview` in `cli/src/cli.ts`; tests in `cli/test/tool-host.test.ts` and `cli/test/ui-serving.test.ts`. The protocol is <https://dor.tools/protocol/>, and `dormouse.yml` declares this checkout's own Tool, from source.
+
+A terminal that runs `selfie` or `selfie ui` as a Dor Tool gives it a `DOR_TOOL_KEY`, and shows its page in the same pane.
+
+- **Must tell the terminal the review page's port and path once it is listening**, with one `serve` message under the run's key, since it also listens for the hosted Storybook. **Must write it to the controlling terminal, never stdout**, which stays one document.
+- **Must take the key out of the environment before starting any process**, and never print it (rationale).
+- **Must open no browser**, whatever the flags.
+- Who may frame the hosted Storybook: `docs/specs/access.md` → Local review server.
+- **Never announce `dehydrate`, `save`, or `state`** (rationale).
 
 ## Flakes
 

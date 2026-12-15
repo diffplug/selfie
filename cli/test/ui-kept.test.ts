@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { createLocalApp } from "selfie-ui/local";
+import { builtClient, createLocalApp } from "selfie-ui/local";
 import { notesKey } from "selfie-ui/notes";
 import { describe, expect, test } from "vitest";
 import { keptIn } from "../src/kept.ts";
@@ -65,7 +65,7 @@ describe("a page's session", () => {
     expect((await session()).kept).toEqual({ "selfie:notes:a": "[1]", "selfie:notes-open": "1" });
     expect((await keep("selfie:notes-open", null)).status).toBe(200);
 
-    const restarted = createLocalApp({ source: localReviewSource(project), port: () => PORT, clientDir });
+    const restarted = createLocalApp({ source: localReviewSource(project), port: () => PORT, client: builtClient(clientDir) });
     const again = await restarted.request("/api/session", { headers: { host: HOST } });
     expect(((await again.json()) as Session).kept).toEqual({ "selfie:notes:a": "[1]" });
   });
@@ -105,8 +105,8 @@ describe("two worktrees of one repository", () => {
   test("share a scope, so each page's notes are its own branch's, and a page sees both through the store", async () => {
     await withSecondWorktree({ created: "feature/other" }, async (second) => {
       const pages = [
-        { app: createLocalApp({ source: localReviewSource(project), port: () => PORT, clientDir }), branch: "main" },
-        { app: createLocalApp({ source: localReviewSource(second), port: () => PORT, clientDir }), branch: "feature/other" },
+        { app: createLocalApp({ source: localReviewSource(project), port: () => PORT, client: builtClient(clientDir) }), branch: "main" },
+        { app: createLocalApp({ source: localReviewSource(second), port: () => PORT, client: builtClient(clientDir) }), branch: "feature/other" },
       ];
       const asked = async (app: (typeof pages)[number]["app"], url: string, init: RequestInit = {}) => (await app.request(url, { ...init, headers: { host: HOST, ...init.headers } })).json() as Promise<any>;
       const keys = await Promise.all(

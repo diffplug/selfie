@@ -1,0 +1,7 @@
+tools:
+  # Selfie from this checkout, reviewing this checkout's own stories. Edits to ui/src/client show up in the page at once.
+  # An edit to anything else needs a restart. Agents: `pnpm --silent selfie review --compact` prints the same facts as
+  # JSON, and a batch's page is at /batches/<id>.
+  selfie:
+    run: [node, --disable-warning=ExperimentalWarning, $HERE/cli/src/main.ts, --dev, $ARGS]
+    prespawn_dedupe: [selfie, $HERE]

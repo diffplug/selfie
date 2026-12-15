@@ -12,18 +12,20 @@ import { compareAsReviewed, openProject, type Project } from "./project.ts";
 import { diffStory, renderBatch, review, runBuild } from "./review.ts";
 import { isBatchId, StoreSchemaError, summarizeBatch } from "selfie-store";
 import { pull, pullBatch, push, requireRemote, type Fetch } from "./sync.ts";
+import type { ToolHost } from "./tool-host.ts";
 
 const EXIT_OK = 0;
 const EXIT_NEEDS_ATTENTION = 1;
 const EXIT_COULD_NOT_RUN = 2;
 
-const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
+const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open] [--dev]
        selfie <command>
 
   With no command, opens every story of a built Storybook, running, to look at and write notes
   on, and serves it until stopped. With no built Storybook yet, the page says what to do. It first runs the
   config's buildCommand, unless --no-build, and opens a browser if it's at a terminal, unless
-  --no-open.
+  --no-open. Run as a Dor Tool, it shows the page in its own pane and opens no browser. --dev, here
+  and on ui, runs the review UI from a Selfie checkout's source, updating the page as it changes.
 
   render [--build | --no-build] [--story <pattern>]... [--native]
       Always renders a built Storybook, and records a batch. Prints what it recorded, and judges
@@ -67,7 +69,7 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open]
       approval counts from the batch's commit, for that commit and whatever comes after it, without
       rendering again. Works on a dirty tree. To say what's wrong with an image, write a note.
 
-  ui [<batch>] [--port <n>] [--native]
+  ui [<batch>] [--port <n>] [--native] [--dev]
       Serves the review UI on loopback until stopped, and prints its URL. Opens at this batch, or
       else every story, each with its newest render. It renders only when someone asks it to on
       the page. Opens no browser by itself. Hosts the built Storybook on a port of its own, so a
@@ -102,6 +104,8 @@ interface Context {
   readonly stderr: (text: string) => void;
   /** Opens a page for a person at a terminal. Not set for anything else, such as an agent. */
   readonly openBrowser?: ((url: string) => void) | undefined;
+  /** The terminal showing this run's page in its own pane, if one is, which takes the place of a browser. */
+  readonly toolHost?: ToolHost | undefined;
   readonly render?: typeof render;
   readonly signal?: AbortSignal;
   /** Defaults to the built client in `selfie-ui`. */
@@ -164,6 +168,7 @@ const BUILD_OPTIONS = { ...RENDER_OPTIONS, "no-build": { type: "boolean" } } as 
 const SERVING_OPTIONS = {
   port: { type: "string", default: "0" },
   native: { type: "boolean" },
+  dev: { type: "boolean" },
 } as const;
 
 function portFrom(value: string | undefined): number {
@@ -179,6 +184,8 @@ async function serveReview(
   options: {
     readonly port: number;
     readonly native: boolean | undefined;
+    /** Serve the review UI from its source. */
+    readonly dev: boolean | undefined;
     /** Which batch's page to say to open, or else every story's. */
     readonly batchId: string | null;
     /** Run the config's `buildCommand` on the way up, and open a browser. */
@@ -213,14 +220,19 @@ async function serveReview(
       }),
     port: options.port,
     clientDir: context.uiClientDir,
+    dev: options.dev,
+    log: (line) => context.stderr(`${line}\n`),
+    inToolHost: context.toolHost !== undefined,
     dir,
     readStorybookFile: (build, file) => project.storybooks.readGzippedFile(build, file),
   });
   try {
-    const url = `${servers.review.url}${options.batchId === null ? "" : `batches/${options.batchId}`}`;
+    const page = options.batchId === null ? "/" : `/batches/${options.batchId}`;
+    const url = new URL(page, servers.review.url).href;
     printJson(context, { url, port: servers.review.port, batchId: options.batchId, storybookUrl: servers.storybook.url });
     context.stderr(`Serving ${url} until this is stopped.\n`);
-    if (forStories?.open === true) context.openBrowser?.(url);
+    if (context.toolHost !== undefined) context.toolHost.serving({ port: servers.review.port, path: page });
+    else if (forStories?.open === true) context.openBrowser?.(url);
     // Until the signal says to stop.
     await new Promise<void>((resolve) => {
       if (context.signal?.aborted) resolve();
@@ -241,6 +253,7 @@ function openEveryStory(args: string[], context: Context): Promise<number> {
     serveReview(context, project, {
       port,
       native: values.native,
+      dev: values.dev,
       batchId: null,
       forStories: { build: values["no-build"] !== true, open: values["no-open"] !== true },
     }),
@@ -400,7 +413,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       const port = portFrom(values.port);
       return withProject(context, async (project) => {
         if (batchId !== undefined) await compareAsReviewed(project, batchId);
-        return serveReview(context, project, { port, native: values.native, batchId: batchId ?? null });
+        return serveReview(context, project, { port, native: values.native, dev: values.dev, batchId: batchId ?? null });
       });
     }
     default:
