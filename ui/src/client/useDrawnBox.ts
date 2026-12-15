@@ -34,9 +34,14 @@ export function useDrawnBox({
   const [drawnOn, setDrawnOn] = useState<{ readonly story: string; readonly box: BoundingBox } | null>(null);
   // Where the one pointer drawing it went down, so a second finger put down meanwhile neither restarts the box nor ends
   // it. Only a second finger is refused: a lone press always starts a box, even if the last one's end never came, as
-  // when a key takes the image away with the button still down.
-  const from = useRef<(Point & { readonly pointer: number }) | null>(null);
+  // when a key takes the image away with the button still down. The story it went down on is kept too, since the stack
+  // holding the pointer outlives a key that moves to the next story, and a drag carried on there draws nothing on it.
+  // So is the box drawn before it, which a click, too small to be a box, keeps for the note being written.
+  const from = useRef<(Point & { readonly pointer: number; readonly story: string; readonly kept: BoundingBox | null }) | null>(null);
   const drawn = drawnOn?.story === story ? drawnOn.box : null;
+
+  // What a drag left half drawn on the story it began on, which isn't a box, and would otherwise show on coming back.
+  const forget = (on: string) => setDrawnOn((was) => (was?.story === on ? null : was));
 
   const pointOn = (event: PointerEvent<HTMLElement>): Point => {
     const { left, top } = event.currentTarget.getBoundingClientRect();
@@ -50,24 +55,33 @@ export function useDrawnBox({
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
         // A hunk's outline is for selecting it.
         if ((from.current !== null && !event.isPrimary) || event.button !== 0 || (event.target as Element).closest(".selfie-hunk") !== null) return;
-        from.current = { ...pointOn(event), pointer: event.pointerId };
+        from.current = { ...pointOn(event), pointer: event.pointerId, story, kept: drawn };
         event.currentTarget.setPointerCapture(event.pointerId);
       },
       onPointerMove: (event: PointerEvent<HTMLElement>) => {
-        if (from.current?.pointer !== event.pointerId || size === undefined) return;
+        if (from.current?.pointer !== event.pointerId || from.current.story !== story || size === undefined) return;
         setDrawnOn({ story, box: boxBetween(from.current, pointOn(event), size) });
       },
       onPointerUp: (event: PointerEvent<HTMLElement>) => {
-        if (from.current?.pointer !== event.pointerId) return;
+        const start = from.current;
+        if (start?.pointer !== event.pointerId) return;
         from.current = null;
-        if (drawn !== null && Math.max(drawn.width, drawn.height) * cssPixels >= MIN_DRAWN_PIXELS) onDrawn();
-        else setDrawnOn(null);
+        if (start.story !== story) return forget(start.story);
+        // Decided by where the pointer is lifted, since React renders the last move a task later, so `drawn` can be
+        // behind a quick release.
+        const lifted = size === undefined ? null : boxBetween(start, pointOn(event), size);
+        const box = lifted !== null && Math.max(lifted.width, lifted.height) * cssPixels >= MIN_DRAWN_PIXELS ? lifted : start.kept;
+        if (box !== null) {
+          setDrawnOn({ story, box });
+          onDrawn();
+        } else setDrawnOn(null);
       },
       // The browser took the pointer away, so there's no up to wait for, and what was half drawn isn't a box.
       onPointerCancel: (event: PointerEvent<HTMLElement>) => {
-        if (from.current?.pointer !== event.pointerId) return;
+        const start = from.current;
+        if (start?.pointer !== event.pointerId) return;
         from.current = null;
-        setDrawnOn(null);
+        forget(start.story);
       },
     },
   };

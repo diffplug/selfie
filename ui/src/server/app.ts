@@ -1,6 +1,6 @@
 // The review routes over a `ReviewSource`, and the protections any deployment of them keeps. Nothing
-// here is specific to a platform: Node's serving and the allowed hosts are in `local.ts`, and a
-// Worker would bring its own of each, and its own login, without losing these.
+// here is specific to a platform: Node's serving and the allowed hosts are in `local.ts`, and the
+// Worker in `ui/src/worker/` brings its own of each, and its own login, without losing these.
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -108,8 +108,6 @@ async function jsonBody(context: Context, most: number): Promise<Record<string, 
   }
   return body as Record<string, unknown>;
 }
-
-export { failure };
 
 /**
  * The routes under `/api`, which never answer with anything but JSON or an image. Given one source

@@ -95,6 +95,7 @@ test("the review hash pins a batch, its golden even for a removal, and its decis
   await approveCurrent();
   expect((await h.cli("approve", json.batchId, "--all")).code).toBe(2);
   const { json: latest } = await h.cli("review", json.batchId);
+  expect(latest.next.join(" ")).toContain(`A decision changes the review hash, so run selfie review ${json.batchId} again`);
   expect((await h.cli("approve", json.batchId, "--story", "removed", "--review", latest.reviewHash)).code).toBe(0);
   expect((await h.cli("unapprove", json.batchId, "--all", "--review", latest.reviewHash)).code).toBe(2);
   expect((await h.cli("approve", json.batchId, "--all")).code).toBe(0);

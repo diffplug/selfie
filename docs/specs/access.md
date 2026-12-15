@@ -47,7 +47,7 @@ Every project here is public, and one person writes (rationale).
 - **Must keep `sameOriginWrites` and `pageHeaders` on the review routes.** The sync routes answer only to a bearer token, and never read a cookie.
 - **Never keep what a cloud page worked out of a pair**, whoever's signed in: `PUT /api/derived/...` answers `read-only` (`docs/specs/ui.md` → Routes), and a record reaches R2 only as an upload, through the sync routes (rationale). On someone's own machine the page keeps it, as any other change it makes.
 - **Must use one GitHub App with only `statuses: write`, `contents: read`, and `pull requests: read` on repositories, `email addresses: read` on accounts, and no webhook**, to say whether a repository has a commit, to post a commit's status, to list a project's open pull requests (`docs/specs/cloud.md` → Pages), and, through its OAuth client, to sign the writer in. The adapter reads a signed-in account's verified primary email, and fails a sign-in it can't read it for, so the account permission is what signing in needs. **Its private key and client secret stay in Worker secrets.**
-- **Must refuse a commit GitHub doesn't have**, as `docs/specs/sync.md` → What goes says, and treat any other answer from GitHub as an error.
+- **Must refuse a commit GitHub doesn't have**, as `docs/specs/sync.md` → What a store takes says, and treat any other answer from GitHub as an error.
 - **Must forget a repository's installation token when GitHub refuses it with 401, and ask once more with a new one**, so a reinstalled App or a revoked token works on the next request, not once the kept token would have run out.
 - **Never give an R2 bucket the Worker binds a public URL**, neither its `r2.dev` access nor a custom domain, so every image goes through the Worker. A release fails if one has either.
 
@@ -116,7 +116,7 @@ Browsers already sign in through the GitHub App's web application flow ([Who can
 
 ### Open questions
 
-A batch isn't uploaded until GitHub has its commit (`docs/specs/sync.md` → What goes), so anonymous viewers see no unpushed work.
+A batch isn't uploaded until GitHub has its commit (`docs/specs/sync.md` → What a store takes), so anonymous viewers see no unpushed work.
 
 - **Running an approved render pass.** Decide how a maintainer approves it and how it runs, since it executes the fork's code and needs a token to upload. GitHub's docs don't say whether a fork's `pull_request` batch can get an OIDC token, and `pull_request_target` runs with write access even from a public fork, so both need testing. The fork's code could forge its screenshots, so its batch must stay subject to normal approval. It would also be the one uploader without write access, so it must not reach the project's images through the route that takes a client's hash on trust: it could plant a false picture under the hash of an image that hasn't been rendered yet.
 - **Reading code for `change-grouping`.** That scope sends code diffs to a Meta model, which means private code leaves GitHub. Decide how a repository owner consents.

@@ -1,8 +1,9 @@
+import type { ExecFileException, ExecFileOptions } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { defineEnvironment, type ContainerRunner } from "../src/environment.ts";
 import { MANIFEST_FILE } from "../src/manifest.ts";
 import { render } from "../src/render.ts";
@@ -11,6 +12,25 @@ import { RenderError } from "../src/storybook.ts";
 import type { WorkerJob } from "../src/worker/protocol.ts";
 
 const runner = defineEnvironment().runner as ContainerRunner;
+
+// Exercise Node's real timeout and kill signal without waiting minutes for the fake pull.
+let pullTimeouts: number[] | undefined;
+vi.mock(import("node:child_process"), async (importOriginal) => {
+  const cp = await importOriginal();
+  const execFile = (
+    file: string,
+    args: string[],
+    options: ExecFileOptions,
+    callback: (error: ExecFileException | null, stdout: string, stderr: string) => void,
+  ) => {
+    if (pullTimeouts && file === "docker" && args[0] === "pull") {
+      pullTimeouts.push(options.timeout!);
+      if (options.timeout === 180_000) options = { ...options, timeout: 5_000 };
+    }
+    return cp.execFile(file, args, { ...options, encoding: "utf8" }, callback);
+  };
+  return { ...cp, execFile: execFile as typeof cp.execFile };
+});
 
 // A stand-in for the Docker CLI: `local` is the platform of the image on disk (empty if absent), and
 // `pulled` is what a pull leaves there, unless there's a `stuck`, and then a pull doesn't end. Like
@@ -26,6 +46,16 @@ case "$1 $2" in
     ;;
   "pull --platform")
     [ -e "$FAKE_DIR/stuck" ] && exec sleep 30
+    if [ -e "$FAKE_DIR/stall-once" ]; then
+      rm "$FAKE_DIR/stall-once"
+      exec sleep 30
+    fi
+    if [ -e "$FAKE_DIR/error" ]; then
+      cat "$FAKE_DIR/error" >&2
+      rm "$FAKE_DIR/error"
+      exit 1
+    fi
+    [ -e "$FAKE_DIR/again" ] && { cat "$FAKE_DIR/again" >&2; exit 1; }
     cat "$FAKE_DIR/pulled" > "$FAKE_DIR/local"
     ;;
   "image inspect")
@@ -50,6 +80,7 @@ describe("prepareRunner with a container", () => {
   const pulls = async () => (await calls()).filter((call) => call.startsWith("pull "));
 
   beforeEach(async () => {
+    pullTimeouts = undefined;
     dir = await mkdtemp(path.join(tmpdir(), "selfie-fake-docker-"));
     await writeFile(path.join(dir, "docker"), FAKE_DOCKER);
     await chmod(path.join(dir, "docker"), 0o755);
@@ -58,6 +89,7 @@ describe("prepareRunner with a container", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     process.env["PATH"] = savedPath;
     delete process.env["FAKE_DIR"];
     await rm(dir, { recursive: true, force: true });
@@ -72,6 +104,58 @@ describe("prepareRunner with a container", () => {
   test("pulls an absent image once", async () => {
     await fake({ local: "", pulled: runner.platform });
     await prepareRunner(runner);
+    expect(await pulls()).toHaveLength(1);
+  });
+
+  test("gives a cold pull outside GitHub Actions the full budget", async () => {
+    vi.stubEnv("GITHUB_ACTIONS", undefined);
+    pullTimeouts = [];
+    await fake({ local: "", pulled: runner.platform });
+    await prepareRunner(runner);
+    expect(pullTimeouts).toEqual([900_000]);
+  });
+
+  test("on GitHub Actions retries a stalled pull with the same digest and platform within the budget", async () => {
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    pullTimeouts = [];
+    await fake({ local: "", pulled: runner.platform });
+    await writeFile(path.join(dir, "stall-once"), "");
+    await prepareRunner(runner);
+    expect(pullTimeouts[0]).toBe(180_000);
+    expect(pullTimeouts[1]).toBeGreaterThan(180_000);
+    expect(pullTimeouts[1]).toBeLessThan(900_000 - 5_000);
+    const pull = `pull --platform ${runner.platform} ${runner.image}`;
+    expect(await pulls()).toEqual([pull, pull]);
+    expect((await calls()).at(-1)).toMatch(/^image inspect /);
+  });
+
+  test("checks the platform even after recovering from a connection reset", async () => {
+    await fake({ local: "", pulled: "linux/amd64" });
+    await writeFile(path.join(dir, "error"), "failed to copy: read tcp: connection reset by peer");
+    await expect(prepareRunner(runner)).rejects.toThrow("The image is for linux/amd64.");
+    expect(await pulls()).toHaveLength(2);
+  });
+
+  test("reports the second transient failure without a third attempt", async () => {
+    await fake({ local: "" });
+    await writeFile(path.join(dir, "error"), "unexpected status code: 503 Service Unavailable");
+    await writeFile(path.join(dir, "again"), "TLS handshake timeout");
+    await expect(prepareRunner(runner)).rejects.toThrow("TLS handshake timeout");
+    expect(await pulls()).toHaveLength(2);
+  });
+
+  test.each(["manifest unknown", "denied: unauthorized", "no space left on device"])("does not retry %s", async (message) => {
+    await fake({ local: "" });
+    await writeFile(path.join(dir, "error"), message);
+    await expect(prepareRunner(runner)).rejects.toThrow(message);
+    expect(await pulls()).toHaveLength(1);
+  });
+
+  test("an abort before the retry stops the pull", async () => {
+    await fake({ local: "" });
+    await writeFile(path.join(dir, "error"), "unexpected EOF");
+    const abort = new AbortController();
+    await expect(prepareRunner(runner, abort.signal, () => abort.abort())).rejects.toThrow(/aborted/i);
     expect(await pulls()).toHaveLength(1);
   });
 

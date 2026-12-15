@@ -296,7 +296,7 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 | `?` | A render | Lists these |
 
 - **Must show each key on screen beside what it does.**
-- **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s` and `f`, with no diff `d`, with no hunks `c`, `n`, `p`, and `x`, with no image when noted `w`, and with no image at all `z` and `m` too. With one image, `z` starts from fit.
+- **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s` and `f`, with no diff `d`, with no hunks `c`, `n`, `p`, and `x`, with no image when noted `w`, and with no image at all `z` too. With one image, `z` starts from fit.
 - **Must ignore a key while someone is typing, a dialog is open, or a modifier is held, and ignore a held key's repeats**, so holding `a` can't approve one image after another unseen (rationale). A focused checkbox isn't typing.
 - **Must say so when `a` approves nothing because the last decision is still on its way**, as the buttons say by being off.
 
