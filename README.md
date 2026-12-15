@@ -53,6 +53,20 @@ You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`@d
 
 A project needs a `selfie.config.json` at its Git top level, which says where its built Storybook is and how to build it, and may also set its environment, init script, and how close changed hunks join.
 
+### In Dormouse
+
+[Dormouse](https://dormouse.sh) can show the review page in the terminal pane that runs it. In a project that uses Selfie, add this to `dormouse.yml` beside `selfie.config.json`, then run `dor tool selfie`:
+
+```yaml
+tools:
+  # Selfie's review board for this project's stories. Agents: `npx @diffplug/selfie review --compact` prints the same facts as JSON.
+  selfie:
+    run: [npx, --yes, "@diffplug/selfie", $ARGS]
+    prespawn_dedupe: [selfie, $HERE]
+```
+
+This needs the first release after 0.3.0. To hold a project to one version, write it as `@diffplug/selfie@X.Y.Z`. In this repository, `dor tool selfie` runs Selfie from source instead, and the page updates as you edit `ui/src/client/`.
+
 ### Commands
 
 `npx @diffplug/selfie <command>` runs these, or `pnpm selfie <command>` from a checkout.

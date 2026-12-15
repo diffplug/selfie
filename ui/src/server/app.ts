@@ -48,12 +48,14 @@ function derivedTag(tag: unknown): string {
 
 /**
  * Another site can't frame the page to steer a click, or embed an image to learn it exists, and
- * nothing else on the page may load from anywhere else, but for frames of a hosted Storybook.
+ * nothing else on the page may load from anywhere else, but for frames of a hosted Storybook. With a
+ * `scriptNonce`, inline scripts that carry it may run.
  */
-export const pageHeaders = (storybookOrigin?: string): MiddlewareHandler =>
+export const pageHeaders = (storybookOrigin?: string, scriptNonce?: string): MiddlewareHandler =>
   secureHeaders({
     contentSecurityPolicy: {
       defaultSrc: ["'self'"],
+      ...(scriptNonce === undefined ? {} : { scriptSrc: ["'self'", `'nonce-${scriptNonce}'`] }),
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", "data:", "blob:"],
       ...(storybookOrigin === undefined ? {} : { frameSrc: [storybookOrigin] }),

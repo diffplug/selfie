@@ -7,7 +7,7 @@ import path from "node:path";
 import { createServer, type Server } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import tls, { createServer as createTlsServer } from "node:tls";
-import { createLocalApp } from "selfie-ui/local";
+import { builtClient, createLocalApp } from "selfie-ui/local";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { createSyncApi, type SyncAccess, type SyncHost } from "selfie-ui/sync";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
@@ -847,7 +847,7 @@ describe("another machine", () => {
     const own = await record(desktop);
 
     await withStore(desktopRepo, desktopHome, async (local) => {
-      const page = createLocalApp({ source: localReviewSource(local), port: () => 4173, clientDir: h.scratch });
+      const page = createLocalApp({ source: localReviewSource(local), port: () => 4173, client: builtClient(h.scratch) });
       const get = (route: string) => page.request(route, { headers: { host: "127.0.0.1:4173" } });
       const response = await get(`/api/batches/${own}`);
       expect(response.status).toBe(200);

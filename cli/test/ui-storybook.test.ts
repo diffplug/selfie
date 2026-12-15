@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { chmod, mkdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RenderProgress, ReviewSource } from "selfie-ui/app";
-import { createLocalApp, createStorybookApp, serveLocal, serveStorybook } from "selfie-ui/local";
+import { builtClient, createLocalApp, createStorybookApp, serveLocal, serveStorybook } from "selfie-ui/local";
 import { gunzip } from "selfie-store";
 import { beforeEach, describe, expect, test } from "vitest";
 import { openProject } from "../src/project.ts";
@@ -85,7 +85,7 @@ describe("the hosted Storybook", () => {
   });
 
   test("the review page may frame only the hosted Storybook", async () => {
-    const framing = createLocalApp({ source: localReviewSource(project), port: () => PORT, clientDir, storybookOrigin: "http://127.0.0.1:51234" });
+    const framing = createLocalApp({ source: localReviewSource(project), port: () => PORT, client: builtClient(clientDir), storybookOrigin: "http://127.0.0.1:51234" });
     const { headers } = await framing.request("/", { headers: { host: HOST } });
     const policy = headers.get("content-security-policy");
     expect(policy).toContain("frame-src http://127.0.0.1:51234;");
@@ -522,7 +522,7 @@ describe("the hosted Storybook", () => {
         const held = gate();
         h.stories = [{ id: "a", beforeRendering: held.waitHere }];
         const source = realRenders();
-        const local = createLocalApp({ source, port: () => PORT, clientDir });
+        const local = createLocalApp({ source, port: () => PORT, client: builtClient(clientDir) });
         const read = (headers: Record<string, string>) => local.request("/api/renders/progress", { headers: { host: HOST, ...headers } });
 
         const idle = await read({});

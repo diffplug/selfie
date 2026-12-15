@@ -188,6 +188,14 @@ Without leaving these out, every built Storybook hashed differently and the feat
 
 **Opening a browser here, and not from `selfie ui`.** `selfie` alone is what a person types to look at something. `selfie ui` is also what an agent runs, and a browser opening on it would be a surprise. A terminal is what tells a person from the rest.
 
+## As a Dor Tool
+
+**Taking the key out of the environment.** Whoever holds it can speak for Selfie to the terminal, such as to open a file, and `buildCommand` is the project's own code.
+
+**Not `dehydrate`, `save`, or `state`.** Notes and decisions are kept as they're made, so there's never anything unsaved to ask about. `dehydrate` would let the terminal stop Selfie out of sight and run the same command again later, which for `selfie` alone builds the Storybook again, and could stop a render.
+
+**Writing the message to the terminal here.** `@dor-tools/api` makes the message, but leaves where it goes to the Tool: Selfie opens the controlling terminal for it, since stdout is its JSON.
+
 ## Flakes
 
 **Why a command, when `review --baseline` already compares two batches.** That records batches, and compares just two, and a batch keeps only a render's `play` errors. So the network wait on two stories showed as one line naming one of them, and nothing showed for a play failure that came and went. Measured on this repository's 134 stories, 2026-11: comparing four whole batches that way took about 3 minutes, and gave no way to see the rest.

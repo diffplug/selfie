@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 import { runCli } from "./cli.ts";
 import { openInBrowser } from "./open.ts";
+import { takeToolHost } from "./tool-host.ts";
+
+// Before anything starts a process, which would inherit the run's key.
+const toolHost = takeToolHost(process.env);
 
 const abort = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -21,5 +25,6 @@ process.exitCode = await runCli(process.argv.slice(2), {
   stderr: (text) => process.stderr.write(text),
   // Only for a person at a terminal: nothing should open a browser for an agent or a script.
   openBrowser: process.stdout.isTTY ? openInBrowser : undefined,
+  toolHost,
   signal: abort.signal,
 });

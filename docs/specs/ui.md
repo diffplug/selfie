@@ -24,6 +24,7 @@ Source of truth: `ui/`.
 | `ui/src/server/app.ts`, exported as `selfie-ui/app` | The routes under `/api`, over a `ReviewSource`, on Hono, and `sameOriginWrites` and `pageHeaders`. It re-exports the wire types |
 | `ui/src/server/storybook.ts`, exported as `selfie-ui/storybook` | A hosted Storybook's headers and kept built Storybooks, for any platform |
 | `ui/src/server/local.ts`, exported as `selfie-ui/local` | Node's serving, the allowed hosts, and hosting a Storybook's directory |
+| `ui/src/server/dev.ts` | The client from its source, through Vite, for `--dev` |
 | `ui/src/client/` | The React client, on Primer, built by Vite into `ui/dist/` |
 | `cli/src/ui.ts` | `localReviewSource`: a `ReviewSource` over a repository, through the CLI's library |
 | `ui/.storybook/`, `ui/src/client/*.stories.tsx`, `ui/src/client/stories/` | Every screen as a story, and the sign-in page and `selfie.dev`'s, which Selfie reviews itself by ([Stories](#stories)) |
@@ -36,6 +37,7 @@ Source of truth: `ui/`.
 - **Must use Primer's components and tokens**, with `ui/src/client/styles.css` for layout only, and pin Primer's versions. Exceptions are the Selfie artwork in `branding/` and the list of every story, which uses Storybook's own icons and their colors ([Screens](#screens)).
 - **Must use `branding/logo-icon.svg` for the review page's home-link mark and `branding/favicon.svg` for its favicon**, bundled by Vite for both local and hosted review pages: the favicon as a content-addressed asset under `/assets/`, and the mark inlined into the script bundle as a `data:` URI while it stays under Vite's 4 KiB inline limit.
 - **Must follow Primer's color mode from the system**, light or dark.
+- **Must serve the client from `ui/src/client/` with `--dev`, updating an open page as its files change, over the review server's own port**, so a terminal's proxy to that port carries the updates too, and behind every check in `docs/specs/access.md` → Local review server. **Never load Vite without `--dev`**, since the published package has none. An edit to anything the server runs needs a restart (rationale).
 - **Must keep `ui/dist/` out of Git.** `prepare` builds it on `pnpm install`, `pnpm test` in `ui/` builds it, and so does `pnpm build:ui` (rationale).
 
 ## ReviewSource

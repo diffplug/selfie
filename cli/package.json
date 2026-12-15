@@ -15,6 +15,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@dor-tools/api": "1.0.0",
     "selfie-render": "workspace:*",
     "selfie-store": "workspace:*",
     "selfie-ui": "workspace:*"

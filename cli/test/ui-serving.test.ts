@@ -4,8 +4,9 @@ import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
 import { REQUEST_HEADER_VALUE, type StoriesView } from "selfie-ui/app";
 import { serveLocal, type LocalServer } from "selfie-ui/local";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runCli } from "../src/cli.ts";
+import type { ToolHost } from "../src/tool-host.ts";
 import { resolveRenderSettings } from "../src/config.ts";
 import { batchesAtHead } from "../src/project.ts";
 import { localReviewSource } from "../src/ui.ts";
@@ -42,7 +43,9 @@ describe("selfie ui", () => {
 
   describe("selfie, with no command", () => {
     const opened: string[] = [];
-    const bare = async (...argv: string[]) => {
+    const bare = (...argv: string[]) => bareIn(undefined, ...argv);
+    /** As a Dor Tool, when given the terminal it tells. */
+    const bareIn = async (toolHost: ToolHost | undefined, ...argv: string[]) => {
       const stop = new AbortController();
       let stdout = "";
       let stderr = "";
@@ -61,6 +64,7 @@ describe("selfie ui", () => {
           stderr += text;
         },
         openBrowser: (url) => opened.push(url),
+        toolHost,
         signal: stop.signal,
         uiClientDir: clientDir,
       });
@@ -107,6 +111,61 @@ describe("selfie ui", () => {
       expect(opened).toEqual([]);
       stop.abort();
       expect(await exit).toBe(0);
+    });
+
+    test("as a Dor Tool, tells the terminal which port is the page's, opens no browser, and lets its frame show a story", async () => {
+      await writeBuild();
+      const told: unknown[] = [];
+      const { stop, exit, json } = await bareIn({ serving: (page) => told.push(page) });
+      const { url, port, storybookUrl } = json();
+      expect(told).toEqual([{ port, path: "/" }]);
+      expect(opened).toEqual([]);
+      // Its frame is at an origin only it knows, so the Storybook can't name it. The review page still refuses.
+      expect((await fetch(`${storybookUrl}iframe.html`)).headers.get("content-security-policy")).toBeNull();
+      expect((await fetch(url)).headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      stop.abort();
+      expect(await exit).toBe(0);
+    });
+
+    test("--dev serves the client from its source, on the one port, behind the same checks", async () => {
+      await writeBuild();
+      // The adapter says here when it answers a request Vite already has.
+      const adapterErrors = vi.spyOn(console, "error");
+      const { stop, exit, json } = await bare("--dev");
+      const { url, port } = json();
+      const page = await fetch(`${url}stories/a`);
+      const text = await page.text();
+      expect(text).toContain('src="/src/client/main.tsx"');
+      expect(text).toContain('<meta name="selfie-scope"');
+      // Its inline script runs by this nonce alone.
+      const nonce = /<script type="module" nonce="([^"]+)"/.exec(text)![1];
+      const policy = page.headers.get("content-security-policy");
+      expect(policy).toContain(`script-src 'self' 'nonce-${nonce}';`);
+      expect(policy).toContain("frame-ancestors 'none'");
+      const favicon = /rel="icon"[^>]*href="([^"]+)"/.exec(text)![1]!;
+      for (const module of ["src/client/main.tsx", "@vite/client", favicon.slice(1)]) {
+        const answer = await fetch(`${url}${module}`);
+        expect(answer.status, module).toBe(200);
+        // Vite answers these itself, with the headers every response gets.
+        expect(answer.headers.get("content-security-policy"), module).toBe(policy);
+        expect(answer.headers.get("x-frame-options"), module).toBe("DENY");
+        expect(answer.headers.get("cross-origin-resource-policy"), module).toBe("same-origin");
+      }
+      expect((await fetch(`${url}assets/nope.js`)).status).toBe(404);
+      expect((await fetch(`${url}api/stories`)).status).toBe(200);
+      expect((await fetch(`${url}src/client/main.tsx`, { headers: { origin: "https://evil.example" } })).status).toBe(403);
+      // As a page is told of an edit.
+      const token = /const wsToken = "([^"]+)"/.exec(await (await fetch(`${url}@vite/client`)).text())![1];
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`, "vite-hmr");
+      await new Promise((resolve, reject) => {
+        socket.onmessage = ({ data }) => resolve(expect(JSON.parse(data as string)).toEqual({ type: "connected" }));
+        socket.onerror = reject;
+      });
+      // An open page doesn't hold it up.
+      stop.abort();
+      expect(await exit).toBe(0);
+      expect(adapterErrors.mock.calls.filter(([error]) => (error as { code?: string }).code === "ERR_HTTP_HEADERS_SENT")).toEqual([]);
+      adapterErrors.mockRestore();
     });
 
     test("runs the config's build command first, from the Git top level, saying what it is", async () => {

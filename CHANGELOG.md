@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 
 - `selfie review --compact` groups exact repeated changes and keeps stories with extra changes in full.
+- `selfie` and `selfie ui` run as a [Dor Tool](https://dor.tools): in Dormouse, the review page shows in the pane that ran the command, instead of in a browser. The README has the `dormouse.yml` entry.
 - `selfie approve` and `unapprove` take `--review <reviewHash>` to check the comparison before deciding. By default `--all` checks the image pairs against the last local CLI review of that batch.
 
 ### Fixed

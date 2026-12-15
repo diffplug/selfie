@@ -3,7 +3,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { REQUEST_HEADER_VALUE } from "selfie-ui/app";
-import { createLocalApp } from "selfie-ui/local";
+import { builtClient, createLocalApp } from "selfie-ui/local";
 import { afterEach, beforeEach, expect } from "vitest";
 import { openProject, type Project } from "../src/project.ts";
 import { localReviewSource } from "../src/ui.ts";
@@ -28,7 +28,7 @@ beforeEach(async () => {
   await writeFile(path.join(clientDir, "index.html"), "<!doctype html><html><head><title>the client</title></head></html>");
   await writeFile(path.join(clientDir, "assets", "a.js"), "export {};");
   await writeFile(path.join(h.scratch, "secret.txt"), "not for serving");
-  app = createLocalApp({ source: localReviewSource(project), port: () => PORT, clientDir });
+  app = createLocalApp({ source: localReviewSource(project), port: () => PORT, client: builtClient(clientDir) });
 });
 afterEach(async () => {
   project.close();
