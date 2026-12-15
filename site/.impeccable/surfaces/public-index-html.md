@@ -7,7 +7,7 @@ related_targets: []
 
 # selfie.dev home
 
-Scope: the public landing page, Persuade mode. Audience and product truth live in PRODUCT.md.
+Scope: the public landing page, Persuade mode. Audience and product truth live in the private product brief, kept outside this repository.
 
 Approved comp: `.impeccable/mocks/serious-studio.png`.
 
