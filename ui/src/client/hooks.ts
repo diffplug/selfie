@@ -127,15 +127,22 @@ export function useBatch(batchId: string): BatchState {
     );
   }, [batchId, apply]);
 
+  // Once this batch's decisions on their way have their answers, which a page that came back while one was, as
+  // going back to a story moving on left does, would otherwise read before, and its answer is the page's that left.
   useEffect(() => {
-    const onFocus = () => void read();
+    let gone = false;
+    const onFocus = () =>
+      void (lastDecisions.get(batchId) ?? Promise.resolve()).then(() => {
+        if (!gone) void read();
+      });
     onFocus();
     window.addEventListener("focus", onFocus);
     return () => {
+      gone = true;
       window.removeEventListener("focus", onFocus);
       reading.current?.abort();
     };
-  }, [read]);
+  }, [batchId, read]);
 
   // Each read once, since what it says of history seldom changes while someone's here, and nothing's decided by it,
   // the unchanged rows only once something wants them. One that failed is read again whenever the window regains focus.

@@ -54,7 +54,7 @@ async function batchPage() {
   const { unrecorded } = await import("../src/client/unrecorded.ts");
   const page = run(() => useBatch("b1"));
   await settled();
-  return { page, unrecorded };
+  return { page, unrecorded, useBatch };
 }
 
 afterEach(() => {
@@ -121,5 +121,28 @@ describe("decisions on their way", () => {
     expect(await page.current().decide("approved", [{ story: "a", imageHash: "a1" }])).toBe(true);
     expect(unrecorded()).toEqual([]);
     page.unmount();
+  });
+
+  test("a page that comes back while its decision is on its way reads it once it's through", async () => {
+    batchServer();
+    const { page, useBatch } = await batchPage();
+    // The server holds a decision until it's let go, and answers a read at once.
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let letGo!: () => void;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    vi.mocked(fetch).mockImplementation(async (...asked) => {
+      if (String(asked[0]).endsWith("/decisions")) await held;
+      return answer(...asked);
+    });
+    const sent = page.current().decide("approved", [{ story: "a", imageHash: "a1" }]);
+    await settled();
+    page.unmount();
+    const again = run(() => useBatch("b1"));
+    await settled();
+    letGo();
+    expect(await sent).toBe(true);
+    await settled();
+    expect(decisionOf(again.current().view, "a")).toBe("approved");
+    again.unmount();
   });
 });
