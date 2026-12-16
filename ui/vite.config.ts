@@ -6,7 +6,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    // Primer alone is past Vite's warning size, and this bundle is only ever read from loopback.
+    // Primer alone is past Vite's warning size.
     chunkSizeWarningLimit: 2000,
   },
 });
