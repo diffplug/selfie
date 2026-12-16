@@ -10,6 +10,8 @@ import { BatchFrame } from "./BatchFrame.tsx";
 import { nextId, rejectedStories } from "../../shared/notes.ts";
 import { RejectedContext } from "../rejected.ts";
 import type { BatchState } from "../hooks.ts";
+import type { Unrecorded } from "../unrecorded.ts";
+import { ShownUnrecorded } from "./ShownUnrecorded.tsx";
 
 /** Writes in the rejection window as React reads it: user-event's typing shows in the box in these stories, but never reaches React's state. */
 export const writeIn = (rejectionWindow: HTMLElement, text: string) => fireEvent.change(within(rejectionWindow).getByRole("textbox"), { target: { value: text } });
@@ -36,9 +38,11 @@ export interface StoryPageArgs {
   readonly pullRequest?: OpenPullRequest;
   /** What the batch's state does differently, as deciding does while its answer is on its way. */
   readonly state?: Partial<BatchState>;
+  /** Decisions that didn't go through, which every page says. */
+  readonly unrecorded?: readonly Unrecorded[];
 }
 
-export function StoryPage({ row, others = [], view, notes: written = [], add, accepted, offers, approvedEarlier, sinceBase, readErrors, search: asked, pullRequest, state: overrides }: StoryPageArgs) {
+export function StoryPage({ row, others = [], view, notes: written = [], add, accepted, offers, approvedEarlier, sinceBase, readErrors, search: asked, pullRequest, state: overrides, unrecorded = [] }: StoryPageArgs) {
   // A note saved here is kept while the story's up, as a page keeps one, so what it changes on the page shows,
   // unless the story keeps notes itself to check what one holds.
   const [notes, setNotes] = useState(written);
@@ -63,6 +67,7 @@ export function StoryPage({ row, others = [], view, notes: written = [], add, ac
       <BatchFrame view={shown} state={state} story={row.story} search={search}>
         {(navigation) => navigation !== null && <DetailScreen state={state} view={shown} story={row.story} search={search} feedback={feedback} navigation={navigation} pullRequest={pullRequest ?? null} crosscuts={crosscutsOf({ ...(accepted === undefined ? {} : { accepted }), ...(offers === undefined ? {} : { offers }) })} />}
       </BatchFrame>
+      <ShownUnrecorded failures={unrecorded} />
     </RejectedContext.Provider>
   );
 }

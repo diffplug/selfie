@@ -6,13 +6,14 @@ import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { replacingReads } from "./replacingReads.ts";
 import { asRequestError } from "./request-error.ts";
 import { toggled } from "./selection.ts";
+import { missed, recorded } from "./unrecorded.ts";
+import { isApproved } from "selfie-store";
 
 export interface BatchState {
   readonly view: BatchView | null;
   /** Why the batch couldn't be read. */
   readonly loadError: RequestError | null;
-  /** Why the last action didn't happen. */
-  readonly actionError: RequestError | null;
+  /** Whether a decision is on its way. Why one didn't go through is in `unrecorded.ts`, which every page says. */
   readonly busy: boolean;
   readonly unchanged: readonly RenderRow[] | null;
   /** What's been approved since this batch's base, once it's read. */
@@ -22,8 +23,10 @@ export interface BatchState {
   /** Why each of those three couldn't be read, until it is. */
   readonly readErrors: { readonly unchanged: RequestError | null; readonly approvedSince: RequestError | null; readonly sinceBase: RequestError | null };
   readonly loadUnchanged: () => void;
-  readonly clearActionError: () => void;
-  /** True if the server holds the decision, as it does when it kept one whose answer was lost. */
+  /**
+   * True if the server holds the decision, as it does when it kept one whose answer was lost. Each is sent once the
+   * one before has its answer, so a decision made while another is on its way waits for it, and none is refused.
+   */
   readonly decide: (decision: DecisionKind, targets: readonly DecisionTarget[]) => Promise<boolean>;
 }
 
@@ -81,14 +84,19 @@ export function readOnce<T>(load: (signal: AbortSignal) => Promise<T>, hear: (re
 }
 
 /**
+ * Each batch's last decision sent, which its next one waits for, so each answer is newer than the one before. Here,
+ * since a batch's page can go while one's on its way, as moving on to a story of another batch does.
+ */
+const lastDecisions = new Map<string, Promise<unknown>>();
+
+/**
  * One batch as the server last described it. Every action answers with a new description, and the
  * page reads again whenever it regains focus, since a CLI or another tab may have decided too.
  */
 export function useBatch(batchId: string): BatchState {
   const [view, setView] = useState<BatchView | null>(null);
   const [loadError, setLoadError] = useState<RequestError | null>(null);
-  const [actionError, setActionError] = useState<RequestError | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [onItsWay, setOnItsWay] = useState(0);
   const [unchanged, setUnchanged] = useState<Read<readonly RenderRow[]>>(UNREAD);
   const [approvedSince, setApprovedSince] = useState<Read<ApprovedSinceView>>(UNREAD);
   const [sinceBaseRead, setSinceBaseRead] = useState<Read<SinceBaseView>>(UNREAD);
@@ -154,45 +162,44 @@ export function useBatch(batchId: string): BatchState {
   const sinceBase = useMemo(() => (sinceBaseRead.data === null ? null : { ...sinceBaseRead.data, rows: withDecisionsOf(sinceBaseRead.data.rows, view?.rows ?? []) }), [sinceBaseRead.data, view?.rows]);
 
   /**
-   * Does `work`, and on a failure reads the batch again, since whatever was refused, the screen may be out of date,
-   * which may be why. One whose answer may have been lost after the server acted, which `done` finds in what the
-   * read brings, is done.
+   * Sends a decision, and on a failure reads the batch again, since whatever was refused, the screen may be out of
+   * date, which may be why. One whose answer may have been lost after the server acted, which the read finds, is done.
    */
-  const act = async (work: () => Promise<BatchView>, done: (now: BatchView) => boolean): Promise<BatchView | null> => {
-    setBusy(true);
-    setActionError(null);
-    try {
-      const answer = await work();
-      reading.current?.abort();
-      return answer;
-    } catch (error) {
-      const now = await read();
-      if (now !== null && mightPassLater(error) && done(now)) return now;
-      setActionError(asRequestError(error));
-      return null;
-    } finally {
-      setBusy(false);
-    }
+  const send = async (decision: DecisionKind, targets: readonly DecisionTarget[]): Promise<boolean> => {
+    const stories = targets.map(({ story }) => story);
+    const kept = (now: BatchView) => targets.every((target) => now.rows.some((row) => row.story === target.story && row.imageHash === target.imageHash && isApproved(row) === (decision === "approved")));
+    const answer = await postDecision(batchId, decision, targets).then(
+      (answer) => {
+        reading.current?.abort();
+        return answer;
+      },
+      async (error: unknown) => {
+        const now = await read();
+        if (now !== null && mightPassLater(error) && kept(now)) return now;
+        missed({ batchId, decision, stories, error: asRequestError(error) });
+        return null;
+      },
+    );
+    if (answer === null) return false;
+    apply(answer);
+    recorded(batchId, stories);
+    return true;
   };
 
   return {
     view,
     loadError,
-    actionError,
-    busy,
+    busy: onItsWay > 0,
     unchanged: unchanged.data,
     approvedSince: approvedSince.data,
     sinceBase,
     readErrors: { unchanged: unchanged.error, approvedSince: approvedSince.error, sinceBase: sinceBaseRead.error },
     loadUnchanged: once.unchanged.ask,
-    clearActionError: useCallback(() => setActionError(null), []),
-    decide: async (decision, targets) => {
-      const next = await act(
-        () => postDecision(batchId, decision, targets),
-        (now) => targets.every((target) => now.rows.some((row) => row.story === target.story && row.imageHash === target.imageHash && (row.decision?.decision === "approved") === (decision === "approved"))),
-      );
-      if (next !== null) apply(next);
-      return next !== null;
+    decide: (decision, targets) => {
+      setOnItsWay((count) => count + 1);
+      const sent = (lastDecisions.get(batchId) ?? Promise.resolve()).then(() => send(decision, targets)).finally(() => setOnItsWay((count) => count - 1));
+      lastDecisions.set(batchId, sent.catch(() => undefined));
+      return sent;
     },
   };
 }

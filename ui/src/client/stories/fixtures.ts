@@ -182,14 +182,12 @@ export function stateOf(view: BatchView, overrides: Partial<BatchState> = {}): B
   return {
     view,
     loadError: null,
-    actionError: null,
     busy: false,
     unchanged: null,
     approvedSince: null,
     sinceBase: null,
     readErrors: NO_READ_ERRORS,
     loadUnchanged: fn(),
-    clearActionError: fn(),
     decide: fn(async () => true),
     ...overrides,
   };

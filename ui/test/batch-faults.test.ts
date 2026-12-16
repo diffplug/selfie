@@ -51,9 +51,10 @@ async function batchPage() {
   vi.doMock("react", () => hooks);
   vi.stubGlobal("window", { addEventListener: () => undefined, removeEventListener: () => undefined });
   const { useBatch } = await import("../src/client/hooks.ts");
+  const { unrecorded } = await import("../src/client/unrecorded.ts");
   const page = run(() => useBatch("b1"));
   await settled();
-  return page;
+  return { page, unrecorded };
 }
 
 afterEach(() => {
@@ -67,7 +68,7 @@ describe("a decision under a fault", () => {
   // The root test command runs every package in parallel, and a timeout does not cancel this test's pending mutation.
   test.each(Object.keys(ACTED) as Fault[])("%s: the page ends showing what the server holds, and says it failed only if it did", async (fault) => {
     const server = batchServer();
-    const page = await batchPage();
+    const { page, unrecorded } = await batchPage();
     expect(decisionOf(page.current().view, "a")).toBeNull();
     server.next = fault;
     const recorded = await page.current().decide("approved", [{ story: "a", imageHash: "a1" }]);
@@ -76,8 +77,49 @@ describe("a decision under a fault", () => {
     expect(server.decisions.get("a") ?? null).toBe(acted ? "approved" : null);
     expect(decisionOf(page.current().view, "a")).toBe(acted ? "approved" : null);
     expect(recorded).toBe(acted);
-    expect(page.current().actionError === null).toBe(acted);
+    expect(unrecorded().map(({ stories }) => stories)).toEqual(acted ? [] : [["a"]]);
     expect(page.current().busy).toBe(false);
     page.unmount();
   }, 15_000);
+});
+
+describe("decisions on their way", () => {
+  test("each is sent once the one before has its answer, and each answer shows", async () => {
+    const server = batchServer();
+    const { page } = await batchPage();
+    // The server holds its answers until they're let go.
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let letGo!: () => void;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    vi.mocked(fetch).mockImplementation(async (...asked) => {
+      await held;
+      return answer(...asked);
+    });
+    const sent = vi.mocked(fetch).mock.calls.length;
+    const first = page.current().decide("approved", [{ story: "a", imageHash: "a1" }]);
+    const second = page.current().decide("approved", [{ story: "b", imageHash: "b1" }]);
+    await settled();
+    expect(vi.mocked(fetch).mock.calls.length - sent).toBe(1);
+    expect(page.current().busy).toBe(true);
+    letGo();
+    expect(await first).toBe(true);
+    expect(await second).toBe(true);
+    await settled();
+    expect([...server.decisions.keys()]).toEqual(["a", "b"]);
+    expect(decisionOf(page.current().view, "b")).toBe("approved");
+    expect(page.current().busy).toBe(false);
+    page.unmount();
+  });
+
+  test("one that didn't go through is said until the same stories' next goes through", async () => {
+    const server = batchServer();
+    const { page, unrecorded } = await batchPage();
+    server.next = "500";
+    expect(await page.current().decide("approved", [{ story: "a", imageHash: "a1" }])).toBe(false);
+    expect(await page.current().decide("approved", [{ story: "b", imageHash: "b1" }])).toBe(true);
+    expect(unrecorded().map(({ stories }) => stories)).toEqual([["a"]]);
+    expect(await page.current().decide("approved", [{ story: "a", imageHash: "a1" }])).toBe(true);
+    expect(unrecorded()).toEqual([]);
+    page.unmount();
+  });
 });
