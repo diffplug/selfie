@@ -45,6 +45,8 @@ let cookie = "";
  * It can't list a `broken` session's accounts, and can't sign a `stuck` one out.
  */
 const signedOut: string[] = [];
+/** How many times anything has asked for a session's accounts, which is how the Worker learns who's asking. */
+let accountLookups = 0;
 const fakeAuth: AuthFetch = async (request) => {
   const url = new URL(request.url);
   const cookies = request.headers.get("cookie") ?? "";
@@ -73,6 +75,7 @@ const fakeAuth: AuthFetch = async (request) => {
       if (session === "unverified") return json({ user: { email: "maybe@example.com", emailVerified: false } });
       return json(null);
     case "GET /api/auth/list-accounts":
+      accountLookups++;
       if (session === "writer") return json([{ providerId: "github", accountId: "2924992" }]);
       if (session === "stranger" || session === "unverified" || session === "stuck") return json([{ providerId: "github", accountId: "1" }]);
       if (session === "broken") return new Response(null, { status: 500 });
@@ -710,8 +713,11 @@ describe("the cloud service", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect((await review("POST", `/batches/${FIRST}/decisions`, { session, body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } })).status).toBe(500);
     logged.mockRestore();
+    const before = accountLookups;
     expect((await review("GET", `/images/${hash}`, { session })).status).toBe(200);
     expect((await review("POST", "/derived/read", { session, body: { tag: "diff-1", pairs: [{ current: hash, golden: "9".repeat(64) }] } })).status).toBe(200);
+    // Answering 200 isn't enough: a read that asked and treated the failure as signed out would answer 200 too.
+    expect(accountLookups).toBe(before);
   });
 
   it("keeps a record a client worked out, unread, and hands anyone a batch's worth in one answer", async () => {
