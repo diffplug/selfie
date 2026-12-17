@@ -25,8 +25,8 @@
     "sharp": "0.35.5"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.4.11",
-    "@cloudflare/workers-types": "^5.20261101.1",
+    "@cloudflare/vitest-plugin": "^1.11.3",
+    "@cloudflare/workers-types": "^5.20261208.1",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
