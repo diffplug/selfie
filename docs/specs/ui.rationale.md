@@ -60,7 +60,9 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 ## Screens
 
-**Acting on an answer where it was asked.** A first render can take minutes while it downloads the pinned browser, and an approval in the cloud is several database requests, and the page stays live meanwhile, inviting someone to pick another story. An answer acted on wherever the page has gone since would take them from the story they picked to the first one, or, as an approval moves on by replacing the URL, from the list back to a story, with the list's place in history gone.
+**Acting on an answer where it was asked.** A first render can take minutes while it downloads the pinned browser, and accepting a crosscut in the cloud is several database requests, and the page stays live meanwhile, inviting someone to pick another story. An answer acted on wherever the page has gone since would take them from the story they picked to the first one, or, as moving on replaces the URL, from the list back to a story, with the list's place in history gone.
+
+**Why approving doesn't wait.** In the cloud a decision compares the batch twice, and reading one dormouse batch, which is one of those comparisons, took 0.8 to 3.7 seconds on 2026-12-15, so every approval held the next image back by seconds, while `j` showed it in under 40 ms, since it's loaded ahead. A decision that doesn't go through is rare, and by its answer someone is on another story, so it's said on every page, with the way back. Before, `a` pressed while one was on its way approved nothing, which was the same wait again for anyone deciding faster than the server.
 
 **Repeated changes, in the browser.** A header that grew 15 rows made all 124 stories of one batch change, and each had to be looked at for whatever else was in it. Of 146 distinct hunks there, 28 were in at least 3 stories, the minimum then, and those accounted for all of 83 images. Whether accepting one should outlive a batch, or be something a team shares, is what **Scope: hunks** in `docs/specs/renders.md` is for. Nothing here narrows that, since a store only ever hears of an approval of a whole image.
 

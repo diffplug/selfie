@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { MIXED, rendered, rendering, view } from "./stories/everyStory.ts";
 import { batchPath, storyPath } from "./router.tsx";
 import { navigationIn, RenderedStory, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
@@ -138,30 +138,32 @@ export const EveryImageDecidedInTheCloud: Story = {
     expect(within(canvasElement).getByRole("link", { name: `#102 ${PULL_REQUEST.title}` })).toHaveAttribute("href", PULL_REQUEST.url);
   },
 };
-// An approval moves on to the next story once it's through, but not if someone's gone back to the list meanwhile.
+// An approval moves on to the next story at once, and another can be made while it's on its way.
 let approval: (recorded: boolean) => void = () => undefined;
-export const ApprovedAfterGoingBackToTheList: Story = {
-  args: { row: BUTTON, others: NEIGHBORS, state: { decide: () => new Promise<boolean>((resolve) => (approval = resolve)) } },
-  play: async () => {
+export const ApprovingMovesOnAtOnce: Story = {
+  args: { row: BUTTON, others: NEIGHBORS, state: { decide: fn(() => new Promise<boolean>((resolve) => (approval = resolve))) } },
+  play: async ({ args }) => {
     const asked = window.location.href;
     await userEvent.keyboard("a");
-    approval(true);
-    await waitFor(() => expect(window.location.pathname).toBe(storyPath(BATCH_ID, "pages-settings--account")));
+    expect(window.location.pathname).toBe(storyPath(BATCH_ID, "pages-settings--account"));
     window.history.replaceState(null, "", asked);
     await userEvent.keyboard("a");
-    await userEvent.keyboard("u");
-    approval(true);
-    await moveRendered();
-    expect(window.location.pathname).toBe(batchPath(BATCH_ID));
+    expect(args.state!.decide).toHaveBeenCalledTimes(2);
+    expect(window.location.pathname).toBe(storyPath(BATCH_ID, "pages-settings--account"));
     window.history.replaceState(null, "", asked);
+    approval(true);
   },
 };
-// Approving while the last decision is on its way approves nothing, and says so, as the buttons that are off can't.
-export const ApprovingWhileADecisionIsOnItsWay: Story = {
-  args: { row: BUTTON, state: { busy: true } },
+// One that didn't go through is said on whatever page someone's on by then, with the way back to it.
+export const AnApprovalThatDidntGoThrough: Story = {
+  args: {
+    row: BUTTON,
+    others: NEIGHBORS,
+    unrecorded: [{ batchId: BATCH_ID, decision: "approved", stories: ["components-badge--new"], error: failure("stale-decision", "These images changed since this page read them, so nothing was decided.") }],
+  },
   play: async ({ canvasElement }) => {
-    await userEvent.keyboard("a");
-    expect(within(canvasElement).getByText("Still recording the last decision, so this wasn't approved.")).toBeVisible();
+    const back = within(canvasElement.ownerDocument.body).getByRole("link", { name: "Back to components-badge--new" });
+    await expect(back).toHaveAttribute("href", storyPath(BATCH_ID, "components-badge--new"));
   },
 };
 export const PlayError: Story = {

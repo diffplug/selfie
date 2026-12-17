@@ -121,7 +121,8 @@ Source of truth: `localReviewSource` in `cli/src/ui.ts`, `useBatch` in `ui/src/c
 
 - **Must answer every action with a `BatchView` computed afresh through `summarizeBatch`, from the comparison made after it, and show only that.** The client holds no verdict of its own.
 - **Must read the batch once when the window regains focus**, since the CLI or another tab may have decided, and say so if the server can't be reached.
-- **Must read the batch again when a decision fails, and count one that couldn't reach the server, or was answered 429 or 5xx, as recorded when that read shows the server holds it**, as it does when it kept the decision but its answer was lost, so the page neither says it failed nor stays on the story.
+- **Must read the batch again when a decision fails, and count one that couldn't reach the server, or was answered 429 or 5xx, as recorded when that read shows the server holds it**, as it does when it kept the decision but its answer was lost, so the page doesn't say it failed.
+- **Must send a batch's decisions one at a time, in the order they're made, and take each as soon as it's made**, so none waits for the one before, and every answer is newer than the last one shown. **Must read a batch, as a page opens it or the window regains focus, only once its decisions on their way have their answers**, since a page can go and come back while one is, as going back to the story an approval moved on from does, and its answer goes to the page that went.
 - **Must read what's approved since a batch's base, what it changed since then, and its unchanged rows apart from the batch, each until it's answered once**, the unchanged rows only once something on the page wants them. One that failed is read again when the window regains focus, and until it's answered the page says it couldn't be read, never as an action that didn't happen.
 - **Must abort a read that a newer read or an action's answer supersedes**, so a slow read can't undo an action.
 - **Must keep the objects of rows a new `BatchView` didn't change**, by story, hashes, and decision, so only a changed row re-renders.
@@ -160,7 +161,7 @@ Source of truth: `ui/src/client/`.
 | `/batches/:id` | The batch |
 | `/batches/:id/stories/:story` | One render, in the filter from the query |
 
-- **Must act on an answer, by moving on or by saying what was decided, only if the page is still where it was asked from** (rationale). Filtering the list on every story keeps it there, and filtering it on a story's page doesn't.
+- **Must act on an answer, by moving on or by saying what was decided, only if the page is still where it was asked from** (rationale). Filtering the list on every story keeps it there, and filtering it on a story's page doesn't. An approval moves on before its answer, so where it was asked from is the story it moved on to ([One render](#screens)).
 
 **The top bar** says what a page is looking at: on every story, the built Storybook, its commit and branch, and whether it's clean; on a batch's pages, the diff, between the batch's commit and what it's compared with, and how that relates to the merge base with the default branch.
 
@@ -222,7 +223,8 @@ Source of truth: `ui/src/client/`.
 
 **One render** shows its state and decision, pixel stats, and images.
 
-- **Must offer Approve and Reject on an image that takes a decision here and isn't approved, and Undo approval on one that is.** Approving goes on to the next, and undoing stays, since that image is likely to be looked at again. One undone reads as "Approval undone", which is undecided, with who undid it. Rejecting is in [`docs/specs/feedback.md`](feedback.md) → Rejecting, and needs nobody signed in.
+- **Must offer Approve and Reject on an image that takes a decision here and isn't approved, and Undo approval on one that is.** Approving goes on to the next as soon as it's made, never waiting for its answer (rationale), and undoing stays, since that image is likely to be looked at again. The last image in the list waits for its answer, to say it was the last. One undone reads as "Approval undone", which is undecided, with who undid it. Rejecting is in [`docs/specs/feedback.md`](feedback.md) → Rejecting, and needs nobody signed in.
+- **Must say a decision that didn't go through on every page, wherever someone is by then, naming the story it was on, or how many, and why, with a way back to the one story it was on.** It stays until it's dismissed, or a later decision on the same stories goes through. Source of truth: `ui/src/client/unrecorded.ts`.
 
 - **Must offer the images side by side and stacked whenever a story has more than one to look at**, as an added story does with a note on an older image. Stacked, switching layers costs no scroll, and the zoom starts at actual size: the image's width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display.
 - **Must flip, with `f`, between the story's current image, or with none its golden, and that one's other image among those shown: its golden, or else the image its newest note is on**, so an unchanged story, whose golden is its current image, flips to the image when noted.
@@ -298,7 +300,6 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 - **Must show each key on screen beside what it does.**
 - **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s` and `f`, with no diff `d`, with no hunks `c`, `n`, `p`, and `x`, with no image when noted `w`, and with no image at all `z` too. With one image, `z` starts from fit.
 - **Must ignore a key while someone is typing, a dialog is open, or a modifier is held, and ignore a held key's repeats**, so holding `a` can't approve one image after another unseen (rationale). A focused checkbox isn't typing.
-- **Must say so when `a` approves nothing because the last decision is still on its way**, as the buttons say by being off.
 
 ## Stories
 

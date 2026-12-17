@@ -17,6 +17,7 @@ import { PageFactsLine, PageFactsProvider } from "./PageFacts.tsx";
 import { BatchLayout, useBatchTree } from "./BatchLayout.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
 import { LoadFailure, Loading, NotFound } from "./Status.tsx";
+import { UnrecordedDecisions } from "./ActionFailure.tsx";
 
 /** Holds the batch across its screens, so moving between them doesn't read it again. */
 function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route; search: string }) {
@@ -86,6 +87,7 @@ export function Page({ children }: { readonly children: ReactNode }) {
               )}
             </header>
             <main className="selfie-main">{children}</main>
+            <UnrecordedDecisions />
           </>
         )}
       </PageFactsProvider>

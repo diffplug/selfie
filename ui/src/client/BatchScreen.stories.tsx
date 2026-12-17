@@ -3,6 +3,8 @@ import { useRef, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type { BatchView, OpenPullRequest } from "../shared/api.ts";
 import type { BatchState } from "./hooks.ts";
+import { ShownUnrecorded } from "./stories/ShownUnrecorded.tsx";
+import type { Unrecorded } from "./unrecorded.ts";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
@@ -17,9 +19,11 @@ interface Args {
   readonly pullRequest?: OpenPullRequest;
   /** Stories with a rejection on their image, as the page works out from its notes. */
   readonly rejected?: readonly string[];
+  /** Decisions that didn't go through, which every page says. */
+  readonly unrecorded?: readonly Unrecorded[];
 }
 
-function Screen({ view, state, search = "", crosscuts = crosscutsOf(), pullRequest, rejected = [] }: Args) {
+function Screen({ view, state, search = "", crosscuts = crosscutsOf(), pullRequest, rejected = [], unrecorded = [] }: Args) {
   const returningFrom = useRef<string | null>(null);
   // Held here, as the page holds it, so going through a crosscut works.
   const [lookingThrough, lookThrough] = useState<string | null>(null);
@@ -29,6 +33,7 @@ function Screen({ view, state, search = "", crosscuts = crosscutsOf(), pullReque
       <BatchFrame view={view} state={shown} search={search}>
         {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} crosscuts={{ ...crosscuts, lookingThrough, lookThrough }} pullRequest={pullRequest ?? null} />}
       </BatchFrame>
+      <ShownUnrecorded failures={unrecorded} />
     </RejectedContext.Provider>
   );
 }
@@ -108,10 +113,10 @@ export const NewerBatchExists: Story = {
     }),
   },
 };
-export const ActionFailed: Story = {
+export const ApprovingAllDidntGoThrough: Story = {
   args: {
     view: viewOf(SOME_CHANGES),
-    state: { actionError: failure("stale-decision", "These images changed since this page read them, so nothing was decided.") },
+    unrecorded: [{ batchId: batchOf().id, decision: "approved", stories: SOME_CHANGES.map(({ story }) => story), error: failure("stale-decision", "These images changed since this page read them, so nothing was decided.") }],
   },
 };
 export const Dark: Story = { args: { view: viewOf(SOME_CHANGES) }, parameters: { colorMode: "night" } };
@@ -169,7 +174,7 @@ export const ACrosscutWhoseApprovalFailed: Story = {
   args: {
     view: viewOf(SOME_CHANGES),
     crosscuts: crosscutsOf({ offers: OFFERS, finishes: () => [rows.changed(AFFECTED[0]!), rows.changed(AFFECTED[1]!)] }),
-    state: { decide: fn(async () => false), actionError: failure("stale-decision", "These images changed since this page read them, so nothing was decided.") },
+    state: { decide: fn(async () => false) },
   },
   play: async ({ canvasElement, args }) => {
     const [first] = within(canvasElement).getAllByRole("button", { name: "Accept this crosscut to all affected snapshots" });

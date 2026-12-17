@@ -285,11 +285,6 @@ export function DetailScreen({
   const mayDecide = canDecide(view);
   const decide = async (decision: DecisionKind) => {
     if (row === null) return;
-    // The buttons are off while it's busy, so this is a key, which would otherwise be lost without a word.
-    if (state.busy) {
-      setMessage("Still recording the last decision, so this wasn't approved.");
-      return;
-    }
     if (!mayDecide) {
       setMessage("Sign in to approve.");
       return;
@@ -298,14 +293,15 @@ export function DetailScreen({
       setMessage(approvedIn !== undefined ? "This was approved on another batch, so it takes no decision here." : row.state === "unchanged" ? "An unchanged image needs no decision." : "This story failed, so it takes no decision. Fix it and render again.");
       return;
     }
+    // On to the next at once, since in the cloud a decision's answer takes seconds, and one that doesn't go through is
+    // said on whatever page someone's on by then. Undoing an approval stays, since it's likely to be looked at again.
+    const movesOn = decision === "approved" && next !== null;
+    if (movesOn) go(next);
     const asked = here();
     const recorded = await state.decide(decision, targetsOf([decisionRow!]));
-    // What it says and where it goes are for this story as it was, which someone may have left while it was on its way.
+    // What it says is for the page as it was, which someone may have left while it was on its way.
     if (!recorded || here() !== asked) return;
-    // Undoing an approval stays, since it's likely to be looked at again.
-    if (decision === "undone") return setMessage(`Undid the approval of ${row.story}.`);
-    setMessage(next === null ? `Approved ${row.story}. That's the last one here.` : `Approved ${row.story}.`);
-    go(next);
+    setMessage(decision === "undone" ? `Undid the approval of ${row.story}.` : movesOn ? `Approved ${row.story}.` : `Approved ${row.story}. That's the last one here.`);
   };
 
   useTitle(story);
@@ -358,11 +354,11 @@ export function DetailScreen({
             {!mayDecide ? (
               <LinkButton href={signInHref()}>Sign in to approve</LinkButton>
             ) : isApproved(decisionRow) ? (
-              <Button leadingVisual={UndoIcon} disabled={state.busy} onClick={() => void decide("undone")}>
+              <Button leadingVisual={UndoIcon} onClick={() => void decide("undone")}>
                 Undo approval
               </Button>
             ) : (
-              <Button variant="primary" leadingVisual={CheckIcon} disabled={state.busy} onClick={() => void decide("approved")} trailingVisual={() => <Keys keys="a" onPrimary />}>
+              <Button variant="primary" leadingVisual={CheckIcon} onClick={() => void decide("approved")} trailingVisual={() => <Keys keys="a" onPrimary />}>
                 Approve
               </Button>
             )}
