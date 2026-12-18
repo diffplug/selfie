@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { CONTRACT_DATABASE_ID, loadD1Credentials } from "./test/support/d1-credentials.ts";
@@ -26,6 +27,17 @@ const realD1Bindings = realD1InWorkerd
     }))
   : {};
 
+/**
+ * A top-level setting of the Worker the adapters deploy in, `ui/wrangler.toml`, so the
+ * tests run in the runtime it does.
+ */
+const wrangler = readFileSync(new URL("../ui/wrangler.toml", import.meta.url), "utf8");
+function deployed(key: string): string {
+  const value = new RegExp(`^${key} = (.+)$`, "m").exec(wrangler)?.[1];
+  if (value === undefined) throw new Error(`ui/wrangler.toml has no top-level ${key}`);
+  return value;
+}
+
 // Nothing in these tests may reach for a Cloudflare account except the real-D1 test's own fetch.
 process.env.WRANGLER_SEND_METRICS = "false";
 
@@ -48,10 +60,10 @@ export default defineConfig({
             // Local R2 and D1 only. There is no Wrangler config, so no account or login is involved.
             remoteBindings: false,
             miniflare: {
-              // The plugin's test runner needs nodejs_compat. `tsconfig.core.json` is
-              // what keeps Node APIs out of the adapters.
-              compatibilityDate: "2026-10-01",
-              compatibilityFlags: ["nodejs_compat"],
+              // The plugin's test runner needs nodejs_compat, which the Worker also sets.
+              // `tsconfig.core.json` is what keeps Node APIs out of the adapters.
+              compatibilityDate: JSON.parse(deployed("compatibility_date")) as string,
+              compatibilityFlags: JSON.parse(deployed("compatibility_flags")) as string[],
               r2Buckets: ["BLOBS"],
               d1Databases: ["DB"],
               // Otherwise Miniflare downloads request metadata when it starts.

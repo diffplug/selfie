@@ -42,8 +42,8 @@
     "selfie-store": "workspace:*"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.4.11",
-    "@cloudflare/workers-types": "^5.20261101.1",
+    "@cloudflare/vitest-plugin": "^1.11.3",
+    "@cloudflare/workers-types": "^5.20261208.1",
     "@primer/octicons-react": "19.42.0",
     "@primer/primitives": "11.10.0",
     "@primer/react": "38.43.0",
@@ -62,6 +62,6 @@
     "typescript": "catalog:",
     "vite": "8.3.5",
     "vitest": "catalog:",
-    "wrangler": "^4.156.2"
+    "wrangler": "^4.173.1"
   }
 }
