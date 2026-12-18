@@ -194,6 +194,9 @@ Chunky and tactile, like a sticker with a shadow you can push.
 - **Secondary:** white fill, ink text. On the yellow band, Join the beta uses it, since an ink button's shadow merges into its fill. Copy, on the ink prompt, uses it with a Button Yellow shadow, since an ink one vanishes there.
 - **Hover / Focus / Active:** lifts 1px with a 5px shadow; presses 3px in with a 1px shadow; timed as Motion says. Focus is a 3px Signal Pink outline offset 3px.
 
+### Section links
+Each section heading on the home page has an id and a `#` link to itself, trailing the heading in Primer Muted at weight 400, turning ink on hover. It takes no space, so it never moves a line; it shows only while a mouse is over the heading, or while it has focus.
+
 ### Cards / Containers
 - **Explainer link:** beside the hero's primary button, for anyone who doesn't know snapshot testing. A Signal Pink play disc (2.25rem, ink outline, white triangle), then the question in weight 600 and the video's length in Primer Muted. The question underlines on hover; the disc grows to 1.06 on hover and dips to 0.97 on press. It scales with the comp on desktop.
 - **Terminal:** Ink block, the same as the footer, 1px hairline at 14% white, 14px corners, monospace at 1.125rem/1.55. Only the quickstart prompt uses it.

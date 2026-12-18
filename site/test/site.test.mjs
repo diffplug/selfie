@@ -108,6 +108,19 @@ test("the home page asks for the beta, where the shutter and the cloud's #join l
   assert.ok(!html.includes("nedshed.dev"), "nedshed.dev should no longer be linked");
 });
 
+test("every section heading on the home page links to itself", async () => {
+  const html = await (await get("/")).text();
+  const headings = [...html.matchAll(/<h2([^>]*)>(.*?)<\/h2>/gs)];
+  assert.ok(headings.length >= 4, "expected the home page's section headings");
+  for (const [, attrs, inner] of headings) {
+    const id = attrs.match(/id="([^"]+)"/)?.[1];
+    assert.ok(id, `heading without an id: ${inner}`);
+    assert.ok(inner.includes(`href="#${id}"`), `heading #${id} should link to itself`);
+    // A word joiner holds the link to the heading's last word, so it never wraps onto a line of its own.
+    assert.match(inner, /(?:&#8288;|\u2060)<a class="hash"/, `heading #${id}'s link should follow a word joiner`);
+  }
+});
+
 test("the welcome page that MailerLite's confirm link lands on exists", async () => {
   const res = await get("/welcome");
   assert.equal(res.status, 200);

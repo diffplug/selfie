@@ -77,7 +77,7 @@
       <div class="wrap">
         <article class="point point-git">
           <div>
-            <h2>It works just like Git</h2>
+            <h2 id="git">It works just like Git&#8288;<a class="hash" href="#git" aria-label="Link to this section">#</a></h2>
             <p>Images are stored locally, wherever your agent runs, and also in the cloud, so every commit on GitHub shows the complete visual consequences of its change.</p>
             <p>Like Git's objects, each image is named by a hash of its contents. Most changes touch only a few images, so only those few get sent.</p>
             <p>Every image renders in the same pinned environment, so the same story makes the same pixels and the same hash on every machine.</p>
@@ -106,7 +106,7 @@
 
         <article class="point">
           <div>
-            <h2>Approve changes, not snapshots</h2>
+            <h2 id="approve">Approve changes, not snapshots&#8288;<a class="hash" href="#approve" aria-label="Link to this section">#</a></h2>
             <p>Plenty of differs call themselves "smart". Selfie is simple enough to watch: it trims what matches from all four sides, cuts what's left at rows that appear once in each image, and recurses on each piece, until only the real change is left.</p>
             <p>Then it hashes each of those smaller "change hunks" and looks for the same hunk in every other snapshot. One style tweak that changed 290 of 541 stories is one approval, not 290.</p>
             <p>Legacy snapshot systems can make a large suite of snapshots into a burden &ndash; expensive in $$$ to record, expensive in human time to review. Selfie slashes costs on both sides.</p>
@@ -204,7 +204,7 @@
         </article>
         <article class="point">
           <div>
-            <h2>Built for your agent</h2>
+            <h2 id="agent">Built for your agent&#8288;<a class="hash" href="#agent" aria-label="Link to this section">#</a></h2>
             <p>Legacy snapshot systems are bloated by machinery for detecting and ignoring flakes. A coding agent that can take the snapshots itself can find and fix the root cause. Just run <code>selfie flakes</code>, which quickly renders the problem story over and over until it is diagnosed, and your agent can solve the problem rather than tolerate it.</p>
             <p>The review UI is built for collaborating with your agent in real time &ndash; not for getting approval from the steering committee.</p>
           </div>
@@ -273,7 +273,7 @@
     <section class="early">
       <div class="wrap early-grid">
         <div>
-          <h2>You can use Selfie locally right now</h2>
+          <h2 id="start">You can use Selfie locally right now&#8288;<a class="hash" href="#start" aria-label="Link to this section">#</a></h2>
           <p>Paste this into your coding agent. It works out how your Storybook builds, proves that a story really renders, and won't commit anything without asking.</p>
           <div class="prompt">
             <pre class="terminal" tabindex="0" aria-label="The quickstart prompt"><code id="quickstart-prompt">Set up Selfie in this repository. Run this, and follow what it prints:
