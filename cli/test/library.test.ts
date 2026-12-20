@@ -13,8 +13,6 @@ import {
 } from "selfie-cli";
 import { createHarness, type Harness } from "./support.ts";
 
-const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
-
 let h: Harness;
 let project: Project;
 const options = () => ({ render: h.render });
