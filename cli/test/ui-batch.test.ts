@@ -1,15 +1,12 @@
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
+import { BLUE, commit, decodeImage, git, TEST_CONFIG, writeTestConfig } from "./support.ts";
 import { MAX_DERIVED_PAIRS, type HeldDerived } from "selfie-ui/api";
 import { type StoriesView } from "selfie-ui/app";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { describe, expect, test } from "vitest";
-import { BLUE, commit, git } from "./support.ts";
 import { UNKNOWN_HASH, UNKNOWN_BATCH, h, project, review, get, change, put, decideOn, viewOf, approveAll } from "./ui-support.ts";
-
-const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
 describe("which batch", () => {
   test("says where a batch stands against this checkout", async () => {
@@ -33,6 +30,14 @@ describe("which batch", () => {
     h.stories = [{ id: "a" }];
     const { environment } = (await review()).json;
     const second = (await review()).json.batchId;
+    expect((await newest()).newestBatchId).toBe(second);
+
+    // A newer batch in another environment is that environment's, not this one's.
+    await writeTestConfig(h.repo, { environment: { scale: 1.5 } });
+    const scaled = (await review()).json;
+    expect(scaled.environment).not.toBe(environment);
+    expect((await newest()).newestBatchId).toBe(scaled.batchId);
+    await writeTestConfig(h.repo);
     expect((await newest()).newestBatchId).toBe(second);
 
     // A review still recording, or crashed, can't be compared.
