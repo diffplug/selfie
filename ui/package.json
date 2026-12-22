@@ -35,10 +35,10 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
-    "@pgstencil/auth": "0.5.1",
+    "@pgstencil/auth": "0.5.3",
     "hono": "4.13.16",
     "kysely": "^0.29.8",
-    "pgstencil": "0.5.1",
+    "pgstencil": "0.5.3",
     "selfie-store": "workspace:*"
   },
   "devDependencies": {
