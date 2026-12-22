@@ -141,6 +141,10 @@ Done once. Only an admin may create, move, or delete a tag, except that the `sel
 
 Every error a person sees comes with an error code, such as `Error code: 7K3MQ9XP`, and its log line starts `Error 7K3MQ9XP:`. To find it, search the logs for the code. A server error's line has the error and its stack. To watch live instead, `pnpm --dir ui exec wrangler tail selfie-app`.
 
+## Dependency updates
+
+`selfie-bot` opens them, by `.claude/skills/dependency-update/SKILL.md`: a fix for each Dependabot alert the first night it's open, a pgstencil release the first night it's out, and routine updates every Sunday. A maintainer merges them. It needs Dependabot alerts on in the repository's settings. Leave Dependabot security updates off, since they would open the same PRs.
+
 ## Hosting costs
 
 The app release deploys `selfie-usage` before attaching it as `selfie-app`'s Tail Worker. It has no public routes. Cloudflare account credentials control access to the dataset. Keep report files in the owner’s private archive. It writes aggregate points to Workers Analytics Engine (`selfie_worker_usage`), independently of Workers Logs. Ordinary error logging stays at its existing volume. Account access to Tail Workers and Analytics Engine is needed for deployment.
