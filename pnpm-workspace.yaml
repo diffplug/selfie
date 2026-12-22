@@ -10,6 +10,9 @@ catalog:
   vitest: ^5.0.5
 strictPeerDependencies: true
 minimumReleaseAge: 1440
-# Our own, published the day Selfie first used it.
+# Our own. pgstencil's releases are each approved with 2FA, and dor-tools/api 1.0.0
+# was published the day Selfie first used it.
 minimumReleaseAgeExclude:
+  - pgstencil
+  - "@pgstencil/*"
   - "@dor-tools/api@1.0.0"

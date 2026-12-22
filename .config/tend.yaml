@@ -5,6 +5,10 @@ secrets:
   allowed: ["SELFIE_UPLOAD_TOKEN"]
 
 workflows:
+  weekly:
+    # After the Sunday 15:00 UTC reset of the org's weekly Claude quota, and
+    # after Dormouse's weekly run, since this one opens the dependency PRs.
+    cron: "17 17 * * 0"
   ci-failures:
     watched_workflows: ["Selfie", "Site", "App production release"]
 
