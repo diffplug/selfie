@@ -10,9 +10,10 @@ catalog:
   vitest: ^5.0.5
 strictPeerDependencies: true
 overrides:
-  # GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 have no fix on minimatch 10, which glob 13
-  # requires. Remove once @joshwooding/vite-plugin-react-docgen-typescript moves off glob 13.
-  "glob@13>minimatch": ^11.0.12
+  # GHSA-qxr8-q827-836c has no fix on glob 13, and glob 13 requires minimatch 10, which has
+  # no fix for GHSA-g3hv-75wg-m249 or GHSA-c859-jr93-m5j4. Remove once
+  # @joshwooding/vite-plugin-react-docgen-typescript moves off glob 13.
+  "@joshwooding/vite-plugin-react-docgen-typescript>glob": ^14.0.9
 minimumReleaseAge: 1440
 # Our own. pgstencil's releases are each approved with 2FA, and dor-tools/api 1.0.0
 # was published the day Selfie first used it.
