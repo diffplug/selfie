@@ -9,6 +9,10 @@ catalog:
   typescript: ^7.0.2
   vitest: ^5.0.5
 strictPeerDependencies: true
+overrides:
+  # GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 have no fix on minimatch 10, which glob 13
+  # requires. Remove once @joshwooding/vite-plugin-react-docgen-typescript moves off glob 13.
+  "glob@13>minimatch": ^11.0.12
 minimumReleaseAge: 1440
 # Our own. pgstencil's releases are each approved with 2FA, and dor-tools/api 1.0.0
 # was published the day Selfie first used it.
