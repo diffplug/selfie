@@ -1,6 +1,6 @@
 # CLI
 
-> Status: built — the `selfie-cli` library and the `selfie` binary: `review`, `approve`, `unapprove`, and `ui`, on the local store. `docs/specs/sync.md` owns `push`, `pull`, and what a remote adds; see `## Future`.
+> Status: built — the `selfie-cli` library and the `selfie` binary, with every command in `## Commands`, on the local store. `docs/specs/sync.md` owns `push`, `pull`, and what a remote adds.
 >
 > - See `docs/specs/glossary.md` for batch, render, reference, baseline, decision, and environment.
 > - Owns local data's layout, each command's checks and exit code, and the shape of what they print and return. `docs/specs/renders.md` owns what a batch, a decision, and an approval are. `docs/specs/render.md` owns render. `docs/specs/store.md` owns images.
@@ -247,7 +247,7 @@ Source of truth: `cli/src/project.ts`.
 
 Source of truth: `decide` in `cli/src/decisions.ts`.
 
-`selfie approve` approves, and `selfie unapprove` undoes an approval (`docs/specs/renders.md` → Decisions). Rejecting isn't a decision: it's the review UI's, which writes a note (`docs/specs/feedback.md` → Rejections).
+`selfie approve` approves, and `selfie unapprove` undoes an approval (`docs/specs/renders.md` → Decisions). Rejecting isn't a decision: it's the review UI's, which writes a note (`docs/specs/feedback.md` → Rejecting).
 
 - **Must decide on exactly the batch's `changed`, `added`, and `removed` renders selected by `--all` or `--story`, and require exactly one of those.** Unchanged images get no decision. Failed ones have no image, and are listed under `skipped`, as is what `unapprove` selected that isn't approved here. A story its filter left out isn't selected.
 - **Must check `--review <reviewHash>` against the fresh comparison used to choose targets**, with either selector. `reviewHashOf` covers the batch ID and each in-filter difference or failure in comparison order, with story, state, current and golden hashes and decision including actor and time. It excludes unchanged stories and local paths. So any decision in the filter, including one made under that hash, changes it: each further decision with `--review` needs a fresh review.
