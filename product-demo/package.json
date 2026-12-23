@@ -4,5 +4,10 @@
   "type": "module",
   "devDependencies": {
     "hyperframes": "0.9.9"
+  },
+  "overrides": {
+    "hyperframes": {
+      "undici": "7.30.5"
+    }
   }
 }
