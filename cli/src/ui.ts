@@ -235,7 +235,7 @@ export function localReviewSource(
       } catch (error) {
         if (error instanceof SelfieError && error.code === "unknown-story") throw error;
         if (error instanceof SelfieError && error.code === "stale-build") {
-          throw new SelfieError("render-failed", "The Storybook may be out of date. Finish rebuilding it and retry, or restart Selfie with ${SELFIE} --no-build if this output is current.");
+          throw new SelfieError("render-failed", `The Storybook may be out of date. Finish rebuilding it and retry, or restart Selfie with ${SELFIE} --no-build if this output is current.`);
         }
         throw new SelfieError("render-failed", `That didn't render: ${(error as Error).message}`);
       } finally {
