@@ -22,8 +22,6 @@ vi.mock("selfie-ui/differ", async (original) => {
   };
 });
 
-const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
-
 let h: Harness;
 beforeEach(async () => {
   h = await createHarness();

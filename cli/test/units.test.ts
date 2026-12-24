@@ -1,12 +1,11 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { decodeImage } from "./support.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { diffImages } from "selfie-ui/differ";
 import { assertBatchId, normalizeOrigin, projectSlug, regularFileInside, resolveInside, selfieHome } from "../src/paths.ts";
 import { encodePng } from "../src/png.ts";
-import { BLUE, GREEN, highlight, RED, solid, type Color } from "./support.ts";
+import { BLUE, decodeImage, GREEN, highlight, RED, solid, type Color } from "./support.ts";
 
 const slug = (origin: string) => projectSlug({ origin, commonDir: "/unused" });
 
@@ -113,6 +112,7 @@ describe("paths inside a root", () => {
     expect(await regularFileInside(root, "real.png")).toEqual({ file: path.join(root, "real.png") });
     for (const [relative, reason] of [
       ["link.png", "isn't a regular file"],
+      ["outside", "isn't a regular file"],
       ["missing.png", "doesn't exist"],
       ["../real.png", "outside"],
     ] as const) {
