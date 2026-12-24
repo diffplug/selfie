@@ -11,8 +11,6 @@ import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createHarness, RED, GREEN, BLUE, solid, unsizedBody, type Color, type Harness } from "./support.ts";
 
-const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
-
 const NOW = 1_000_000;
 const SHA = "a".repeat(40);
 const OTHER_SHA = "b".repeat(40);
