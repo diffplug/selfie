@@ -1,4 +1,4 @@
-// Builds the `@diffplug/selfie` npm package into a directory, ready for `npm publish` there: `docs/specs/cli.md` -> Package.
+// Builds the `selfie.dev` npm package into a directory, ready for `npm publish` there: `docs/specs/cli.md` -> Package.
 //
 //   node cli/scripts/npm-package.ts <version> [out-dir]
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const NAME = "@diffplug/selfie";
+const NAME = "selfie.dev";
 const DESCRIPTION = "Storybook snapshot testing that runs beside your coding agent, in CI, and on GitHub.";
 
 const [version, outArg] = process.argv.slice(2);

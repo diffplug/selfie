@@ -34,12 +34,12 @@ Paste this into your coding agent, in your project:
 ```text
 Set up Selfie in this repository. Run this, and follow what it prints:
 
-npx @diffplug/selfie skill quickstart
+npx selfie.dev skill quickstart
 ```
 
 It works out how your Storybook builds, writes `selfie.config.json`, proves that a story really renders, warns you about anything in your way, such as uncommitted changes, and offers to set up commit statuses on GitHub. It won't commit anything without asking. You'll get a URL to open, and what to do next.
 
-You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`@diffplug/selfie`](https://www.npmjs.com/package/@diffplug/selfie).
+You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`selfie.dev`](https://www.npmjs.com/package/selfie.dev). Its command is `selfie`, but `npx selfie` runs an unrelated package.
 
 ## How it works
 
@@ -59,17 +59,17 @@ A project needs a `selfie.config.json` at its Git top level, which says where it
 
 ```yaml
 tools:
-  # Selfie's review board for this project's stories. Agents: `npx @diffplug/selfie review --compact` prints the same facts as JSON.
+  # Selfie's review board for this project's stories. Agents: `npx selfie.dev review --compact` prints the same facts as JSON.
   selfie:
-    run: [npx, --yes, "@diffplug/selfie", $ARGS]
+    run: [npx, --yes, "selfie.dev", $ARGS]
     prespawn_dedupe: [selfie, $HERE]
 ```
 
-This needs the first release after 0.3.0. To hold a project to one version, write it as `@diffplug/selfie@X.Y.Z`. In this repository, `dor tool selfie` runs Selfie from source instead, and the page updates as you edit `ui/src/client/`.
+To hold a project to one version, write it as `selfie.dev@X.Y.Z`. In this repository, `dor tool selfie` runs Selfie from source instead, and the page updates as you edit `ui/src/client/`.
 
 ### Commands
 
-`npx @diffplug/selfie <command>` runs these, or `pnpm selfie <command>` from a checkout.
+`npx selfie.dev <command>` runs these, or `pnpm selfie <command>` from a checkout.
 
 | Command | Does |
 | - | - |

@@ -9,7 +9,7 @@ Get this repository to where a person can open Selfie and see their stories. Wor
 
 Never commit, stash, delete, or install a Storybook without asking. Those are the person's to decide. Writing `selfie.config.json` is the one change you're here to make, until the person asks for [commit statuses](#6-offer-commit-statuses).
 
-Below, `selfie` means however it runs here: `selfie` if it's on the PATH, or else `npx @diffplug/selfie`.
+Below, `selfie` means however it runs here: `selfie` if it's on the PATH, or else `npx selfie.dev`. Never `npx selfie`, which runs an unrelated package.
 
 ## 1. Check what it needs
 
