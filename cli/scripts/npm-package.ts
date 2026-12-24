@@ -44,7 +44,8 @@ function rewrite(specifier: string, file: string): string {
   if (dir === undefined) return specifier;
   const target = manifests[dir]!.exports?.[rest.length === 0 ? "." : `./${rest.join("/")}`];
   if (target === undefined) throw new Error(`${dir}/package.json exports nothing at ${specifier}`);
-  const relative = toJs(path.relative(path.dirname(file), path.join(dir, target)));
+  // An import specifier is a URL, so its separator is `/` even when this runs on Windows.
+  const relative = toJs(path.relative(path.dirname(file), path.join(dir, target))).split(path.sep).join("/");
   return relative.startsWith(".") ? relative : `./${relative}`;
 }
 
@@ -87,7 +88,7 @@ await writeJson(path.join(OUT, "package.json"), {
   homepage: "https://selfie.dev",
   repository: { type: "git", url: "git+https://github.com/diffplug/selfie.git" },
   type: "module",
-  bin: Object.fromEntries(Object.entries(manifests.cli!.bin ?? {}).map(([name, file]) => [name, toJs(path.join("cli", file))])),
+  bin: Object.fromEntries(Object.entries(manifests.cli!.bin ?? {}).map(([name, file]) => [name, toJs(path.posix.join("cli", file))])),
   engines: { node: ">=24.7.0" },
   dependencies,
 });
