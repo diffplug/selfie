@@ -259,11 +259,11 @@ describe("rejections", () => {
     ];
     const text = textForAgent(notes, { folder: "diffplug/selfie", remote: "https://app.selfie.dev" });
     expect(text).toContain("of diffplug/selfie, as 2 notes,");
-    expect(text).toContain("`selfie pull --remote https://app.selfie.dev <batch>`");
+    expect(text).toContain("`npx selfie.dev pull --remote https://app.selfie.dev <batch>`");
     expect(text).toContain(`Render batch b:\n\nNote 1, on button--large, image ${"a".repeat(64)}, in the box 3×4 at 1, 2:\nToo quiet.`);
     expect(text).toContain("Render batch c:\n\nNote 2, on broken, which has no image:\nFix this first.");
-    expect(text).toContain(`selfie image ${"a".repeat(64)} --box 1,2,3,4 --remote https://app.selfie.dev`);
-    expect(text.match(/selfie image /g)).toHaveLength(1);
+    expect(text).toContain(`npx selfie.dev image ${"a".repeat(64)} --box 1,2,3,4 --remote https://app.selfie.dev`);
+    expect(text.match(/npx selfie\.dev image /g)).toHaveLength(1);
     expect(text).not.toContain("/api/images/");
   });
 
@@ -272,7 +272,7 @@ describe("rejections", () => {
     const rendered = "a".repeat(64);
     const note = { ...noteOn("button", golden), renderedHash: rendered };
     const text = textForAgent([note], { folder: "selfie", remote: null });
-    expect(text).toContain(`selfie image ${golden}`);
+    expect(text).toContain(`npx selfie.dev image ${golden}`);
     expect(text).not.toContain(rendered);
     expect(text).not.toContain("--box");
   });
@@ -280,11 +280,11 @@ describe("rejections", () => {
   test("a local page's text names the folder, and each batch to review there, with no remote", () => {
     const text = textForAgent([noteOn("button--large", "a".repeat(64))], { folder: "selfie", remote: null });
     expect(text).toContain("in the folder `selfie`, as 1 note,");
-    expect(text).toContain("`selfie review <batch>`");
-    expect(text).not.toContain("selfie pull");
+    expect(text).toContain("`npx selfie.dev review <batch>`");
+    expect(text).not.toContain("npx selfie.dev pull");
     expect(text).not.toContain("--remote");
-    expect(text).toContain(`selfie image ${"a".repeat(64)}`);
-    expect(text).toContain("selfie render --build");
+    expect(text).toContain(`npx selfie.dev image ${"a".repeat(64)}`);
+    expect(text).toContain("npx selfie.dev render --build");
     expect(text).toContain(`Render batch b:\n\nNote 1, on button--large, image ${"a".repeat(64)}:\nToo quiet.`);
   });
 });

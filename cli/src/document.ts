@@ -1,6 +1,7 @@
 // What the CLI prints, as pure functions from the library's results. All command wording lives
 // here, since none of it belongs in anything a store or a UI would keep.
 import { finishedBy, offeredCrosscuts, type ScannedRow } from "selfie-ui/crosscuts";
+import { SELFIE } from "selfie-ui/command";
 import { reviewHashOf } from "./decisions.ts";
 import { groupHunks } from "selfie-ui/hunks";
 import { baselineName, type GivenBaseline, type RenderBatchResult, type ReviewResult, type StoryDiff } from "./review.ts";
@@ -16,12 +17,12 @@ function reviewNext({ comparison, given, differences }: ReviewResult, reviewHash
   const shown = summarizeBatch(comparison);
   const next: string[] = [];
   const against = given === null ? "" : ` --baseline ${baselineName(given)}`;
-  if (grouped) next.push(`Inspect all image pairs with selfie review ${batch.id}${against}. Each group shows one example of the repeated pixels.`);
+  if (grouped) next.push(`Inspect all image pairs with ${SELFIE} review ${batch.id}${against}. Each group shows one example of the repeated pixels.`);
   if (differences.some(({ state }) => state === "changed")) {
-    next.push(`Highlight a change with selfie diff ${batch.id} <story>${against}`);
+    next.push(`Highlight a change with ${SELFIE} diff ${batch.id} <story>${against}`);
   }
   if (given !== null) next.push(`This compared with ${baselineName(given)} for this review alone. selfie approve still decides on what differs from what history has approved.`);
-  if (!grouped && reviewHash !== null && shown.counts.undecided > 0) next.push(`After inspecting the images, use selfie approve ${batch.id} --review ${reviewHash} --all, or replace --all with --story <pattern>. A decision changes the review hash, so run selfie review ${batch.id} again before the next one.`);
+  if (!grouped && reviewHash !== null && shown.counts.undecided > 0) next.push(`After inspecting the images, use ${SELFIE} approve ${batch.id} --review ${reviewHash} --all, or replace --all with --story <pattern>. A decision changes the review hash, so run ${SELFIE} review ${batch.id} again before the next one.`);
   if (given === null && shown.failed.length > 0) next.push("Stories that failed to render have no image to approve. Fix them and review again.");
   return next;
 }
@@ -117,6 +118,6 @@ export function buildRenderDocument({ batch, dirtyPaths, warnings }: RenderBatch
     status: batch.status,
     failedCount: batch.failedCount,
     warnings,
-    next: [`See what it changed: selfie review ${batch.id}`, `Compare it with another batch: selfie review ${batch.id} --baseline <batch>`],
+    next: [`See what it changed: ${SELFIE} review ${batch.id}`, `Compare it with another batch: ${SELFIE} review ${batch.id} --baseline <batch>`],
   };
 }

@@ -84,7 +84,7 @@ describe("review", () => {
       "added-unapproved",
     ]);
     // No wording about commands anywhere in a result.
-    expect(JSON.stringify(reviewed)).not.toContain("selfie approve");
+    expect(JSON.stringify(reviewed)).not.toContain("npx selfie.dev");
 
     const one = await decide(project, { batchId, decision: "approved", actor: "ui", stories: ["a"] });
     expect(one.decided.map(({ story }) => story)).toEqual(["a"]);

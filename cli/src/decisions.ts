@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { filterStories } from "selfie-render";
 import { exactRows, takesDecision, staleDecisionMessage, summarizeBatch, type ComparedRender, type Comparison, type DecisionKind } from "selfie-store";
 import type { DecisionTarget } from "selfie-ui/app";
+import { SELFIE } from "selfie-ui/command";
 import { SelfieError } from "./errors.ts";
 import { compareAsReviewed, type Project } from "./project.ts";
 
@@ -50,7 +51,7 @@ export async function decide(project: Project, { batchId, decision, actor, stori
   // Compare and select from the very same read. A later change can never add a target to this write.
   const expected = reviewHash ?? (stories === "all" ? await project.reviews.find(batchId) : null);
   if (expected !== null && expected !== reviewHashOf(before, reviewHash !== undefined)) {
-    throw new SelfieError("stale-decision", `This batch no longer matches that review. Nothing was decided. Run selfie review ${batchId} and look again.`);
+    throw new SelfieError("stale-decision", `This batch no longer matches that review. Nothing was decided. Run ${SELFIE} review ${batchId} and look again.`);
   }
   const renders = summarizeBatch(before).inFilter;
   const matching =

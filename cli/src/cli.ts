@@ -1,6 +1,7 @@
 // Arguments in, one document and an exit code out. The work is the library's.
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { storybookHash, type render } from "selfie-render";
+import { SELFIE } from "selfie-ui/command";
 import { resolveRenderSettings } from "./config.ts";
 import { decide, reviewHashOf } from "./decisions.ts";
 import { compactReview, buildDiffDocument, buildRenderDocument, buildReviewDocument } from "./document.ts";
@@ -18,8 +19,8 @@ const EXIT_OK = 0;
 const EXIT_NEEDS_ATTENTION = 1;
 const EXIT_COULD_NOT_RUN = 2;
 
-const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open] [--dev]
-       selfie <command>
+const USAGE = `Usage: ${SELFIE} [--port <n>] [--native] [--no-build] [--no-open] [--dev]
+       ${SELFIE} <command>
 
   With no command, opens every story of a built Storybook, running, to look at and write notes
   on, and serves it until stopped. With no built Storybook yet, the page says what to do. It first runs the
@@ -58,9 +59,9 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open] [-
       nothing. Exits 0 if every story held still, 1 if any didn't, 2 if it couldn't run.
 
   skill <name>
-      Prints a guide for a coding agent, in the format of an agent skill. selfie skill quickstart
-      sets Selfie up in a repository, and selfie skill fix-flakes makes every story render the same
-      way every time.
+      Prints a guide for a coding agent, in the format of an agent skill.
+      ${SELFIE} skill quickstart sets Selfie up in a repository, and
+      ${SELFIE} skill fix-flakes makes every story render the same way every time.
 
   approve <batch> (--all | --story <pattern>...) [--review <hash>] [--actor <who>]
   unapprove <batch> (--all | --story <pattern>...) [--review <hash>] [--actor <who>]
@@ -85,7 +86,7 @@ const USAGE = `Usage: selfie [--port <n>] [--native] [--no-build] [--no-open] [-
       name, so a review here reads that commit as the remote does. Takes that commit's base too,
       the newest batch of the default branch it reaches that CI pushed, so a branch here can be told
       apart from it. Given a batch ID, takes that batch and its images, such as one CI rendered, and
-      then does all that for its commit, so selfie review <batch> shows its differences. Safe to run again.
+      then does all that for its commit, so ${SELFIE} review <batch> shows its differences. Safe to run again.
 
 Local data lives under ~/.config/selfie/<git-origin-slugified>/, or $SELFIE_HOME instead of
 ~/.config/selfie. A project configures Selfie in selfie.config.json at its Git top level, and
@@ -318,7 +319,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       if (extra.length > 0) throw new SelfieError("usage", "Expected at most one batch ID. A baseline goes in --baseline.");
       const given = Object.keys(BUILD_OPTIONS).filter((flag) => values[flag as keyof typeof BUILD_OPTIONS] !== undefined);
       if (batch !== undefined && given.length > 0) {
-        throw new SelfieError("usage", `${batch} is already recorded, so --${given.join(", --")} can't apply. Call selfie render first.`);
+        throw new SelfieError("usage", `${batch} is already recorded, so --${given.join(", --")} can't apply. Call ${SELFIE} render first.`);
       }
       return withProject(context, async (project) => {
         const { baseline } = values;
@@ -419,7 +420,7 @@ async function dispatch(command: string | undefined, args: string[], context: Co
       });
     }
     default:
-      throw new SelfieError("usage", `Unknown command "${command}". See selfie --help.`);
+      throw new SelfieError("usage", `Unknown command "${command}". See ${SELFIE} --help.`);
   }
 }
 

@@ -2,6 +2,7 @@
 import { AlertFillIcon, CheckCircleFillIcon, CircleIcon } from "@primer/octicons-react";
 import { Banner, Button, Stack, Text } from "@primer/react";
 import type { ReactNode } from "react";
+import { SELFIE } from "../shared/command.ts";
 import type { StoriesView, StorySetup } from "../shared/api.ts";
 import type { RenderingState } from "./hooks.ts";
 import { plural } from "../shared/plural.ts";
@@ -93,7 +94,7 @@ export function StaleBuild({ setup }: { setup: StorySetup }) {
       description={
         <>
           The checkout changed since this Storybook was built. Run <code>{setup.buildCommand}</code> in another terminal.
-          If the existing build is still current, restart Selfie with <code>selfie --no-build</code>.
+          If the existing build is still current, restart Selfie with <code>{SELFIE} --no-build</code>.
         </>
       }
     />
@@ -174,7 +175,7 @@ function RendersItem({ view, setup, renders }: { view: StoriesView; setup: Story
           </Stack>
         ) : (
           <Text as="p">
-            <code>selfie render</code> renders them all.
+            <code>{SELFIE} render</code> renders them all.
           </Text>
         )}
       </Item>

@@ -221,7 +221,9 @@ So the skill says to look at pictures and group first, since working down the li
 
 ## Package
 
-**`selfie.dev`.** `selfie` on npm is an unrelated package, and the `@selfie` scope is someone else's, so the name is the site's domain. Its command stays `selfie`: in a project that installs it, `npx selfie` finds it, but anywhere else `npx selfie` fetches that other package, so nothing Selfie prints or documents says `npx selfie`.
+**`selfie.dev`.** `selfie` on npm is an unrelated package, and the `@selfie` scope is someone else's, so the name is the site's domain.
+
+**`npx selfie.dev`, never a bare `selfie`.** An agent handed `selfie image <hash>` in a project that runs Selfie through npx finds no `selfie`, and its natural next try, `npx selfie`, downloads and runs that other package, which takes pictures with the webcam. `npx selfie.dev` runs a project's own copy where there is one, even offline, and downloads Selfie where there isn't, so it's right everywhere. The command itself can't be `selfie.dev`: tested 2026-12-24 on Windows 11, PowerShell and `npx` both took `.dev` for a file's extension and asked which app should open the file, and `npx` exited 0 having run nothing.
 
 **JavaScript, at the same paths.** Node strips no types from a file under `node_modules`, so the TypeScript the repository runs can't be what's published. Every source file is erasable syntax only, so Node's own `stripTypeScriptTypes` makes each one JavaScript, and nothing needs a bundler. Keeping each at its path keeps what it finds from its own location: the skills beside `cli/src`, the review UI's built client at `ui/dist`, and the render worker the container mounts from beside `render/src`. A published renderer's render identity is its own (`docs/specs/render.rationale.md` → Render identity).
 

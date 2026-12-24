@@ -39,15 +39,15 @@ npx selfie.dev skill quickstart
 
 It works out how your Storybook builds, writes `selfie.config.json`, proves that a story really renders, warns you about anything in your way, such as uncommitted changes, and offers to set up commit statuses on GitHub. It won't commit anything without asking. You'll get a URL to open, and what to do next.
 
-You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`selfie.dev`](https://www.npmjs.com/package/selfie.dev). Its command is `selfie`, but `npx selfie` runs an unrelated package.
+You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`selfie.dev`](https://www.npmjs.com/package/selfie.dev). Run it as `npx selfie.dev`, which uses a project's own copy if it has one. Its command is `selfie`, but `npx selfie` runs an unrelated package.
 
 ## How it works
 
-**An agent's loop** starts with `selfie review --build --compact` in a trusted checkout. Repeated pixel changes share an example. A story with another change stays in full. Inspect every pair with `selfie review <batch>` and highlight a story with `selfie diff <batch> <story>`. To approve what you saw, use `selfie approve <batch> --review <reviewHash> --all` with the hash from that review. If the comparison has changed, Selfie asks you to look again. You can replace `--all` with `--story <pattern>` to approve a subset. That approval changes the review hash, so run `selfie review <batch>` again before approving the next subset.
+**An agent's loop** starts with `npx selfie.dev review --build --compact` in a trusted checkout. Repeated pixel changes share an example. A story with another change stays in full. Inspect every pair with `npx selfie.dev review <batch>` and highlight a story with `npx selfie.dev diff <batch> <story>`. To approve what you saw, use `npx selfie.dev approve <batch> --review <reviewHash> --all` with the hash from that review. If the comparison has changed, Selfie asks you to look again. You can replace `--all` with `--story <pattern>` to approve a subset. That approval changes the review hash, so run `npx selfie.dev review <batch>` again before approving the next subset.
 
-**A person's loop** is the same, with `selfie ui` for the looking and deciding.
+**A person's loop** is the same, with `npx selfie.dev ui` for the looking and deciding.
 
-**To work together,** a person rejects any story in `selfie ui` with notes on what's wrong, and copies them into any agent. The copied commands give the agent the exact image you saw and a crop of any box you drew, even on an unchanged story. After making the change, the agent runs `selfie render --build` in a trusted checkout. The person flips against the image they wrote on, and a note goes from the shelf once a new image replaces the one it's on.
+**To work together,** a person rejects any story in `selfie ui` with notes on what's wrong, and copies them into any agent. The copied commands give the agent the exact image you saw and a crop of any box you drew, even on an unchanged story. After making the change, the agent runs `npx selfie.dev render --build` in a trusted checkout. The person flips against the image they wrote on, and a note goes from the shelf once a new image replaces the one it's on.
 
 **In the cloud,** a GitHub Action renders every pushed branch and uploads its batch. Each commit gets a `selfie` status: red if a story failed, yellow if a change isn't approved yet, and green if everything matches what's approved.
 
@@ -81,7 +81,7 @@ To hold a project to one version, write it as `selfie.dev@X.Y.Z`. In this reposi
 | `ui` | Serves a local review page, to look at a batch's images, approve them, or reject them, saying what's wrong for your agent. It renders only when you ask it to on the page |
 | `selfie`, with no command | Opens every story of a built Storybook, running, to write notes on, which renders what they're on |
 | `push`, `pull` | Sends a batch and its decisions to the cloud, and takes what a commit's history approved, and the default branch's batch it started from, from it |
-| `flakes` | Renders a built Storybook several times, and says what wasn't the same each time. `selfie skill fix-flakes` is a guide for a coding agent to fix what it finds |
+| `flakes` | Renders a built Storybook several times, and says what wasn't the same each time. `npx selfie.dev skill fix-flakes` is a guide for a coding agent to fix what it finds |
 | `skill` | Prints a guide for a coding agent: `quickstart` to set Selfie up in a repository, and `fix-flakes` to make every story render the same way |
 
 ## What's built, and what isn't

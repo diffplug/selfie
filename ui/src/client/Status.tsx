@@ -3,6 +3,7 @@ import { AlertIcon, QuestionIcon, ServerIcon, type Icon } from "@primer/octicons
 import { Button, Spinner, Stack, Text } from "@primer/react";
 import { Blankslate } from "@primer/react/experimental";
 import type { ReactNode } from "react";
+import { SELFIE } from "../shared/command.ts";
 import { ErrorText } from "./ActionFailure.tsx";
 import type { RequestError } from "./api.ts";
 import { AppLinkButton, storiesPath } from "./router.tsx";
@@ -61,7 +62,7 @@ export function LoadFailure({ error }: { readonly error: RequestError }) {
     return (
       <Blank icon={AlertIcon} title="This batch never finished" action={TO_EVERY_STORY}>
         A review is still recording it, or crashed part way through. A batch that didn't finish can't be compared, so run{" "}
-        <code>selfie review</code> again if nothing is recording now.
+        <code>{SELFIE} review</code> again if nothing is recording now.
       </Blank>
     );
   }

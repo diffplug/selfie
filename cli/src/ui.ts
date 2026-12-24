@@ -9,6 +9,7 @@ import { adding, notesKey, notesOf } from "selfie-ui/notes";
 import { storybookHash, readStoriesInOrder, readStoryIndex, type RenderProgressEvent } from "selfie-render";
 import { batchViews } from "selfie-ui/batch-view";
 import type { DecisionTarget, LocalReviewSource, RenderProgress, SessionView, StoriesView, StorybookLink } from "selfie-ui/app";
+import { SELFIE } from "selfie-ui/command";
 import { resolveRenderSettings, resolveHunkMergeDistance } from "./config.ts";
 import { decide } from "./decisions.ts";
 import { SelfieError } from "./errors.ts";
@@ -234,7 +235,7 @@ export function localReviewSource(
       } catch (error) {
         if (error instanceof SelfieError && error.code === "unknown-story") throw error;
         if (error instanceof SelfieError && error.code === "stale-build") {
-          throw new SelfieError("render-failed", "The Storybook may be out of date. Finish rebuilding it and retry, or restart Selfie with selfie --no-build if this output is current.");
+          throw new SelfieError("render-failed", "The Storybook may be out of date. Finish rebuilding it and retry, or restart Selfie with ${SELFIE} --no-build if this output is current.");
         }
         throw new SelfieError("render-failed", `That didn't render: ${(error as Error).message}`);
       } finally {
