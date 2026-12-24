@@ -164,17 +164,18 @@ test("a repository with no commits has no HEAD", async () => {
 describe("dirtyPaths", () => {
   test("sees edits, staged files, and untracked files, from any subdirectory's view", async () => {
     const repo = await createRepo(scratch);
-    const opened = await openRepo(repo);
+    await mkdir(path.join(repo, "sub"));
+    const opened = await openRepo(path.join(repo, "sub"));
     expect(await dirtyPaths(opened)).toEqual([]);
-    const { writeFile } = await import("node:fs/promises");
     await writeFile(path.join(repo, "file.txt"), "edited\n");
-    await writeFile(path.join(repo, "new.txt"), "new\n");
-    expect(await dirtyPaths(opened)).toEqual(["file.txt", "new.txt"]);
+    await writeFile(path.join(repo, "staged.txt"), "staged\n");
+    git(repo, "add", "staged.txt");
+    await writeFile(path.join(repo, "sub", "new.txt"), "new\n");
+    expect((await dirtyPaths(opened)).sort()).toEqual(["file.txt", "staged.txt", "sub/new.txt"]);
   });
 
   test("ignores gitignored files, so a built Storybook there doesn't dirty the tree", async () => {
     const repo = await createRepo(scratch);
-    const { mkdir, writeFile } = await import("node:fs/promises");
     await writeFile(path.join(repo, ".gitignore"), "storybook-static/\n");
     git(repo, "add", ".gitignore");
     git(repo, "commit", "--quiet", "-m", "ignore");
@@ -185,7 +186,6 @@ describe("dirtyPaths", () => {
 
   test("are real paths, for a rename and for a name Git would quote", async () => {
     const repo = await createRepo(scratch);
-    const { writeFile } = await import("node:fs/promises");
     git(repo, "mv", "file.txt", "moved.txt");
     await writeFile(path.join(repo, "with space.txt"), "new\n");
     await writeFile(path.join(repo, "café.txt"), "new\n");

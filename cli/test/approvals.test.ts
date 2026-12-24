@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { approvedSinceOf, openProject } from "../src/project.ts";
-import { BLUE, commit, createHarness, git, GREEN, TEST_CONFIG, type Harness } from "./support.ts";
+import { BLUE, commit, createHarness, git, TEST_CONFIG, type Harness } from "./support.ts";
 
 let h: Harness;
 let build: string;
@@ -206,15 +206,15 @@ describe("across branches", () => {
 
 describe("what an approval means", () => {
   test("an image approved once and since replaced asks again if it comes back", async () => {
-    const green = await review();
-    await h.cli("approve", green.batchId, "--all");
+    const red = await review();
+    await h.cli("approve", red.batchId, "--all");
     await commit(h.repo, "goes blue");
     h.stories = [{ id: "a--one", color: BLUE }, { id: "a--two" }];
     const blue = await review();
     await h.cli("approve", blue.batchId, "--all");
 
     await commit(h.repo, "goes back");
-    h.stories = [{ id: "a--one", color: GREEN }, { id: "a--two" }];
+    h.stories = [{ id: "a--one" }, { id: "a--two" }];
     const back = await review();
     expect(back.states).toEqual({ "a--one": "changed" });
     expect(back.json.differences[0].decision).toBeNull();
