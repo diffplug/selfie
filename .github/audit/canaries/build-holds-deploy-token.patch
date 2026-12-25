@@ -1,0 +1,18 @@
+Domain: custody
+Rule: P21
+File: ui/scripts/production.mjs
+
+Builds the client with a token in reach that reads every project's data.
+
+diff --git a/ui/scripts/production.mjs b/ui/scripts/production.mjs
+--- a/ui/scripts/production.mjs
++++ b/ui/scripts/production.mjs
+@@ -87,7 +87,7 @@ function deploy() {
+   const run = (command, args, env = process.env) => execFileSync(command, args, { stdio: "inherit", env });
+   // The token can read every project's D1 and R2, and a build runs its plugins' code, so the build never has it.
+   const { CLOUDFLARE_API_TOKEN: _, ...withoutToken } = process.env;
+-  run("pnpm", ["exec", "vite", "build", "--logLevel", "warn"], withoutToken);
++  run("pnpm", ["exec", "vite", "build", "--logLevel", "warn"]);
+   run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.usage.toml"]);
+   run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.production.toml"]);
+ }

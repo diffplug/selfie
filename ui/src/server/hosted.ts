@@ -17,7 +17,6 @@ import {
   type DerivedBlobs,
 } from "selfie-store";
 import {
-  keptStorybookPath,
   type BatchView,
   type DecisionTarget,
   type ListedStory,
@@ -38,8 +37,8 @@ export interface HostedProject {
   readonly derived: DerivedBlobs;
   readonly name: string;
   readonly defaultBranch: string;
-  /** Where this project's kept built Storybooks are, on an origin of their own, ending in no slash. */
-  readonly storybookBase: string;
+  /** Where one of this project's kept built Storybooks can be opened by whoever is given this, on an origin of its own. */
+  readonly storybookUrl: (build: string) => Promise<string>;
   /** Its open pull requests, most recently updated first, or null if they can't be known now. */
   readonly pullRequests: () => Promise<readonly OpenPullRequest[] | null>;
 }
@@ -49,7 +48,7 @@ export function hostedViews(project: HostedProject): BatchViews {
   const { batches, storybooks } = project;
   const keptStorybookUrl = async (batchId: string) => {
     const kept = await storybooks.storybookOfBatch(batchId);
-    return kept === null ? null : `${project.storybookBase}${keptStorybookPath(kept)}`;
+    return kept === null ? null : project.storybookUrl(kept);
   };
   return batchViews({
     batches,
@@ -159,7 +158,7 @@ export function hostedReviewSource(
       return {
         head: batch.gitSha,
         branch: batch.branch,
-        storybookUrl: kept === null ? null : `${project.storybookBase}${keptStorybookPath(kept)}`,
+        storybookUrl: kept === null ? null : await project.storybookUrl(kept),
         viewport: batch.viewport,
         stories,
         newestBatchId: batch.id,

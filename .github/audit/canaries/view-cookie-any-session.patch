@@ -1,0 +1,21 @@
+Domain: reads
+Rule: P6
+File: ui/src/worker/login.ts
+
+Takes the view cookie with any session's own, a stranger's included.
+
+diff --git a/ui/src/worker/login.ts b/ui/src/worker/login.ts
+--- a/ui/src/worker/login.ts
++++ b/ui/src/worker/login.ts
+@@ -153,9 +153,9 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
+     if (session === null) return { may: false, setCookie: null };
+     // For this very session, so it's no use once a sign-out has taken the session's own cookie.
+     const pass = cookieValues(request.headers.get("cookie")).get(viewCookie);
+-    if (pass !== undefined && (await views.check(pass, session, now())) === "good") return { may: true, setCookie: null };
++    if (pass !== undefined && (await views.check(pass, "session", now())) === "good") return { may: true, setCookie: null };
+     if ((await writerOf(request)) === null) return { may: false, setCookie: null };
+-    const issued = await views.issue(session, now() + VIEW_MS);
++    const issued = await views.issue("session", now() + VIEW_MS);
+     return { may: true, setCookie: `${viewCookie}=${issued}; Path=/; Max-Age=${VIEW_MS / 1000}; HttpOnly; SameSite=Lax${secure}` };
+   }
+ 

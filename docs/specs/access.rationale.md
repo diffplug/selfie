@@ -14,7 +14,7 @@
 
 **Why webhooks can't be the only signal.** GitHub says apps do not receive `repository.deleted`, and `repository.transferred` goes only to the new owner's account if the app is installed there. The pages read don't promise delivery. Collaborator and team events also need an organization permission. So access answers expire on their own, and `privatized` and similar events only shorten the wait.
 
-**One writer, through GitHub.** The service holds only public repositories, and only their owner reviews them. A password did that through the hackathon; GitHub sign-in replaces it so there's no shared secret to type or leak, and so the session, cookie, and CSRF handling are pgstencil's, already audited in Dormouse, rather than this Worker's own. Postgres holds only sign-in, while projects stay in D1, because pgstencil is built on Postgres. **Scope: github-access** is what it takes for more people to sign in.
+**One writer, through GitHub.** The service holds only one person's repositories, and only they review them. A password did that through the hackathon; GitHub sign-in replaces it so there's no shared secret to type or leak, and so the session, cookie, and CSRF handling are pgstencil's, already audited in Dormouse, rather than this Worker's own. Postgres holds only sign-in, while projects stay in D1, because pgstencil is built on Postgres. **Scope: github-access** is what it takes for more people to sign in.
 
 **Signed straight back out.** GitHub will authorize anyone who presses the button, and the adapter has no allowlist, so the refusal happens on the page the adapter returns everyone to. A refused person's session lives for one redirect, and grants nothing even then, since the writer is looked up on every request.
 
@@ -47,3 +47,13 @@
 - **Why frames are safe here.** A frame on another origin can't read the page or call the review API as it, and the sandbox stops it navigating the page away. `allow-same-origin` only keeps it on its own origin, where Storybook's preview needs its storage, and it can't lift the sandbox from there, since it isn't the page's origin.
 - **Why anything may frame the Storybook of a Dor Tool.** The terminal shows the review page in a frame, through a proxy at an origin it never tells Selfie, and `frame-ancestors` checks every frame above a story. Naming only the review page's own origin leaves every live story blank there (checked in Chromium, 2026-12). The Storybook is read only and can't reach the review API, so a click steered onto it decides nothing. The review page still refuses to be framed, and the terminal's proxy puts its own `frame-ancestors` in place of that.
 - **Why refuse framing.** Without it, a site could put the page in an invisible frame and steer a click onto Approve, and every check above would pass.
+
+## Private projects
+
+**A cookie for viewing.** Asking the auth adapter about every image is what passed its rate limit before (Who can do what → Asking who it is only where that's used), and a private project's images can't be served without knowing who's asking. Keeping the answer in a Worker's memory would help only where the next request reaches the same isolate. A signed cookie works in all of them. It's bound to the session's own cookie, so signing out ends it in that browser at once, and a session ended elsewhere can view for up to 5 minutes more.
+
+**The same headers on a refusal.** A page with `Cross-Origin-Opener-Policy` cuts off the window that opened it, and the opener can tell. With it missing from a refusal, any site a viewer visits could open a guessed name in their browser, and learn from which happened whether they can see a project there.
+
+**`Vary` on a Storybook's files.** They're cached for a year, and WebKit registers a service worker from its cache without asking the server, so a refusal alone never runs there.
+
+**A pass in a Storybook's path.** Built Storybooks are on another site so that their code can't approve anything, and that also keeps the session from them. A query string would be dropped by the relative URLs a Storybook loads its files with, where a path carries through all of them. A cookie on that origin would open every build to every other build's code. A link can be passed on, so it runs out, and `Referrer-Policy: no-referrer` keeps it from anywhere a story links to. It changes only once an hour, so that a page asking again doesn't reload its frames.

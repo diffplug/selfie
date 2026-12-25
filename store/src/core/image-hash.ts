@@ -1,3 +1,4 @@
+import { InputError } from "./input-error.ts";
 import { encodePam, type RawImage } from "./pam.ts";
 
 /** Hashes a complete PAM file. Replaceable so tests can force collisions. */
@@ -50,6 +51,6 @@ export const isImageHash = (hash: string): boolean => IMAGE_HASH.test(hash);
 
 export function assertImageHash(hash: string): void {
   if (!isImageHash(hash)) {
-    throw new RangeError(`Not an image hash: ${JSON.stringify(hash)}`);
+    throw new InputError(`Not an image hash: ${JSON.stringify(hash)}`);
   }
 }

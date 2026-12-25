@@ -14,7 +14,7 @@ name: tend-ci-failures
 # report trigger ordinary issue triage.
 on:
   workflow_run:
-    workflows: ["Selfie", "Site", "App production release"]
+    workflows: ["Selfie", "Site"]
     types: [completed]
     branches: ["main"]
 

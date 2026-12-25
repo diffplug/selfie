@@ -1,0 +1,35 @@
+# Security: who can read
+
+> - Read `docs/specs/security.md` first: it says what private data is, and who the attacker is.
+> - Owns the audited checks on every way the service answers a request about a project. `docs/specs/access.md` owns the behavior they hold.
+
+## Project boundary
+
+| Guarantee | Pinned by |
+|---|---|
+| **Nobody but the writer and a private project's own CI gets anything of it**, on a page, a review route, or a sync route. | `ui/test/workerd/cloud.workerd.test.ts` |
+| **Everyone else gets the answer a project that doesn't exist gives.** | `ui/test/workerd/cloud.workerd.test.ts` |
+| **Only GitHub's own word makes a project public**, and not knowing makes it private. | `ui/test/github.test.ts`, `ui/test/workerd/cloud.workerd.test.ts` |
+
+- **FAIL IF** `P1` a route on the review origin reads a project's store, or says anything of a project, before `visibleProject` or `accessOf` in `ui/src/worker/app.ts` has let the request through; or `findProject` or `open` there answers about a project the token can't view.
+- **FAIL IF** `P2` an answer about a project the request can't see differs from the same request's for one that doesn't exist, in status, headers, cookies, body, or redirect, but for an error code and what the request itself said: under a former name, other capitals, or an escaped path, and when GitHub, the auth adapter, or the project's database fails, too.
+- **FAIL IF** `P3` a project can read as public on anything but GitHub's `private: false` for the repository with its listed numeric ID; an error, a timeout, a missing field, or another repository under its name reads as public; or an answer is held more than 5 minutes after it was asked for. Inspect `isPublic` in `ui/src/worker/app.ts` and `ui/src/worker/github.ts`.
+- **FAIL IF** `P4` a credential, pass, hash, batch ID, or path for one project reads or writes another's: an upload token taken outside its own project, a missing or empty token secret that matches something, a D1 or R2 lookup not bound to the project the access check was about, or anything cached in the Worker's memory shared between projects.
+- **FAIL IF** `P5` the writer's token or an upload token is compared other than by digest in constant time, or accepted anywhere but an `Authorization` header.
+
+## Sessions and links
+
+| Guarantee | Pinned by |
+|---|---|
+| **The cookie that says a session may view is worth nothing without that session**, and nothing at all for deciding. | `ui/test/workerd/cloud.workerd.test.ts` |
+| **A private built Storybook opens only by a link to that one build, for at most 2 hours.** | `ui/test/workerd/cloud.workerd.test.ts`, `ui/test/worker-projects.test.ts` |
+
+- **FAIL IF** `P6` `mayView` in `ui/src/worker/login.ts` lets a session view that `writerOf` wouldn't, but for up to 5 minutes after it last did; the view cookie is good with another session's cookie or none; or a decision rests on it.
+- **FAIL IF** `P7` the Storybook origin serves a file of a project not known to be public without a pass `check` in `ui/src/worker/passes.ts` calls good; a pass is good for another build, project, or purpose, or for more than 2 hours after it was issued; or a pass is given to a request that couldn't see the project.
+- **FAIL IF** `P8` `ui/src/worker/passes.ts` signs with a key a caller can know or choose, checks a signature other than in constant time, or acts on a pass's time before its signature is checked.
+
+## Browsers and caches
+
+- **FAIL IF** `P9` an answer holding a project's data could be kept by a shared cache: it has no `Cache-Control`, or one without `private` or `no-store`.
+- **FAIL IF** `P10` another site's page can read a project's data with a viewer's cookies: any CORS header is sent, `pageHeaders` in `ui/src/server/app.ts` is missing from a review route or page, or its framing, embedding, or referrer protections are loosened.
+- **FAIL IF** `P11` a built Storybook can be served from the review origin, or a session cookie can reach the Storybook origin; or a built Storybook, a public project's included, can register a service worker there, or otherwise learn the address of another project's page.

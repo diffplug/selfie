@@ -1,0 +1,120 @@
+# Audits this repository against docs/specs/security*.md: weekly, by hand, and before every release of
+# app.selfie.dev, which app-production.yml calls it for. See docs/specs/security-audit.md.
+#
+# This repository is public, so everything this prints is too. What an agent finds goes only to the private
+# diffplug/selfie-embargo, and the public summary has only verdicts and counts.
+name: Security audit
+on:
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+  workflow_call:
+permissions: {}
+jobs:
+  audit:
+    name: audit ${{ matrix.domain }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Holds the two secrets below, and admits only main.
+    environment: security-audit
+    strategy:
+      # One domain's finding never hides another's.
+      fail-fast: false
+      matrix:
+        domain: [reads, custody]
+    # No `id-token`, with which the action would get the Claude App's token, which can write.
+    permissions:
+      contents: read
+      actions: read
+    env:
+      DOMAIN: ${{ matrix.domain }}
+    steps:
+      # With it, the action prints everything the agent says, whatever it's asked below.
+      - name: Refuse to run with debug logging
+        if: runner.debug == '1'
+        run: |
+          echo "::error::Debug logging would publish what the audit finds. Run it without."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      # Before the agent, so that a run that could file nothing costs nothing.
+      - name: Check the audit's secrets are set
+        env:
+          HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_EMBARGO: ${{ secrets.EMBARGO_TOKEN != '' }}
+        run: |
+          [ "$HAS_CLAUDE" = true ] && [ "$HAS_EMBARGO" = true ] && exit 0
+          echo "::error::The security-audit environment is missing a secret. See OPERATIONS.md, Setting up the security audit."
+          exit 1
+      # So what's judged is this run's report, and never one that was committed.
+      - name: Start with no report
+        run: rm -f "audit-$DOMAIN.md"
+      - name: Audit
+        # What it wrote is judged whether or not it finished.
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          show_full_output: "false"
+          display_report: "false"
+          claude_args: >-
+            --model opus
+            --allowed-tools "Read,Write,Edit,Bash,Grep,Glob"
+            --disallowed-tools "Task,Agent,Workflow,WebFetch,WebSearch"
+            --permission-mode default
+          prompt: |
+            You are the `${{ matrix.domain }}` domain of this repository's security audit.
+            Read `.github/audit/_preamble.md` and then `.github/audit/${{ matrix.domain }}.md`, and follow them exactly.
+      # From the commit, since the agent could have changed the script that judges it.
+      - name: Work out the verdict
+        id: verdict
+        if: always()
+        env:
+          REDACT: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          git checkout --quiet "$COMMIT" -- scripts .github docs
+          node scripts/security-audit.mjs compose "$DOMAIN"
+      # Only `gh` and the shell, on the files the step above wrote.
+      - name: File what was found, privately
+        if: always() && steps.verdict.outputs.file == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.EMBARGO_TOKEN }}
+          EMBARGO: diffplug/selfie-embargo
+          VERDICT: ${{ steps.verdict.outputs.verdict }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # A configuration nothing else wrote, so nothing else says where the token goes.
+          export GH_CONFIG_DIR="$RUNNER_TEMP/gh-embargo-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$$" GH_HOST=github.com
+          [ ! -e "$GH_CONFIG_DIR" ]
+          fail() { echo "::error::What the audit found couldn't be filed privately."; exit 1; }
+          title="[security-audit $DOMAIN]"
+          issue=$(TITLE="$title" gh issue list --repo "$EMBARGO" --state open --limit 1000 --json number,title \
+            --jq 'map(select(.title | startswith(env.TITLE))) | .[0].number // empty' 2>/dev/null) || fail
+          for part in "$RUNNER_TEMP"/audit-private/part-*.md; do
+            if [ -z "$issue" ]; then
+              url=$(gh issue create --repo "$EMBARGO" --title "$title $VERDICT at ${GITHUB_SHA:0:7}" --body-file "$part" 2>/dev/null) || fail
+              issue="${url##*/}"
+            else
+              gh issue comment "$issue" --repo "$EMBARGO" --body-file "$part" >/dev/null 2>&1 || fail
+            fi
+          done
+          gh issue comment "$issue" --repo "$EMBARGO" --body "$VERDICT at $GITHUB_SHA: $RUN_URL" >/dev/null 2>&1 || fail
+      - name: Pass only if the domain did
+        if: always()
+        env:
+          VERDICT: ${{ steps.verdict.outputs.verdict }}
+        run: |
+          [ "$VERDICT" = PASS ] && exit 0
+          echo "::error::The $DOMAIN domain didn't pass. What it found is in diffplug/selfie-embargo."
+          exit 1

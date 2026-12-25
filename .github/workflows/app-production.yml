@@ -1,4 +1,5 @@
-# app.selfie.dev: tests every push to main, and deploys only when run by hand, then tags what it deployed.
+# app.selfie.dev: tests every push to main, and deploys only when run by hand and the security audit passes, then
+# tags what it deployed.
 # OPERATIONS.md says what it needs set up first.
 name: App production release
 on:
@@ -26,10 +27,21 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm test:audit
       - run: pnpm --filter selfie-store test
       - run: pnpm --filter selfie-ui test
-  deploy:
+  # Nothing is deployed that the audit didn't pass: docs/specs/security-audit.md -> When.
+  audit:
     needs: verify
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/security-audit.yaml
+    # Its own secrets are its environment's, which a called workflow gets only with this.
+    secrets: inherit
+  deploy:
+    needs: [verify, audit]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20

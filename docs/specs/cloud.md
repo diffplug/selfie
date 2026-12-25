@@ -1,6 +1,6 @@
 # Cloud
 
-> Status: built, and deployed at `app.selfie.dev`, for a few public repositories and one writer.
+> Status: built, and deployed at `app.selfie.dev`, for a few repositories, public or private, and one writer.
 >
 > - See `docs/specs/glossary.md` for vocabulary.
 > - Owns the Worker: what it hosts, its pages and origins, how a project's data is reached with no Git and no image decoding, and a commit's status. `docs/specs/access.md` owns who may do what, `docs/specs/sync.md` the routes a push uses, and `docs/specs/ui.md` what the screens show.
@@ -9,7 +9,8 @@
 
 Source of truth: `ui/src/worker/projects.ts`, `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.toml`; tests in `ui/test/workerd/cloud.workerd.test.ts`, inside workerd, with a stand-in for GitHub.
 
-- **Must list the projects it hosts in the Worker's own code**, each with its repository's numeric ID, owner, name, default branch, and D1 binding (rationale), and its upload token (`docs/specs/access.md` → Who can do what). A repository not listed is 404, whatever the GitHub App can reach.
+- **Must list the projects it hosts in the Worker's own code, or, for a repository whose name is private, in the Worker secret `PRIVATE_PROJECTS`**, a JSON list of the same shape, each with its repository's numeric ID, owner, name, default branch, and D1 binding (rationale), and its upload token (`docs/specs/access.md` → Who can do what). A repository not listed is 404, whatever the GitHub App can reach. Which list it's in never says who can see it (`docs/specs/access.md` → Private projects).
+- **Must host the other projects when that secret can't be read, or a project's D1 isn't bound**, and log so without saying what the secret holds. `ui/wrangler.toml` binds a private project's D1 by its repository's ID alone.
 - **Must answer a project's former names, listed with it, and its owner and name in any capitals, as GitHub does**, a page or review route whose path spells them any way but as listed, escapes included, with a 308 to the same path under its owner and name as listed, and `/api/repositories/:owner/:name` with the project, so a checkout whose `origin` still has the old name still pushes, and so does one for a project listed in capitals, since `selfie push` asks in lowercase (`docs/specs/sync.md` → Commands).
 - **Must give each project a D1 database of its own, through a Worker binding, named `selfie-project-<id>`**, and its blobs a prefix of its own in one R2 bucket (`docs/specs/store.md` → R2 adapter).
 - **Must set up a project's schema on its first request in a Worker's life.**
@@ -20,14 +21,15 @@ Source of truth: `ui/src/worker/projects.ts`, `ui/src/worker/index.ts`, `ui/src/
 - **Must match each complete origin, its scheme included: serve the review page, its routes, the sync routes, and sign-in from `APP_ORIGIN`, `https://app.selfie.dev`, and kept built Storybooks only from `STORYBOOK_ORIGIN`, `https://selfieusercontent.com`, a different site**, since a built Storybook is the code of whatever branch was built, and on the app's site it could approve its own images (rationale).
 - **Must answer each of `FORMER_ORIGINS`, `https://hackathon.selfie.dev`, with a 308 to the same path and query on `APP_ORIGIN`**, so a link to one still lands. A `selfie push` or `selfie pull` pointed at one doesn't follow it, and says where it points (`docs/specs/sync.md` → Commands).
 - **Must answer any other host with 421**, so no other name for the Worker is an alias for the app. The Worker has no workers.dev name.
+- **Must serve `/assets/*` with `pageHeaders` too**, since a Web Worker is held to the policy its own script comes with, and not to the page's.
 - **Never serve the landing page from `APP_ORIGIN`.** `selfie.dev` is `site/`, on Cloudflare Pages, so nothing it loads shares an origin with the session cookie (rationale).
-- **Must answer nothing on the Storybook origin but `/<project>/built-storybooks/<hash>/…`**, with `storybookHeaders` letting only itself and the review origin frame it.
+- **Must answer nothing on the Storybook origin but `/<project>/built-storybooks/<hash>/…`, and a private project's `/<project>/<pass>/built-storybooks/<hash>/…`** (`docs/specs/access.md` → Private projects), with `storybookHeaders` letting only itself and the review origin frame it.
 
 ## Pages
 
 | Route | What it is |
 |---|---|
-| `/` | Redirects to the first project |
+| `/` | Redirects to the first project they may see, or to `/sign-in` if there's none |
 | `/sign-in` | A button that starts signing in through GitHub (`docs/specs/access.md` → Who can do what) |
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
 | `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going for the writer, and anyone else signed out, with a page that sends them on to selfie.dev's beta ask (`docs/specs/access.md` → Who can do what) |
@@ -43,7 +45,7 @@ Source of truth: `ui/src/worker/projects.ts`, `ui/src/worker/index.ts`, `ui/src/
 - **Must give a batch's context the open pull request from its branch**, from the same list, and never a fork's, so its pages can send someone on to it once every image has a decision (`docs/specs/ui.md` → Screens).
 - **Must keep a project's open pull requests for a minute, and GitHub's refusal to list them for 15 seconds, and give up on GitHub after 5 seconds**, listing only the default branch then, so looking at the page doesn't ask GitHub each time, and GitHub being down or slow doesn't take the page with it.
 - **Never offer rendering or notes here.** `hostedReviewSource` answers `read-only`, and the client leaves them out, since they belong to a person's own machine (**Scope: remote-notes** in `docs/specs/feedback.md`).
-- **Must show someone signed out everything but the controls that decide**, in their place a link to sign in.
+- **Must show someone signed out of a public project everything but the controls that decide**, in their place a link to sign in.
 
 ## Without Git or a decoder
 

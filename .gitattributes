@@ -2,3 +2,4 @@
 *.pam binary
 # Tests compare these byte for byte too.
 *.png binary
+*.patch text eol=lf

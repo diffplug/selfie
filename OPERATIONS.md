@@ -28,7 +28,7 @@ The app keeps its product data in three places:
   What it checks before it stages the package is `docs/specs/cli.md` → Package. It only stages it, so to publish, approve it with your 2FA: on the package's page on npmjs.com, or with `npm stage list selfie.dev` and `npm stage approve <stage-id>`. A failed run publishes nothing: fix it, delete the tag (`git push origin :vX.Y.Z`, as an admin), and tag again. To build the package on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
 - **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, and that no bucket has a public URL, applies sign-in's migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. When they pass, it tags the commit it deployed (`docs/specs/cloud.md` → Releases). If only the tag job failed, rerun it alone, and it makes the same tag. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
 
-From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets.
+From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets. That skips the security audit, so run it first (`docs/specs/security-audit.md` → Running it by hand).
 
 ### Resetting a project store
 
@@ -135,6 +135,16 @@ Done once. Only an admin may create, move, or delete a tag, except that the `sel
    gh api -X POST repos/diffplug/selfie/rulesets --input - <<< '{"name":"All tags","target":"tag","enforcement":"active","conditions":{"ref_name":{"include":["~ALL"],"exclude":[]}},"rules":[{"type":"creation"},{"type":"update"}],"bypass_actors":[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"exempt"},{"actor_type":"Integration","actor_id":<APP_ID>,"bypass_mode":"always"}]}'
    ```
 
+### Setting up the security audit
+
+Done once. A release can't deploy until it's done, since it waits on the audit (`docs/specs/security-audit.md` → When).
+
+1. Create the private repository `diffplug/selfie-embargo`, with issues on, and give nobody access who shouldn't read an unfixed vulnerability. `selfie-bot` is one of those.
+2. Create the GitHub environment `security-audit`, limited to the `main` branch, with the secrets in [Secrets and settings](#secrets-and-settings).
+3. Run **Security audit** by hand on `main`, and check that both domains finish. Each that isn't clean files an issue in `selfie-embargo`.
+
+When a release is stopped, read that domain's issue, fix what it found, close it, and release again. An `INCONCLUSIVE` may only need running again.
+
 ## Logs
 
 `selfie-app` keeps what it logs in Workers Logs (`[observability]` in `ui/wrangler.toml`), for 3 days on the Workers Free plan and 7 on Paid: in the dashboard, **Workers & Pages → selfie-app → Logs**. It doesn't keep a line for every request, only what the code logs, which is mostly errors.
@@ -180,6 +190,13 @@ GitHub environment `app-release-tag`, limited to the `main` branch, which only t
 | `TAGGER_CLIENT_ID` | variable | The `selfie-tagger` App's Client ID |
 | `TAGGER_PRIVATE_KEY` | secret | The `selfie-tagger` App's private key |
 
+GitHub environment `security-audit`, limited to the `main` branch, which only `security-audit.yaml` enters:
+
+| Name | Kind | What |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret | What the audit's agents run on |
+| `EMBARGO_TOKEN` | secret | A fine-grained personal access token with only **Issues: Read and write**, on `diffplug/selfie-embargo` alone |
+
 GitHub environment `site-production`, limited to the `main` branch:
 
 | Name | Kind | What |
@@ -201,10 +218,11 @@ Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put
 
 | Name | What |
 |---|---|
-| `AUTH_SECRET` | 32 or more random characters, for pgstencil's cookies and keys; changing it signs everyone out |
+| `AUTH_SECRET` | 32 or more random characters, for pgstencil's cookies and keys; changing it signs everyone out, and ends every link to a private built Storybook |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub App's OAuth client, for signing in |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App itself, for commit statuses and checking that a pushed commit is on GitHub |
 | `SELFIE_UPLOAD_TOKEN_<repository id>` | One for each project: its CI's upload token |
+| `PRIVATE_PROJECTS` | Only if a private repository is hosted: those projects, as below. `preflight` doesn't check for it |
 | `SELFIE_WRITER_TOKEN` | The writer's bearer token, for `SELFIE_TOKEN` in their own `selfie push`, `pull`, and `approve` |
 
 To give a repository its token, or a new one if it leaked, run this from the root of this repository, with that repository's ID and `<owner>/<name>`. It keeps the token in a file named for the repository, which the quickstart skill sets a repository's secret from, and never prints it:
@@ -218,6 +236,28 @@ gh secret set SELFIE_UPLOAD_TOKEN -R "$repo" < "$file"
 ```
 
 Between the last two commands, and for any of its Selfie runs already under way, that repository's CI can't upload, so do it while none is running, and rerun one that failed. Keep the token in the password manager under the repository's name. No other project's token changes.
+
+### Hosting a private repository
+
+Never put its name in this repository, in a pull request, or in a workflow's log. `docs/specs/access.md` → Private projects says who can see it.
+
+**Don't yet:** each project's built Storybooks need an origin of their own first (`docs/specs/security.md` → Known gaps).
+
+1. Install the **Selfie.dev** GitHub App on it.
+2. Create its database: `pnpm --dir ui exec wrangler d1 create selfie-project-<repository id>`, and bind it in `ui/wrangler.toml` as `DB_<repository id>`.
+3. Give it an upload token, as above.
+4. List every private project in a file outside this repository, and set it on both Workers, the second so that its usage isn't counted as shared:
+
+   ```sh
+   file="$HOME/.config/selfie-cloud/private-projects.json"
+   # [{ "id": "<repository id>", "owner": "<owner>", "name": "<name>", "defaultBranch": "main" }]
+   pnpm --dir ui exec wrangler secret put PRIVATE_PROJECTS < "$file"
+   pnpm --dir ui exec wrangler secret put PRIVATE_PROJECTS --config wrangler.usage.toml < "$file"
+   ```
+
+   The secret replaces the whole list, so keep the file, in the password manager too.
+5. Run **App production release**, for the database's binding.
+6. Signed out, check that `https://app.selfie.dev/<owner>/<name>` is the same 404 as a made-up name, and signed in, that it opens.
 
 ## Setting up from nothing
 

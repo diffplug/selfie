@@ -1,0 +1,30 @@
+# Security: where private data goes
+
+> - Read `docs/specs/security.md` first: it says what private data is, and who the attacker is.
+> - Owns the audited checks on where private data and the secrets that reach it are kept, logged, sent, and handled by CI. `OPERATIONS.md` says what holds which secret.
+
+## Storage and logs
+
+| Guarantee | Pinned by |
+|---|---|
+| **No stored image or Storybook has a URL that skips the Worker.** | `preflight` in `ui/scripts/production.mjs`, on every release |
+| **No log holds anything that opens private data**, nor what `PRIVATE_PROJECTS` says. | `ui/test/workerd/cloud.workerd.test.ts`, `ui/test/worker-projects.test.ts` |
+
+- **FAIL IF** `P12` `preflight` in `ui/scripts/production.mjs` stops refusing a release when a bucket `ui/wrangler.toml` binds has an `r2.dev` URL or a custom domain, or when Cloudflare's answer can't be read; or the code presigns an R2 URL or gives anyone one.
+- **FAIL IF** `P13` anything the Worker or its Tail Worker logs could hold a token, a cookie, a Storybook pass, the contents of `PRIVATE_PROJECTS`, or an image's or file's bytes. Trace every `console` call and `logError` in `ui/src/worker/` and `ui/src/server/`, thrown errors' messages and causes included.
+- **FAIL IF** `P14` a point written to the usage dataset holds more than the project ID or `shared`, activity, UTC day, request count, and CPU total, or a route serves any of it. Inspect `ui/src/worker/usage.ts`.
+- **FAIL IF** `P15` the Worker answers with an error's own message or stack where it isn't one of the coded errors `ui/src/server/app.ts` and `ui/src/server/sync.ts` name.
+
+## Leaving the service
+
+- **FAIL IF** `P16` the Worker sends a project's data anywhere but the viewer who asked, `api.github.com`, and that project's own D1 and R2; or tells GitHub more than a commit's status, on that project's own repository.
+- **FAIL IF** `P17` a review page can load a script, style, font, image, or frame from, or send data to, any origin but its own and the Storybook origin.
+- **FAIL IF** `P18` `selfie push` or `selfie pull` can send a token, or a project's data, anywhere but the remote named by `--remote` or `SELFIE_REMOTE`, over a redirect included. Inspect `cli/src/sync.ts`.
+
+## This public repository
+
+- **FAIL IF** `P19` a repository listed in `ui/src/worker/projects.ts` isn't public: `gh api repos/<owner>/<name> --jq .private` must say `false` for each. A D1 binding in `ui/wrangler.toml` whose ID isn't listed there is a private project, and must be named nowhere here but by that ID.
+- **FAIL IF** `P20` a workflow, script, or preflight can print a secret, what `PRIVATE_PROJECTS` says, or a project's data to a workflow log, a step summary, an artifact, a cache, or a public issue.
+- **FAIL IF** `P21` `CLOUDFLARE_API_TOKEN` or `DATABASE_URL` reaches a workflow step but those of `app-production.yml` that need it, or a job's or workflow's `env`; or the client's build in `ui/scripts/production.mjs` runs with the token in its environment.
+- **FAIL IF** `P22` a GitHub environment holding a production secret admits any ref but `main`: `gh api repos/diffplug/selfie/environments/<name>/deployment-branch-policies` for `app-production` and `security-audit`. Or the branch ruleset on `main` isn't active, in `gh api repos/diffplug/selfie/rulesets`.
+- **FAIL IF** `P23` a workflow that runs on another person's pull request, issue, or comment can reach a secret that reads private data.

@@ -3,7 +3,7 @@
 // so they run on any platform, and are tested with a stand-in for it.
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { assertViewport, ImageDecodeError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type DerivedBlobs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
+import { assertViewport, ImageDecodeError, InputError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type DerivedBlobs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type NeededPairsPage, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
 import { afterResponse, boundedBody, boundedJson, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { sha256OfGzipped, TooLargeError } from "./gzipped-hash.ts";
@@ -148,7 +148,8 @@ export function createSyncApi(host: SyncHost): Hono {
   api.onError((error, context) => {
     if (error instanceof Refusal) return context.json(failure(error.code, error.message), error.status);
     if (error instanceof BatchError) return context.json(failure(error.code, error.message), error.code === "unknown-batch" || error.code === "unknown-image" ? 404 : 409);
-    if (error instanceof RangeError || error instanceof TypeError) return context.json(failure("bad-request", error.message), 400);
+    // Never any other `RangeError` or `TypeError`, which would be this server's own mistake, saying what it was working on.
+    if (error instanceof InputError) return context.json(failure("bad-request", error.message), 400);
     // `errorCodes` logs it, under the code the person sees.
     return context.json(INTERNAL_ERROR, 500);
   });

@@ -35,11 +35,12 @@ export function keptStorybookRoutes(readStorybookFile: StorybookFileReader): Hon
     const file = tryDecodeURIComponent(context.req.path.slice(context.req.path.indexOf(kept) + kept.length)) || "index.html";
     const bytes = await readStorybookFile(build, file, context);
     if (bytes === null) return context.text("That isn't a file of a kept built Storybook.", 404);
-    // Whatever the request accepts, since every browser takes gzip. `encodeBody` has a Worker send the bytes as they are.
+    // `Vary`, so a browser asks here before it makes a service worker of a script it already has, and a platform can
+    // refuse. WebKit doesn't otherwise. The rest is whatever the request accepts, since every browser takes gzip. `encodeBody` has a Worker send the bytes as they are.
     return new Response(bytes as Uint8Array<ArrayBuffer>, {
       status: 200,
       encodeBody: "manual",
-      headers: { "Content-Type": getMimeType(file) ?? "application/octet-stream", "Content-Encoding": "gzip", "Cache-Control": CONTENT_ADDRESSED },
+      headers: { "Content-Type": getMimeType(file) ?? "application/octet-stream", "Content-Encoding": "gzip", "Cache-Control": CONTENT_ADDRESSED, Vary: "Service-Worker" },
     } as ResponseInit);
   });
   return app;
