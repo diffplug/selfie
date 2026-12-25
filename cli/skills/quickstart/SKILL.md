@@ -9,7 +9,7 @@ Get this repository to where a person can open Selfie and see their stories. Wor
 
 Never commit, stash, delete, or install a Storybook without asking. Those are the person's to decide. Writing `selfie.config.json` is the one change you're here to make, until the person asks for [commit statuses](#6-offer-commit-statuses).
 
-Below, `selfie` means however it runs here: `selfie` if it's on the PATH, or else `npx @diffplug/selfie`.
+Run Selfie as `npx selfie.dev`, as every command below does, and write it that way in every command you give the person. It runs this repository's own copy if it has one, and downloads Selfie if not. Never run `npx selfie`, which is an unrelated package.
 
 ## 1. Check what it needs
 
@@ -54,7 +54,7 @@ Run the build command from the top of the repository. Then confirm `iframe.html`
 Then render one story for real, which records nothing:
 
 ```sh
-selfie flakes --times 2 --story '<any story ID from index.json>'
+npx selfie.dev flakes --times 2 --story '<any story ID from index.json>'
 ```
 
 The first render downloads the browser, which can take minutes, so say that before you start. Exit 0 means it renders. Exit 1 means it rendered and something varied, which is worth reporting and doesn't block anything. Exit 2 means it couldn't run, so stop and show why. If Docker can't get the image for this machine's platform, say so, and that a project can set `environment.runner` in the config.
@@ -71,7 +71,7 @@ Check each of these, and warn about what applies:
 
 ## 5. Hand it over
 
-`selfie` keeps running until it's stopped, so **never wait for it to finish**. It builds, serves, and prints `{ url, ... }` on stdout. If you can start long-running processes, start it there with `--no-build`, since step 3 just built it, and give the person the URL. Otherwise, give them the command to run themselves, which also opens their browser.
+`npx selfie.dev` keeps running until it's stopped, so **never wait for it to finish**. It builds, serves, and prints `{ url, ... }` on stdout. If you can start long-running processes, start it there with `--no-build`, since step 3 just built it, and give the person the URL. Otherwise, give them the command to run themselves, which also opens their browser.
 
 Then report, briefly:
 
@@ -81,10 +81,10 @@ Then report, briefly:
 - what's next:
   1. In the browser, pick a story and press `c` to render it.
   2. To set what later renders compare with: **Render all**, **Review the newest batch**, **Approve all**. Any branch will do.
-  3. Then change a component, commit, restart `selfie`, and **Render all**. The tree shows only what changed since what was approved.
-  4. A coding agent does the same from a terminal. `selfie review --build --compact` builds the Storybook and prints JSON naming changed stories' `current` and `golden` images, with stories that share one repeated change grouped under a single example. `selfie review <batch>` lists every pair, and `selfie diff <batch> <story>` paints what changed in one story and prints the picture's path. Then `selfie approve <batch> --review <reviewHash> --all` approves what that review showed. Without `--build`, `selfie review` refuses a Storybook built before the last source change.
+  3. Then change a component, commit, restart `npx selfie.dev`, and **Render all**. The tree shows only what changed since what was approved.
+  4. A coding agent does the same from a terminal. `npx selfie.dev review --build --compact` builds the Storybook and prints JSON naming changed stories' `current` and `golden` images, with stories that share one repeated change grouped under a single example. `npx selfie.dev review <batch>` lists every pair, and `npx selfie.dev diff <batch> <story>` paints what changed in one story and prints the picture's path. Then `npx selfie.dev approve <batch> --review <reviewHash> --all` approves what that review showed. Without `--build`, a review refuses a Storybook built before the last source change.
 
-If `selfie flakes` reported anything, mention `selfie skill fix-flakes`. Say that a story whose play function throws reads as failed, and can't be approved until it's fixed, so a project with some will show them on its first full render.
+If `selfie flakes` reported anything, mention `npx selfie.dev skill fix-flakes`. Say that a story whose play function throws reads as failed, and can't be approved until it's fixed, so a project with some will show them on its first full render.
 
 Approvals made here stay here until they're pushed, so someone who goes on to step 6 approves on the site.
 
@@ -157,5 +157,5 @@ Then tell them:
 
 - Every story reads as added at first, so the status is yellow, or red if any story failed.
 - To approve, follow the status's **Details** link, sign in with the writer's GitHub account, and **Approve all**. That's what later commits compare with, and a merge commit reaches it by itself, as long as the repository merges with merge commits rather than squashing or rebasing.
-- To see those approvals locally: `SELFIE_REMOTE=https://app.selfie.dev selfie pull`.
+- To see those approvals locally: `SELFIE_REMOTE=https://app.selfie.dev npx selfie.dev pull`.
 - The `selfie` status only blocks merging if they make it a required check in branch protection.

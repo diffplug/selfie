@@ -3,7 +3,7 @@
 import { access, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { BLUE, commit, createHarness, git, GREEN, type Harness, TEST_CONFIG, writeTestConfig } from "./support.ts";
+import { BLUE, commit, createHarness, GREEN, type Harness, TEST_CONFIG, writeTestConfig } from "./support.ts";
 
 let h: Harness;
 let build: string;
@@ -35,7 +35,7 @@ describe("selfie render", () => {
     expect(json).not.toHaveProperty("baseline");
     expect(json).not.toHaveProperty("differences");
     expect(json).not.toHaveProperty("blockers");
-    expect(json.next.join()).toContain(`selfie review ${json.batchId}`);
+    expect(json.next.join()).toContain(`npx selfie.dev review ${json.batchId}`);
   });
 
   test("exits 0 with a failed story, which is a fact for a review to judge", async () => {
@@ -89,7 +89,7 @@ describe("selfie review <batch>", () => {
     ["--native"],
   ])("refuses %s, since the batch is already recorded", async (...flags) => {
     const { json } = await record();
-    const refused = await h.cli("review", json.batchId, ...flags.filter((flag) => flag !== undefined));
+    const refused = await h.cli("review", json.batchId, ...flags);
     expect(refused.code).toBe(2);
     expect(refused.json.error.code).toBe("usage");
   });
@@ -170,15 +170,21 @@ describe("hunkMergeDistance", () => {
   const config = (value: object) => writeTestConfig(h.repo, value);
 
   test("groups what a review shows, and never what it compares", async () => {
+    h.stories = [{ id: "a--one", width: 64, patch: [1, 1, 2, 2, BLUE] }, { id: "a--two" }];
     const one = await record();
-    h.stories = [{ id: "a--one", patch: [1, 1, 2, 2, [1, 2, 3]] }, { id: "a--two" }];
+    h.stories = [{ id: "a--one", width: 64, patch: [41, 1, 2, 2, GREEN] }, { id: "a--two" }];
     const two = await record();
     const review = async () => (await h.cli("review", two.json.batchId, "--baseline", one.json.batchId)).json.differences[0];
 
     const standard = await review();
-    expect(standard.hunkGroups).toEqual([{ current: { x: 1, y: 1, width: 2, height: 2 }, golden: { x: 1, y: 1, width: 2, height: 2 }, kind: "changed" }]);
+    const box = (x: number) => ({ x, y: 1, width: 2, height: 2 });
+    expect(standard.hunkGroups).toEqual([
+      { current: box(1), golden: box(1), kind: "changed" },
+      { current: box(41), golden: box(41), kind: "changed" },
+    ]);
     await config({ hunkMergeDistance: 100 });
     const wide = await review();
+    expect(wide.hunkGroups).toEqual([{ current: { x: 1, y: 1, width: 42, height: 2 }, golden: { x: 1, y: 1, width: 42, height: 2 }, kind: "changed" }]);
     expect(wide.pixelDiff).toEqual(standard.pixelDiff);
   });
 

@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import tls from "node:tls";
 import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
 import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type NeededPairsPage, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
+import { SELFIE } from "selfie-ui/command";
 import { resolveRenderSettings } from "./config.ts";
 import { SelfieError } from "./errors.ts";
 import { DIFF_TAG } from "selfie-ui/derived";
@@ -290,7 +291,7 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
   // The newest that can go, since one from a dirty tree would only be refused.
   const newest = (await batchesAtHead(project, environmentId)).batches.find(({ status, dirty }) => status !== "recording" && !dirty);
   const batchId = given ?? newest?.id;
-  if (batchId === undefined) throw new SelfieError("unknown-batch", "No finished batch from a clean tree at HEAD to push. Run selfie render first.");
+  if (batchId === undefined) throw new SelfieError("unknown-batch", `No finished batch from a clean tree at HEAD to push. Run ${SELFIE} render first.`);
   const { batch, renders: held } = await allOfBatch(batches, batchId);
   const hashes = hashesIn(held);
   const route = await projectRoute(project, remote);

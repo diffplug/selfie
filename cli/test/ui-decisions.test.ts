@@ -4,8 +4,6 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { BLUE, commit, git, GREEN, RED } from "./support.ts";
 import { UNKNOWN_HASH, h, project, review, get, change, decideOn, viewOf, approveAll } from "./ui-support.ts";
 
-const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
-
 describe("what's been approved since a batch's base", () => {
   test("says what a merge brought, and refuses a decision on it", async () => {
     h.stories = [{ id: "a" }, { id: "b" }];
@@ -137,7 +135,9 @@ describe("approving, and taking it back", () => {
   });
 
   test("refuses what has no image to decide on, and what the batch doesn't have", async () => {
-    const failed = await decideOn(batchId, "approved", [{ story: "c", imageHash: rows.find(({ story }) => story === "c").goldenHash }]);
+    const failedRow = rows.find(({ story }) => story === "c");
+    expect(failedRow.imageHash).toBeNull();
+    const failed = await decideOn(batchId, "approved", [{ story: "c", imageHash: null }]);
     expect(failed.status).toBe(409);
     expect((await decideOn(batchId, "approved", [{ story: "nobody", imageHash: target("a").imageHash }])).status).toBe(409);
   });

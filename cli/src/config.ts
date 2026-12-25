@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { checkTimings, defineEnvironment, EnvironmentError, environmentId, type EnvironmentOverrides, type RenderEnvironment } from "selfie-render";
+import { SELFIE } from "selfie-ui/command";
 import { SelfieError } from "./errors.ts";
 import type { Repo } from "./git.ts";
 import { resolveInsideWithoutSymlinks } from "./paths.ts";
@@ -34,7 +35,7 @@ async function loadConfig(repo: Repo): Promise<ProjectConfig> {
     text = await readFile(file, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new SelfieError("bad-config", `Can't read ${file}: ${(error as Error).message}`);
-    throw new SelfieError("no-config", `There's no ${CONFIG_FILE} at ${repo.root}. Write one that says where this project's built Storybook is and how to build it, such as ${JSON.stringify(EXAMPLE_CONFIG)}, or have a coding agent follow selfie skill quickstart.`);
+    throw new SelfieError("no-config", `There's no ${CONFIG_FILE} at ${repo.root}. Write one that says where this project's built Storybook is and how to build it, such as ${JSON.stringify(EXAMPLE_CONFIG)}, or have a coding agent follow ${SELFIE} skill quickstart.`);
   }
 
   let parsed: unknown;

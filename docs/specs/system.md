@@ -150,6 +150,19 @@ flowchart LR
 - What a key fits is worked out only in a browser, and kept nowhere.
 - Accepting a crosscut redraws a story's golden and diff image in the browser, from both images, with the hunks left explained again in the Web Worker against the redrawn golden, which gives the diff image and its `PixelDiff` (`docs/specs/ui.md` → Screens, Repeated changes).
 
+## Cloud data
+
+Source of truth: `ui/wrangler.toml`, `ui/src/worker/`.
+
+| Data | Lives in |
+|---|---|
+| Sign-in's users, their GitHub accounts, and sessions, through pgstencil and an uncached Hyperdrive | Neon Postgres |
+| A project's render metadata | That project's own D1 database |
+| Image bytes, and built Storybooks' files | R2 |
+
+- **Never put render metadata in Neon or account data in a project's D1.**
+- Reserved: Neon also holds app installations and which D1 database belongs to each project, for **Scope: github-access** ([Build order](#build-order)).
+
 ## Future
 
 ### Any two checkpoints
@@ -165,20 +178,6 @@ A composite hunk would be the one merge: the differ cuts down to raw hunks, and 
 ### Environment selection
 
 An agent skill could help a project test its own setup and find an environment that works for it.
-
-### Opaque images only
-
-Selfie is for fully opaque images, and transparency is never allowed: `docs/specs/store.md` → Image identity owns the rule, and `docs/specs/store.md` → Image decoding what happens to an image with alpha.
-
-### Cloud data
-
-| Data | Lives in |
-|---|---|
-| Sign-in's users, their GitHub accounts, and sessions, through pgstencil and an uncached Hyperdrive; reserved for `github-access`, app installations and which D1 database belongs to each project | Neon Postgres |
-| A project's render metadata | That project's own D1 database |
-| Image bytes, and built Storybooks' files | R2 |
-
-- **Never put render metadata in Neon or account data in a project's D1.**
 
 ### Build order
 

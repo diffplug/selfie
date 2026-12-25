@@ -25,7 +25,7 @@ Two more differences from those tools: a play function run through Vitest runs i
 ## 1. Measure
 
 ```sh
-selfie flakes --build --times 3
+npx selfie.dev flakes --build --times 3
 ```
 
 It renders every story that many times, records no batch, and stores nothing, so it's safe to run at any time. It exits 0 if everything held still, 1 if not, and prints one JSON document:
@@ -83,13 +83,13 @@ If a symptom points at Selfie's renderer rather than the project, such as a requ
 Rebuild, and measure the same stories with more renders:
 
 ```sh
-selfie flakes --build --times 8 --story 'pages-home--*'
+npx selfie.dev flakes --build --times 8 --story 'pages-home--*'
 ```
 
 Then, once a group looks fixed, measure the whole Storybook:
 
 ```sh
-selfie flakes --build --times 5
+npx selfie.dev flakes --build --times 5
 ```
 
 Done means exit 0. It doesn't prove there's no flake left, only that none showed in that many renders, so say how many you ran. A flake seen in 1 of 5 renders would slip past 5 clean renders about a third of the time, so use more renders for a rare one.

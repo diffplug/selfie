@@ -31,6 +31,7 @@ import {
   type RenderBatch,
   type BuiltStorybookFile,
 } from "selfie-store";
+import { SELFIE } from "selfie-ui/command";
 import { resolveRenderSettings, resolveHunkMergeDistance, type RenderSettings } from "./config.ts";
 import { diffToPng, keptRecord, type PixelDiff } from "./diff.ts";
 import { SelfieError } from "./errors.ts";
@@ -318,7 +319,7 @@ async function replay(
       return chosen.map(({ render: { story, imageHash, failure } }) => ({ story, imageHash: imageHash!, viewport: viewports[story], ...(failure === null ? {} : { failure }) }));
     },
     finished: async () =>
-      log(`Reused the images of batch ${batchId}, since this exact built Storybook already rendered. Run selfie render to render again.`),
+      log(`Reused the images of batch ${batchId}, since this exact built Storybook already rendered. Run ${SELFIE} render to render again.`),
   };
 }
 
@@ -440,7 +441,7 @@ async function renderAndRecord(project: Project, options: RenderBatchOptions, { 
     );
     let stored = Date.now();
     if (batch !== undefined) {
-      log(`Batch ${batch.id} already describes this built Storybook at this commit, so nothing new was recorded. Run selfie render to render again.`);
+      log(`Batch ${batch.id} already describes this built Storybook at this commit, so nothing new was recorded. Run ${SELFIE} render to render again.`);
     } else {
       const { id } = await batches.beginBatch({
         gitSha,

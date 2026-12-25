@@ -433,7 +433,7 @@ describe("the hosted Storybook", () => {
         await source.render(["a"]);
         await writeFile(path.join(h.repo, "edit.txt"), "edit");
         expect(await source.storiesView()).toMatchObject({ canRender: false, setup: { staleBuild: true } });
-        await expect(source.render(["a"])).rejects.toThrow("restart Selfie with selfie --no-build");
+        await expect(source.render(["a"])).rejects.toThrow("restart Selfie with npx selfie.dev --no-build");
         expect(await source.storiesView()).toMatchObject({ canRender: false, setup: { staleBuild: true } });
         await writeFile(path.join(dir, "iframe.html"), "<title>rebuilt</title>");
         expect(await source.storiesView()).toMatchObject({ canRender: true, setup: { staleBuild: false } });

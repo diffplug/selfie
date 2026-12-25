@@ -7,6 +7,7 @@
   "exports": {
     "./api": "./src/shared/api.ts",
     "./batch-view": "./src/server/batch-view.ts",
+    "./command": "./src/shared/command.ts",
     "./crosscuts": "./src/shared/crosscuts.ts",
     "./diff-image": "./src/shared/diff-image.ts",
     "./derived": "./src/shared/derived.ts",
@@ -35,10 +36,10 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
-    "@pgstencil/auth": "0.5.1",
-    "hono": "4.13.16",
+    "@pgstencil/auth": "0.5.4",
+    "hono": "4.13.28",
     "kysely": "^0.29.8",
-    "pgstencil": "0.5.1",
+    "pgstencil": "0.5.4",
     "selfie-store": "workspace:*"
   },
   "devDependencies": {
@@ -60,7 +61,7 @@
     "react-is": "19.3.1",
     "storybook": "10.6.5",
     "typescript": "catalog:",
-    "vite": "8.3.5",
+    "vite": "8.3.7",
     "vitest": "catalog:",
     "wrangler": "^4.173.1"
   }
