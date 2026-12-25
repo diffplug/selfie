@@ -54,7 +54,8 @@ async function open(): Promise<Capturing | null> {
     video.muted = true;
     video.playsInline = true;
     video.srcObject = stream;
-    await video.play();
+    // Not waited for, since it's done only once a frame comes, and a tab that isn't changing makes none.
+    void video.play().catch(() => undefined);
     return { track, video };
   } catch (error) {
     if (error instanceof DOMException && error.name === "NotAllowedError") refused = true;
@@ -63,17 +64,39 @@ async function open(): Promise<Capturing | null> {
   }
 }
 
-/** Waits for a new frame, or `ms`, whichever is first. */
-const nextFrame = (video: HTMLVideoElement, ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    video.requestVideoFrameCallback(() => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
+/** How long a capture may take once it's allowed. */
+const FRAMES_MS = 3000;
 
-const framesOf = (video: HTMLVideoElement) => video.getVideoPlaybackQuality().totalVideoFrames;
+/**
+ * Keeps the browser making frames of this element, which it does only as something in it changes, until what this gives
+ * is called. What changes is one all but clear pixel, which the pointer goes through, so what's hovered stays so.
+ */
+function keepChanging(element: HTMLElement): () => void {
+  const pixel = document.createElement("div");
+  pixel.style.cssText = "position:absolute;top:0;left:0;width:1px;height:1px;background:#808080;opacity:0.004;pointer-events:none";
+  element.append(pixel);
+  const changing = pixel.animate([{ transform: "translateX(0)" }, { transform: "translateX(1px)" }], { duration: 100, iterations: Infinity, easing: "steps(2, jump-none)" });
+  return () => {
+    changing.cancel();
+    pixel.remove();
+  };
+}
+
+/** Waits for a frame made after `since` that `isOfIt`, and says whether one came in time. */
+const frameSince = (video: HTMLVideoElement, since: number, isOfIt: () => boolean): Promise<boolean> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), FRAMES_MS);
+    let seen = 0;
+    const next = () =>
+      video.requestVideoFrameCallback((_, { captureTime }) => {
+        // One made before may still be on its way, which only its own time tells, or with none, that others follow it.
+        if ((captureTime === undefined ? ++seen > 3 : captureTime > since) && isOfIt()) {
+          clearTimeout(timer);
+          resolve(true);
+        } else next();
+      });
+    next();
+  });
 
 /** A capture: a PNG, and its size in its pixels. */
 export interface Capture {
@@ -97,22 +120,18 @@ export async function captureElement(element: HTMLElement): Promise<Capture | nu
   const { track, video } = capturing;
   const narrow = track[narrowing.narrow];
   if (narrow === undefined) return null;
-  // Widened first, so narrowing changes what's captured, and so makes a new frame, even when it's the element the last
-  // capture was of: a tab that isn't changing makes none otherwise. So a frame since then, of the element's own shape,
-  // is of it, and never the whole tab, nor what the last capture was of.
-  const before = framesOf(video);
+  const stopChanging = keepChanging(element);
   try {
-    await narrow.call(track, null);
     await narrow.call(track, await narrowing.make.fromElement(element));
+    const shown = element.getBoundingClientRect();
+    const isOfIt = () => video.videoWidth > 0 && video.videoHeight > 0 && shown.height > 0 && Math.abs(video.videoWidth / video.videoHeight / (shown.width / shown.height) - 1) < 0.05;
+    if (!(await frameSince(video, performance.now(), isOfIt))) return null;
   } catch {
     // Not an element of this tab, or one it can't capture, as when another tab was chosen.
     return null;
+  } finally {
+    stopChanging();
   }
-  const shown = element.getBoundingClientRect();
-  const isOfIt = () =>
-    framesOf(video) > before && video.videoWidth > 0 && video.videoHeight > 0 && shown.height > 0 && Math.abs(video.videoWidth / video.videoHeight / (shown.width / shown.height) - 1) < 0.05;
-  for (let tries = 0; tries < 3 && !isOfIt(); tries++) await nextFrame(video, 500);
-  if (!isOfIt()) return null;
   const { videoWidth: width, videoHeight: height } = video;
   const canvas = document.createElement("canvas");
   canvas.width = width;

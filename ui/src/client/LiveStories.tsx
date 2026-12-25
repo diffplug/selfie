@@ -301,7 +301,7 @@ export function LiveStories({
           >
             {noting?.side === on && noting.ready && (
               <div className="selfie-live-overlay selfie-stack" {...drawing}>
-                {noting.shot !== null && <img src={noting.shot.url} alt={`${story}, ${on}, as it was`} />}
+                {noting.shot !== null && <img draggable={false} src={noting.shot.url} alt={`${story}, ${on}, as it was`} />}
                 <NoteBoxes notes={[]} drawn={drawn} size={viewports[on]} />
               </div>
             )}

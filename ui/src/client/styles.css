@@ -924,6 +924,8 @@ code {
 .selfie-live-overlay {
   position: absolute;
   inset: 0;
+  /* The story's very own box, with none of the room a stack leaves above it. */
+  margin: 0;
 }
 
 .selfie-live-overlay img {
