@@ -54,7 +54,8 @@ export const ERROR_PATH = "/sign-in?failed=1";
  */
 export function localPath(next: unknown, origin: string): string {
   const url = typeof next === "string" ? URL.parse(next, origin) : null;
-  return url?.origin === origin ? `${url.pathname}${url.search}${url.hash}` : "/";
+  // A path that starts with two slashes is another site's address once it's in a `Location`.
+  return url?.origin === origin && !url.pathname.startsWith("//") ? `${url.pathname}${url.search}${url.hash}` : "/";
 }
 
 function cookieValues(header: string | null): Map<string, string> {

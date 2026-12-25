@@ -7,7 +7,7 @@ import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
 import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject } from "../server/hosted.ts";
-import { afterResponse, boundedBody, errorCodes, errorId, logError } from "../server/http.ts";
+import { afterResponse, boundedBody, errorCodes, errorId, logError, loggedPath, noStoreByDefault } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
 import { createSyncApi, type SyncAccess, type SyncProject } from "../server/sync.ts";
 import { sameSecret, WRITER } from "./auth.ts";
@@ -63,6 +63,10 @@ const VISIBILITY_FRESH_MS = 2 * 60 * 1000;
 const VISIBILITY_REFUSED_MS = 15 * 1000;
 /** A link to a private built Storybook lasts one to two of these, and stays the same within one, so a page that asks again doesn't reload its frames. */
 const STORYBOOK_PASS_MS = 60 * 60 * 1000;
+/** As long as GitHub gets, since a project's own answer mustn't hang where one that doesn't exist wouldn't. */
+const SESSION_TIMEOUT_MS = 5000;
+/** Says on a request's context whether it was let in because the project is public, and not for who sent it. */
+const SEEN_AS_PUBLIC = "seenAsPublic";
 
 /** For the pages this Worker writes itself, which load nothing. `form-action` allows what signing in posts to and is sent on to. */
 const SIGN_IN_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'";
@@ -102,29 +106,36 @@ export function createCloudApp(config: CloudConfig): Hono {
       if (visibility !== null && visibility.askAgain > asked) return visibility.isPublic;
       try {
         const answer = await github.isPublic(project);
+        // Another request may have asked since, and heard first.
+        if (visibility !== null && visibility.until > asked + VISIBILITY_MS) return visibility.isPublic;
         visibility = { isPublic: answer, askAgain: asked + VISIBILITY_FRESH_MS, until: asked + VISIBILITY_MS };
         return answer;
       } catch (error) {
         console.error(error);
-        const held = visibility !== null && visibility.until > asked ? visibility : { isPublic: false, until: 0 };
-        visibility = { ...held, askAgain: held.until === 0 ? asked + VISIBILITY_REFUSED_MS : Math.min(asked + VISIBILITY_REFUSED_MS, held.until) };
+        // Read again, since what was held may have run out while GitHub didn't answer.
+        const refused = now();
+        const held = visibility !== null && visibility.until > refused ? visibility : { isPublic: false, until: 0 };
+        visibility = { ...held, askAgain: held.until === 0 ? refused + VISIBILITY_REFUSED_MS : Math.min(refused + VISIBILITY_REFUSED_MS, held.until) };
         return held.isPublic;
       }
     };
-    const storybookUrl = async (build: string) => {
-      if (await isPublic()) return `${storybookOrigin}/${project.id}${keptStorybookPath(build)}`;
+    const publicStorybookUrl = async (build: string) => `${storybookOrigin}/${project.id}${keptStorybookPath(build)}`;
+    const passedStorybookUrl = async (build: string) => {
       const until = (Math.floor(now() / STORYBOOK_PASS_MS) + 2) * STORYBOOK_PASS_MS;
       return `${storybookOrigin}/${project.id}/${await storybookPasses.issue(storybookSubject(project.id, build), until)}${keptStorybookPath(build)}`;
     };
-    const hosted: HostedProject = {
+    const hosted: Omit<HostedProject, "storybookUrl"> = {
       batches: new RenderBatches({ sql }),
       storybooks: new BuiltStorybooks({ sql, blob }),
       store: new ReceivingStore({ sql, blob }),
       derived: new DerivedBlobs(blob),
       name: project.name,
       defaultBranch: project.defaultBranch,
-      storybookUrl,
       pullRequests,
+    };
+    const seenBy = (storybookUrl: HostedProject["storybookUrl"]) => {
+      const seen: HostedProject = { ...hosted, storybookUrl };
+      return { hosted: seen, views: hostedViews(seen) };
     };
     // Whether it's done, and never the setting up itself, since a request waiting on another's would
     // wait forever if that one were canceled. Two first requests may both set it up, which is harmless.
@@ -133,7 +144,12 @@ export function createCloudApp(config: CloudConfig): Hono {
       project,
       isPublic,
       hosted,
-      views: hostedViews(hosted),
+      /**
+       * What its pages read, by why they were let in. A pass goes only to someone who may see it whoever else may, so a
+       * project made private in the middle of a stranger's request gives them a link that no longer opens.
+       */
+      asPublic: seenBy(publicStorybookUrl),
+      asPrivate: seenBy(passedStorybookUrl),
       /** Sets up its database until that's worked once. */
       ready: async () => {
         if (schemaReady) return;
@@ -199,7 +215,12 @@ export function createCloudApp(config: CloudConfig): Hono {
 
   // A built Storybook is the code of whatever branch was built, so it never shares an origin with what can approve.
   const storybooks = new Hono();
-  storybooks.use(storybookHeaders(() => [reviewOrigin]));
+  storybooks.use(storybookHeaders(() => [reviewOrigin]), noStoreByDefault);
+  // From no project, public ones included, since they all share this origin: a service worker can list every page open
+  // on it, whoever's, and a private one's address carries its pass.
+  storybooks.use(async (context, next) =>
+    context.req.header("service-worker") !== undefined || context.req.header("sec-fetch-dest") === "serviceworker" ? context.text("A hosted Storybook can't register a service worker.", 403) : next(),
+  );
   const readStorybook = async (project: string | undefined, build: string, file: string) => (await byId(project)?.hosted.storybooks.readGzippedFile(build, file)) ?? null;
   storybooks.route("/:project", keptStorybookRoutes(async (build, file, context) => {
     const project = context.req.param("project");
@@ -233,8 +254,6 @@ export function createCloudApp(config: CloudConfig): Hono {
     if (url.origin !== reviewSite) return context.text("Unknown origin.", 421);
     return next();
   });
-
-  app.get("/", (context) => context.redirect(`/${projects[0]!.owner}/${projects[0]!.name}`));
 
   const signInPolicy = async (context: Context, next: () => Promise<void>) => {
     await next();
@@ -290,27 +309,49 @@ export function createCloudApp(config: CloudConfig): Hono {
     }),
   );
 
-  app.get("/assets/*", (context) => config.assets.fetch(context.req.raw));
+  const reviewHeaders = pageHeaders(storybookOrigin);
+
+  // Under the page's own policy, since a worker takes the one its script comes with, and not the page's.
+  app.get("/assets/*", reviewHeaders, async (context) => {
+    const file = await config.assets.fetch(context.req.raw);
+    // Made anew, since the headers of an answer from elsewhere can't be set.
+    return new Response(file.body, file);
+  });
 
   /** Whether whoever sent this may see the project, and a cookie to set that says so for a while, if they had to be asked about. */
-  const viewing = async (found: Opened, request: Request): Promise<{ readonly may: boolean; readonly setCookie: string | null }> => {
-    if (await found.isPublic()) return { may: true, setCookie: null };
+  const viewing = async (found: Opened, request: Request): Promise<{ readonly may: boolean; readonly asPublic: boolean; readonly setCookie: string | null }> => {
+    if (await found.isPublic()) return { may: true, asPublic: true, setCookie: null };
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await login.mayView(request);
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("The auth adapter took too long to say whose session this is")), SESSION_TIMEOUT_MS);
+      });
+      return { ...(await Promise.race([login.mayView(request), late])), asPublic: false };
     } catch (error) {
       // An error would say there's something here to see.
       console.error(error);
-      return { may: false, setCookie: null };
+      return { may: false, asPublic: false, setCookie: null };
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
   };
+
+  // The first they may see, and never one's name to anyone who can't.
+  app.get("/", reviewHeaders, noStoreByDefault, async (context) => {
+    for (const found of opened) {
+      if ((await viewing(found, context.req.raw)).may) return context.redirect(`/${found.project.owner}/${found.project.name}`);
+    }
+    return context.redirect("/sign-in");
+  });
 
   /** Lets through whoever may see the project, and answers the same whether there's none or they can't, before anything else is said of it. */
   const visibleProject = (refuse: (context: Context) => Response | Promise<Response>) => async (context: Context, next: () => Promise<void>) => {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
     const found = byName(owner, repo);
     if (found === undefined) return refuse(context);
-    const { may, setCookie } = await viewing(found, context.req.raw);
+    const { may, asPublic, setCookie } = await viewing(found, context.req.raw);
     if (!may) return refuse(context);
+    context.set(SEEN_AS_PUBLIC, asPublic);
     // Everything past here, and every link the client makes, has the one spelling the project is listed under.
     // The path's own first two segments are compared, since the params are read without the escapes the path may spell them with.
     const url = new URL(context.req.url);
@@ -325,21 +366,19 @@ export function createCloudApp(config: CloudConfig): Hono {
   const visibleToPage = visibleProject((context) => {
     const { pathname, search } = new URL(context.req.url);
     const code = errorId();
-    logError(code, `404 for ${context.req.method} ${pathname}, no such project, or not for them to see`);
-    context.header("Cache-Control", "no-store");
-    context.header("Content-Security-Policy", SIGN_IN_POLICY);
-    context.header("Referrer-Policy", "no-referrer");
+    logError(code, `404 for ${context.req.method} ${loggedPath(pathname)}, no such project, or not for them to see`);
     return context.html(noProjectPage(localPath(`${pathname}${search}`, reviewOrigin), code), 404);
   });
-  const reviewHeaders = pageHeaders(storybookOrigin);
 
-  app.use("/:owner/:repo/api/*", visibleToApi, reviewHeaders, sameOriginWrites(() => reviewOrigin));
+  // The headers come first, so they're on every answer: one that only a project that's here gives would say it is.
+  app.use("/:owner/:repo/api/*", reviewHeaders, noStoreByDefault, visibleToApi, sameOriginWrites(() => reviewOrigin));
   app.route(
     "/:owner/:repo/api",
     createReviewApi(async (context) => {
       const found = byName(context.req.param("owner"), context.req.param("repo"))!;
       await found.ready();
-      return hostedReviewSource(found.hosted, found.views, {
+      const { hosted, views } = context.get(SEEN_AS_PUBLIC) === false ? found.asPrivate : found.asPublic;
+      return hostedReviewSource(hosted, views, {
         actor: () => login.writerOf(context.req.raw),
         decided: (comparison) => afterResponse(context, publishDecided(found, [comparison.batch.gitSha], comparison.batch.environment, comparison)),
       });
@@ -351,11 +390,10 @@ export function createCloudApp(config: CloudConfig): Hono {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
     const page = await config.assets.fetch(new Request(new URL("/", context.req.url)));
     if (!page.ok) throw new Error(`The client's document answered ${page.status}`);
-    context.header("Cache-Control", "no-store");
     return context.html((await page.text()).replace("<head>", `<head><meta name="selfie-base" content="/${owner}/${repo}">`));
   };
-  app.get("/:owner/:repo", visibleToPage, reviewHeaders, servePage);
-  app.get("/:owner/:repo/*", visibleToPage, reviewHeaders, servePage);
+  app.get("/:owner/:repo", reviewHeaders, noStoreByDefault, visibleToPage, servePage);
+  app.get("/:owner/:repo/*", reviewHeaders, noStoreByDefault, visibleToPage, servePage);
 
   app.all("*", (context) => context.text("Not found.", 404));
   return app;

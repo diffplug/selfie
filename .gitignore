@@ -11,3 +11,5 @@ ui/wrangler.production.toml
 .pgstencil/
 npm-package/
 .playwright-cli/
+# What a security audit wrote, which may hold findings (docs/specs/security-audit.md -> Embargo).
+/audit-*.md

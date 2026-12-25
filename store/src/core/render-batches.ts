@@ -1,6 +1,7 @@
 import { chunks, STATEMENTS_PER_REQUEST } from "./chunks.ts";
 import { missingHashes, resolvedHashKey } from "./hash-keys.ts";
 import { assertImageHash, truncateHexHash } from "./image-hash.ts";
+import { InputError } from "./input-error.ts";
 import type { Sql, SqlParam, SqlRow, SqlStatement } from "./sql.ts";
 import { hexOrNull, uuidBytes } from "./sql-bytes.ts";
 import { filterStories } from "./stories.ts";
@@ -632,7 +633,7 @@ export class RenderBatches {
       assertNamePart(story, "story");
       if (imageHash !== undefined) assertImageHash(imageHash);
       if (viewport !== undefined) assertViewport(viewport);
-      if (names.has(story)) throw new RangeError(`Story recorded twice in one call: ${story}`);
+      if (names.has(story)) throw new InputError(`Story recorded twice in one call: ${story}`);
       names.add(story);
     }
 
@@ -991,7 +992,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
    */
   async decide({ environment, decision, actor, renders, on }: DecisionRequest): Promise<void> {
     assertNamePart(environment, "environment");
-    if (actor === "") throw new RangeError("A decision must say who made it");
+    if (actor === "") throw new InputError("A decision must say who made it");
     assertGitSha(on.gitSha);
     assertBatchIdShape(on.batchId);
     if (renders.length === 0) return;
@@ -1081,7 +1082,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
       if (imageHash !== null) assertImageHash(imageHash);
       assertGitSha(gitSha);
       assertBatchIdShape(batchId);
-      if (actor === "") throw new RangeError("A decision must say who made it");
+      if (actor === "") throw new InputError("A decision must say who made it");
     }
     await this.#writeDecisions(environment, decisions, MERGE_DECISION);
   }
@@ -1102,7 +1103,7 @@ function finishedBatch(rows: readonly SqlRow[], batchId: string): RenderBatch {
 }
 
 function assertBatchIdShape(batchId: string): void {
-  if (!isBatchId(batchId)) throw new RangeError(`A decision's batch must be a batch ID, got ${JSON.stringify(batchId)}`);
+  if (!isBatchId(batchId)) throw new InputError(`A decision's batch must be a batch ID, got ${JSON.stringify(batchId)}`);
 }
 
 const viewportOf = (row: SqlRow): Viewport => ({ width: row.viewport_width as number, height: row.viewport_height as number });
@@ -1278,16 +1279,16 @@ const decisionOf = (row: SqlRow): Decision | null =>
   row.decision === null ? null : { decision: row.decision as DecisionKind, actor: row.actor as string, at: row.decided_at as number };
 
 function assertGitSha(gitSha: string): void {
-  if (!GIT_SHA.test(gitSha)) throw new RangeError(`Not a full lowercase Git SHA: ${JSON.stringify(gitSha)}`);
+  if (!GIT_SHA.test(gitSha)) throw new InputError(`Not a full lowercase Git SHA: ${JSON.stringify(gitSha)}`);
 }
 
 // NUL is refused because stores needn't agree on where such a string ends.
 function assertNamePart(part: string, what: string): void {
-  if (part === "" || part.includes("\0")) throw new RangeError(`A render's ${what} must be non-empty with no NUL: ${JSON.stringify(part)}`);
+  if (part === "" || part.includes("\0")) throw new InputError(`A render's ${what} must be non-empty with no NUL: ${JSON.stringify(part)}`);
 }
 
 export function assertViewport({ width, height }: Viewport): void {
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) throw new RangeError(`A viewport must be positive whole numbers, got ${width}x${height}`);
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) throw new InputError(`A viewport must be positive whole numbers, got ${width}x${height}`);
 }
 
 /**
@@ -1301,7 +1302,7 @@ function insertBatchStatements(batch: ReceivedBatch): SqlStatement[] {
   const { gitSha, environment, scale, viewport } = batch;
   assertGitSha(gitSha);
   assertNamePart(environment, "environment");
-  if (!Number.isFinite(scale) || scale <= 0) throw new RangeError(`A batch's scale must be a positive number, got ${scale}`);
+  if (!Number.isFinite(scale) || scale <= 0) throw new InputError(`A batch's scale must be a positive number, got ${scale}`);
   assertViewport(viewport);
   return [
     ...nameStatements("commits", [gitSha]),

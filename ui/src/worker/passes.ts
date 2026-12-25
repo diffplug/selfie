@@ -16,6 +16,8 @@ const hmacKey = (bytes: Uint8Array<ArrayBuffer> | ArrayBuffer) => crypto.subtle.
 
 /** Passes for one purpose. Each purpose has a key of its own, made from the secret, so no pass, nor anything else the secret signs, is good for another. */
 export function passes(secret: string, purpose: string): Passes {
+  // Anyone could sign with a key made from nothing.
+  if (!secret) throw new Error("There's no secret to sign passes with");
   const mac = async (text: string) => {
     const root = await hmacKey(encoder.encode(secret));
     const key = await hmacKey(await crypto.subtle.sign("HMAC", root, encoder.encode(`selfie pass: ${purpose}`)));

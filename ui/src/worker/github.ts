@@ -45,22 +45,23 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "selfie", "x-github-api-version": "2022-11-28" },
     });
 
-  // So that a status needn't sign anything twice in the hour.
+  // No error names a repository but by its ID, since each is logged, and a private one's name is private.
+  // So that a status needn't sign anything twice in the hour. By ID, as each token is for one repository, whatever it's called.
   const tokens = new Map<string, { readonly token: string; readonly until: number }>();
-  const tokenFor = async ({ owner, name }: Repository, signal: AbortSignal | null): Promise<string> => {
-    const key = `${owner}/${name}`;
-    const held = tokens.get(key);
+  const tokenFor = async ({ id: repositoryId, owner, name }: Repository, signal: AbortSignal | null): Promise<string> => {
+    const held = tokens.get(repositoryId);
     if (held !== undefined && held.until > Date.now()) return held.token;
     const now = Math.floor(Date.now() / 1000);
     // A little in the past, since GitHub's clock may be behind this one.
     const jwt = await sign({ iat: now - 30, exp: now + 300, iss: appId }, privateKey, "RS256");
     const installation = await ask(`/repos/${owner}/${name}/installation`, jwt, { signal });
-    if (!installation.ok) throw new Error(`The GitHub App isn't installed on ${key}: ${installation.status}`);
+    if (!installation.ok) throw new Error(`The GitHub App isn't installed on ${repositoryId}: ${installation.status}`);
     const { id } = (await installation.json()) as { id: number };
-    const created = await ask(`/app/installations/${id}/access_tokens`, jwt, { method: "POST", signal });
-    if (!created.ok) throw new Error(`GitHub wouldn't give a token for ${key}: ${created.status}`);
+    // For that one repository, by its ID, so if another has since taken the name, this can neither read it nor write to it.
+    const created = await ask(`/app/installations/${id}/access_tokens`, jwt, { method: "POST", body: JSON.stringify({ repository_ids: [Number(repositoryId)] }), signal });
+    if (!created.ok) throw new Error(`GitHub wouldn't give a token for ${repositoryId}: ${created.status}`);
     const { token } = (await created.json()) as { token: string };
-    tokens.set(key, { token, until: Date.now() + TOKEN_KEPT_MS });
+    tokens.set(repositoryId, { token, until: Date.now() + TOKEN_KEPT_MS });
     return token;
   };
   /** Asks about a repository as its installation, once more with a new token if GitHub won't take the one kept. */
@@ -70,7 +71,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
     const answer = await ask(`/repos/${owner}/${name}${path}`, await tokenFor(repository, signal), init);
     if (answer.status !== 401) return answer;
     // GitHub stops taking a token well before its hour is up when the App is reinstalled, or the token revoked.
-    tokens.delete(`${owner}/${name}`);
+    tokens.delete(repository.id);
     return ask(`/repos/${owner}/${name}${path}`, await tokenFor(repository, signal), init);
   };
 
@@ -102,7 +103,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
       // One bound for all of it, since a token may need asking for first.
       const signal = AbortSignal.timeout(PAGE_TIMEOUT_MS);
       const response = await askAbout(repository, `/pulls?state=open&sort=updated&direction=desc&per_page=${MAX_PULL_REQUESTS}`, { signal });
-      if (!response.ok) throw new Error(`GitHub wouldn't list ${owner}/${name}'s pull requests: ${response.status}`);
+      if (!response.ok) throw new Error(`GitHub wouldn't list ${repository.id}'s pull requests: ${response.status}`);
       const own = `${owner}/${name}`.toLowerCase();
       return ((await response.json()) as readonly GitHubPull[]).map(({ number, title, html_url, draft, head }) => ({
         number,

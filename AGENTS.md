@@ -17,6 +17,7 @@ A spec is the accurate reference for the current code: it states the invariants 
 - **`docs/specs/render.md`** — The renderer: rendering a built Storybook into PNGs in a pinned environment, the environment ID, and the manifest.
 - **`docs/specs/cli.md`** — The `selfie` CLI: `review`, `approve`, `unapprove`, and `ui`, their exit codes and JSON, and local data's layout.
 - **`docs/specs/ui.md`** — The review UI: its routes, the seam a platform implements, and what each screen must show. Read `docs/specs/access.md` → Local review server with it.
+- **`docs/specs/security.md`** — What private data is, who's trusted with it, and the known gaps. Read before anything that serves, stores, logs, or sends a project's data; its audited `FAIL IF` rules are in `security-reads.md` and `security-custody.md`, and `security-audit.md` says how they're audited.
 
 ### Conventions
 
@@ -27,6 +28,7 @@ A spec is the accurate reference for the current code: it states the invariants 
 - **Named scopes.** A cut is recorded as a named scope in `## Future` (`**Scope: store**`). A scope is defined in exactly one spec; others link it by name.
 - **Reservations.** Unbuilt design that constrains present code is stated in the body, marked `Reserved:`, pointing at the `## Future` item it serves.
 - **Promotion is part of done.** A staged item is finished only when its text moves above the fold, rewritten to present tense, and the built portion is deleted from `## Future`.
+- **Audited rules.** A `**FAIL IF** `P<n>`` line in a `docs/specs/security*.md` spec is a check an audit makes before each release. When a change moves what one names, change the rule with it, and never weaken a rule to fit the code. Findings are private: never put one in a public issue, pull request, or commit message before its fix is deployed.
 
 ## Layout and deployment
 

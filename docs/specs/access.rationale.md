@@ -54,4 +54,8 @@
 
 **A cookie for viewing.** Asking the auth adapter about every image is what passed its rate limit before (Who can do what → Asking who it is only where that's used), and a private project's images can't be served without knowing who's asking. Keeping the answer in a Worker's memory would help only where the next request reaches the same isolate. A signed cookie works in all of them. It's bound to the session's own cookie, so signing out ends it in that browser at once, and a session ended elsewhere can view for up to 5 minutes more.
 
+**The same headers on a refusal.** A page with `Cross-Origin-Opener-Policy` cuts off the window that opened it, and the opener can tell. With it missing from a refusal, any site a viewer visits could open a guessed name in their browser, and learn from which happened whether they can see a project there.
+
+**`Vary` on a Storybook's files.** They're cached for a year, and WebKit registers a service worker from its cache without asking the server, so a refusal alone never runs there.
+
 **A pass in a Storybook's path.** Built Storybooks are on another site so that their code can't approve anything, and that also keeps the session from them. A query string would be dropped by the relative URLs a Storybook loads its files with, where a path carries through all of them. A cookie on that origin would open every build to every other build's code. A link can be passed on, so it runs out, and `Referrer-Policy: no-referrer` keeps it from anywhere a story links to. It changes only once an hour, so that a page asking again doesn't reload its frames.

@@ -8,5 +8,5 @@ export const WRITER = "nedtwigg";
 /** The writer's GitHub account, by the numeric ID that a rename keeps and nobody else can reuse. */
 export const WRITER_GITHUB_ID = "2924992";
 
-/** Compares digests, so how long this takes says nothing about how much of a guess was right. */
-export const sameSecret = (given: string, secret: string): Promise<boolean> => timingSafeEqual(given, secret);
+/** Compares digests, so how long this takes says nothing about how much of a guess was right. Nothing matches a secret that was never set. */
+export const sameSecret = async (given: string, secret: string | undefined): Promise<boolean> => !!secret && timingSafeEqual(given, secret);

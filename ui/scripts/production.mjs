@@ -84,8 +84,10 @@ function deploy() {
   if (!config.includes(`id = "${PLACEHOLDER}"`)) throw new Error("wrangler.toml no longer has the Hyperdrive placeholder.");
   // Beside wrangler.toml, so its relative paths mean the same; ignored by Git.
   writeFileSync("wrangler.production.toml", config.replace(`id = "${PLACEHOLDER}"`, `id = "${hyperdriveId()}"`));
-  const run = (command, args) => execFileSync(command, args, { stdio: "inherit" });
-  run("pnpm", ["exec", "vite", "build", "--logLevel", "warn"]);
+  const run = (command, args, env = process.env) => execFileSync(command, args, { stdio: "inherit", env });
+  // The token can read every project's D1 and R2, and a build runs its plugins' code, so the build never has it.
+  const { CLOUDFLARE_API_TOKEN: _, ...withoutToken } = process.env;
+  run("pnpm", ["exec", "vite", "build", "--logLevel", "warn"], withoutToken);
   run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.usage.toml"]);
   run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.production.toml"]);
 }

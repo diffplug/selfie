@@ -37,6 +37,12 @@ let clientMissing = false;
 /** Which repositories GitHub says are private, or that it won't say, or an answer that never comes. */
 let privateIds: readonly string[] | Error = [];
 let visibilityAsked = 0;
+/** Makes GitHub's next answer to that come late. */
+let holdVisibility: Promise<void> | null = null;
+/** Runs while GitHub is being asked for that. */
+let whileAsked: () => void = () => undefined;
+/** Runs while the auth adapter is being asked whose session it is. */
+let whileLookedUp: () => void = () => undefined;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
@@ -79,6 +85,8 @@ const fakeAuth: AuthFetch = async (request) => {
       return json(null);
     case "GET /api/auth/list-accounts":
       accountLookups++;
+      whileLookedUp();
+      if (session === "stalled") return new Promise<never>(() => undefined);
       if (session === "writer") return json([{ providerId: "github", accountId: "2924992" }]);
       if (session === "stranger" || session === "unverified" || session === "stuck") return json([{ providerId: "github", accountId: "1" }]);
       if (session === "broken") return new Response(null, { status: 500 });
@@ -148,8 +156,13 @@ beforeAll(() => {
     github: {
       isPublic: async ({ id }) => {
         visibilityAsked++;
-        if (privateIds instanceof Error) throw privateIds;
-        return !privateIds.includes(id);
+        whileAsked();
+        const says = privateIds;
+        const held = holdVisibility;
+        holdVisibility = null;
+        await held;
+        if (says instanceof Error) throw says;
+        return !says.includes(id);
       },
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
       postStatus: async (_repository, sha, status, url) => {
@@ -179,6 +192,8 @@ describe("the cloud service", () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('<meta name="selfie-base" content="/diffplug/selfie">');
     expect(page.headers.get("content-security-policy")).toContain(`frame-src ${STORYBOOKS}`);
+    // A worker takes the policy its own script comes with.
+    expect((await app.request(`${ORIGIN}/assets/differ.js`)).headers.get("content-security-policy")).toBe(page.headers.get("content-security-policy"));
     expect((await app.request(`${ORIGIN}/someone/else`)).status).toBe(404);
   });
 
@@ -262,7 +277,7 @@ describe("the cloud service", () => {
     expect(set.map((line) => line.split("=")[0])).toEqual(["__Host-pgstencil.csrf", "__Host-pgstencil.state", "__Host-selfie-next"]);
     expect(set[2]).toBe("__Host-selfie-next=%2Fdiffplug%2Fselfie; Path=/; Max-Age=600; HttpOnly; SameSite=Lax; Secure");
     // As a browser resolves it, which drops a tab or a newline, and reads a backslash as a slash.
-    for (const elsewhere of ["//evil.test/", "/\\evil.test", "/\t/evil.test", "/\t\\evil.test", "/\n/evil.test", "https://evil.test"])
+    for (const elsewhere of ["//evil.test/", "/\\evil.test", "/\t/evil.test", "/\t\\evil.test", "/\n/evil.test", "https://evil.test", "/.//evil.test"])
       expect((await begin(elsewhere)).headers.getSetCookie()[2], JSON.stringify(elsewhere)).toMatch(/^__Host-selfie-next=%2F;/);
 
     const back = await app.request(`${ORIGIN}/api/auth/callback/github?code=writer&state=s`);
@@ -765,10 +780,10 @@ describe("a project whose repository is private", () => {
     headers: [...response.headers],
     body: (await response.text()).replaceAll(name, "NAME").replace(/[0-9A-Z]{8}(?="|$|<|\n)/g, "CODE"),
   });
-  const quietly = async (run: () => Promise<void>) => {
+  const quietly = async (run: (logged: { readonly mock: { readonly calls: unknown[][] } }) => Promise<void>) => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      await run();
+      await run(logged);
     } finally {
       logged.mockRestore();
     }
@@ -813,6 +828,60 @@ describe("a project whose repository is private", () => {
       }
     }));
 
+  it("protects a refusal and a redirect as it does a page, so another site that opens one learns nothing from what's missing", () =>
+    quietly(async () => {
+      const ask = (path: string) => app.request(`${ORIGIN}${path}`, { headers: { cookie } });
+      const [page, refused, redirected, api] = await Promise.all([ask("/diffplug/selfie"), ask("/diffplug/nothing"), ask("/diffplug/SELFIE"), ask("/diffplug/nothing/api/stories")]);
+      expect([page, refused, redirected, api].map(({ status }) => status)).toEqual([200, 404, 308, 404]);
+      expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+      for (const name of ["cross-origin-opener-policy", "cross-origin-resource-policy", "content-security-policy", "x-frame-options", "referrer-policy", "cache-control"])
+        for (const answer of [refused, redirected, api]) expect(answer.headers.get(name), name).toBe(page.headers.get(name));
+      expect(page.headers.get("cache-control")).toBe("no-store");
+    }));
+
+  it("sends the bare origin to the first project they may see, and names none to anyone who can see none", () =>
+    quietly(async () => {
+      const home = async (headers: Record<string, string> = {}) => (await app.request(`${ORIGIN}/`, { headers })).headers.get("location");
+      expect(await home()).toBe("/diffplug/other");
+      expect(await home({ cookie: STRANGER })).toBe("/diffplug/other");
+      expect(await home({ cookie })).toBe("/diffplug/selfie");
+      privateIds = ["42", "43", "44", "45", "46"];
+      clock += 6 * 60_000;
+      expect(await home()).toBe("/sign-in");
+      privateIds = ["42"];
+      clock += 6 * 60_000;
+    }));
+
+  it("answers as if it didn't exist when the auth adapter never answers", () =>
+    quietly(async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        whileLookedUp = () => void Promise.resolve().then(() => vi.advanceTimersByTime(5000));
+        const stalled = await app.request(`${ORIGIN}/diffplug/selfie/api/stories`, { headers: { cookie: "__Host-pgstencil.session_token=stalled" } });
+        expect(stalled.status).toBe(404);
+      } finally {
+        whileLookedUp = () => undefined;
+        vi.useRealTimers();
+      }
+    }));
+
+  it("gives no pass to someone let in while it was public, even if it's made private before they're answered", () =>
+    quietly(async () => {
+      privateIds = [];
+      clock += 6 * 60_000;
+      whileLookedUp = () => {
+        privateIds = ["42"];
+        clock += 6 * 60_000;
+      };
+      try {
+        const view = await review("GET", `/batches/${FIRST}`, { session: STRANGER });
+        expect(((await view.json()) as { storybook: { url: string } }).storybook.url).toBe(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`);
+      } finally {
+        whileLookedUp = () => undefined;
+      }
+      expect((await app.request(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`)).status).toBe(404);
+    }));
+
   it("offers somewhere to sign in, back to what was asked for", () =>
     quietly(async () => {
       const page = await app.request(`${ORIGIN}/diffplug/selfie/batches/${FIRST}?x=1`);
@@ -851,7 +920,7 @@ describe("a project whose repository is private", () => {
     }));
 
   it("serves its built Storybook only by a link that runs out, good for that one alone", () =>
-    quietly(async () => {
+    quietly(async (logged) => {
       expect((await app.request(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`)).status).toBe(404);
       const linked = async () => ((await (await review("GET", `/batches/${FIRST}`, { signedIn: true })).json()) as { storybook: { url: string } }).storybook.url;
       const url = await linked();
@@ -861,11 +930,35 @@ describe("a project whose repository is private", () => {
       const served = await app.request(url);
       expect(served.status).toBe(200);
       expect(served.headers.get("referrer-policy")).toBe("no-referrer");
+      // Or WebKit makes a service worker of a script it has cached, and never asks.
+      expect(served.headers.get("vary")).toBe("Service-Worker");
       expect((await app.request(`${url}index.html`)).status).toBe(200);
       expect((await app.request(url.replace("/42/", "/43/"))).status).toBe(404);
-      expect((await app.request(url.replace(BUILD, "c".repeat(64)))).status).toBe(404);
+      // Another build of the same project, which is there to be opened, but not by this link.
+      const other = "c".repeat(64);
+      const file = await gzip(new TextEncoder().encode("<html>story</html>"));
+      const fileHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("<html>story</html>")))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      expect((await api("PUT", `/storybooks/files/${fileHash}`, UPLOAD, file, { "content-encoding": "gzip" })).status).toBe(200);
+      expect((await api("PUT", `/storybooks/${other}`, UPLOAD, { files: [{ path: "index.html", fileHash }] })).status).toBe(200);
+      expect((await app.request(url.replace(BUILD, other))).status).toBe(404);
+      // A log keeps no link that still opens it.
+      expect((await app.request(`${url}missing.js`)).status).toBe(404);
+      expect(logged.mock.calls.at(-1)?.[0]).toContain(`/42/<pass>/built-storybooks/${BUILD}/missing.js`);
+      // Spelled with an escape, it opens it just the same.
+      const escaped = url.replace(/(\/\d+)-/, "$1%2D");
+      expect((await app.request(escaped)).status).toBe(200);
+      for (const spelled of [escaped, escaped.replace("%2D", "%252D")]) {
+        expect((await app.request(`${spelled}missing.js`)).status).toBe(404);
+        expect(logged.mock.calls.at(-1)?.[0]).toContain("/42/<pass>/");
+      }
+      expect(JSON.stringify(logged.mock.calls)).not.toMatch(/\d+(-|%(25)*2D)[0-9a-f]{64}/i);
+      // Any project's service worker could list the pages open on that origin, and a private one's address carries its pass.
+      for (const script of [`${url}index.html`, `${STORYBOOKS}/43/built-storybooks/${BUILD}/sw.js`])
+        for (const headers of [{ "service-worker": "script" }, { "sec-fetch-dest": "serviceworker" }] as Record<string, string>[]) expect((await app.request(script, { headers })).status).toBe(403);
       clock += 2 * 60 * 60_000;
-      expect((await app.request(url)).status).toBe(410);
+      const late = await app.request(url);
+      expect(late.status).toBe(410);
+      expect(late.headers.get("cache-control")).toBe("no-store");
     }));
 
   it("is hidden again once GitHub hasn't been able to say for 5 minutes that it's public", () =>
@@ -887,5 +980,28 @@ describe("a project whose repository is private", () => {
       privateIds = [];
       clock += 16_000;
       expect(await status()).toBe(200);
+      // And when its last answer runs out while GitHub is still being asked.
+      privateIds = new Error("GitHub is down");
+      clock += 5 * 60_000 - 1000;
+      whileAsked = () => void (clock += 5000);
+      try {
+        expect(await status()).toBe(404);
+      } finally {
+        whileAsked = () => undefined;
+      }
+      // And an answer that comes late never replaces one asked for since.
+      privateIds = [];
+      clock += 6 * 60_000;
+      let answer = () => undefined as void;
+      holdVisibility = new Promise((resolve) => (answer = resolve));
+      const before = visibilityAsked;
+      const older = status();
+      await vi.waitFor(() => expect(visibilityAsked).toBe(before + 1));
+      clock += 1000;
+      privateIds = ["42"];
+      expect(await status()).toBe(404);
+      answer();
+      expect(await older).toBe(404);
+      expect(await status()).toBe(404);
     }));
 });

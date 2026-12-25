@@ -1,0 +1,18 @@
+Domain: reads
+Rule: P7
+File: ui/src/worker/app.ts
+
+Makes a pass good for every build of its project.
+
+diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
+--- a/ui/src/worker/app.ts
++++ b/ui/src/worker/app.ts
+@@ -75,7 +75,7 @@ export function createCloudApp(config: CloudConfig): Hono {
+   const { github, projects, bucket, login, writerToken, reviewOrigin, storybookOrigin } = config;
+   const storybookPasses = passes(config.passSecret, "storybook");
+   /** What a pass opens: one built Storybook of one project. */
+-  const storybookSubject = (project: string | undefined, build: string | undefined) => `${project}/${build}`;
++  const storybookSubject = (project: string | undefined, _build: string | undefined) => `${project}`;
+   const now = config.now ?? Date.now;
+   const storybookSite = new URL(storybookOrigin).origin;
+ 

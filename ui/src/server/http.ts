@@ -1,5 +1,6 @@
 // What every API here answers the same way.
 import type { Context, MiddlewareHandler } from "hono";
+import { tryDecodeURIComponent } from "hono/utils/url";
 import { imageMediaType } from "selfie-store";
 import type { ApiError } from "../shared/api.ts";
 
@@ -60,6 +61,17 @@ export function logError(id: string, what: string, cause?: unknown): void {
 }
 
 /**
+ * A path as a log may keep it: without the pass in a link to a private built Storybook, which would still open it.
+ * Decoded as the routes decode it, and more than once, since a pass spelled with escapes opens it too, and with no
+ * control characters, which could make a line of its own.
+ */
+export function loggedPath(pathname: string): string {
+  let path = pathname;
+  for (let times = 0; times < 5; times++) path = tryDecodeURIComponent(path);
+  return path.replace(/\d+-[0-9a-f]{64}/gi, "<pass>").replace(/\p{C}/gu, "?");
+}
+
+/**
  * Gives every error answer a code, and logs it under that code: a JSON error gets `error.id`, and a
  * plain text one a last line saying it. An error some handler caught is logged with it.
  */
@@ -83,7 +95,7 @@ export const errorCodes: MiddlewareHandler = async (context, next) => {
   const id = errorId();
   const { pathname } = new URL(context.req.url);
   const said = body === null ? text : `${body.error!.code}: ${body.error!.message}`;
-  logError(id, `${response.status} for ${context.req.method} ${pathname}, ${said}`, response.status >= 500 ? context.error : undefined);
+  logError(id, `${response.status} for ${context.req.method} ${loggedPath(pathname)}, ${said}`, response.status >= 500 ? context.error : undefined);
   const headers = new Headers(response.headers);
   headers.delete("content-length");
   const answer = body === null ? `${text}\nError code: ${id}` : JSON.stringify({ error: { ...body.error, id } });
