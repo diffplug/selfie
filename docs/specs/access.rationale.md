@@ -30,7 +30,7 @@
 
 ## Who can do what
 
-**One writer, through GitHub.** The service holds only public repositories, and only their owner reviews them. A password did that through the hackathon; GitHub sign-in replaces it so there's no shared secret to type or leak, and so the session, cookie, and CSRF handling are pgstencil's, already audited in Dormouse, rather than this Worker's own. Postgres holds only sign-in, while projects stay in D1, because pgstencil is built on Postgres. **Scope: github-access** is what it takes for more people to sign in.
+**One writer, through GitHub.** The service holds only one person's repositories, and only they review them. A password did that through the hackathon; GitHub sign-in replaces it so there's no shared secret to type or leak, and so the session, cookie, and CSRF handling are pgstencil's, already audited in Dormouse, rather than this Worker's own. Postgres holds only sign-in, while projects stay in D1, because pgstencil is built on Postgres. **Scope: github-access** is what it takes for more people to sign in.
 
 **Signed straight back out.** GitHub will authorize anyone who presses the button, and the adapter has no allowlist, so the refusal happens on the page the adapter returns everyone to. A refused person's session lives for one redirect, and grants nothing even then, since the writer is looked up on every request.
 
@@ -49,3 +49,9 @@
 **An upload token rather than OIDC.** It's a secret a repository has to hold, which OIDC avoids, and it costs a rotation if it leaks. A leak lets someone upload to that repository's public project, which can't approve anything, and can only add batches at commits GitHub has.
 
 **A token per project.** One token for every repository meant a leak from any of them could upload a made-up batch for a real commit in all of them, and set its `selfie` status, and a repository whose policy only lets its automation reach a secret scoped to it couldn't hold one. Each is a Worker secret of its own, named by the repository's ID, rather than one secret holding them all, so rotating one touches no other, `preflight` can see that each project has one from the names Cloudflare lists, since it never shows a value, and there's nothing to parse that could be malformed.
+
+## Private projects
+
+**A cookie for viewing.** Asking the auth adapter about every image is what passed its rate limit before (Who can do what → Asking who it is only where that's used), and a private project's images can't be served without knowing who's asking. Keeping the answer in a Worker's memory would help only where the next request reaches the same isolate. A signed cookie works in all of them. It's bound to the session's own cookie, so signing out ends it in that browser at once, and a session ended elsewhere can view for up to 5 minutes more.
+
+**A pass in a Storybook's path.** Built Storybooks are on another site so that their code can't approve anything, and that also keeps the session from them. A query string would be dropped by the relative URLs a Storybook loads its files with, where a path carries through all of them. A cookie on that origin would open every build to every other build's code. A link can be passed on, so it runs out, and `Referrer-Policy: no-referrer` keeps it from anywhere a story links to. It changes only once an hour, so that a page asking again doesn't reload its frames.

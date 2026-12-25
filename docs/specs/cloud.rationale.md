@@ -2,7 +2,9 @@
 
 ## Projects
 
-**Written down in code.** There are only ever going to be a few, all public, and all one person's, so a table to manage them would have one user and no screen. Neon stays where `docs/specs/system.md` → Cloud data puts it, for when there are accounts.
+**Written down in code.** There are only a few, all one person's, so a table to manage them would have one user and no screen. Neon stays where `docs/specs/system.md` → Cloud data puts it, for when there are accounts.
+
+**A secret for private names.** This repository is public, so a private repository listed in its code would be named to everyone, however well the Worker hid it. Its numeric ID, which the D1 binding needs, says only that some private repository uses Selfie.
 
 **A binding, not REST.** The REST API shares one limit across a whole account, needs a token, and adds a hop, and none of that buys anything with a few projects. A binding needs no secret and no migration later: both reach the same SQL through `Sql`.
 

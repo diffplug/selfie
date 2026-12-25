@@ -1,5 +1,5 @@
-// The Worker at app.selfie.dev. Which projects it hosts is written down here, since there are
-// only ever going to be a few, all public, and all Ned's. See docs/specs/cloud.md.
+// The Worker at app.selfie.dev. Which projects it hosts is written down in `projects.ts`, and in a secret
+// for those whose names are private. See docs/specs/cloud.md.
 import { createBetterAuthWorker } from "@pgstencil/auth/better-auth-workers";
 import type { ExecutionContext, Hono } from "hono";
 import type { D1DatabaseLike } from "selfie-store/adapters/d1-binding";
@@ -8,15 +8,15 @@ import { createCloudApp } from "./app.ts";
 import { WRITER, WRITER_GITHUB_ID } from "./auth.ts";
 import { githubApp } from "./github.ts";
 import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
-import { projects } from "./projects.ts";
+import { allProjects } from "./projects.ts";
 
 interface Env {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
   readonly BLOBS: R2BucketLike;
-  readonly DB_1183663019: D1DatabaseLike;
-  readonly DB_1442175397: D1DatabaseLike;
-  readonly DB_1445291541: D1DatabaseLike;
-  readonly DB_1447790929: D1DatabaseLike;
+  /** Each project's own database, by its repository's ID, which is missing if `wrangler.toml` doesn't bind it. */
+  readonly [db: `DB_${string}`]: D1DatabaseLike | undefined;
+  /** The projects whose names this public repository doesn't say, as `projects.ts` reads them. */
+  readonly PRIVATE_PROJECTS?: string;
   /** Postgres, through an uncached Hyperdrive, holding only sign-in's users, accounts, and sessions. */
   readonly HYPERDRIVE: { readonly connectionString: string };
   readonly APP_ORIGIN: string;
@@ -66,11 +66,13 @@ export default {
       GITHUB_CLIENT_SECRET: env.GITHUB_CLIENT_SECRET,
     };
     app ??= createCloudApp({
-      projects: projects.map((project) => ({
-        ...project,
-        db: env[`DB_${project.id}`],
-        uploadToken: env[`SELFIE_UPLOAD_TOKEN_${project.id}`],
-      })),
+      projects: allProjects(env.PRIVATE_PROJECTS).flatMap((project) => {
+        const db = env[`DB_${project.id}`];
+        if (db !== undefined) return [{ ...project, db, uploadToken: env[`SELFIE_UPLOAD_TOKEN_${project.id}`] }];
+        // One project's missing database is no reason to take the others down.
+        console.error(`wrangler.toml binds no DB_${project.id}, so that project isn't hosted.`);
+        return [];
+      }),
       bucket: env.BLOBS,
       reviewOrigin: env.APP_ORIGIN,
       storybookOrigin: env.STORYBOOK_ORIGIN,
@@ -82,8 +84,10 @@ export default {
         writerGithubId: WRITER_GITHUB_ID,
         writerName: WRITER,
         signupUrl: "https://selfie.dev/",
+        secret: env.AUTH_SECRET,
       }),
       writerToken: env.SELFIE_WRITER_TOKEN,
+      passSecret: env.AUTH_SECRET,
       github: githubApp({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }),
       assets: env.ASSETS,
     });

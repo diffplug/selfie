@@ -5,12 +5,16 @@ import type { OpenPullRequest } from "../shared/api.ts";
 import type { CommitStatus } from "../shared/commit-status.ts";
 
 export interface Repository {
+  /** Its numeric ID, which a rename keeps and no other repository can have. */
+  readonly id: string;
   readonly owner: string;
   readonly name: string;
 }
 
 /** What the Worker needs from GitHub, which a test stands in for. */
 export interface GitHub {
+  /** Whether anyone at all may see it. Throws if GitHub won't say. */
+  isPublic(repository: Repository): Promise<boolean>;
   hasCommit(repository: Repository, sha: string): Promise<boolean>;
   postStatus(repository: Repository, sha: string, status: CommitStatus, targetUrl: string): Promise<void>;
   /** The newest updated first, up to `MAX_PULL_REQUESTS`. */
@@ -20,7 +24,7 @@ export interface GitHub {
 /** As many as a list to look down is any use for, since each is a status worked out on every look. */
 export const MAX_PULL_REQUESTS = 30;
 /** A page waits on this, so GitHub being slow mustn't make it hang. */
-const PULL_REQUESTS_TIMEOUT_MS = 5000;
+const PAGE_TIMEOUT_MS = 5000;
 
 /** What `GET /repos/{owner}/{repo}/pulls` answers, as far as this reads it. `head.repo` is null once a fork is deleted. */
 interface GitHubPull {
@@ -71,6 +75,13 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
   };
 
   return {
+    async isPublic(repository) {
+      const response = await askAbout(repository, "", { signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
+      if (!response.ok) throw new Error(`GitHub wouldn't say whether ${repository.id} is public: ${response.status}`);
+      const { id, private: isPrivate } = (await response.json()) as { id?: unknown; private?: unknown };
+      // Another repository that has since taken the name says nothing of this one.
+      return String(id) === repository.id && isPrivate === false;
+    },
     async hasCommit(repository, sha) {
       const response = await askAbout(repository, `/commits/${sha}`);
       if (response.ok) return true;
@@ -89,7 +100,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
     async openPullRequests(repository) {
       const { owner, name } = repository;
       // One bound for all of it, since a token may need asking for first.
-      const signal = AbortSignal.timeout(PULL_REQUESTS_TIMEOUT_MS);
+      const signal = AbortSignal.timeout(PAGE_TIMEOUT_MS);
       const response = await askAbout(repository, `/pulls?state=open&sort=updated&direction=desc&per_page=${MAX_PULL_REQUESTS}`, { signal });
       if (!response.ok) throw new Error(`GitHub wouldn't list ${owner}/${name}'s pull requests: ${response.status}`);
       const own = `${owner}/${name}`.toLowerCase();

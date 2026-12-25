@@ -1,4 +1,5 @@
-// The page that signs the writer in through GitHub, and the one that sends anyone else on, with no script.
+// The page that signs the writer in through GitHub, the one that sends anyone else on, and the one for a project
+// that isn't there to be seen, with no script.
 // Their own module, so the sign-in page's stories render it without the rest of the Worker.
 import { html, raw } from "hono/html";
 
@@ -92,6 +93,23 @@ export const signInPage = (next: string, failed: boolean, code: string | null) =
           <button>${GITHUB}Sign in with GitHub</button>
         </form>
         <p class="about"><a href="https://selfie.dev">selfie.dev</a></p>
+      </main>
+    </body>
+  </html>`;
+
+/** For a project that doesn't exist and one that can't be seen alike, so it never says which. `next` is what was asked for. */
+export const noProjectPage = (next: string, code: string) => html`<!doctype html>
+  <html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>No such project</title>
+    ${STYLE}
+    <body>
+      <main>
+        ${MARK}
+        <h1>No such project, or you can’t see it</h1>
+        <p class="about"><a href="/sign-in?next=${encodeURIComponent(next)}">Sign in</a> if it’s private.</p>
+        <p class="about">Error code: ${code}</p>
       </main>
     </body>
   </html>`;

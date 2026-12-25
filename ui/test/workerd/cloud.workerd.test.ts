@@ -34,6 +34,9 @@ let openPulls: readonly OpenPullRequest[] | Error | Promise<never> = [];
 let pullsAsked = 0;
 /** Whether the built client's files are missing, as from a deploy without its build. */
 let clientMissing = false;
+/** Which repositories GitHub says are private, or that it won't say, or an answer that never comes. */
+let privateIds: readonly string[] | Error = [];
+let visibilityAsked = 0;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
@@ -138,10 +141,16 @@ beforeAll(() => {
     reviewOrigin: ORIGIN,
     storybookOrigin: STORYBOOKS,
     formerOrigins: [FORMER],
-    login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/" }),
+    login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/", secret: "the-auth-secret", now: () => clock }),
     writerToken: WRITER_TOKEN,
+    passSecret: "the-auth-secret",
     now: () => clock,
     github: {
+      isPublic: async ({ id }) => {
+        visibilityAsked++;
+        if (privateIds instanceof Error) throw privateIds;
+        return !privateIds.includes(id);
+      },
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
       postStatus: async (_repository, sha, status, url) => {
         const held = holdStatus;
@@ -379,7 +388,8 @@ describe("the cloud service", () => {
       expect((lineOf(internal.id)?.[1] as Error).message).toBe("The adapter's account list answered 500");
 
       const missing = await app.request(`${ORIGIN}/someone/else`);
-      expect(await missing.text()).toMatch(/^No such project\.\nError code: [0-9A-Z]{8}$/);
+      const missingId = /Error code: ([0-9A-Z]{8})/.exec(await missing.text())![1]!;
+      expect(lineOf(missingId)?.[0]).toBe(`Error ${missingId}: 404 for GET /someone/else, no such project, or not for them to see`);
 
       for (const how of ["refused", "crash"]) {
         const back = await app.request(`${ORIGIN}/api/auth/callback/github?code=${how}&state=s`);
@@ -742,4 +752,140 @@ describe("the cloud service", () => {
     }
     expect(await (await review("POST", "/derived/read", { body: { tag: "diff-1", pairs: [pair] } })).json()).toEqual({ held: [] });
   });
+});
+
+// On everything the tests above pushed while it was public, as a repository made private takes its past renders with it.
+describe("a project whose repository is private", () => {
+  const STRANGER = "__Host-pgstencil.session_token=stranger";
+  const BUILD = "d".repeat(64);
+  const cookiesOf = (response: Response) => response.headers.getSetCookie().map((line) => line.split(";")[0]!);
+  /** All that an answer says, but for what every error makes anew, and the name that was asked for. */
+  const saidBy = async (response: Response, name: string) => ({
+    status: response.status,
+    headers: [...response.headers],
+    body: (await response.text()).replaceAll(name, "NAME").replace(/[0-9A-Z]{8}(?="|$|<|\n)/g, "CODE"),
+  });
+  const quietly = async (run: () => Promise<void>) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await run();
+    } finally {
+      logged.mockRestore();
+    }
+  };
+
+  beforeAll(() => {
+    privateIds = ["42"];
+    clock += 6 * 60_000;
+  });
+
+  it("answers everyone else exactly as if it didn't exist, on every route", () =>
+    quietly(async () => {
+      const target = { decision: "approved", renders: [{ story: "a", imageHash: hash }] };
+      const routes: [method: string, path: string, body?: unknown][] = [
+        ["GET", ""], ["GET", `/batches/${FIRST}?x=1`], ["GET", "/api/stories"], ["GET", "/api/reviews"], ["GET", `/api/batches/${FIRST}`], ["GET", `/api/batches/${FIRST}/context`],
+        ["GET", `/api/images/${hash}`], ["GET", "/api/nothing"], ["POST", `/api/batches/${FIRST}/decisions`, target], ["POST", "/api/derived/read", { tag: "diff-1", pairs: [] }],
+      ];
+      for (const cookies of [undefined, STRANGER, "__Host-pgstencil.session_token=broken", "__Host-pgstencil.session_token=stranger; __Host-selfie-view=9999999999999-" + "0".repeat(64)]) {
+        for (const [method, path, body] of routes) {
+          const ask = async (name: string) =>
+            saidBy(await app.request(`${ORIGIN}/diffplug/${name}${path}`, {
+              method,
+              headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(cookies === undefined ? {} : { cookie: cookies }) },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            }), name);
+          const absent = await ask("nothing");
+          expect(absent.status).toBe(404);
+          // By its former name and other capitals too, whose redirect would say it's here.
+          for (const name of ["selfie", "selfie-hackathon", "SELFIE"]) expect(await ask(name), `${method} ${name}${path}`).toEqual(absent);
+        }
+      }
+      const syncs: [method: string, route: string, body?: unknown][] = [
+        ["GET", ""], ["GET", `/images/${hash}`], ["GET", `/batches/${FIRST}/renders`], ["PUT", `/batches/${FIRST}`, facts(FIRST_SHA)],
+        ["POST", "/decisions/reached", { environment: ENV, commits: [FIRST_SHA] }], ["POST", "/batches/base", { environment: ENV, branch: "main", gitSha: NEXT_SHA, commits: [FIRST_SHA] }],
+      ];
+      for (const token of [null, "wrong", OTHER_UPLOAD]) {
+        for (const [method, route, body] of syncs) {
+          expect(await saidBy(await projectApi("42")(method, route, token, body), "42"), route).toEqual(await saidBy(await projectApi("999")(method, route, token, body), "999"));
+        }
+        const find = async (name: string) => saidBy(await app.request(`${ORIGIN}/api/repositories/diffplug/${name}`, { headers: token === null ? {} : { authorization: `Bearer ${token}` } }), name);
+        expect(await find("selfie")).toEqual(await find("nothing"));
+      }
+    }));
+
+  it("offers somewhere to sign in, back to what was asked for", () =>
+    quietly(async () => {
+      const page = await app.request(`${ORIGIN}/diffplug/selfie/batches/${FIRST}?x=1`);
+      expect(await page.text()).toContain(`href="/sign-in?next=${encodeURIComponent(`/diffplug/selfie/batches/${FIRST}?x=1`)}"`);
+    }));
+
+  it("still takes its own CI's pushes and the writer's token", async () => {
+    expect(await (await api("GET", "", UPLOAD)).json()).toEqual({ view: true, upload: true, decide: false });
+    expect(await (await api("GET", "", WRITER_TOKEN)).json()).toEqual({ view: true, upload: true, decide: true });
+    // What CI compares a new image with, it fetches.
+    expect((await api("GET", `/images/${hash}`, UPLOAD)).status).toBe(200);
+    const found = await app.request(`${ORIGIN}/api/repositories/diffplug/selfie`, { headers: { authorization: `Bearer ${UPLOAD}` } });
+    expect(await found.json()).toEqual({ project: "42" });
+  });
+
+  it("shows the writer everything, asking the auth adapter once in 5 minutes, and never keeping it past their session", () =>
+    quietly(async () => {
+      const before = accountLookups;
+      const page = await app.request(`${ORIGIN}/diffplug/selfie`, { headers: { cookie } });
+      expect(page.status).toBe(200);
+      expect(page.headers.get("content-security-policy")).toContain("default-src 'self'");
+      expect(page.headers.getSetCookie()[0]).toMatch(/^__Host-selfie-view=\d+-[0-9a-f]{64}; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax; Secure$/);
+      const view = cookiesOf(page)[0]!;
+      const image = (cookies: string) => app.request(`${ORIGIN}/diffplug/selfie/api/images/${hash}`, { headers: { cookie: cookies } });
+      for (let i = 0; i < 5; i++) expect((await image(`${cookie}; ${view}`)).status).toBe(200);
+      expect(accountLookups).toBe(before + 1);
+      // Alone, as after a sign-out, or with someone else's session.
+      expect((await image(view)).status).toBe(404);
+      expect((await image(`${STRANGER}; ${view}`)).status).toBe(404);
+      const asked = accountLookups;
+      clock += 5 * 60_000;
+      const again = await image(`${cookie}; ${view}`);
+      expect(again.status).toBe(200);
+      expect(accountLookups).toBe(asked + 1);
+      expect(cookiesOf(again)[0]).not.toBe(view);
+    }));
+
+  it("serves its built Storybook only by a link that runs out, good for that one alone", () =>
+    quietly(async () => {
+      expect((await app.request(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`)).status).toBe(404);
+      const linked = async () => ((await (await review("GET", `/batches/${FIRST}`, { signedIn: true })).json()) as { storybook: { url: string } }).storybook.url;
+      const url = await linked();
+      expect(url).toMatch(new RegExp(`^${STORYBOOKS}/42/\\d+-[0-9a-f]{64}/built-storybooks/${BUILD}/$`));
+      // The same when asked again, so a page's frames don't reload.
+      expect(await linked()).toBe(url);
+      const served = await app.request(url);
+      expect(served.status).toBe(200);
+      expect(served.headers.get("referrer-policy")).toBe("no-referrer");
+      expect((await app.request(`${url}index.html`)).status).toBe(200);
+      expect((await app.request(url.replace("/42/", "/43/"))).status).toBe(404);
+      expect((await app.request(url.replace(BUILD, "c".repeat(64)))).status).toBe(404);
+      clock += 2 * 60 * 60_000;
+      expect((await app.request(url)).status).toBe(410);
+    }));
+
+  it("is hidden again once GitHub hasn't been able to say for 5 minutes that it's public", () =>
+    quietly(async () => {
+      const status = async () => (await review("GET", "/stories")).status;
+      privateIds = [];
+      clock += 6 * 60_000;
+      expect(await status()).toBe(200);
+      const asked = visibilityAsked;
+      expect(await status()).toBe(200);
+      expect(visibilityAsked).toBe(asked);
+      privateIds = new Error("GitHub is down");
+      clock += 3 * 60_000;
+      // Its last answer still holds.
+      expect(await status()).toBe(200);
+      expect(visibilityAsked).toBe(asked + 1);
+      clock += 2 * 60_000;
+      expect(await status()).toBe(404);
+      privateIds = [];
+      clock += 16_000;
+      expect(await status()).toBe(200);
+    }));
 });

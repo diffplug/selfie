@@ -1,5 +1,5 @@
 // Who's asking. This service has one writer, who signs in through GitHub (`login.ts`) or syncs with a
-// bearer token, and everything it hosts is public. See docs/specs/access.md -> Who can do what.
+// bearer token, and who alone can see a private project. See docs/specs/access.md -> Who can do what.
 
 import { timingSafeEqual } from "hono/utils/buffer";
 

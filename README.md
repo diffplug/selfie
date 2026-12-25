@@ -88,13 +88,13 @@ This needs the first release after 0.3.0. To hold a project to one version, writ
 
 The local loop, CI, and commit statuses are all built and in use on this repository.
 
-The cloud service at [app.selfie.dev](https://app.selfie.dev) is deployed for a few public repositories. Anyone can view them, and for now only one person can sign in, through GitHub, to approve or upload.
+The cloud service at [app.selfie.dev](https://app.selfie.dev) is deployed for a few repositories. Anyone can view the public ones, and for now only one person can sign in, through GitHub, to view a private one, approve, or upload.
 
 Not built yet:
 
 - **Change grouping,** so that changed stories are grouped by the code change that caused them, and changes nobody asked for are flagged
 - **Trusting local results,** so that the cloud can accept an agent's renders without rendering them again
-- **Signing in for everyone,** with access that follows GitHub's permissions, and private repositories
+- **Signing in for everyone,** with access that follows GitHub's permissions, private repositories included
 - **Notes in the cloud.** Notes are local for now
 
 ## Built for the Meta Global AI Developer Hackathon

@@ -1,11 +1,11 @@
 // Tail events arrive after the producer finishes, including work done in waitUntil.
-import { projectNamed, projects } from "./projects.ts";
+import { allProjects, projectNamed, type ListedProject } from "./projects.ts";
 
 type Activity = "sync" | "review" | "storybook" | "shared";
 type Attribution = readonly [string, Activity];
 const shared: Attribution = ["shared", "shared"];
 
-function attribute(rawUrl: string, env: { APP_ORIGIN: string; STORYBOOK_ORIGIN: string }): Attribution {
+function attribute(rawUrl: string, env: { APP_ORIGIN: string; STORYBOOK_ORIGIN: string }, projects: readonly ListedProject[]): Attribution {
   const url = new URL(rawUrl);
   const parts = url.pathname.split("/").slice(1, 5);
   let path: string[];
@@ -15,7 +15,8 @@ function attribute(rawUrl: string, env: { APP_ORIGIN: string; STORYBOOK_ORIGIN: 
     return shared;
   }
   const [first, second, third, fourth] = path;
-  if (url.origin === env.STORYBOOK_ORIGIN && second === "built-storybooks") {
+  // A private project's has a pass between the two.
+  if (url.origin === env.STORYBOOK_ORIGIN && (second === "built-storybooks" || third === "built-storybooks")) {
     const project = projects.find((p) => p.id === first);
     return project ? [project.id, "storybook"] : shared;
   }
@@ -39,15 +40,18 @@ interface FetchTrace {
 interface UsageEnv {
   APP_ORIGIN: string;
   STORYBOOK_ORIGIN: string;
+  /** As `selfie-app` has it. Without it, a private project's usage counts as shared. */
+  PRIVATE_PROJECTS?: string;
   USAGE: { writeDataPoint(point: { indexes: string[]; blobs: string[]; doubles: number[] }): void };
 }
 
 export default {
   tail(events: readonly FetchTrace[], env: UsageEnv) {
+    const projects = allProjects(env.PRIVATE_PROJECTS);
     const groups = new Map<string, { project: string; activity: Activity; day: string; requests: number; cpuMs: number }>();
     for (const trace of events) {
       if (trace.scriptName !== "selfie-app" || !trace.event?.request || trace.eventTimestamp === null) continue;
-      const [project, activity] = attribute(trace.event.request.url, env);
+      const [project, activity] = attribute(trace.event.request.url, env, projects);
       const day = new Date(trace.eventTimestamp).toISOString().slice(0, 10);
       const key = [project, activity, day].join("/");
       const group = groups.get(key) ?? { project, activity, day, requests: 0, cpuMs: 0 };

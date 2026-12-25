@@ -197,10 +197,11 @@ Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put
 
 | Name | What |
 |---|---|
-| `AUTH_SECRET` | 32 or more random characters, for pgstencil's cookies and keys; changing it signs everyone out |
+| `AUTH_SECRET` | 32 or more random characters, for pgstencil's cookies and keys; changing it signs everyone out, and ends every link to a private built Storybook |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub App's OAuth client, for signing in |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App itself, for commit statuses and checking that a pushed commit is on GitHub |
 | `SELFIE_UPLOAD_TOKEN_<repository id>` | One for each project: its CI's upload token |
+| `PRIVATE_PROJECTS` | Only if a private repository is hosted: those projects, as below. `preflight` doesn't check for it |
 | `SELFIE_WRITER_TOKEN` | The writer's bearer token, for `SELFIE_TOKEN` in their own `selfie push`, `pull`, and `approve` |
 
 To give a repository its token, or a new one if it leaked, run this from the root of this repository, with that repository's ID and `<owner>/<name>`. It keeps the token in a file named for the repository, which the quickstart skill sets a repository's secret from, and never prints it:
@@ -214,6 +215,26 @@ gh secret set SELFIE_UPLOAD_TOKEN -R "$repo" < "$file"
 ```
 
 Between the last two commands, and for any of its Selfie runs already under way, that repository's CI can't upload, so do it while none is running, and rerun one that failed. Keep the token in the password manager under the repository's name. No other project's token changes.
+
+### Hosting a private repository
+
+Never put its name in this repository, in a pull request, or in a workflow's log. `docs/specs/access.md` → Private projects says who can see it.
+
+1. Install the **Selfie.dev** GitHub App on it.
+2. Create its database: `pnpm --dir ui exec wrangler d1 create selfie-project-<repository id>`, and bind it in `ui/wrangler.toml` as `DB_<repository id>`.
+3. Give it an upload token, as above.
+4. List every private project in a file outside this repository, and set it on both Workers, the second so that its usage isn't counted as shared:
+
+   ```sh
+   file="$HOME/.config/selfie-cloud/private-projects.json"
+   # [{ "id": "<repository id>", "owner": "<owner>", "name": "<name>", "defaultBranch": "main" }]
+   pnpm --dir ui exec wrangler secret put PRIVATE_PROJECTS < "$file"
+   pnpm --dir ui exec wrangler secret put PRIVATE_PROJECTS --config wrangler.usage.toml < "$file"
+   ```
+
+   The secret replaces the whole list, so keep the file, in the password manager too.
+5. Run **App production release**, for the database's binding.
+6. Signed out, check that `https://app.selfie.dev/<owner>/<name>` is the same 404 as a made-up name, and signed in, that it opens.
 
 ## Setting up from nothing
 
