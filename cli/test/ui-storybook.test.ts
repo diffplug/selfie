@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { chmod, mkdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RenderProgress, ReviewSource } from "selfie-ui/app";
+import { LIVE_STORY_PROTOCOL } from "selfie-ui/live-story";
 import { builtClient, createLocalApp, createStorybookApp, serveLocal, serveStorybook } from "selfie-ui/local";
 import { gunzip } from "selfie-store";
 import { beforeEach, describe, expect, test } from "vitest";
@@ -51,6 +52,17 @@ describe("the hosted Storybook", () => {
       expect(page.headers.get("x-content-type-options")).toBe("nosniff");
       expect(await (await read("/assets/story.js")).text()).toBe("export {};");
       expect((await read("/INDEX.HTML")).status).toBe(404);
+    });
+
+    test("adds Selfie's live story script to the page that runs a story, and nowhere else, never to be kept", async () => {
+      const story = await read("/iframe.html?id=a&viewMode=story");
+      const text = await story.text();
+      expect(text).toContain("<title>the preview</title>");
+      expect(text).toContain(LIVE_STORY_PROTOCOL);
+      expect(text.indexOf("<script>")).toBeLessThan(text.indexOf("<title>"));
+      expect(story.headers.get("cache-control")).toBe("no-store");
+      expect(story.headers.get("content-security-policy")).toBe(`frame-ancestors 'self' ${ORIGIN}`);
+      expect(await (await read("/")).text()).not.toContain(LIVE_STORY_PROTOCOL);
     });
 
     test("lets Storybook and the review page frame it, and nobody else", async () => {
@@ -113,6 +125,7 @@ describe("the hosted Storybook", () => {
       const files = [
         { path: "index.html", fileHash: await project.storybooks.putFile(new TextEncoder().encode("<!doctype html><title>kept</title>")) },
         { path: "assets/a b.js", fileHash: await project.storybooks.putFile(new TextEncoder().encode("export {};")) },
+        { path: "iframe.html", fileHash: await project.storybooks.putFile(new TextEncoder().encode("<!doctype html><head><title>kept preview</title>")) },
       ];
       await project.storybooks.putStorybook(hash, files);
     };
@@ -129,6 +142,19 @@ describe("the hosted Storybook", () => {
       const script = await read(`/built-storybooks/${hash}/assets/a%20b.js`);
       expect(await gunzippedText(script)).toBe("export {};");
       expect(script.headers.get("content-type")).toContain("javascript");
+    });
+
+    test("adds Selfie's live story script to the page that runs a story, which a browser never keeps", async () => {
+      await kept();
+      const story = await read(`/built-storybooks/${hash}/iframe.html?id=a&viewMode=story`);
+      expect(story.status).toBe(200);
+      // This Selfie's script in that build's page, which is neither as it's kept nor as it will always be.
+      expect(story.headers.get("content-encoding")).toBeNull();
+      expect(story.headers.get("cache-control")).toBe("no-store");
+      const text = await story.text();
+      expect(text).toMatch(/^<!doctype html><head><script>/);
+      expect(text).toContain(LIVE_STORY_PROTOCOL);
+      expect(text).toContain("<title>kept preview</title>");
     });
 
     test("serves its files over HTTP as a browser reads them", async () => {

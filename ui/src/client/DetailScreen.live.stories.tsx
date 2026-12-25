@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type { BatchView, RenderRow } from "../shared/api.ts";
 import { rows, viewOf } from "./stories/fixtures.ts";
-import { BUTTON, StoryPage, press } from "./stories/storyPage.tsx";
+import { BUTTON, StoryPage, press, writeIn } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/Live", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
@@ -51,5 +51,65 @@ export const SizeOfItsOwn: Story = {
     await expect(golden!.style.width).toBe("1200px");
     await expect(current!.style.width).toBe("414px");
     await expect(current!.style.height).toBe("896px");
+  },
+};
+
+/**
+ * A browser that won't capture, as a story's is, since nobody's there to allow it. Once refused, a page never asks
+ * again, so every story after this one is the same.
+ */
+const noCapture = () => {
+  const devices = navigator.mediaDevices as MediaDevices | undefined;
+  if (devices === undefined) return;
+  Object.defineProperty(devices, "getDisplayMedia", { configurable: true, value: () => Promise.reject(new DOMException("Nobody's there to allow it.", "NotAllowedError")) });
+  return () => void delete (devices as { getDisplayMedia?: unknown }).getDisplayMedia;
+};
+/** Pointed at, `r` rejects the live story as it is: the note is on the image beside it, with what its page said of the box. */
+export const RejectsAsItIs: Story = {
+  args: { row: kept(BUTTON), view: liveView(kept(BUTTON)), add: fn(async () => undefined) },
+  beforeEach: noCapture,
+  play: async (context) => {
+    const { args, canvasElement } = context;
+    await liveLoaded(context);
+    const [, current] = canvasElement.querySelectorAll<HTMLElement>(".selfie-live-frame");
+    await userEvent.hover(current!);
+    await press("r")();
+    const window = await within(canvasElement).findByRole("dialog", { name: `Rejecting ${BUTTON.story}, as it ran` });
+    const overlay = current!.querySelector<HTMLElement>(".selfie-live-overlay")!;
+    const { left, top, width, height } = overlay.getBoundingClientRect();
+    // Around the button, at the top left of the story.
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: overlay, coords: { clientX: left + 2, clientY: top + 2 } },
+      { target: overlay, coords: { clientX: left + width * 0.6, clientY: top + height * 0.4 } },
+      { keys: "[/MouseLeft]", target: overlay, coords: { clientX: left + width * 0.6, clientY: top + height * 0.4 } },
+    ]);
+    await expect(overlay.querySelector(".selfie-note-box[data-drawing]")).not.toBeNull();
+    writeIn(window, "The label is too close to the edge");
+    await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
+    await waitFor(() =>
+      expect(args.add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          imageHash: BUTTON.imageHash,
+          box: null,
+          live: expect.objectContaining({
+            side: "current",
+            capture: null,
+            report: expect.objectContaining({ inBox: { elements: [expect.objectContaining({ role: "button", text: "The current button" })], more: 0 } }),
+          }),
+        }),
+      ),
+    );
+  },
+};
+/** Its own button under each live story does the same, for one that has the keyboard, where `r` is the story's. */
+export const RejectsFromUnderIt: Story = {
+  args: { row: kept(BUTTON), view: liveView(kept(BUTTON)) },
+  beforeEach: noCapture,
+  play: async (context) => {
+    await liveLoaded(context);
+    const [golden] = within(context.canvasElement).getAllByRole("button", { name: "Reject as it is now" });
+    await userEvent.click(golden!);
+    await within(context.canvasElement).findByRole("dialog", { name: `Rejecting ${BUTTON.story}, as it ran` });
+    await expect(within(context.canvasElement).getByText(/can't capture it/)).toBeVisible();
   },
 };

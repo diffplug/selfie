@@ -171,7 +171,10 @@ export function Shelf({
                             flashNote(note.id);
                           }}
                         >
-                          <Text className="selfie-shelf-note-text">{note.text}</Text>
+                          <Text className="selfie-shelf-note-text">
+                            {note.live !== undefined && <span className="selfie-muted">Live: </span>}
+                            {note.text}
+                          </Text>
                           <IconButton
                             className="selfie-shelf-delete"
                             icon={TrashIcon}

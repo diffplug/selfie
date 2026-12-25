@@ -2,13 +2,15 @@
 // docs/specs/feedback.md -> The shelf.
 import { useCallback, useMemo, useState } from "react";
 import { isImageHash } from "selfie-store";
+import { describeLiveReport } from "../shared/live-story.ts";
 import { SELFIE } from "../shared/command.ts";
-import type { NewNote, Note } from "../shared/api.ts";
+import type { BoundingBox, LiveNote, NewNote, Note } from "../shared/api.ts";
 import { adding, describeNote, nextId, notesKey, notesOf, removing, type NotesPlace } from "../shared/notes.ts";
 import { plural } from "../shared/plural.ts";
 import type { RequestError } from "./api.ts";
 import { FOLDER, isHosted, SCOPE } from "./base.ts";
 import { kept, useKept, useUnkept } from "./kept.ts";
+import { boxBetween } from "./useDrawnBox.ts";
 
 export interface FeedbackState {
   /** Every note this page keeps, oldest first. */
@@ -22,16 +24,40 @@ export interface FeedbackState {
   readonly textFor: (pending: readonly Note[]) => string;
 }
 
+/** `--box` for a box an image command can take, or nothing. */
+function cropOf(box: BoundingBox | null): string {
+  const coords = box === null ? [] : [box.x, box.y, box.width, box.height];
+  return box !== null && coords.every((n) => Number.isSafeInteger(n) && n >= 0) && box.width > 0 && box.height > 0 ? ` --box ${coords.join(",")}` : "";
+}
+
+/** A live note's box in the pixels of its capture, which is at the screen's density rather than the story's. */
+function boxOnCapture({ box, viewport }: LiveNote, capture: NonNullable<LiveNote["capture"]>): BoundingBox | null {
+  if (box === null) return null;
+  const across = capture.width / viewport.width;
+  const down = capture.height / viewport.height;
+  return boxBetween({ x: box.x * across, y: box.y * down }, { x: (box.x + box.width) * across, y: (box.y + box.height) * down }, capture);
+}
+
 /** An image may be unchanged, or the reference may have changed since the note was written.
  * Give the agent the exact image independently of what a fresh comparison would export. */
 function noteForAgent(note: Note, remote: string | null): string {
-  const { imageHash, box } = note;
+  const { imageHash, box, live } = note;
   const text = describeNote(note);
-  if (imageHash === null || !isImageHash(imageHash)) return text;
-  const coords = box === null ? [] : [box.x, box.y, box.width, box.height];
-  const crop = box !== null && coords.every((n) => Number.isSafeInteger(n) && n >= 0) && box.width > 0 && box.height > 0 ? ` --box ${coords.join(",")}` : "";
   const from = remote === null ? "" : ` --remote ${remote}`;
-  return `${text}\nOpen the image with \`${SELFIE} image ${imageHash}${crop}${from}\`.`;
+  const image = imageHash === null || !isImageHash(imageHash) ? null : `${SELFIE} image ${imageHash}${cropOf(box)}${from}`;
+  if (live === undefined) return image === null ? text : `${text}\nOpen the image with \`${image}\`.`;
+  // A capture is only ever kept on the machine it was written on, so it's never pulled from anywhere.
+  const { capture } = live;
+  const shot = capture === null || !isImageHash(capture.hash) ? null : `${SELFIE} image ${capture.hash}${cropOf(boxOnCapture(live, capture))}`;
+  const opens = [image === null ? null : `the image it's beside with \`${image}\``, shot === null ? null : `what they saw live with \`${shot}\``].filter((open) => open !== null);
+  return [
+    text,
+    opens.length === 0 ? null : `Open ${opens.join(", and ")}.`,
+    shot === null ? "There's no capture of what they saw live." : null,
+    live.report === null ? "The live story's page said nothing of it." : describeLiveReport(live.report, live.box),
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
 }
 
 export function textForAgent(notes: readonly Note[], { folder, remote }: { readonly folder: string; readonly remote: string | null }): string {

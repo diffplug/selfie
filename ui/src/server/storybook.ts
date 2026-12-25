@@ -4,7 +4,9 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { getMimeType } from "hono/utils/mime";
 import { tryDecodeURIComponent } from "hono/utils/url";
+import { gunzip } from "selfie-store";
 import { keptStorybookPath } from "../shared/api.ts";
+import { withLiveStoryScript } from "../shared/live-story.ts";
 import { CONTENT_ADDRESSED } from "./http.ts";
 
 /**
@@ -22,6 +24,16 @@ export const storybookHeaders = (reviewOrigins: (() => readonly string[]) | unde
     strictTransportSecurity: false,
   });
 
+/** The file of a built Storybook that runs a story, which Selfie's live story script is added to. */
+export const STORY_PAGE = "iframe.html";
+
+/**
+ * A built Storybook's story page, with Selfie's live story script in it (`docs/specs/access.md` -> Local review
+ * server). Never kept by a browser, since the script is this Selfie's, and the build's bytes are another's.
+ */
+export const storyPageResponse = (html: string, context: Context): Response =>
+  context.body(withLiveStoryScript(html), 200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+
 /** A kept built Storybook's file, gzipped, as `BuiltStorybooks.readGzippedFile` gives it. */
 export type StorybookFileReader = (build: string, file: string, context: Context) => Promise<Uint8Array | null>;
 
@@ -35,6 +47,7 @@ export function keptStorybookRoutes(readStorybookFile: StorybookFileReader): Hon
     const file = tryDecodeURIComponent(context.req.path.slice(context.req.path.indexOf(kept) + kept.length)) || "index.html";
     const bytes = await readStorybookFile(build, file, context);
     if (bytes === null) return context.text("That isn't a file of a kept built Storybook.", 404);
+    if (file === STORY_PAGE) return storyPageResponse(new TextDecoder().decode(await gunzip(bytes)), context);
     // Whatever the request accepts, since every browser takes gzip. `encodeBody` has a Worker send the bytes as they are.
     return new Response(bytes as Uint8Array<ArrayBuffer>, {
       status: 200,

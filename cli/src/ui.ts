@@ -273,5 +273,7 @@ export function localReviewSource(
     derived: (tag, pairs) => project.derived.getEach(pairs, tag),
     // What a page worked out, kept as it sent it: whoever reads it checks it, as with what `selfie push` sends.
     keepDerived: (pair, tag, bytes) => project.derived.put(pair, tag, bytes),
+    // A live story as the person's browser showed it, for an agent to open with `selfie image`.
+    keepCapture: async (png) => (await store.putImage(png)).hash,
   };
 }

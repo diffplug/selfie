@@ -1,0 +1,219 @@
+// Selfie's script in a live story's page, which Selfie adds to every `iframe.html` it serves. It only listens: it
+// records what the person does to the story, and answers the review page that frames it, and nothing else, about what
+// the story shows. It changes nothing in the page, so the story looks and behaves as it does without it.
+//
+// It runs as it is, so it uses nothing from outside itself. `ui/scripts/generate-live-page.ts` turns it into the text
+// the server adds, in `ui/src/shared/live-page.generated.ts`, and what the review page makes of what it says is
+// `ui/src/shared/live-story.ts`. See docs/specs/feedback.md -> Live notes.
+(() => {
+  const PROTOCOL = "selfie-live-story";
+  const MAX_TEXT = 120;
+  const MAX_STEPS = 10;
+  const MAX_ELEMENTS = 8;
+  // Far more than a story's own elements, so a huge page can't keep the review page waiting.
+  const MAX_SCANNED = 5000;
+  const INTERACTIVE = new Set(["button", "link", "checkbox", "radio", "textbox", "combobox", "slider", "switch", "tab", "menuitem", "option", "searchbox", "spinbutton"]);
+  const IMPLIED: Readonly<Record<string, string>> = {
+    button: "button",
+    select: "combobox",
+    textarea: "textbox",
+    img: "img",
+    nav: "navigation",
+    main: "main",
+    dialog: "dialog",
+    ul: "list",
+    ol: "list",
+    li: "listitem",
+    table: "table",
+    h1: "heading",
+    h2: "heading",
+    h3: "heading",
+    h4: "heading",
+    h5: "heading",
+    h6: "heading",
+    option: "option",
+    summary: "button",
+    progress: "progressbar",
+  };
+
+  const squeeze = (text: string | null | undefined): string => (text ?? "").slice(0, 50 * MAX_TEXT).replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+
+  const roleOf = (element: Element): string | null => {
+    const given = element.getAttribute("role")?.trim().split(/\s+/)[0];
+    if (given) return squeeze(given);
+    const tag = element.localName;
+    if (tag === "a") return element.hasAttribute("href") ? "link" : null;
+    if (element instanceof HTMLInputElement) {
+      const { type } = element;
+      if (type === "hidden") return null;
+      if (type === "checkbox" || type === "radio") return type;
+      if (type === "range") return "slider";
+      return ["button", "submit", "reset", "image"].includes(type) ? "button" : "textbox";
+    }
+    return IMPLIED[tag] ?? null;
+  };
+
+  const nameOf = (element: Element): string => {
+    const labelledBy = element.getAttribute("aria-labelledby");
+    const byIds = labelledBy ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ") : "";
+    const labels =
+      element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement ? [...(element.labels ?? [])].map((label) => label.textContent).join(" ") : "";
+    return squeeze(element.getAttribute("aria-label") || byIds || labels || element.getAttribute("alt") || element.getAttribute("title") || element.getAttribute("placeholder") || "");
+  };
+
+  const valueOf = (element: Element): string | null => {
+    if (element instanceof HTMLInputElement) {
+      if (element.type === "password") return element.value === "" ? "" : "(hidden)";
+      if (element.type === "checkbox" || element.type === "radio") return element.checked ? "checked" : "not checked";
+      return squeeze(element.value);
+    }
+    return element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement ? squeeze(element.value) : null;
+  };
+
+  const quoted = (value: string) => `"${value.replace(/["\\]/g, "\\$&")}"`;
+  const selectorOf = (element: Element): string => {
+    const parts: string[] = [];
+    let at: Element | null = element;
+    while (at !== null && at !== document.documentElement && parts.length < 4) {
+      const here: Element = at;
+      if (here.id !== "" && document.querySelectorAll(`#${CSS.escape(here.id)}`).length === 1) {
+        parts.unshift(`#${CSS.escape(here.id)}`);
+        break;
+      }
+      const testId = here.getAttribute("data-testid");
+      if (testId !== null && testId !== "") {
+        parts.unshift(`[data-testid=${quoted(testId)}]`);
+        break;
+      }
+      const classes = [...here.classList]
+        .slice(0, 2)
+        .map((name) => `.${CSS.escape(name)}`)
+        .join("");
+      const parent: Element | null = here.parentElement;
+      const alike = parent === null ? [] : [...parent.children].filter((child) => child.localName === here.localName);
+      parts.unshift(`${here.localName}${classes}${alike.length > 1 ? `:nth-of-type(${alike.indexOf(here) + 1})` : ""}`);
+      at = parent;
+    }
+    return parts.join(" > ").slice(0, 2 * MAX_TEXT);
+  };
+
+  const describe = (element: Element) => ({
+    tag: element.localName,
+    role: roleOf(element),
+    name: nameOf(element),
+    text: squeeze(element instanceof HTMLElement ? element.innerText : element.textContent),
+    selector: selectorOf(element),
+    value: valueOf(element),
+  });
+
+  // What was done to the story, newest last, with typing into one field kept as one step.
+  const steps: { did: string; key: string | null; element: ReturnType<typeof describe> }[] = [];
+  // The field the last step typed into, held weakly, so the story can let go of it.
+  let typedInto: WeakRef<Element> | null = null;
+  const record = (did: string, target: Element, key: string | null = null) => {
+    const last = steps.at(-1);
+    if (did === "typed" && last !== undefined && typedInto?.deref() === target) {
+      last.element.value = valueOf(target);
+      return;
+    }
+    typedInto = did === "typed" ? new WeakRef(target) : null;
+    steps.push({ did, key, element: describe(target) });
+    if (steps.length > MAX_STEPS) steps.shift();
+  };
+  const actedOn = (target: EventTarget | null): Element | null =>
+    target instanceof Element ? (target.closest("button, a[href], input, select, textarea, label, summary, [role]") ?? target) : null;
+  document.addEventListener(
+    "click",
+    (event) => {
+      const target = actedOn(event.target);
+      if (target !== null) record("clicked", target);
+    },
+    true,
+  );
+  document.addEventListener(
+    "input",
+    (event) => {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) record("typed", event.target);
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (!["Enter", "Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(event.key)) return;
+      const target = actedOn(event.target);
+      if (target !== null) record("pressed", target, event.key);
+    },
+    true,
+  );
+
+  // The story's file, which only the built Storybook's index says.
+  let storyFile: Promise<string | null> | null = null;
+  const fileOfStory = (): Promise<string | null> =>
+    (storyFile ??= fetch(new URL("index.json", location.href))
+      .then((response) => (response.ok ? response.json() : null))
+      .then((index: { entries?: Record<string, { importPath?: unknown }> } | null) => {
+        const importPath = index?.entries?.[new URLSearchParams(location.search).get("id") ?? ""]?.importPath;
+        return typeof importPath === "string" ? squeeze(importPath) : null;
+      })
+      .catch(() => null));
+
+  // Nothing for the page itself, which is what's hovered or focused when nothing in it is.
+  const describeInPage = (element: Element | null | undefined) => (element == null || element === document.body || element === document.documentElement ? null : describe(element));
+
+  const state = async () => {
+    const hovered = describeInPage([...document.querySelectorAll(":hover")].at(-1));
+    const focused = describeInPage(document.activeElement);
+    const did = steps.map((step) => ({ ...step, element: { ...step.element } }));
+    return {
+      storyFile: await fileOfStory(),
+      scroll: { x: Math.round(window.scrollX), y: Math.round(window.scrollY) },
+      hovered,
+      focused,
+      steps: did,
+    };
+  };
+
+  type Box = { x: number; y: number; width: number; height: number };
+  const inBox = (box: Box) => {
+    const hasText = (element: Element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
+    const visible = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return false;
+      const overlap =
+        Math.max(0, Math.min(rect.right, box.x + box.width) - Math.max(rect.left, box.x)) * Math.max(0, Math.min(rect.bottom, box.y + box.height) - Math.max(rect.top, box.y));
+      return overlap * 2 >= rect.width * rect.height && getComputedStyle(element).visibility !== "hidden";
+    };
+    // Mostly inside the box, and something a person would name: a role, its own text, or a picture.
+    const inside = [...document.body.querySelectorAll("*")]
+      .slice(0, MAX_SCANNED)
+      .filter((element) => (element.localName === "svg" || element.closest("svg") === null) && (roleOf(element) !== null || hasText(element) || element.localName === "svg") && visible(element));
+    const interactive = new Set(inside.filter((element) => INTERACTIVE.has(roleOf(element) ?? "")));
+    // Worked out going up from each once, since comparing each with every other takes seconds on a big table.
+    const inControl = new Set<Element>();
+    const holding = new Set<Element>();
+    for (const element of inside) {
+      for (let at = element.parentElement; at !== null; at = at.parentElement) {
+        holding.add(at);
+        if (interactive.has(at)) inControl.add(element);
+      }
+    }
+    // A control is named once, whatever's inside it, and anything else is its innermost.
+    const named = inside.filter((element) => !inControl.has(element) && (interactive.has(element) || !holding.has(element)));
+    return { elements: named.slice(0, MAX_ELEMENTS).map(describe), more: Math.max(0, named.length - MAX_ELEMENTS) };
+  };
+
+  const isBox = (box: unknown): box is Box =>
+    typeof box === "object" && box !== null && ["x", "y", "width", "height"].every((side) => Number.isFinite((box as Record<string, unknown>)[side]));
+
+  window.addEventListener("message", (event) => {
+    const asked = event.data as { protocol?: unknown; id?: unknown; ask?: unknown; box?: unknown } | null;
+    // Only the page framing this one, and only in answer, which goes back to it alone.
+    if (event.source !== window.parent || event.source === window || event.origin === "null" || asked?.protocol !== PROTOCOL || typeof asked.id !== "number") return;
+    const answer = (body: object) => window.parent.postMessage({ protocol: PROTOCOL, id: asked.id, ...body }, event.origin);
+    if (asked.ask === "state") void state().then((said) => answer({ state: said }));
+    else if (asked.ask === "box" && isBox(asked.box)) answer({ box: inBox(asked.box) });
+  });
+})();
+
+export {};

@@ -6,7 +6,7 @@ import { type StoriesView } from "selfie-ui/app";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { SYNC_LIMITS } from "selfie-ui/sync-api";
 import { describe, expect, test } from "vitest";
-import { UNKNOWN_HASH, UNKNOWN_BATCH, h, project, review, get, change, put, decideOn, viewOf, approveAll } from "./ui-support.ts";
+import { UNKNOWN_HASH, UNKNOWN_BATCH, h, project, review, get, change, put, decideOn, viewOf, approveAll, refusedWith } from "./ui-support.ts";
 
 describe("which batch", () => {
   test("says where a batch stands against this checkout", async () => {
@@ -242,10 +242,6 @@ describe("images", () => {
     const pair = { current: goldenHash, golden: imageHash };
     const url = `/api/derived/${pair.current}/${pair.golden}/${DIFF_TAG}`;
     const heldNow = async () => ((await (await change("/api/derived/read", { tag: DIFF_TAG, pairs: [pair] })).json()) as { held: HeldDerived[] }).held;
-    const refusedWith = async (response: Response, status: number, code: string) => {
-      expect(response.status).toBe(status);
-      expect(await response.json()).toMatchObject({ error: { code } });
-    };
 
     await refusedWith(await put(url, "{}", { origin: "https://evil.example" }), 403, "bad-origin");
     await refusedWith(await put(url, "{}", { "x-selfie-request": "a form" }), 403, "bad-request-kind");

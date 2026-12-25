@@ -47,6 +47,8 @@ function useDragged() {
 
 export interface RejectionWindowProps {
   readonly story: string;
+  /** It's for notes on the story's live story, as it was when they were begun. */
+  readonly live?: boolean;
   /** This story's pending notes on the image showing, which make it rejected, so with one, an empty box is done with. */
   readonly notes: readonly Note[];
   /** There's a next change to go to. */
@@ -60,7 +62,7 @@ export interface RejectionWindowProps {
   readonly writing?: RefObject<HTMLTextAreaElement | null>;
 }
 
-export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
+export function RejectionWindow({ story, live = false, notes, movesOn, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const own = useRef<HTMLTextAreaElement>(null);
@@ -103,13 +105,13 @@ export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCance
     <section
       className="selfie-rejection-window"
       role="dialog"
-      aria-label={`Rejecting ${story}`}
+      aria-label={`Rejecting ${story}${live ? ", as it ran" : ""}`}
       data-moved={place === null ? undefined : ""}
       style={place === null ? undefined : { left: place.left, top: place.top }}
     >
       <header className="selfie-rejection-window-title" {...handlers}>
         <GrabberIcon className="selfie-muted" />
-        <strong>Rejecting</strong>
+        <strong>{live ? "Rejecting as it ran" : "Rejecting"}</strong>
         <span className="selfie-rejection-window-story selfie-muted">{story}</span>
       </header>
       <form
@@ -138,7 +140,7 @@ export function RejectionWindow({ story, notes, movesOn, onSave, onNext, onCance
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
-        <Text className="selfie-muted selfie-small">Tell your agent what's wrong. You can point to a region by dragging on the image.</Text>
+        <Text className="selfie-muted selfie-small">Tell your agent what's wrong. You can point to a region by dragging on {live ? "the live story" : "the image"}.</Text>
         <Stack direction="horizontal" align="center" justify="end" gap="condensed">
           <Button disabled={!empty} onClick={leave} trailingVisual={() => <Keys keys={noted ? "Mod+Shift+Enter" : "Escape"} />}>
             {!noted ? "Cancel" : movesOn ? "Go to next change" : "Done"}

@@ -131,7 +131,7 @@ function NoteBox({ ids, style }: { readonly ids: readonly number[]; readonly sty
  * What's being said about this image: each note's box, and one frame around all of it for the notes on the whole
  * image. They're never in the way of clicking or drawing on it, but for their chips, which point at the note.
  */
-function NoteBoxes({ notes, drawn, size }: { notes: readonly Note[]; drawn: BoundingBox | null; size: Size }) {
+export function NoteBoxes({ notes, drawn, size }: { notes: readonly Note[]; drawn: BoundingBox | null; size: Size }) {
   const whole = notes.filter(({ box }) => box === null).map(({ id }) => id);
   return (
     <div className="selfie-outlines" aria-hidden="true">

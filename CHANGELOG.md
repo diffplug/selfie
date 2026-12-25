@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- A note can be written on a live story as it is, hovered, scrolled, or typed into: point at it and press `r`, or pick Reject as it is now under it. In Chrome and Edge, `selfie ui` keeps the browser's own capture of it, and Copy all gives the agent a `selfie image` command for that capture. In every browser, and in the cloud, the note also quotes what the story's page said: its story file, what's in the box, what's under the pointer and focused, and the last few clicks and keys.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added

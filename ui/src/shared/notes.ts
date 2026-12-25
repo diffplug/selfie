@@ -1,6 +1,6 @@
 // What a note says, and whether it's been acted on, for any page.
 import { isUndecided, type ComparedRender } from "selfie-store";
-import type { Note } from "./api.ts";
+import type { LiveNote, Note } from "./api.ts";
 import { describeBox } from "./hunks.ts";
 
 /** Where the notes a page shows were written: the branch of its batch, or with none, its commit. */
@@ -60,9 +60,13 @@ export function notesOf(text: string | null): readonly Note[] {
   }
 }
 
+/** Where on a live story a note was written, for the text for an agent. */
+const describeLive = ({ side, viewport, box }: LiveNote): string =>
+  `, written on ${side === "golden" ? "its golden's" : "its"} live story at ${viewport.width}×${viewport.height}${box === null ? "" : `, in the box ${describeBox(box)} of it`}`;
+
 /** A note in the text for an agent, naming its image by hash, for the agent to find the image itself. */
-export const describeNote = ({ id, story, imageHash, box, text }: Note): string =>
-  `Note ${id}, on ${story}${imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}:\n${text}`;
+export const describeNote = ({ id, story, imageHash, box, text, live }: Note): string =>
+  `Note ${id}, on ${story}${imageHash === null ? ", which has no image" : `, image ${imageHash}`}${box === null ? "" : `, in the box ${describeBox(box)}`}${live === undefined ? "" : describeLive(live)}:\n${text}`;
 
 /**
  * Whether a batch shows a note's been acted on: it was rendered after the note was written, and has another image of

@@ -4,7 +4,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
+import { checkImageFile, ImageDecodeError, isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
 import { boundedBody, boundedJson, coded, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { SYNC_LIMITS } from "../shared/sync-api.ts";
 import { isKeptKey, MAX_DERIVED_PAIRS, MAX_KEPT_CHARACTERS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type DecisionTarget, type DerivedReadAnswer, type ReviewSource } from "../shared/api.ts";
@@ -14,6 +14,9 @@ export { REQUEST_HEADER_VALUE };
 
 /** Far beyond any batch measured, at about 110 bytes a story. */
 const MAX_DECISION_TARGETS = 100_000;
+
+/** Far more than a capture of a story the size of a screen, at any density. */
+const MAX_CAPTURE_BYTES = 16 * 1024 * 1024;
 
 /**
  * The errors a request can cause, and their statuses. An error with any other code is ours, so its
@@ -224,6 +227,19 @@ export function createReviewApi(given: ReviewSource | ((context: Context) => Pro
     const bytes = await boundedBody(context, most, () => coded("derived-too-large", `This server takes derived blobs of at most ${most} bytes.`));
     await (await sourceOf(context)).keepDerived({ current, golden }, kept, bytes);
     return context.json({ stored: true });
+  });
+
+  // A capture of a live story, kept as any image is, for an agent to open by its hash: docs/specs/feedback.md -> Live notes.
+  api.post("/captures", async (context) => {
+    const png = await boundedBody(context, MAX_CAPTURE_BYTES, () => coded("body-too-large", `This server takes captures of at most ${MAX_CAPTURE_BYTES} bytes.`));
+    const source = await sourceOf(context);
+    try {
+      if (checkImageFile(png).format !== "PNG") throw new BadRequest("A capture must be a PNG.");
+      return context.json({ imageHash: await source.keepCapture(png) });
+    } catch (error) {
+      if (error instanceof ImageDecodeError) throw new BadRequest("That isn't a PNG that can be decoded.");
+      throw error;
+    }
   });
 
   // Here rather than `notFound`, which a parent app's own routes would come before.

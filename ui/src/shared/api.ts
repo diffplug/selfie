@@ -2,6 +2,7 @@
 // Types only, so the client's bundle holds none of the server, and the server none of the client.
 // `selfie-cli` takes its own result types from here, so each has one definition.
 import type { CommitStatus } from "./commit-status.ts";
+import type { LiveReport } from "./live-story.ts";
 import type { Attention, ComparedRender, DecisionKind, ExactTarget as DecisionTarget, ImagePair, RenderBatch, Viewport } from "selfie-store";
 
 export type { ComparedRender, DecisionKind, ImagePair, RenderBatch, RenderState } from "selfie-store";
@@ -245,9 +246,25 @@ export interface Note {
   readonly text: string;
   /** When it was written, which says which batches came after it. */
   readonly at: number;
+  /** What it says of a live story, for a note written on one, which is on the image beside it: `docs/specs/feedback.md` -> Live notes. */
+  readonly live?: LiveNote;
 }
 
-export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "renderedHash" | "removed" | "box" | "text">;
+/** What a note on a live story says of it, besides what any note does. */
+export interface LiveNote {
+  /** Whose built Storybook it ran in: the batch's own, or its reference's. */
+  readonly side: "current" | "golden";
+  /** The size it laid out at, which its box and capture are of. */
+  readonly viewport: Viewport;
+  /** What was drawn on it, in its CSS pixels from the top left of what showed, or null for all of it. */
+  readonly box: BoundingBox | null;
+  /** The browser's own capture of it, as it showed, in the store, or null where there's none. */
+  readonly capture: { readonly hash: string; readonly width: number; readonly height: number } | null;
+  /** What its page said of it, or null if it didn't answer. */
+  readonly report: LiveReport | null;
+}
+
+export type NewNote = Pick<Note, "story" | "batchId" | "imageHash" | "renderedHash" | "removed" | "box" | "text" | "live">;
 
 /** A largest value `keep` takes, which is far more than every note a person writes in a sitting. */
 export const MAX_KEPT_CHARACTERS = 1_000_000;
@@ -311,6 +328,8 @@ export interface ReviewSource {
   derived(tag: string, pairs: readonly ImagePair[]): Promise<readonly (Uint8Array | null)[]>;
   /** Keeps what a page worked out of a pair under this tag, as it's sent, on someone's own machine. The cloud refuses with `read-only`. */
   keepDerived(pair: ImagePair, tag: string, bytes: Uint8Array): Promise<void>;
+  /** Keeps a capture of a live story, a PNG, as any image is, and gives its hash. The cloud refuses with `read-only`. */
+  keepCapture(png: Uint8Array): Promise<string>;
 }
 
 /** A `ReviewSource` on someone's own machine, which also names what its page is on, for the page to be served with. */
