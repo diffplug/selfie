@@ -104,8 +104,8 @@ importers:
         specifier: 2.1.11
         version: 2.1.11(hono@4.13.28)
       '@pgstencil/auth':
-        specifier: 0.5.3
-        version: 0.5.3(hono@4.13.28)(kysely@0.29.8)(pg@8.23.1)(pgstencil@0.5.3(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)))
+        specifier: 0.5.4
+        version: 0.5.4(hono@4.13.28)(kysely@0.29.8)(pg@8.23.1)(pgstencil@0.5.4(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)))
       hono:
         specifier: 4.13.28
         version: 4.13.28
@@ -113,8 +113,8 @@ importers:
         specifier: ^0.29.8
         version: 0.29.8
       pgstencil:
-        specifier: 0.5.3
-        version: 0.5.3(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1))
+        specifier: 0.5.4
+        version: 0.5.4(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1))
       selfie-store:
         specifier: workspace:*
         version: link:../store
@@ -1053,13 +1053,13 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@pgstencil/auth@0.5.3':
-    resolution: {integrity: sha512-aXlmMo7VI0IV5MxIJPT+8WVHZmns1NZWsf1SmjaaZJeUxGh98rltnFpLFUkAroLn3+QC631B2xP3njAvd8H2zg==}
+  '@pgstencil/auth@0.5.4':
+    resolution: {integrity: sha512-F1yruQTfKTUk7wfNpvo5Jp1wo/aqlARjOho/vKcOAcKMvX23KyYwjJUOtwyxURVJmi8lfH6ueCc+SD5gIY99MA==}
     engines: {node: '>=24'}
     peerDependencies:
       hono: ^4.13.7
       kysely: ^0.29.5
-      pgstencil: ^0.5.3
+      pgstencil: ^0.5.4
 
   '@poppinss/colors@4.1.6':
     resolution: {integrity: sha512-H9xkIdFswbS8n1d6vmRd8+c10t2Qe+rZITbbDHHkQixH5+2x1FDGmi/0K+WgWiqQFKPSlIYB7jlH6Kpfn6Fleg==}
@@ -2226,8 +2226,8 @@ packages:
   pgpass@1.0.5:
     resolution: {integrity: sha512-FdW9r/jQZhSeohs1Z3sI1yxFQNFvMcnmfuj4WBMUTxOrAyLMaTcE1aAMBiTlbMNaXvBCQuVi0R7hd8udDSP7ug==}
 
-  pgstencil@0.5.3:
-    resolution: {integrity: sha512-YkNHWznPJ4+fH5ruJ9mrb+NMcqXIeLqQ58ftcgc14rm60j1OUtqHugqyFnlyJFO7jVXwApCLmXqCCM4+nwu+vA==}
+  pgstencil@0.5.4:
+    resolution: {integrity: sha512-SDkqU9qYG01H5+JnF8UZwR4kZJp6l4Vd3foByGNhJxajwEt4Wv/mcgSY56ptYy3KSQkIYc/oNJg+CGF7PNkp6A==}
     engines: {node: '>=24'}
     hasBin: true
     peerDependencies:
@@ -3308,13 +3308,13 @@ snapshots:
   '@oxc-resolver/binding-win32-x64-msvc@11.21.2':
     optional: true
 
-  '@pgstencil/auth@0.5.3(hono@4.13.28)(kysely@0.29.8)(pg@8.23.1)(pgstencil@0.5.3(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)))':
+  '@pgstencil/auth@0.5.4(hono@4.13.28)(kysely@0.29.8)(pg@8.23.1)(pgstencil@0.5.4(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)))':
     dependencies:
       better-auth: 1.7.30(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)))
       hono: 4.13.28
       jose: 6.3.1
       kysely: 0.29.8
-      pgstencil: 0.5.3(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1))
+      pgstencil: 0.5.4(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1))
     transitivePeerDependencies:
       - '@lynx-js/react'
       - '@opentelemetry/api'
@@ -4317,7 +4317,7 @@ snapshots:
     dependencies:
       split2: 4.2.0
 
-  pgstencil@0.5.3(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1)):
+  pgstencil@0.5.4(kysely@0.29.8)(node-pg-migrate@9.0.1(pg@8.23.1)):
     dependencies:
       kysely: 0.29.8
       pg: 8.23.1
