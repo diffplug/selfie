@@ -778,7 +778,8 @@ describe("a project whose repository is private", () => {
   const saidBy = async (response: Response, name: string) => ({
     status: response.status,
     headers: [...response.headers],
-    body: (await response.text()).replaceAll(name, "NAME").replace(/[0-9A-Z]{8}(?="|$|<|\n)/g, "CODE"),
+    // The code first, since a random one can have the name "42" in it, and never part of `%2FSELFIE`.
+    body: (await response.text()).replace(/(?<![0-9A-Z%])[0-9A-Z]{8}(?="|$|<|\n)/g, "CODE").replaceAll(name, "NAME"),
   });
   const quietly = async (run: (logged: { readonly mock: { readonly calls: unknown[][] } }) => Promise<void>) => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
