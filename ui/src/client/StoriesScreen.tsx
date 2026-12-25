@@ -2,6 +2,7 @@
 // A story's page is its batch's, so looking at one here and in that batch's review is the same screen.
 import { Banner, Button, Heading, Link, RelativeTime, Stack, Text, VisuallyHidden } from "@primer/react";
 import { useMemo, useState, type ReactNode } from "react";
+import { SELFIE } from "../shared/command.ts";
 import type { BatchView, ListedStory, Note, RenderProgress, StoriesView } from "../shared/api.ts";
 import { isActedOn, rejectedStories } from "../shared/notes.ts";
 import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.ts";
@@ -231,7 +232,7 @@ export function UnrenderedStory({ view, story, navigation, renders, onWriteNote 
           title="Not rendered yet"
           description={
             <>
-              No batch at this commit has an image of this story. <code>selfie render --story {story}</code> renders one.
+              No batch at this commit has an image of this story. <code>{SELFIE} render --story {story}</code> renders one.
             </>
           }
         />

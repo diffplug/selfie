@@ -98,7 +98,7 @@ describe("a first review, with nothing approved", () => {
 
   test("the next step is to look, and approve", async () => {
     const { json } = await review();
-    expect(json.next.join(" ")).toContain(`selfie approve ${json.batchId}`);
+    expect(json.next.join(" ")).toContain(`npx selfie.dev approve ${json.batchId}`);
   });
 });
 
@@ -140,7 +140,7 @@ describe("comparing with what's approved", () => {
 
     const storiesDir = path.dirname(path.dirname(difference.current));
     expect(await readdir(storiesDir)).toHaveLength(1);
-    expect(json.next.join(" ")).toContain(`selfie diff ${json.batchId} <story>`);
+    expect(json.next.join(" ")).toContain(`npx selfie.dev diff ${json.batchId} <story>`);
   });
 
   test("keeps each changed pair's record, reuses one it holds, and replaces one it can't read", async () => {
@@ -391,7 +391,7 @@ describe("selfie.config.json", () => {
     const { code, json } = await h.cli("render");
     expect(code).toBe(2);
     expect(json.error).toMatchObject({ code: "no-config", message: expect.stringContaining('{"storybookDir":"storybook-static","buildCommand":"npm run build-storybook"}') });
-    expect(json.error.message).toContain("selfie skill quickstart");
+    expect(json.error.message).toContain("npx selfie.dev skill quickstart");
   });
 
   test("that can't be read says so, rather than that there's none", async () => {

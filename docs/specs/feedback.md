@@ -68,7 +68,7 @@ Every pending note, as a toast at the bottom right of every screen, titled "Note
 - **Must copy straight to the clipboard, saying so on the button, and show the text only if the browser refuses**, so copying is one click.
 - **Must copy exactly the notes the shelf lists**, so what someone sees is what their agent gets, whichever batch the page goes by.
 - **Never name a filesystem path in that text.** Name the folder and give `selfie review <batch>` for each batch's differences and failures (rationale).
-- **Must give a `selfie image` command for each note with an image**, using `imageHash` even when the rendered image differs, with `--box` for a nonempty selection. See `docs/specs/cli.md` → Image. Local text points to `selfie render --build` in a trusted checkout afterwards.
+- **Must give an `npx selfie.dev image` command for each note with an image**, using `imageHash` even when the rendered image differs, with `--box` for a nonempty selection. See `docs/specs/cli.md` → Image. Local text points to `npx selfie.dev render --build` in a trusted checkout afterwards.
 
 ## A new batch
 

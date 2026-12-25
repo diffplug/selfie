@@ -66,7 +66,7 @@ export const StaleBuild: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Rebuild before rendering")).toBeVisible();
-    await expect(canvas.getByText("selfie --no-build")).toBeVisible();
+    await expect(canvas.getByText("npx selfie.dev --no-build")).toBeVisible();
     await expect(canvas.getByText("src/button.tsx")).toBeVisible();
     await expect(canvas.getByText(/Approvals still count from/)).toBeVisible();
     await expect(canvas.queryByRole("button", { name: /^Render/ })).toBeNull();

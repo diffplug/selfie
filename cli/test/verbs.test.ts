@@ -35,7 +35,7 @@ describe("selfie render", () => {
     expect(json).not.toHaveProperty("baseline");
     expect(json).not.toHaveProperty("differences");
     expect(json).not.toHaveProperty("blockers");
-    expect(json.next.join()).toContain(`selfie review ${json.batchId}`);
+    expect(json.next.join()).toContain(`npx selfie.dev review ${json.batchId}`);
   });
 
   test("exits 0 with a failed story, which is a fact for a review to judge", async () => {

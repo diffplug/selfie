@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs a built @diffplug/selfie package where nothing else is, and renders a story of this repository's
+# Installs a built selfie.dev package where nothing else is, and renders a story of this repository's
 # built Storybook with it: `docs/specs/cli.md` -> Package.
 #
 #   cli/scripts/check-npm-package.sh <package-dir>
@@ -11,7 +11,7 @@ trap 'rm -rf "$scratch"' EXIT
 
 (cd "$package" && npm pack --silent --pack-destination "$scratch" > /dev/null)
 cd "$scratch" && npm init -y > /dev/null
-npm install --silent --no-audit --no-fund "$scratch"/diffplug-selfie-*.tgz
+npm install --silent --no-audit --no-fund "$scratch"/*.tgz
 ./node_modules/.bin/selfie skill quickstart > /dev/null
 
 cd "$root"

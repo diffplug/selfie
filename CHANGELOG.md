@@ -1,10 +1,12 @@
 # Changelog
 
-Every release of [`@diffplug/selfie`](https://www.npmjs.com/package/@diffplug/selfie) on npm, newest first, each tagged `vX.Y.Z` (`OPERATIONS.md` → Releasing).
+Every release of [`selfie.dev`](https://www.npmjs.com/package/selfie.dev) on npm, newest first, each tagged `vX.Y.Z` (`OPERATIONS.md` → Releasing). Up to 0.3.0, it was published as `@diffplug/selfie`.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-24
 
 ### Added
 
@@ -22,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- Selfie is published on npm as [`selfie.dev`](https://www.npmjs.com/package/selfie.dev), no longer as `@diffplug/selfie`, so run it with `npx selfie.dev <command>`, which also runs a project's own installed copy. Every command Selfie prints, shows, or copies for an agent now starts with `npx selfie.dev`. Its command is still `selfie`, but `npx selfie` runs an unrelated package.
 - Copy all now gives the agent a `selfie image <hash>` command for each note with an image, including unchanged stories and earlier references. `--box` also exports the selected area and `--remote` can fetch a missing image.
 
 ## [0.3.0] - 2026-12-06

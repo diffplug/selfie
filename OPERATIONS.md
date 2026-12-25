@@ -5,7 +5,7 @@ Selfie has three deployments, the site and the app in Cloudflare account `0a95e8
 | What | Where | Source | Deployed by |
 |---|---|---|---|
 | The landing page | `selfie.dev`, Pages project `selfie-landing` | `site/` | `.github/workflows/site.yml`, on every push to `main` that touches `site/` |
-| The npm package | `@diffplug/selfie` on npm | `cli/`, `store/`, `render/`, `ui/` | `.github/workflows/npm-release.yml`, on a `vX.Y.Z` tag |
+| The npm package | `selfie.dev` on npm | `cli/`, `store/`, `render/`, `ui/` | `.github/workflows/npm-release.yml`, on a `vX.Y.Z` tag |
 | The app | `app.selfie.dev`, Worker `selfie-app`, with built Storybooks on `selfieusercontent.com` and a redirect from `hackathon.selfie.dev` | `ui/`, `store/` | `.github/workflows/app-production.yml`, run by hand, then tagged `app/YYYY-MM-DD` |
 
 `lib.selfie.dev`, `kdoc.selfie.dev`, and `pydoc.selfie.dev` belong to the earlier library ([diffplug/selfie-lib](https://github.com/diffplug/selfie-lib)), on their own Pages projects. Never move them here.
@@ -22,10 +22,10 @@ The app keeps its product data in three places:
 - **The npm package:** on a branch, move what's under `## [Unreleased]` in `CHANGELOG.md` into a new `## [X.Y.Z] - YYYY-MM-DD` below it, and merge that pull request. Then, as an admin, tag the merge commit and push the tag, which runs **npm release**:
 
   ```sh
-  git fetch origin && git tag -a vX.Y.Z -m "@diffplug/selfie X.Y.Z" origin/main && git push origin vX.Y.Z
+  git fetch origin && git tag -a vX.Y.Z -m "selfie.dev X.Y.Z" origin/main && git push origin vX.Y.Z
   ```
 
-  What it checks before it stages the package is `docs/specs/cli.md` → Package. It only stages it, so to publish, approve it with your 2FA: on the package's page on npmjs.com, or with `npm stage list @diffplug/selfie` and `npm stage approve <stage-id>`. A failed run publishes nothing: fix it, delete the tag (`git push origin :vX.Y.Z`, as an admin), and tag again. To build the package on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
+  What it checks before it stages the package is `docs/specs/cli.md` → Package. It only stages it, so to publish, approve it with your 2FA: on the package's page on npmjs.com, or with `npm stage list selfie.dev` and `npm stage approve <stage-id>`. A failed run publishes nothing: fix it, delete the tag (`git push origin :vX.Y.Z`, as an admin), and tag again. To build the package on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
 - **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, and that no bucket has a public URL, applies sign-in's migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. When they pass, it tags the commit it deployed (`docs/specs/cloud.md` → Releases). If only the tag job failed, rerun it alone, and it makes the same tag. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
 
 From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets.
@@ -105,7 +105,7 @@ Once, to release a `main` whose Worker reads only `SELFIE_UPLOAD_TOKEN_<reposito
 
 Done once:
 
-1. On npmjs.com, the `diffplug` organization holds the package. npm only lets a package that exists trust a workflow, so publish the first version by hand: build it as above, then `npm login` and `npm publish --access public` in that directory.
+1. The package is unscoped, so it belongs to whoever publishes it first. npm only lets a package that exists trust a workflow, so publish the first version by hand, as `0.0.1`: build it as above, then `npm login` and `npm publish` in that directory. For the few minutes it takes to process a new package, the registry lists a `0.0.0-stage` placeholder of its own as `latest`, and that version stays listed. It refuses a publish of that version.
 2. In the package's settings on npmjs.com, add a trusted publisher: GitHub Actions, `diffplug/selfie`, workflow `npm-release.yml`, environment `npm-production`, with neither **Allow npm publish** nor **Allow npm dist-tag**, so it can only stage.
 3. Create the GitHub environment `npm-production`, limited to tags matching `v*`.
 

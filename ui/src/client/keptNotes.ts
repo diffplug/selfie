@@ -2,6 +2,7 @@
 // docs/specs/feedback.md -> The shelf.
 import { useCallback, useMemo, useState } from "react";
 import { isImageHash } from "selfie-store";
+import { SELFIE } from "../shared/command.ts";
 import type { NewNote, Note } from "../shared/api.ts";
 import { adding, describeNote, nextId, notesKey, notesOf, removing, type NotesPlace } from "../shared/notes.ts";
 import { plural } from "../shared/plural.ts";
@@ -30,15 +31,15 @@ function noteForAgent(note: Note, remote: string | null): string {
   const coords = box === null ? [] : [box.x, box.y, box.width, box.height];
   const crop = box !== null && coords.every((n) => Number.isSafeInteger(n) && n >= 0) && box.width > 0 && box.height > 0 ? ` --box ${coords.join(",")}` : "";
   const from = remote === null ? "" : ` --remote ${remote}`;
-  return `${text}\nOpen the image with \`selfie image ${imageHash}${crop}${from}\`.`;
+  return `${text}\nOpen the image with \`${SELFIE} image ${imageHash}${crop}${from}\`.`;
 }
 
 export function textForAgent(notes: readonly Note[], { folder, remote }: { readonly folder: string; readonly remote: string | null }): string {
   const count = plural(notes.length, "note");
   const [about, review, after] =
     remote === null
-      ? [`the Storybook stories in the folder \`${folder}\`, as ${count}, written in Selfie's review`, "run `selfie review <batch>` there", "in a trusted checkout run `selfie render --build` to show the changes"]
-      : [`Storybook stories of ${folder}, as ${count}, written in Selfie's review in the cloud`, `run \`selfie pull --remote ${remote} <batch>\` and then \`selfie review <batch>\``, "Selfie will render the changes on the next push"];
+      ? [`the Storybook stories in the folder \`${folder}\`, as ${count}, written in Selfie's review`, `run \`${SELFIE} review <batch>\` there`, `in a trusted checkout run \`${SELFIE} render --build\` to show the changes`]
+      : [`Storybook stories of ${folder}, as ${count}, written in Selfie's review in the cloud`, `run \`${SELFIE} pull --remote ${remote} <batch>\` and then \`${SELFIE} review <batch>\``, "Selfie will render the changes on the next push"];
   const header = `Feedback on ${about}. For each batch below, ${review} for differences and failures. Each image command exports a PNG of the image as seen and any selected area. When you've acted on the notes, ${after}.`;
   const batches = [...new Set(notes.map(({ batchId }) => batchId))];
   const bodies = batches.flatMap((batchId) => [`Render batch ${batchId}:`, ...notes.filter((note) => note.batchId === batchId).map((note) => noteForAgent(note, remote))]);
