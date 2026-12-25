@@ -105,7 +105,7 @@ Once, to release a `main` whose Worker reads only `SELFIE_UPLOAD_TOKEN_<reposito
 
 Done once:
 
-1. The package is unscoped, so it belongs to whoever publishes it first. npm only lets a package that exists trust a workflow, so publish the first version by hand, as `0.0.1`: build it as above, then `npm login` and `npm publish` in that directory. The registry refuses `0.0.0-stage`, and a prerelease needs a `--tag`.
+1. The package is unscoped, so it belongs to whoever publishes it first. npm only lets a package that exists trust a workflow, so publish the first version by hand, as `0.0.1`: build it as above, then `npm login` and `npm publish` in that directory. For the few minutes it takes to process a new package, the registry lists a `0.0.0-stage` placeholder of its own as `latest`, and that version stays listed. It refuses a publish of that version.
 2. In the package's settings on npmjs.com, add a trusted publisher: GitHub Actions, `diffplug/selfie`, workflow `npm-release.yml`, environment `npm-production`, with neither **Allow npm publish** nor **Allow npm dist-tag**, so it can only stage.
 3. Create the GitHub environment `npm-production`, limited to tags matching `v*`.
 
