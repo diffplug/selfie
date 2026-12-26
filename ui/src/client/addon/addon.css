@@ -65,8 +65,17 @@
   margin-bottom: var(--base-size-8);
 }
 
-span.selfie-addon-begin {
-  padding: var(--base-size-4) var(--base-size-8);
+.selfie-addon-waiting {
+  max-width: 20rem;
+  padding: var(--base-size-8) var(--base-size-12);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
   border-radius: var(--borderRadius-medium);
   background: var(--bgColor-default);
+}
+
+.selfie-addon-asking {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--base-size-8);
 }

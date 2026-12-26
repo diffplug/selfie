@@ -18,6 +18,7 @@ Source of truth: `cli/src/storybook/preset.ts` and `cli/src/storybook/server.ts`
 
 - **Must begin a note with `r`, in Storybook's page or in the story, or with Note for agent.** Never on a key typed into something, or one the story takes for itself. A story that's in a frame of its own inside its page keeps its keys, so there it's the button.
 - **Must capture the story's frame, and ask its page, as a live note does** (`docs/specs/feedback.md` → Live notes), and hold the story still on that capture at the shape it was captured.
+- **Must say to look for the browser's question once a capture takes over a second, and offer to write the note without one**, since a browser may never ask, or its question go unseen.
 - **Must take the story from the preview frame's URL, or from Storybook's own when a story has changed the frame's**, as one with a router does.
 - **Must keep what Controls and the toolbar changed with the note**, as Storybook writes them in its URL.
 - **Never call a note a rejection**, since there's no image for it to be on.

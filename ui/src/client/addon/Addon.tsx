@@ -50,6 +50,31 @@ function heldIn(rect: DOMRect, { width, height }: Size) {
   return { scale, style: { left: (rect.width - width * scale) / 2, top: 0, width: width * scale, height: height * scale } };
 }
 
+/** Longer than a capture takes, so by now the browser is asking, or never will. */
+const ASKING_MS = 1000;
+
+function Capturing({ onSkip }: { readonly onSkip: () => void }) {
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setAsking(true), ASKING_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className="selfie-addon-begin selfie-addon-waiting" role="status">
+      {!asking ? (
+        <Text className="selfie-small">Capturing the story…</Text>
+      ) : (
+        <div className="selfie-addon-asking">
+          <Text className="selfie-small">If your browser is asking to see this tab, allow it, so your agent gets a picture of the story.</Text>
+          <Button size="small" onClick={onSkip}>
+            Write without a picture
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Addon() {
   const feedback = useStorybookNotes();
   const showing = useCurrentStory();
@@ -58,6 +83,8 @@ export function Addon() {
   const begun = useRef(0);
   // The capture the store has, so each note on it after the first needs nothing sent.
   const kept = useRef<{ readonly shot: Capture; readonly hash: string } | null>(null);
+  // Goes on without the capture being waited for, as when a browser's question is missed, or never comes.
+  const skip = useRef<() => void>(() => undefined);
   const [problem, setProblem] = useState<string | null>(null);
   const writing = useRef<HTMLTextAreaElement>(null);
   const rect = useFrameRect(noting?.ready === true);
@@ -90,7 +117,7 @@ export function Addon() {
     // Storybook's own zoom.
     const zoom = frame.getBoundingClientRect().width / viewport.width;
     // At once, as someone asks, since a browser asks to capture only then.
-    const shooting = captureElement(frame);
+    const shooting = Promise.race([captureElement(frame), new Promise<null>((resolve) => (skip.current = () => resolve(null)))]);
     const asking = askLiveStory(frame, { ask: "state" });
     setNoting({ story, viewport, args: urlValue("args"), globals: urlValue("globals"), ready: false, shot: null, state: null });
     void Promise.all([shooting, asking]).then(([shot, answer]) => {
@@ -162,9 +189,7 @@ export function Addon() {
               </Button>
             )
           : !noting.ready && (
-              <Text className="selfie-addon-begin selfie-muted selfie-small" role="status">
-                Capturing it as it is…
-              </Text>
+              <Capturing onSkip={() => skip.current()} />
             )}
         <Shelf feedback={feedback} pending={feedback.notes} current={showing} storyHref={storyHref} onDeleteAll={() => feedback.removeAll(feedback.notes)} />
       </div>
