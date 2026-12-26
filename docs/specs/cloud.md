@@ -9,12 +9,28 @@
 
 Source of truth: `ui/src/worker/projects.ts`, `ui/src/worker/index.ts`, `ui/src/worker/app.ts`, `ui/wrangler.toml`; tests in `ui/test/workerd/cloud.workerd.test.ts`, inside workerd, with a stand-in for GitHub.
 
-- **Must list the projects it hosts in the Worker's own code, or, for a repository whose name is private, in the Worker secret `PRIVATE_PROJECTS`**, a JSON list of the same shape, each with its repository's numeric ID, owner, name, default branch, and D1 binding (rationale), and its upload token (`docs/specs/access.md` → Who can do what). A repository not listed is 404, whatever the GitHub App can reach. One in that secret is always private, and GitHub says whether one in the code is (`docs/specs/access.md` → Private projects).
+- **Must list the projects it hosts in the Worker's own code, or, for a repository whose name is private, in the Worker secret `PRIVATE_PROJECTS`**, a JSON list of the same shape, each with its repository's numeric ID, owner, name, default branch, and D1 binding (rationale), and its upload token (`docs/specs/access.md` → Who can do what). A repository in neither, nor in [the registry](#the-registry), is 404, whatever the GitHub App can reach. One in that secret is always private, and GitHub says whether one in the code is (`docs/specs/access.md` → Private projects).
 - **Must host the other projects when that secret can't be read, or a project's D1 isn't bound**, but none whose ID an unreadable secret holds, even one listed in the code too, and log so without saying what the secret holds. `ui/wrangler.toml` binds a private project's D1 by its repository's ID alone.
 - **Must answer a project's former names, listed with it, and its owner and name in any capitals, as GitHub does**, a page or review route whose path spells them any way but as listed, escapes included, with a 308 to the same path under its owner and name as listed, and `/api/repositories/:owner/:name` with the project, so a checkout whose `origin` still has the old name still pushes, and so does one for a project listed in capitals, since `selfie push` asks in lowercase (`docs/specs/sync.md` → Commands).
-- **Must give each project a D1 database of its own, through a Worker binding, named `selfie-project-<id>`**, and its blobs a prefix of its own in one R2 bucket (`docs/specs/store.md` → R2 adapter).
+- **Must give each project listed here a D1 database of its own, through a Worker binding, named `selfie-project-<id>`**, and its blobs a prefix of its own in one R2 bucket (`docs/specs/store.md` → R2 adapter).
 - **Must set up a project's schema on its first request in a Worker's life.**
 - **Never share work still under way from one request to another**, only what's finished, such as a kept built Storybook's stories once read, or knowing a schema is set up. A Worker's I/O belongs to the request that started it, so if that request is canceled, as a browser does on navigating away, anything else waiting on it hangs until the runtime gives up with a 503.
+
+## The registry
+
+Source of truth: `ui/src/worker/registry.ts`, `find` in `ui/src/worker/app.ts`, `ui/src/worker/project-object.ts`, `ui/migrations/`; tests in `ui/test/registry.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`.
+
+Projects can also be rows in Postgres, so adding one needs no release. `OPERATIONS.md` → Adding a project says how.
+
+- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale).
+- **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, and which GitHub account added it, by numeric ID**, and no render metadata.
+- **Must treat one listed as private as `docs/specs/access.md` → Private projects treats one in `PRIVATE_PROJECTS`**, and take whether any other is public from GitHub. **Must list a private repository as private**, since asking GitHub about it takes time that a made-up name doesn't.
+- **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale).
+- **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
+- **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
+- **Must take what's listed in the Worker's code or `PRIVATE_PROJECTS` over a row with the same ID or name.**
+- **Must keep each one's database in a Durable Object named by its repository's numeric ID** (`docs/specs/store.md` → Durable Object adapter), as its R2 prefix is, **and name that object only for a project found here**, since naming one makes it.
+- Takes no upload token, so only the writer's own token uploads to one, until **Scope: github-access**.
 
 ## Origins
 
@@ -84,7 +100,7 @@ Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish`
 
 ## Hosting usage
 
-- **Must attribute the app Worker's fetch requests and runtime CPU milliseconds to the UTC date the request began, the listed project, and sync, review, or hosted Storybook traffic.** Sign-in, shared assets, redirects from former origins, and requests outside a listed project's routes count as shared.
+- **Must attribute the app Worker's fetch requests and runtime CPU milliseconds to the UTC date the request began, the project listed in the Worker's code or `PRIVATE_PROJECTS`, and sync, review, or hosted Storybook traffic.** Sign-in, shared assets, redirects from former origins, and requests outside a listed project's routes count as shared.
 - **Never expose the usage dataset or benchmark reports through a public route.**
 - **Must send only the project ID or `shared`, activity, UTC day, request count, and CPU total to the usage dataset.** Source of truth: `ui/src/worker/usage.ts`.
 - **Must preserve the provider's usage units and identify the coverage of a project's cost estimate**, including shared Worker totals and when physical storage was observed. Collection and invoice reconciliation: `OPERATIONS.md` → Hosting costs.
@@ -100,23 +116,14 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 ## Future
 
-### A registry of projects
+### The rest of the registry
 
-**Scope: project-registry** — The projects hosted are rows in Postgres, in place of a list in the Worker's code and one in a secret, so adding one needs no release.
+**Scope: project-registry** — [The registry](#the-registry) is built, and an operator adds to it by hand.
 
-- **Must keep it in the Postgres that signing in uses, in tables of its own**, reached through the same Hyperdrive (rationale).
-- **Must hold for each project its repository's numeric ID, its owner, name, former names, and default branch as GitHub last said them, its state, its limits, and which GitHub account added it, by numeric ID.** It holds no render metadata. The owner and name of a private repository are private data, so **must say in `docs/specs/security.md` → Who is trusted that Neon has them, in the change that puts the first one there**.
-- **Must ask it before naming a project's Durable Object**, since naming one makes it.
-- **Must hold an answer for a minute before asking again**, so a pause or a deletion takes hold within one, **and go on using it for up to an hour while Postgres can't answer**, so a short outage stops few public pages and uploads (rationale). **Must answer a project it can't look up as an error that's the same for every name**, so failing never says which exist.
 - **Must follow a rename or a transfer by the repository's ID.**
-- **Must treat every project in it as `docs/specs/access.md` → Private projects treats one that isn't in the Worker's code**: public only when GitHub says so. `PRIVATE_PROJECTS` goes once its projects are here.
-
-### Project objects
-
-**Scope: project-objects** — Each project's database is the SQLite of a Durable Object of its own, through `docs/specs/store.md` → Durable Object adapter, in place of a D1 database bound by name.
-
-- **Must hold one project in one object, named by its repository's numeric ID**, as its R2 prefix is.
-- **Must keep what it's told out of memory between requests**, since a release or Cloudflare may restart it at any time.
+- **Must hold each project's state and its limits** ([Limits](#limits)).
+- **Must count a registered project's usage as its own**, which is shared for now, since the Tail Worker doesn't read the registry ([Hosting usage](#hosting-usage)).
+- `PRIVATE_PROJECTS` and the list in the Worker's code go once their projects are here.
 
 ### Moving to project objects
 

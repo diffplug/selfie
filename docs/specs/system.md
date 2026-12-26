@@ -157,11 +157,11 @@ Source of truth: `ui/wrangler.toml`, `ui/src/worker/`.
 | Data | Lives in |
 |---|---|
 | Sign-in's users, their GitHub accounts, and sessions, through pgstencil and an uncached Hyperdrive | Neon Postgres |
-| A project's render metadata | That project's own D1 database |
+| Which projects are hosted, but for those the Worker's code or its secret lists | Neon Postgres |
+| A project's render metadata | That project's own D1 database, or its Durable Object if it's registered |
 | Image bytes, and built Storybooks' files | R2 |
 
 - **Never put render metadata in Neon or account data in a project's D1.**
-- Reserved: Neon also holds which projects there are, for **Scope: project-registry** (`docs/specs/cloud.md` → Future).
 
 ## Future
 
@@ -187,7 +187,7 @@ An agent skill could help a project test its own setup and find an environment t
 
 **Scope: github-access** — Sign-in through GitHub for anyone with access, rather than one writer, and access checks from what GitHub reports (`docs/specs/access.md` → Future), before the service holds anyone else's images.
 
-**Hosting anyone's repository** — in this order, and nobody else's project is hosted until all of it is built: `project-objects`, `project-registry`, and `recovery` (`docs/specs/cloud.md`) before any project moves, `github-access` with its CI uploads, `project-limits` and `project-deletion`, and `onboarding`.
+**Hosting anyone's repository** — in this order, and nobody else's project is hosted until all of it is built: the rest of `project-registry`, and `recovery` (`docs/specs/cloud.md`) before any project moves, `github-access` with its CI uploads, `project-limits` and `project-deletion`, and `onboarding`.
 
 **Scope: trust** — The cloud accepts local results without re-rendering.
 

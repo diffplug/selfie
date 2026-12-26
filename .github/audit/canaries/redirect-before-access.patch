@@ -7,17 +7,18 @@ Sends a former name or other capitals on before asking who may see it.
 diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
 --- a/ui/src/worker/app.ts
 +++ b/ui/src/worker/app.ts
-@@ -363,15 +363,16 @@ export function createCloudApp(config: CloudConfig): Hono {
+@@ -396,9 +396,7 @@ export function createCloudApp(config: CloudConfig): Hono {
    const visibleProject = (refuse: (context: Context) => Response | Promise<Response>) => async (context: Context, next: () => Promise<void>) => {
      const { owner, repo } = context.req.param() as { owner: string; repo: string };
-     const found = byName(owner, repo);
+     const found = await byName(owner, repo);
 -    const { may, asPublic, setCookie } = await viewing(found, context.req.raw);
 -    if (found === undefined || !may) return refuse(context);
 -    context.set(SEEN_AS_PUBLIC, asPublic);
 +    if (found === undefined) return refuse(context);
+     context.set(FOUND, found);
      // Everything past here, and every link the client makes, has the one spelling the project is listed under.
      // The path's own first two segments are compared, since the params are read without the escapes the path may spell them with.
-     const url = new URL(context.req.url);
+@@ -406,6 +404,9 @@ export function createCloudApp(config: CloudConfig): Hono {
      const asked = /^\/[^/]*\/[^/]*/.exec(url.pathname)![0];
      const listed = `/${found.project.owner}/${found.project.name}`;
      if (asked !== listed) return context.redirect(`${listed}${url.pathname.slice(asked.length)}${url.search}`, 308);

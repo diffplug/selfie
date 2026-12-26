@@ -1,23 +1,29 @@
-// The Worker at app.selfie.dev. Which projects it hosts is written down in `projects.ts`, and in a secret
-// for those whose names are private. See docs/specs/cloud.md.
+// The Worker at app.selfie.dev. Which projects it hosts is written down in `projects.ts`, in a secret for
+// those whose names are private, and in Postgres for those added since. See docs/specs/cloud.md.
 import { createBetterAuthWorker } from "@pgstencil/auth/better-auth-workers";
 import type { ExecutionContext, Hono } from "hono";
-import type { D1DatabaseLike } from "selfie-store/adapters/d1-binding";
+import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
+import { DurableObjectAdapter, type ProjectObjectLike } from "selfie-store/adapters/durable-object";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "./app.ts";
 import { WRITER, WRITER_GITHUB_ID } from "./auth.ts";
 import { githubApp } from "./github.ts";
 import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
 import { allProjects } from "./projects.ts";
+import { loadProjects, registry } from "./registry.ts";
+
+export { ProjectObject } from "./project-object.ts";
 
 interface Env {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
   readonly BLOBS: R2BucketLike;
   /** Each project's own database, by its repository's ID, which is missing if `wrangler.toml` doesn't bind it. */
   readonly [db: `DB_${string}`]: D1DatabaseLike | undefined;
+  /** Each registered project's own database, by its repository's ID. */
+  readonly PROJECTS: { getByName(name: string): ProjectObjectLike };
   /** The projects whose names this public repository doesn't say, as `projects.ts` reads them. */
   readonly PRIVATE_PROJECTS?: string;
-  /** Postgres, through an uncached Hyperdrive, holding only sign-in's users, accounts, and sessions. */
+  /** Postgres, through an uncached Hyperdrive, holding sign-in's users, accounts, and sessions, and the registry of projects. */
   readonly HYPERDRIVE: { readonly connectionString: string };
   readonly APP_ORIGIN: string;
   /** The site each kept built Storybook has an origin of its own under. */
@@ -69,11 +75,13 @@ export default {
     app ??= createCloudApp({
       projects: allProjects(env.PRIVATE_PROJECTS).flatMap((project) => {
         const db = env[`DB_${project.id}`];
-        if (db !== undefined) return [{ ...project, db, uploadToken: env[`SELFIE_UPLOAD_TOKEN_${project.id}`] }];
+        if (db !== undefined) return [{ ...project, sql: new D1BindingAdapter(db), uploadToken: env[`SELFIE_UPLOAD_TOKEN_${project.id}`] }];
         // One project's missing database is no reason to take the others down.
         console.error(`wrangler.toml binds no DB_${project.id}, so that project isn't hosted.`);
         return [];
       }),
+      registry: registry(() => loadProjects(env.HYPERDRIVE.connectionString)),
+      registeredSql: (id) => new DurableObjectAdapter(() => env.PROJECTS.getByName(id)),
       bucket: env.BLOBS,
       reviewOrigin: env.APP_ORIGIN,
       storybookSite: env.STORYBOOK_SITE,

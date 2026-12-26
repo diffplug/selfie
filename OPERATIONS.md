@@ -14,7 +14,7 @@ The app keeps its product data in three places:
 
 - **D1:** one database per project, `selfie-project-<repository id>`, bound in `ui/wrangler.toml`. A project sets up its own schema on first use.
 - **R2:** bucket `selfie-blobs`, one prefix per project (`docs/specs/store.md` → R2 adapter). A project's D1 lists the images it holds, so never delete their bytes without their rows (`docs/specs/store.md` → Storage).
-- **Postgres on Neon:** sign-in only, through pgstencil, reached by the Worker through an uncached Hyperdrive. Its schema is `@pgstencil/auth`'s migrations, listed in `ui/pgstencil.json`.
+- **Postgres on Neon:** sign-in, and the registry of projects, through pgstencil, reached by the Worker through an uncached Hyperdrive. Its schema is `@pgstencil/auth`'s migrations and `ui/migrations/`, both listed in `ui/pgstencil.json`.
 
 ## Releasing
 
@@ -26,7 +26,7 @@ The app keeps its product data in three places:
   ```
 
   What it checks before it stages the package is `docs/specs/cli.md` → Package. It only stages it, so to publish, approve it with your 2FA: on the package's page on npmjs.com, or with `npm stage list selfie.dev` and `npm stage approve <stage-id>`. A failed run publishes nothing: fix it, delete the tag (`git push origin :vX.Y.Z`, as an admin), and tag again. To build the package on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
-- **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, that no bucket has a public URL, and that built Storybooks' subdomains resolve, applies sign-in's migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. When they pass, it tags the commit it deployed (`docs/specs/cloud.md` → Releases). If only the tag job failed, rerun it alone, and it makes the same tag. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
+- **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, that no bucket has a public URL, and that built Storybooks' subdomains resolve, applies the Postgres migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. When they pass, it tags the commit it deployed (`docs/specs/cloud.md` → Releases). If only the tag job failed, rerun it alone, and it makes the same tag. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
 
 From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets. That skips the security audit, so run it first (`docs/specs/security-audit.md` → Running it by hand).
 
@@ -260,6 +260,23 @@ Only the writer's own, until `docs/specs/security.md` → Known gaps says otherw
 6. Signed out, check that `https://app.selfie.dev/<owner>/<name>` is the same 404 as a made-up name, and signed in, that it opens.
 
 It stays private for as long as it's in that file. If its repository goes public, move it to `ui/src/worker/projects.ts` to show it to everyone: take it out of the file, set the secret on both Workers again, and release.
+
+### Adding a project
+
+A row in the registry hosts a repository within a minute, with no release (`docs/specs/cloud.md` → The registry). Only the writer's own, as above, and only the writer's token uploads to one so far.
+
+1. Install the **Selfie.dev** GitHub App on it.
+2. As the migration role, in Neon's SQL editor and never in a workflow, with what `gh api repos/<owner>/<name> --jq '.id, .default_branch, .private'` says:
+
+   ```sql
+   INSERT INTO projects (id, owner, name, default_branch, listed_private, added_by)
+   VALUES (<repository id>, '<owner>', '<name>', '<default branch>', <true or false>, 2924992);
+   ```
+
+   `listed_private` must be `true` for a private repository. Its database is made on first use.
+3. Check it as the last step of hosting a private repository does. A public one opens signed out too.
+
+Deleting the row stops hosting it, and leaves its database and its R2 objects behind.
 
 ## Setting up from nothing
 
