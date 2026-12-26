@@ -324,9 +324,13 @@ export function createCloudApp(config: CloudConfig): Hono {
     return new Response(file.body, file);
   });
 
-  /** Whether whoever sent this may see the project, and a cookie to set that says so for a while, if they had to be asked about. */
-  const viewing = async (found: Opened, request: Request): Promise<{ readonly may: boolean; readonly asPublic: boolean; readonly setCookie: string | null }> => {
-    if (await found.isPublic()) return { may: true, asPublic: true, setCookie: null };
+  /**
+   * Whether whoever sent this may see the project, and a cookie to set that says so for a while, if they had to be asked
+   * about. With no project, they're asked about all the same, since the auth adapter limits how often one address may ask,
+   * and running out sooner for a guessed name would say there's a project there.
+   */
+  const viewing = async (found: Opened | undefined, request: Request): Promise<{ readonly may: boolean; readonly asPublic: boolean; readonly setCookie: string | null }> => {
+    if (await found?.isPublic()) return { may: true, asPublic: true, setCookie: null };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const late = new Promise<never>((_, reject) => {
@@ -344,8 +348,10 @@ export function createCloudApp(config: CloudConfig): Hono {
 
   // The first they may see, and never one's name to anyone who can't.
   app.get("/", reviewHeaders, noStoreByDefault, async (context) => {
+    // Asked about once, however many are private, since how many is private too.
+    let may: boolean | undefined;
     for (const found of opened) {
-      if ((await viewing(found, context.req.raw)).may) return context.redirect(`/${found.project.owner}/${found.project.name}`);
+      if ((await found.isPublic()) || (may ??= (await viewing(undefined, context.req.raw)).may)) return context.redirect(`/${found.project.owner}/${found.project.name}`);
     }
     return context.redirect("/sign-in");
   });
@@ -354,9 +360,8 @@ export function createCloudApp(config: CloudConfig): Hono {
   const visibleProject = (refuse: (context: Context) => Response | Promise<Response>) => async (context: Context, next: () => Promise<void>) => {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
     const found = byName(owner, repo);
-    if (found === undefined) return refuse(context);
     const { may, asPublic, setCookie } = await viewing(found, context.req.raw);
-    if (!may) return refuse(context);
+    if (found === undefined || !may) return refuse(context);
     context.set(SEEN_AS_PUBLIC, asPublic);
     // Everything past here, and every link the client makes, has the one spelling the project is listed under.
     // The path's own first two segments are compared, since the params are read without the escapes the path may spell them with.

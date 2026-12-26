@@ -841,6 +841,26 @@ describe("a project whose repository is private", () => {
       }
     }));
 
+  it("asks the auth adapter as often for a project that doesn't exist, whose limit anyone can run out and see", () =>
+    quietly(async () => {
+      const asks = async (path: string, session: string) => {
+        const before = accountLookups;
+        await app.request(`${ORIGIN}${path}`, { headers: { cookie: session } });
+        return accountLookups - before;
+      };
+      for (const session of [STRANGER, "__Host-pgstencil.session_token=broken"])
+        for (const path of ["", "/api/stories", `/api/images/${hash}`]) {
+          expect(await asks(`/diffplug/selfie${path}`, session)).toBe(1);
+          expect(await asks(`/diffplug/nothing${path}`, session)).toBe(1);
+        }
+      // Nor does the bare origin say how many are private.
+      privateIds = ["42", "43", "44", "45", "46"];
+      clock += 6 * 60_000;
+      expect(await asks("/", STRANGER)).toBe(1);
+      privateIds = ["42"];
+      clock += 6 * 60_000;
+    }));
+
   it("protects a refusal and a redirect as it does a page, so another site that opens one learns nothing from what's missing", () =>
     quietly(async () => {
       const ask = (path: string) => app.request(`${ORIGIN}${path}`, { headers: { cookie } });
