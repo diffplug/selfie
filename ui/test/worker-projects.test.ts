@@ -3,6 +3,7 @@ import { createSyncApi } from "../src/server/sync.ts";
 import { sameSecret } from "../src/worker/auth.ts";
 import { passes } from "../src/worker/passes.ts";
 import { allProjects, projects } from "../src/worker/projects.ts";
+import { isStorybookOrigin, storybookOriginOf } from "../src/worker/storybook-origins.ts";
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -48,4 +49,17 @@ it("tells whoever syncs nothing of its own mistakes", async () => {
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain("hidden");
   }
+});
+
+it("gives each build of each project an origin of its own, always the same one, saying neither", async () => {
+  const site = "https://storybooks.test";
+  const origin = await storybookOriginOf(site, "42", "a".repeat(64));
+  // Pinned, since a link someone kept is at it.
+  expect(origin).toBe("https://fa509be163a27b95b135947d87c19475.storybooks.test");
+  const all = [origin, await storybookOriginOf(site, "43", "a".repeat(64)), await storybookOriginOf(site, "42", "b".repeat(64)), await storybookOriginOf(site, "4", `2${"a".repeat(64)}`)];
+  expect(new Set(all).size).toBe(4);
+  for (const each of all) expect(isStorybookOrigin(new URL(each), site)).toBe(true);
+  const label = "0".repeat(32);
+  for (const other of [site, `http://${label}.storybooks.test`, `https://${label}.storybooks.test:8443`, `https://${label}.evilstorybooks.test`, `https://${label}.storybooks.test.evil`, `https://x.${label}.storybooks.test`, `https://${label}0.storybooks.test`, "https://review.test"])
+    expect(isStorybookOrigin(new URL(other), site), other).toBe(false);
 });

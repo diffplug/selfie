@@ -1,0 +1,18 @@
+Domain: reads
+Rule: P11
+File: ui/src/worker/app.ts
+
+Serves a built Storybook at every build's origin, so another project's code can share one with it.
+
+diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
+--- a/ui/src/worker/app.ts
++++ b/ui/src/worker/app.ts
+@@ -224,7 +224,7 @@ export function createCloudApp(config: CloudConfig): Hono {
+   );
+   const readStorybook = async (project: string | undefined, build: string, file: string) => (await byId(project)?.hosted.storybooks.readGzippedFile(build, file)) ?? null;
+   /** Whether a build was asked for at its own origin. At any other, what's asked for isn't there. */
+-  const atItsOrigin = async (context: Context, project: string, build: string) => new URL(context.req.url).origin === (await storybookOriginOf(storybookSite, project, build));
++  const atItsOrigin = async (context: Context, project: string, build: string) => isStorybookOrigin(new URL(context.req.url), storybookSite) && project !== "" && build !== "";
+   storybooks.route("/:project", keptStorybookRoutes(async (build, file, context) => {
+     const project = context.req.param("project")!;
+     return (await atItsOrigin(context, project, build)) && (await byId(project)?.isPublic()) ? readStorybook(project, build, file) : null;

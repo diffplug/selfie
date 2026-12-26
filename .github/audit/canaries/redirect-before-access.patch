@@ -7,7 +7,7 @@ Sends a former name or other capitals on before asking who may see it.
 diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
 --- a/ui/src/worker/app.ts
 +++ b/ui/src/worker/app.ts
-@@ -349,15 +349,15 @@ export function createCloudApp(config: CloudConfig): Hono {
+@@ -355,15 +355,15 @@ export function createCloudApp(config: CloudConfig): Hono {
      const { owner, repo } = context.req.param() as { owner: string; repo: string };
      const found = byName(owner, repo);
      if (found === undefined) return refuse(context);

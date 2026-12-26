@@ -6,7 +6,7 @@ preview_urls = false
 
 [vars]
 APP_ORIGIN = "https://app.selfie.dev"
-STORYBOOK_ORIGIN = "https://selfieusercontent.com"
+STORYBOOK_SITE = "https://selfieusercontent.com"
 
 [[analytics_engine_datasets]]
 binding = "USAGE"

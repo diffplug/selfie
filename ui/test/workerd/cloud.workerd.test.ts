@@ -7,11 +7,14 @@ import type { ExecutionContext } from "hono";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
+import { storybookOriginOf } from "../../src/worker/storybook-origins.ts";
 import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
 import type { CommitStatus } from "../../src/shared/commit-status.ts";
 
 const ORIGIN = "https://review.test";
 const STORYBOOKS = "https://storybooks.test";
+/** Where a kept built Storybook is, at the origin that's its own. */
+const storybookAt = async (project: string, build: string) => `${await storybookOriginOf(STORYBOOKS, project, build)}/${project}/built-storybooks/${build}/`;
 const WRITER_TOKEN = "the-writer-token";
 const FORMER = "https://hackathon.test";
 const UPLOAD = "the-upload-token";
@@ -147,7 +150,7 @@ beforeAll(() => {
     ],
     bucket: env.BLOBS as R2BucketLike,
     reviewOrigin: ORIGIN,
-    storybookOrigin: STORYBOOKS,
+    storybookSite: STORYBOOKS,
     formerOrigins: [FORMER],
     login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/", secret: "the-auth-secret", now: () => clock }),
     writerToken: WRITER_TOKEN,
@@ -191,7 +194,7 @@ describe("the cloud service", () => {
     const page = await app.request(`${ORIGIN}/diffplug/selfie/batches/${FIRST}`);
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('<meta name="selfie-base" content="/diffplug/selfie">');
-    expect(page.headers.get("content-security-policy")).toContain(`frame-src ${STORYBOOKS}`);
+    expect(page.headers.get("content-security-policy")).toContain("frame-src https://*.storybooks.test;");
     // A worker takes the policy its own script comes with.
     expect((await app.request(`${ORIGIN}/assets/differ.js`)).headers.get("content-security-policy")).toBe(page.headers.get("content-security-policy"));
     expect((await app.request(`${ORIGIN}/someone/else`)).status).toBe(404);
@@ -452,7 +455,9 @@ describe("the cloud service", () => {
     expect((await app.request("https://selfie-app.example.workers.dev/diffplug/selfie")).status).toBe(421);
     // An origin includes its scheme: the right hostname over plaintext is no alias for any configured origin.
     expect((await app.request("http://review.test/diffplug/selfie")).status).toBe(421);
-    expect((await app.request("http://storybooks.test/42/built-storybooks/" + hash + "/")).status).toBe(421);
+    expect((await app.request((await storybookAt("42", hash)).replace("https:", "http:"))).status).toBe(421);
+    // Nor is a subdomain that couldn't be a build's.
+    for (const host of ["www", "a.b", "0".repeat(31), `x.${"0".repeat(32)}`]) expect((await app.request(`https://${host}.storybooks.test/`)).status, host).toBe(421);
     expect((await app.request("http://hackathon.test/diffplug/selfie")).status).toBe(421);
   });
 
@@ -698,7 +703,7 @@ describe("the cloud service", () => {
     expect((await decide(hash)).status).toBe(200);
   });
 
-  it("serves a kept built Storybook only from its own origin", async () => {
+  it("serves a kept built Storybook only from an origin no other build has", async () => {
     const file = new TextEncoder().encode("<html>story</html>");
     const fileHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", file))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     const build = "d".repeat(64);
@@ -715,16 +720,23 @@ describe("the cloud service", () => {
     expect((await api("POST", `/batches/${FIRST}/storybook`, UPLOAD, { build })).status).toBe(200);
 
     // As it was sent, whatever the request accepts.
-    const served = await app.request(`${STORYBOOKS}/42/built-storybooks/${build}/`);
+    const at = await storybookAt("42", build);
+    const served = await app.request(at);
     expect(served.headers.get("content-encoding")).toBe("gzip");
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(gzipped);
     expect(served.headers.get("content-security-policy")).toContain(`frame-ancestors 'self' ${ORIGIN}`);
-    expect((await app.request(`${STORYBOOKS}/42/api/projects/42`)).status).toBe(404);
-    expect((await app.request(`${STORYBOOKS}/api/projects/42`)).status).toBe(404);
-    expect((await app.request(`${STORYBOOKS}/sign-in`)).status).toBe(404);
+    // Opened by itself, too, where no frame of the review page's holds it.
+    expect(served.headers.get("content-security-policy")).toContain("sandbox allow-scripts allow-same-origin allow-forms; form-action 'none'");
+    const { origin, pathname } = new URL(at);
+    for (const path of ["/42/api/projects/42", "/api/projects/42", "/sign-in", "/"]) expect((await app.request(`${origin}${path}`)).status, path).toBe(404);
+    // Not where they all were once, on the review origin, or at another build's or project's.
+    const others = [STORYBOOKS, ORIGIN, await storybookOriginOf(STORYBOOKS, "42", "e".repeat(64)), await storybookOriginOf(STORYBOOKS, "43", build)];
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const other of others) expect((await app.request(`${other}${pathname}`)).status, other).toBe(404);
+    quiet.mockRestore();
 
     const view = (await (await review("GET", `/batches/${FIRST}`)).json()) as { storybook: { url: string; exactStorybook: boolean } };
-    expect(view.storybook).toEqual({ url: `${STORYBOOKS}/42/built-storybooks/${build}/`, exactStorybook: true });
+    expect(view.storybook).toEqual({ url: at, exactStorybook: true });
   });
 
   it("keeps nothing for a cloud page, and takes no render from one", async () => {
@@ -876,11 +888,11 @@ describe("a project whose repository is private", () => {
       };
       try {
         const view = await review("GET", `/batches/${FIRST}`, { session: STRANGER });
-        expect(((await view.json()) as { storybook: { url: string } }).storybook.url).toBe(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`);
+        expect(((await view.json()) as { storybook: { url: string } }).storybook.url).toBe(await storybookAt("42", BUILD));
       } finally {
         whileLookedUp = () => undefined;
       }
-      expect((await app.request(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`)).status).toBe(404);
+      expect((await app.request(await storybookAt("42", BUILD))).status).toBe(404);
     }));
 
   it("offers somewhere to sign in, back to what was asked for", () =>
@@ -922,10 +934,10 @@ describe("a project whose repository is private", () => {
 
   it("serves its built Storybook only by a link that runs out, good for that one alone", () =>
     quietly(async (logged) => {
-      expect((await app.request(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`)).status).toBe(404);
+      expect((await app.request(await storybookAt("42", BUILD))).status).toBe(404);
       const linked = async () => ((await (await review("GET", `/batches/${FIRST}`, { signedIn: true })).json()) as { storybook: { url: string } }).storybook.url;
       const url = await linked();
-      expect(url).toMatch(new RegExp(`^${STORYBOOKS}/42/\\d+-[0-9a-f]{64}/built-storybooks/${BUILD}/$`));
+      expect(url).toMatch(new RegExp(`^${await storybookOriginOf(STORYBOOKS, "42", BUILD)}/42/\\d+-[0-9a-f]{64}/built-storybooks/${BUILD}/$`));
       // The same when asked again, so a page's frames don't reload.
       expect(await linked()).toBe(url);
       const served = await app.request(url);
@@ -942,6 +954,12 @@ describe("a project whose repository is private", () => {
       expect((await api("PUT", `/storybooks/files/${fileHash}`, UPLOAD, file, { "content-encoding": "gzip" })).status).toBe(200);
       expect((await api("PUT", `/storybooks/${other}`, UPLOAD, { files: [{ path: "index.html", fileHash }] })).status).toBe(200);
       expect((await app.request(url.replace(BUILD, other))).status).toBe(404);
+      // Nor at that one's own origin, nor this one, pass and all, from any origin but its own.
+      const otherOrigin = await storybookOriginOf(STORYBOOKS, "42", other);
+      const { origin, pathname } = new URL(url);
+      expect((await app.request(`${otherOrigin}${pathname.replace(BUILD, other)}`)).status).toBe(404);
+      for (const elsewhere of [otherOrigin, STORYBOOKS]) expect((await app.request(`${elsewhere}${pathname}`)).status).toBe(404);
+      expect(origin).not.toBe(otherOrigin);
       // A log keeps no link that still opens it.
       expect((await app.request(`${url}missing.js`)).status).toBe(404);
       expect(logged.mock.calls.at(-1)?.[0]).toContain(`/42/<pass>/built-storybooks/${BUILD}/missing.js`);
@@ -953,8 +971,8 @@ describe("a project whose repository is private", () => {
         expect(logged.mock.calls.at(-1)?.[0]).toContain("/42/<pass>/");
       }
       expect(JSON.stringify(logged.mock.calls)).not.toMatch(/\d+(-|%(25)*2D)[0-9a-f]{64}/i);
-      // Any project's service worker could list the pages open on that origin, and a private one's address carries its pass.
-      for (const script of [`${url}index.html`, `${STORYBOOKS}/43/built-storybooks/${BUILD}/sw.js`])
+      // A service worker would go on running after the link ran out.
+      for (const script of [`${url}index.html`, `${await storybookAt("43", BUILD)}sw.js`])
         for (const headers of [{ "service-worker": "script" }, { "sec-fetch-dest": "serviceworker" }] as Record<string, string>[]) expect((await app.request(script, { headers })).status).toBe(403);
       clock += 2 * 60 * 60_000;
       const late = await app.request(url);

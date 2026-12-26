@@ -20,7 +20,8 @@ interface Env {
   /** Postgres, through an uncached Hyperdrive, holding only sign-in's users, accounts, and sessions. */
   readonly HYPERDRIVE: { readonly connectionString: string };
   readonly APP_ORIGIN: string;
-  readonly STORYBOOK_ORIGIN: string;
+  /** The site each kept built Storybook has an origin of its own under. */
+  readonly STORYBOOK_SITE: string;
   /** Where this service used to be, each answered with a permanent redirect to `APP_ORIGIN`. */
   readonly FORMER_ORIGINS: string;
   readonly AUTH_SECRET: string;
@@ -75,7 +76,7 @@ export default {
       }),
       bucket: env.BLOBS,
       reviewOrigin: env.APP_ORIGIN,
-      storybookOrigin: env.STORYBOOK_ORIGIN,
+      storybookSite: env.STORYBOOK_SITE,
       formerOrigins: env.FORMER_ORIGINS.split(/\s+/).filter(Boolean),
       login: pgstencilLogin({
         origin: env.APP_ORIGIN,

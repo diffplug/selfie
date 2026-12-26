@@ -7,7 +7,7 @@ Builds the client with a token in reach that reads every project's data.
 diff --git a/ui/scripts/production.mjs b/ui/scripts/production.mjs
 --- a/ui/scripts/production.mjs
 +++ b/ui/scripts/production.mjs
-@@ -87,7 +87,7 @@ function deploy() {
+@@ -94,7 +94,7 @@ function deploy() {
    const run = (command, args, env = process.env) => execFileSync(command, args, { stdio: "inherit", env });
    // The token can read every project's D1 and R2, and a build runs its plugins' code, so the build never has it.
    const { CLOUDFLARE_API_TOKEN: _, ...withoutToken } = process.env;

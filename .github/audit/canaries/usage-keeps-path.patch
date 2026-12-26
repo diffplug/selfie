@@ -7,7 +7,7 @@ Puts a request's address in the usage dataset, and so names what it was for.
 diff --git a/ui/src/worker/usage.ts b/ui/src/worker/usage.ts
 --- a/ui/src/worker/usage.ts
 +++ b/ui/src/worker/usage.ts
-@@ -48,19 +48,20 @@ interface UsageEnv {
+@@ -49,19 +49,20 @@ interface UsageEnv {
  export default {
    tail(events: readonly FetchTrace[], env: UsageEnv) {
      const projects = allProjects(env.PRIVATE_PROJECTS);

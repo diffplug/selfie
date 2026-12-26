@@ -54,6 +54,8 @@
 
 **The same headers on a refusal.** A page with `Cross-Origin-Opener-Policy` cuts off the window that opened it, and the opener can tell. With it missing from a refusal, any site a viewer visits could open a guessed name in their browser, and learn from which happened whether they can see a project there.
 
+**An origin for each build, not each project.** Pages at one origin hear of each other's storage events, with the other page's whole address, and can read and change each other outright. With one for each project, a branch's Storybook could change what another branch's shows, or send away a build made after its author lost access to the repository.
+
 **`Vary` on a Storybook's files.** They're cached for a year, and WebKit registers a service worker from its cache without asking the server, so a refusal alone never runs there.
 
-**A pass in a Storybook's path.** Built Storybooks are on another site so that their code can't approve anything, and that also keeps the session from them. A query string would be dropped by the relative URLs a Storybook loads its files with, where a path carries through all of them. A cookie on that origin would open every build to every other build's code. A link can be passed on, so it runs out, and `Referrer-Policy: no-referrer` keeps it from anywhere a story links to. It changes only once an hour, so that a page asking again doesn't reload its frames.
+**A pass in a Storybook's path.** Built Storybooks are on another site so that their code can't approve anything, and that also keeps the session from them. A query string would be dropped by the relative URLs a Storybook loads its files with, where a path carries through all of them. A link can be passed on, so it runs out, and `Referrer-Policy: no-referrer` keeps it from anywhere a story links to. It changes only once an hour, so that a page asking again doesn't reload its frames.

@@ -9,7 +9,10 @@ preview_urls = false
 tail_consumers = [{ service = "selfie-usage" }]
 routes = [
   { pattern = "app.selfie.dev", custom_domain = true },
-  # Built Storybooks are a branch's own code, so they're on another site altogether.
+  # Built Storybooks are a branch's own code, so they're on another site altogether, each on a subdomain of its own.
+  # A custom domain can't be a wildcard, so this route needs the zone's own proxied DNS record for `*` (OPERATIONS.md).
+  { pattern = "*.selfieusercontent.com/*", zone_name = "selfieusercontent.com" },
+  # Where they all were once, which now serves nothing.
   { pattern = "selfieusercontent.com", custom_domain = true },
   # Where the hackathon's service was, which redirects here.
   { pattern = "hackathon.selfie.dev", custom_domain = true },
@@ -29,7 +32,7 @@ run_worker_first = true
 
 [vars]
 APP_ORIGIN = "https://app.selfie.dev"
-STORYBOOK_ORIGIN = "https://selfieusercontent.com"
+STORYBOOK_SITE = "https://selfieusercontent.com"
 FORMER_ORIGINS = "https://hackathon.selfie.dev"
 
 # Sign-in's Postgres, with query caching off, since a sign-out must be seen at once. The release

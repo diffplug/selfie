@@ -6,7 +6,7 @@ Selfie has three deployments, the site and the app in Cloudflare account `0a95e8
 |---|---|---|---|
 | The landing page | `selfie.dev`, Pages project `selfie-landing` | `site/` | `.github/workflows/site.yml`, on every push to `main` that touches `site/` |
 | The npm package | `selfie.dev` on npm | `cli/`, `store/`, `render/`, `ui/` | `.github/workflows/npm-release.yml`, on a `vX.Y.Z` tag |
-| The app | `app.selfie.dev`, Worker `selfie-app`, with built Storybooks on `selfieusercontent.com` and a redirect from `hackathon.selfie.dev` | `ui/`, `store/` | `.github/workflows/app-production.yml`, run by hand, then tagged `app/YYYY-MM-DD` |
+| The app | `app.selfie.dev`, Worker `selfie-app`, with each built Storybook on a subdomain of `selfieusercontent.com` and a redirect from `hackathon.selfie.dev` | `ui/`, `store/` | `.github/workflows/app-production.yml`, run by hand, then tagged `app/YYYY-MM-DD` |
 
 `lib.selfie.dev`, `kdoc.selfie.dev`, and `pydoc.selfie.dev` belong to the earlier library ([diffplug/selfie-lib](https://github.com/diffplug/selfie-lib)), on their own Pages projects. Never move them here.
 
@@ -26,7 +26,7 @@ The app keeps its product data in three places:
   ```
 
   What it checks before it stages the package is `docs/specs/cli.md` → Package. It only stages it, so to publish, approve it with your 2FA: on the package's page on npmjs.com, or with `npm stage list selfie.dev` and `npm stage approve <stage-id>`. A failed run publishes nothing: fix it, delete the tag (`git push origin :vX.Y.Z`, as an admin), and tag again. To build the package on a laptop instead, `pnpm build:ui && pnpm npm-package <version> <dir>`.
-- **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, and that no bucket has a public URL, applies sign-in's migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. When they pass, it tags the commit it deployed (`docs/specs/cloud.md` → Releases). If only the tag job failed, rerun it alone, and it makes the same tag. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
+- **The app:** every push to `main` that touches the app runs its tests. To release, run **App production release** from the Actions tab on `main`, or `gh workflow run app-production.yml --ref main`. It checks the Hyperdrive, the Worker's secrets, that no bucket has a public URL, and that built Storybooks' subdomains resolve, applies sign-in's migrations, deploys, and then checks the live origins with `ui/scripts/production.mjs smoke`. When they pass, it tags the commit it deployed (`docs/specs/cloud.md` → Releases). If only the tag job failed, rerun it alone, and it makes the same tag. Migrations are append-only and run before the new Worker serves, so the Worker that's live during a release must work with the new schema.
 
 From a laptop, the same steps are `node ui/scripts/production.mjs preflight|deploy|smoke`, with the environment the workflow sets. That skips the security audit, so run it first (`docs/specs/security-audit.md` → Running it by hand).
 
@@ -241,7 +241,7 @@ Between the last two commands, and for any of its Selfie runs already under way,
 
 Never put its name in this repository, in a pull request, or in a workflow's log. `docs/specs/access.md` → Private projects says who can see it.
 
-**Don't yet:** each project's built Storybooks need an origin of their own first (`docs/specs/security.md` → Known gaps).
+Only the writer's own, until `docs/specs/security.md` → Known gaps says otherwise.
 
 1. Install the **Selfie.dev** GitHub App on it.
 2. Create its database: `pnpm --dir ui exec wrangler d1 create selfie-project-<repository id>`, and bind it in `ui/wrangler.toml` as `DB_<repository id>`.
@@ -286,7 +286,7 @@ Done once, in this order.
 
 ### 3. Cloudflare
 
-1. Add `selfieusercontent.com` as a zone, and point its registrar's nameservers at Cloudflare.
+1. Add `selfieusercontent.com` as a zone, and point its registrar's nameservers at Cloudflare. Then, under **DNS → Records**, add an `AAAA` record named `*` with the address `100::`, **Proxied**. Nothing is at that address: the record only sends every subdomain to Cloudflare, where the Worker's route answers. Its free Universal SSL certificate covers one level of subdomain.
 2. Create the R2 bucket, with its `r2.dev` access left off (`docs/specs/access.md` → Who can do what): `pnpm --dir ui exec wrangler r2 bucket create selfie-blobs --location wnam`.
 3. Create the Hyperdrive as `selfie_app`, with caching off, since a sign-out must be seen at once:
 

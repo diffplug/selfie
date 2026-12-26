@@ -1,16 +1,19 @@
 // app.selfie.dev's release steps, for .github/workflows/app-production.yml and for an operator:
 //
-//   node scripts/production.mjs preflight   the Hyperdrive is uncached, every Worker secret is set, each project's upload token among them, and no bucket has a public URL
+//   node scripts/production.mjs preflight   the Hyperdrive is uncached, every Worker secret is set, each project's upload token among them, no bucket has a public URL, and built Storybooks' subdomains resolve
 //   node scripts/production.mjs deploy      builds, and deploys with the real Hyperdrive ID
 //   node scripts/production.mjs smoke       the live origins answer as docs/specs/cloud.md says
 //
 // preflight and deploy need CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and HYPERDRIVE_ID. See OPERATIONS.md.
 import { execFileSync } from "node:child_process";
+import { lookup } from "node:dns/promises";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const WORKER = "selfie-app";
 const APP = "https://app.selfie.dev";
 const STORYBOOKS = "https://selfieusercontent.com";
+/** An origin like each built Storybook's, which no build has. */
+const STORYBOOK = "https://00000000000000000000000000000000.selfieusercontent.com";
 const FORMER = "https://hackathon.selfie.dev";
 const PLACEHOLDER = "00000000000000000000000000000000";
 /** Every secret `ui/src/worker/index.ts` reads but the projects' upload tokens. A missing one would fail on the first request that needs it. */
@@ -67,6 +70,10 @@ async function preflight() {
   const secrets = [...SECRETS, ...uploadTokenNames()];
   const missing = secrets.filter((name) => !present.has(name));
   if (missing.length > 0) throw new Error(`${WORKER} is missing secrets: ${missing.join(", ")}`);
+  // The wildcard record is made by hand, and without it no built Storybook opens.
+  await lookup(new URL(STORYBOOK).hostname).catch((error) => {
+    throw new Error(`selfieusercontent.com has no proxied DNS record for *, or it hasn't reached here yet: ${error.message}`);
+  });
   // Every image is served by the Worker after an access check (docs/specs/access.md -> Who can do what).
   const buckets = bucketNames();
   for (const bucket of buckets) {
@@ -76,7 +83,7 @@ async function preflight() {
     const domains = (await cloudflare(`/r2/buckets/${bucket}/domains/custom`)).domains.map(({ domain }) => domain);
     if (domains.length > 0) throw new Error(`R2 bucket ${bucket} has custom domains: ${domains.join(", ")}`);
   }
-  console.log(`Hyperdrive ${hyperdrive.name} is uncached, ${WORKER} has all ${secrets.length} secrets, and no R2 bucket (${buckets.join(", ")}) has a public URL.`);
+  console.log(`Hyperdrive ${hyperdrive.name} is uncached, ${WORKER} has all ${secrets.length} secrets, and no R2 bucket (${buckets.join(", ")}) has a public URL, and built Storybooks' subdomains resolve.`);
 }
 
 function deploy() {
@@ -129,7 +136,8 @@ async function smokeOnce() {
   });
   await check("a sign-in from another site", `${APP}/sign-in`, { method: "POST", headers: { origin: "https://example.com", "content-type": "application/x-www-form-urlencoded" }, body: "next=%2F" }, status(403));
   await check("the adapter's own routes", `${APP}/api/auth/csrf`, {}, status(404));
-  await check("the Storybook origin's root", `${STORYBOOKS}/`, {}, status(404));
+  await check("the Storybook site's own root", `${STORYBOOKS}/`, {}, status(404));
+  await check("a built Storybook's origin", `${STORYBOOK}/`, {}, async (r) => (r.status === 404 && (await r.text()).startsWith("Not found.") ? null : `answered ${r.status}, not from the Worker`));
   await check("the hackathon's origin", `${FORMER}/diffplug/selfie-hackathon`, {}, (r) => {
     const location = r.headers.get("location");
     return r.status === 308 && location === `${APP}/diffplug/selfie-hackathon` ? null : `answered ${r.status}, to ${location}`;
