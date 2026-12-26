@@ -12,8 +12,8 @@ function fakeObject() {
   let db = open();
   let run = 0;
   let next: string | null = null;
-  /** How many requests to restart are lost on the way. */
-  const faults = { lost: 0 };
+  /** How many requests to restart are lost on the way, and whether it restarts by itself just before it's told to rewind. */
+  const faults = { lost: 0, restartsFirst: false };
   /** What its database is now, by a name. */
   const mark = () => `mark-${bookmarks.push(db.serialize()) - 1}`;
   const execute = (statements: readonly SqlStatement[]) => statements.map(({ sql, params = [] }) => db.prepare(sql).all(...params).map((row) => ({ ...row }) as SqlRow));
@@ -21,8 +21,9 @@ function fakeObject() {
     execute: async (statements) => ({ rows: execute(statements), usage: { rowsRead: 0, rowsWritten: 0, databaseBytes: 0 } }),
     run: async () => String(run),
     rewindWhenRestarted: async (to) => {
+      if (faults.restartsFirst) run++;
       next = String(to);
-      return mark();
+      return { undo: mark(), run: String(run) };
     },
     restart: async () => {
       if (faults.lost-- > 0) throw new Error("Network connection lost.");
@@ -77,6 +78,10 @@ describe("rewinding a project", () => {
     const then = mark();
     await decide(1);
     faults.lost = 2;
+    expect(await rewind(() => object, then, () => undefined, NO_WAIT)).toMatchObject({ after: { decisions: 0 }, problem: null });
+    await decide(1);
+    faults.lost = 1;
+    faults.restartsFirst = true;
     expect(await rewind(() => object, then, () => undefined, NO_WAIT)).toMatchObject({ after: { decisions: 0 }, problem: null });
     faults.lost = 100;
     const stuck = await rewind(() => object, then, () => undefined, NO_WAIT);

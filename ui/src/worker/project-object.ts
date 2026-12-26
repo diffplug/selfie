@@ -15,10 +15,11 @@ export class ProjectObject extends DurableObject {
     return this.#run;
   }
 
-  /** The next time this starts, its database is as it was then: at a time, or at a bookmark an earlier rewind gave. Gives the bookmark that undoes it. */
-  async rewindWhenRestarted(to: number | string): Promise<string> {
+  /** The next time this starts, its database is as it was then: at a time, or at a bookmark an earlier rewind gave. Gives the bookmark that undoes it, and which run was told, since only a later one is rewound. */
+  async rewindWhenRestarted(to: number | string): Promise<{ undo: string; run: string }> {
     const { storage } = this.ctx;
-    return storage.onNextSessionRestoreBookmark(typeof to === "string" ? to : await storage.getBookmarkForTime(to));
+    const undo = await storage.onNextSessionRestoreBookmark(typeof to === "string" ? to : await storage.getBookmarkForTime(to));
+    return { undo, run: this.#run };
   }
 
   /** Fails, along with whatever else is being asked of it. */

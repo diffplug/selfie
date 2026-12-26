@@ -10,7 +10,7 @@ const TRIES = 5;
 /** What a project's object answers, by RPC. */
 export interface RewindableObject extends ProjectObjectLike {
   run(): Promise<string>;
-  rewindWhenRestarted(to: number | string): Promise<string>;
+  rewindWhenRestarted(to: number | string): Promise<{ readonly undo: string; readonly run: string }>;
   restart(): Promise<void>;
 }
 
@@ -49,8 +49,8 @@ export async function rewind(object: () => RewindableObject, to: number | string
     return row as unknown as Held;
   };
   const before = await held().catch(() => null);
-  const run = await object().run();
-  const undo = await object().rewindWhenRestarted(to);
+  // From the run that was told, since one asked before it may have ended in between, as when a release restarts it.
+  const { undo, run } = await object().rewindWhenRestarted(to);
   begun(undo);
   try {
     // Restarting fails the very request that asks for it, as losing that request would, so only another run says that it happened.
