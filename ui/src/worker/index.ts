@@ -3,7 +3,6 @@
 import { createBetterAuthWorker } from "@pgstencil/auth/better-auth-workers";
 import type { ExecutionContext, Hono } from "hono";
 import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
-import { DurableObjectAdapter, type ProjectObjectLike } from "selfie-store/adapters/durable-object";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "./app.ts";
 import { WRITER, WRITER_GITHUB_ID } from "./auth.ts";
@@ -11,6 +10,7 @@ import { githubApp } from "./github.ts";
 import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
 import { allProjects } from "./projects.ts";
 import { loadProjects, registry } from "./registry.ts";
+import type { RewindableObject } from "./rewind.ts";
 
 export { ProjectObject } from "./project-object.ts";
 
@@ -20,7 +20,7 @@ interface Env {
   /** Each project's own database, by its repository's ID, which is missing if `wrangler.toml` doesn't bind it. */
   readonly [db: `DB_${string}`]: D1DatabaseLike | undefined;
   /** Each registered project's own database, by its repository's ID. */
-  readonly PROJECTS: { getByName(name: string): ProjectObjectLike };
+  readonly PROJECTS: { getByName(name: string): RewindableObject };
   /** The projects whose names this public repository doesn't say, as `projects.ts` reads them. */
   readonly PRIVATE_PROJECTS?: string;
   /** Postgres, through an uncached Hyperdrive, holding sign-in's users, accounts, and sessions, and the registry of projects. */
@@ -35,6 +35,7 @@ interface Env {
   readonly GITHUB_CLIENT_ID: string;
   readonly GITHUB_CLIENT_SECRET: string;
   readonly SELFIE_WRITER_TOKEN: string;
+  readonly SELFIE_OPERATOR_TOKEN: string;
   /** Each project's own upload token, by its repository's ID, which is missing if it was never set. */
   readonly [uploadToken: `SELFIE_UPLOAD_TOKEN_${string}`]: string | undefined;
   readonly GITHUB_APP_ID: string;
@@ -81,7 +82,7 @@ export default {
         return [];
       }),
       registry: registry(() => loadProjects(env.HYPERDRIVE.connectionString)),
-      registeredSql: (id) => new DurableObjectAdapter(() => env.PROJECTS.getByName(id)),
+      registeredObject: (id) => env.PROJECTS.getByName(id),
       bucket: env.BLOBS,
       reviewOrigin: env.APP_ORIGIN,
       storybookSite: env.STORYBOOK_SITE,
@@ -96,6 +97,7 @@ export default {
         secret: env.AUTH_SECRET,
       }),
       writerToken: env.SELFIE_WRITER_TOKEN,
+      operatorToken: env.SELFIE_OPERATOR_TOKEN,
       passSecret: env.AUTH_SECRET,
       github: githubApp({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }),
       assets: env.ASSETS,

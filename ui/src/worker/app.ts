@@ -3,10 +3,11 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, type Comparison, type SqlAdapter } from "selfie-store";
+import { DurableObjectAdapter } from "selfie-store/adapters/durable-object";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
 import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject } from "../server/hosted.ts";
-import { afterResponse, boundedBody, errorCodes, errorId, logError, loggedPath, noStoreByDefault } from "../server/http.ts";
+import { afterResponse, boundedBody, boundedJson, errorCodes, errorId, failure, logError, loggedPath, noStoreByDefault } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
 import { createSyncApi, type SyncAccess, type SyncProject } from "../server/sync.ts";
 import { sameSecret, WRITER } from "./auth.ts";
@@ -16,6 +17,7 @@ import { localPath, type Login } from "./login.ts";
 import { passes } from "./passes.ts";
 import { projectNamed } from "./projects.ts";
 import type { Registry } from "./registry.ts";
+import { rewind, REWIND_MS, type RewindableObject } from "./rewind.ts";
 import { noProjectPage, signInPage } from "./sign-in-page.ts";
 import { everyStorybookOrigin, isStorybookOrigin, storybookOriginOf } from "./storybook-origins.ts";
 
@@ -40,8 +42,8 @@ export interface CloudConfig {
   readonly projects: readonly CloudProject[];
   /** Those added since. */
   readonly registry: Registry;
-  /** A registered project's own database, by its repository's ID. Asking anything of it makes it. */
-  readonly registeredSql: (id: string) => SqlAdapter;
+  /** The object that is a registered project's own database, by its repository's ID. Asking anything of it makes it. */
+  readonly registeredObject: (id: string) => RewindableObject;
   readonly bucket: R2BucketLike;
   readonly reviewOrigin: string;
   /** The site each kept built Storybook has an origin of its own under, and which serves none itself. */
@@ -52,6 +54,8 @@ export interface CloudConfig {
   readonly login: Login;
   /** What the writer's own `selfie push` and `selfie approve` sync with, as a bearer token. */
   readonly writerToken: string;
+  /** What the operator takes a project's database back with, as a bearer token, and which does nothing else. */
+  readonly operatorToken: string | undefined;
   /** What signs the links to a private project's built Storybooks. */
   readonly passSecret: string;
   readonly github: GitHub;
@@ -182,7 +186,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       const listed = JSON.stringify(listing);
       const before = registered.get(listing.id);
       // Opened again only if it's changed, such as by a rename, since it holds on to what GitHub said of it.
-      next.set(listing.id, before?.listed === listed ? before : { listed, found: open({ ...listing, sql: config.registeredSql(listing.id), uploadToken: undefined }) });
+      next.set(listing.id, before?.listed === listed ? before : { listed, found: open({ ...listing, sql: new DurableObjectAdapter(() => config.registeredObject(listing.id)), uploadToken: undefined }) });
     }
     registered = next;
     return [...next.values()].map(({ found }) => found);
@@ -319,6 +323,23 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.get("/api/auth/callback/github", (context) => login.callback(context.req.raw));
   app.get("/signed-in", signInPolicy, (context) => login.landed(context.req.raw));
   app.post("/sign-out", sameOrigin(() => reviewOrigin), (context) => login.signOut(context.req.raw));
+
+  // Without the operator's token it's no route at all, which is what the sync routes after it say.
+  app.post("/api/operator/projects/:project/rewind", noStoreByDefault, async (context, next) => {
+    const token = context.req.header("authorization")?.match(/^Bearer +(.+)$/i)?.[1] ?? "";
+    if (!(await sameSecret(token, config.operatorToken))) return next();
+    const found = await byId(context.req.param("project"));
+    if (found === undefined) return context.json(failure("not-found", "The registry has no such project."), 404);
+    const { id } = found.project;
+    if (projects.some((project) => project.id === id)) return context.json(failure("not-registered", "That project's database is a D1 database, which `wrangler d1 time-travel` takes back."), 409);
+    const body = await boundedJson(context, 4 * 1024, () => new HTTPException(413, { message: "A rewind is never this large." }));
+    const { time, undo } = (body ?? {}) as { time?: unknown; undo?: unknown };
+    const at = typeof time === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(time) ? Date.parse(time) : NaN;
+    const to = time === undefined && typeof undo === "string" && undo !== "" ? undo : undo === undefined && at <= now() && at > now() - REWIND_MS ? at : null;
+    if (to === null) return context.json(failure("bad-request", "Say when, as { time } in UTC within the last 30 days, or as { undo }, which an earlier rewind gave."), 400);
+    const begun = (undone: string) => console.log(`Rewinding project ${id} to ${typeof to === "string" ? `the bookmark ${to}` : new Date(to).toISOString()}. Undo it with ${undone}`);
+    return context.json(await rewind(() => config.registeredObject(id), to, begun));
+  });
 
   app.route(
     "/api",

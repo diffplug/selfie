@@ -15,7 +15,7 @@
 - **FAIL IF** `P2` an answer about a project the request can't see differs from the same request's for one that doesn't exist, in status, headers, cookies, body, or redirect, but for an error code and what the request itself said: under a former name, other capitals, or an escaped path, and when GitHub, the auth adapter, or the project's database fails, too; or a limit anyone can run out, such as the auth adapter's for one address, is spent by requests for the one and not the other.
 - **FAIL IF** `P3` a project listed as private, in `PRIVATE_PROJECTS` or, if nothing else lists it, in the registry, can read as public, or a request can make the Worker ask GitHub whether it is; any other project can read as public on anything but GitHub's `private: false` for the repository with its listed numeric ID; an error, a timeout, a missing field, or another repository under its name reads as public; or an answer is held more than 5 minutes after it was asked for. Inspect `isPublic` in `ui/src/worker/app.ts` and `ui/src/worker/github.ts`.
 - **FAIL IF** `P4` a credential, pass, hash, batch ID, or path for one project reads or writes another's: an upload token taken outside its own project, a missing or empty token secret that matches something, a D1 or R2 lookup not bound to the project the access check was about, or anything cached in the Worker's memory shared between projects.
-- **FAIL IF** `P5` the writer's token or an upload token is compared other than by digest in constant time, or accepted anywhere but an `Authorization` header.
+- **FAIL IF** `P5` the writer's token, the operator's token, or an upload token is compared other than by digest in constant time, or accepted anywhere but an `Authorization` header.
 
 ## Sessions and links
 

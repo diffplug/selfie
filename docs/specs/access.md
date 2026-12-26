@@ -34,7 +34,8 @@ One person writes, and only they see a private project ([Private projects](#priv
 | CI | Its project's own upload token, the repository secret `SELFIE_UPLOAD_TOKEN` and the Worker secret `SELFIE_UPLOAD_TOKEN_<repository id>`, as a bearer token | Yes | Its own, to fetch what a new image is compared with | Its own project's | No |
 | The writer, `nedtwigg` | Their GitHub account, `2924992`, signed in through `/sign-in` for a session cookie; or `SELFIE_WRITER_TOKEN`, a Worker secret, as a bearer token | Yes | Yes | Yes | Yes |
 
-- **Must keep the writer token and the upload tokens only in Worker secrets, and compare them by digest**, so how long a comparison takes says nothing of a guess. **Must match nothing with a secret that's missing or empty.**
+- **Must keep the writer token, the operator token, and the upload tokens only in Worker secrets, and compare them by digest**, so how long a comparison takes says nothing of a guess. **Must match nothing with a secret that's missing or empty.**
+- The operator's token, `SELFIE_OPERATOR_TOKEN`, only rewinds a project, and shows nothing of one (`docs/specs/cloud.md` → Rewinding a project).
 - **Must give each project an upload token of its own, and take it in that project alone** (rationale). Another project's token is refused as any wrong token is, and a project whose token is missing or empty takes no upload token at all.
 - **Must sign in only through GitHub, with pgstencil's Better Auth adapter (`@pgstencil/auth`), using the GitHub App's own OAuth client**, its users and sessions in Postgres through an uncached Hyperdrive, and its cookies named `__Host-` (rationale).
 - **Must know the writer by their GitHub account's numeric ID, never their login**, which can be renamed and taken by someone else.

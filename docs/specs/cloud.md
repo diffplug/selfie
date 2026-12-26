@@ -32,6 +32,19 @@ Projects can also be rows in Postgres, so adding one needs no release. `OPERATIO
 - **Must keep each one's database in a Durable Object named by its repository's numeric ID** (`docs/specs/store.md` → Durable Object adapter), as its R2 prefix is, **and name that object only for a project found here**, since naming one makes it.
 - Takes no upload token, so only the writer's own token uploads to one, until **Scope: github-access**.
 
+## Rewinding a project
+
+Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `ui/scripts/rewind.mjs`; tests in `ui/test/rewind.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`. Neither can rewind a real object, which only Cloudflare does. `OPERATIONS.md` → Rewinding a project says how.
+
+`POST /api/operator/projects/<id>/rewind` takes one registered project's database back to a time in the last 30 days, by its object's own point-in-time recovery, or to the bookmark that undoes an earlier rewind. It touches no other project, and none of its images.
+
+- **Must answer only to `SELFIE_OPERATOR_TOKEN`, a Worker secret, as a bearer token, which opens nothing else** (rationale). To anyone else, the route doesn't exist.
+- **Must log the bookmark that undoes it before anything changes, and answer with it even if the rest fails**, since without it there's no going back.
+- **Must say how many batches, renders, and decisions it held before and after, and nothing of what's in them.**
+- **Must say it's rewound only once the object has restarted**, which is when it happens, and which fails whatever else was being asked of it, such as an upload.
+- **Must bring the database to this release's schema before answering**, since every running Worker already holds that it's there.
+- Leaves statuses on GitHub as they were, until each commit's next push or decision.
+
 ## Origins
 
 - **Must match each complete origin, its scheme included: serve the review page, its routes, the sync routes, and sign-in from `APP_ORIGIN`, `https://app.selfie.dev`, and kept built Storybooks only from subdomains of `STORYBOOK_SITE`, `https://selfieusercontent.com`, a different site**, since a built Storybook is the code of whatever branch was built, and on the app's site it could approve its own images (rationale).
@@ -157,7 +170,6 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 **Scope: recovery**
 
-- **Must let the operator take one project's database back to a moment in the last 30 days**, by its object's own point-in-time recovery, without touching another's.
 - **Must write a copy of each project changed that day, and of the registry, every night, somewhere that nothing holding this service's own credentials can delete**, and that deletes each by itself after 30 days.
 - **Must keep the restore window of the registry's Postgres at 30 days or less**, a setting of its Neon project that `OPERATIONS.md` says and the release's preflight checks.
 - **Must restore a copy on a schedule into an object nobody can reach, and compare its row counts and decisions**, saying so if one fails or a night has none.
