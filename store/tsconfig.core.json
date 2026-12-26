@@ -6,5 +6,5 @@
     "lib": ["ES2023", "WebWorker"],
     "types": []
   },
-  "include": ["src/core", "src/adapters/d1-rest.ts", "src/adapters/r2.ts"]
+  "include": ["src/core", "src/adapters/d1-rest.ts", "src/adapters/durable-object.ts", "src/adapters/r2.ts"]
 }

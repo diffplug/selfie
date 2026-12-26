@@ -59,6 +59,7 @@ export default defineConfig({
           cloudflareTest({
             // Local R2 and D1 only. There is no Wrangler config, so no account or login is involved.
             remoteBindings: false,
+            main: "./test/workerd/worker.ts",
             miniflare: {
               // The plugin's test runner needs nodejs_compat, which the Worker also sets.
               // `tsconfig.core.json` is what keeps Node APIs out of the adapters.
@@ -66,6 +67,7 @@ export default defineConfig({
               compatibilityFlags: JSON.parse(deployed("compatibility_flags")) as string[],
               r2Buckets: ["BLOBS"],
               d1Databases: ["DB"],
+              durableObjects: { PROJECTS: { className: "ProjectObject", useSQLite: true } },
               // Otherwise Miniflare downloads request metadata when it starts.
               cf: false,
               bindings: realD1Bindings,

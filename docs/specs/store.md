@@ -96,14 +96,13 @@ A derived blob is what something worked out from two images, kept so nobody work
 
 ## Adapters
 
-
 Source of truth: `store/src/core/sql.ts`, `store/src/core/blob.ts`, `store/src/adapters/`; the contract suite is `store/test/contract/`.
 
 The store core runs unchanged locally and in the cloud, the way Hono does for HTTP. It reaches the platform only through two async interfaces:
 
 | Interface | Operations | Adapters |
 |---|---|---|
-| SQL | Run one SQLite-dialect statement, or several in one request with no atomicity across them | Local SQLite, [D1 binding](#d1-binding-adapter), [D1 REST](#d1-rest-adapter) |
+| SQL | Run one SQLite-dialect statement, or several in one request with no atomicity across them | Local SQLite, [D1 binding](#d1-binding-adapter), [Durable Object](#durable-object-adapter), [D1 REST](#d1-rest-adapter) |
 | Blob | Put, get, and check for bytes by key | Filesystem, [R2](#r2-adapter) |
 
 - **Never import a platform API into the store core**, such as `node:fs` or a Cloudflare type. Only adapters may, and the core uses Web-standard types. Typecheck enforces this: `store/src/core` compiles with no Node types.
@@ -135,6 +134,18 @@ Source of truth: `store/src/adapters/d1-binding.ts`; tests in `store/test/worker
 - **Must reach a project's D1 through the Worker's binding**, as the cloud does (`docs/specs/cloud.md` → Projects). The adapter states the binding's shape itself, so nothing imports a Cloudflare type.
 - **Must run the SQL contract and `docs/specs/renders.md`'s against the binding inside workerd**, as part of `pnpm test`, since workerd's local D1 needs no network or credentials.
 
+## Durable Object adapter
+
+Source of truth: `store/src/adapters/durable-object.ts`; tests in `store/test/workerd/durable-object.workerd.test.ts`. Nothing outside the tests uses it yet: **Scope: project-objects** in `docs/specs/cloud.md` → Future does.
+
+It reaches the SQLite of a Durable Object, which is one project's database, made by being named (rationale). One half runs inside the object, and the other in the Worker that asks it.
+
+- **Must run one request's statements as one transaction**, as D1 does, so `transact` is `execute`.
+- **Must run the SQL contract, `docs/specs/renders.md`'s, and its migrations' against it inside workerd**, as part of `pnpm test`, and check there that it enforces foreign keys.
+- **Must resend, once and through a new stub, only a failure Cloudflare marks `retryable`, and only if every statement is marked idempotent**, since a release may restart the object, and a request may have run with only its answer lost.
+- **Must say the rows each request read and wrote, and the database's size**, as Cloudflare bills them.
+- **Must state the storage's shape itself**, so nothing in `store/src` imports a Cloudflare type.
+
 ## D1 REST adapter
 
 Source of truth: `store/src/adapters/d1-rest.ts`; tests in `store/test/d1-rest.test.ts` and, against real D1, `store/test/d1-rest.real.test.ts` and `store/test/workerd/d1.real.workerd.test.ts`.
@@ -163,17 +174,6 @@ Source of truth: `store/src/adapters/r2.ts`; tests in `store/test/workerd/r2.wor
 ## Future
 
 **Scope: store**
-
-### Durable Object adapter
-
-**Scope: project-objects** — Each hosted project's database is the SQLite of a Durable Object of its own, in place of a D1 database bound by name, so a project needs no database made or bound for it, and no release (rationale).
-
-- **Must hold one project in one object, named by the project's identifier**, the same one its R2 prefix has.
-- **Must run one request's statements as one transaction**, as D1 does.
-- **Must run the SQL contract and `docs/specs/renders.md`'s against it inside workerd**, as part of `pnpm test`, and check there that it enforces foreign keys.
-- **Must keep what it's told out of memory between requests**, since a release or Cloudflare may restart it at any time. **May resend after a restart only what's marked idempotent**, as the D1 REST adapter does.
-- **Must report the rows each request read and wrote, and the database's size**, as Cloudflare bills them, for `docs/specs/cloud.md` → Limits.
-- **Must state the storage's shape itself**, so nothing in `store/` imports a Cloudflare type.
 
 ### Open questions
 
