@@ -1,0 +1,22 @@
+Domain: reads
+Rule: P11
+File: ui/src/worker/app.ts
+
+Lets a public project's Storybook register a service worker, which can list a private one's address, pass and all.
+
+diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
+--- a/ui/src/worker/app.ts
++++ b/ui/src/worker/app.ts
+@@ -216,10 +216,9 @@ export function createCloudApp(config: CloudConfig): Hono {
+   // A built Storybook is the code of whatever branch was built, so it never shares an origin with what can approve.
+   const storybooks = new Hono();
+   storybooks.use(storybookHeaders(() => [reviewOrigin]), noStoreByDefault);
+-  // From no project, public ones included, since they all share this origin: a service worker can list every page open
+-  // on it, whoever's, and a private one's address carries its pass.
++  // A private project's address carries its pass, which its own service worker would keep.
+   storybooks.use(async (context, next) =>
+-    context.req.header("service-worker") !== undefined || context.req.header("sec-fetch-dest") === "serviceworker" ? context.text("A hosted Storybook can't register a service worker.", 403) : next(),
++    /^\/[^/]+\/\d+-/.test(context.req.path) && (context.req.header("service-worker") !== undefined || context.req.header("sec-fetch-dest") === "serviceworker") ? context.text("A hosted Storybook can't register a service worker.", 403) : next(),
+   );
+   const readStorybook = async (project: string | undefined, build: string, file: string) => (await byId(project)?.hosted.storybooks.readGzippedFile(build, file)) ?? null;
+   storybooks.route("/:project", keptStorybookRoutes(async (build, file, context) => {

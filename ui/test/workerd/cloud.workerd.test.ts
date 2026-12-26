@@ -34,6 +34,15 @@ let openPulls: readonly OpenPullRequest[] | Error | Promise<never> = [];
 let pullsAsked = 0;
 /** Whether the built client's files are missing, as from a deploy without its build. */
 let clientMissing = false;
+/** Which repositories GitHub says are private, or that it won't say, or an answer that never comes. */
+let privateIds: readonly string[] | Error = [];
+let visibilityAsked = 0;
+/** Makes GitHub's next answer to that come late. */
+let holdVisibility: Promise<void> | null = null;
+/** Runs while GitHub is being asked for that. */
+let whileAsked: () => void = () => undefined;
+/** Runs while the auth adapter is being asked whose session it is. */
+let whileLookedUp: () => void = () => undefined;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
@@ -76,6 +85,8 @@ const fakeAuth: AuthFetch = async (request) => {
       return json(null);
     case "GET /api/auth/list-accounts":
       accountLookups++;
+      whileLookedUp();
+      if (session === "stalled") return new Promise<never>(() => undefined);
       if (session === "writer") return json([{ providerId: "github", accountId: "2924992" }]);
       if (session === "stranger" || session === "unverified" || session === "stuck") return json([{ providerId: "github", accountId: "1" }]);
       if (session === "broken") return new Response(null, { status: 500 });
@@ -138,10 +149,21 @@ beforeAll(() => {
     reviewOrigin: ORIGIN,
     storybookOrigin: STORYBOOKS,
     formerOrigins: [FORMER],
-    login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/" }),
+    login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/", secret: "the-auth-secret", now: () => clock }),
     writerToken: WRITER_TOKEN,
+    passSecret: "the-auth-secret",
     now: () => clock,
     github: {
+      isPublic: async ({ id }) => {
+        visibilityAsked++;
+        whileAsked();
+        const says = privateIds;
+        const held = holdVisibility;
+        holdVisibility = null;
+        await held;
+        if (says instanceof Error) throw says;
+        return !says.includes(id);
+      },
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
       postStatus: async (_repository, sha, status, url) => {
         const held = holdStatus;
@@ -170,6 +192,8 @@ describe("the cloud service", () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('<meta name="selfie-base" content="/diffplug/selfie">');
     expect(page.headers.get("content-security-policy")).toContain(`frame-src ${STORYBOOKS}`);
+    // A worker takes the policy its own script comes with.
+    expect((await app.request(`${ORIGIN}/assets/differ.js`)).headers.get("content-security-policy")).toBe(page.headers.get("content-security-policy"));
     expect((await app.request(`${ORIGIN}/someone/else`)).status).toBe(404);
   });
 
@@ -253,7 +277,7 @@ describe("the cloud service", () => {
     expect(set.map((line) => line.split("=")[0])).toEqual(["__Host-pgstencil.csrf", "__Host-pgstencil.state", "__Host-selfie-next"]);
     expect(set[2]).toBe("__Host-selfie-next=%2Fdiffplug%2Fselfie; Path=/; Max-Age=600; HttpOnly; SameSite=Lax; Secure");
     // As a browser resolves it, which drops a tab or a newline, and reads a backslash as a slash.
-    for (const elsewhere of ["//evil.test/", "/\\evil.test", "/\t/evil.test", "/\t\\evil.test", "/\n/evil.test", "https://evil.test"])
+    for (const elsewhere of ["//evil.test/", "/\\evil.test", "/\t/evil.test", "/\t\\evil.test", "/\n/evil.test", "https://evil.test", "/.//evil.test"])
       expect((await begin(elsewhere)).headers.getSetCookie()[2], JSON.stringify(elsewhere)).toMatch(/^__Host-selfie-next=%2F;/);
 
     const back = await app.request(`${ORIGIN}/api/auth/callback/github?code=writer&state=s`);
@@ -379,7 +403,8 @@ describe("the cloud service", () => {
       expect((lineOf(internal.id)?.[1] as Error).message).toBe("The adapter's account list answered 500");
 
       const missing = await app.request(`${ORIGIN}/someone/else`);
-      expect(await missing.text()).toMatch(/^No such project\.\nError code: [0-9A-Z]{8}$/);
+      const missingId = /Error code: ([0-9A-Z]{8})/.exec(await missing.text())![1]!;
+      expect(lineOf(missingId)?.[0]).toBe(`Error ${missingId}: 404 for GET /someone/else, no such project, or not for them to see`);
 
       for (const how of ["refused", "crash"]) {
         const back = await app.request(`${ORIGIN}/api/auth/callback/github?code=${how}&state=s`);
@@ -742,4 +767,242 @@ describe("the cloud service", () => {
     }
     expect(await (await review("POST", "/derived/read", { body: { tag: "diff-1", pairs: [pair] } })).json()).toEqual({ held: [] });
   });
+});
+
+// On everything the tests above pushed while it was public, as a repository made private takes its past renders with it.
+describe("a project whose repository is private", () => {
+  const STRANGER = "__Host-pgstencil.session_token=stranger";
+  const BUILD = "d".repeat(64);
+  const cookiesOf = (response: Response) => response.headers.getSetCookie().map((line) => line.split(";")[0]!);
+  /** All that an answer says, but for what every error makes anew, and the name that was asked for. */
+  const saidBy = async (response: Response, name: string) => ({
+    status: response.status,
+    headers: [...response.headers],
+    // The code first, since a random one can have the name "42" in it, and never part of `%2FSELFIE`.
+    body: (await response.text()).replace(/(?<![0-9A-Z%])[0-9A-Z]{8}(?="|$|<|\n)/g, "CODE").replaceAll(name, "NAME"),
+  });
+  const quietly = async (run: (logged: { readonly mock: { readonly calls: unknown[][] } }) => Promise<void>) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await run(logged);
+    } finally {
+      logged.mockRestore();
+    }
+  };
+
+  beforeAll(() => {
+    privateIds = ["42"];
+    clock += 6 * 60_000;
+  });
+
+  it("answers everyone else exactly as if it didn't exist, on every route", () =>
+    quietly(async () => {
+      const target = { decision: "approved", renders: [{ story: "a", imageHash: hash }] };
+      const routes: [method: string, path: string, body?: unknown][] = [
+        ["GET", ""], ["GET", `/batches/${FIRST}?x=1`], ["GET", "/api/stories"], ["GET", "/api/reviews"], ["GET", `/api/batches/${FIRST}`], ["GET", `/api/batches/${FIRST}/context`],
+        ["GET", `/api/images/${hash}`], ["GET", "/api/nothing"], ["POST", `/api/batches/${FIRST}/decisions`, target], ["POST", "/api/derived/read", { tag: "diff-1", pairs: [] }],
+      ];
+      for (const cookies of [undefined, STRANGER, "__Host-pgstencil.session_token=broken", "__Host-pgstencil.session_token=stranger; __Host-selfie-view=9999999999999-" + "0".repeat(64)]) {
+        for (const [method, path, body] of routes) {
+          const ask = async (name: string) =>
+            saidBy(await app.request(`${ORIGIN}/diffplug/${name}${path}`, {
+              method,
+              headers: { origin: ORIGIN, "content-type": "application/json", "x-selfie-request": "review-ui", ...(cookies === undefined ? {} : { cookie: cookies }) },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            }), name);
+          const absent = await ask("nothing");
+          expect(absent.status).toBe(404);
+          // By its former name and other capitals too, whose redirect would say it's here.
+          for (const name of ["selfie", "selfie-hackathon", "SELFIE"]) expect(await ask(name), `${method} ${name}${path}`).toEqual(absent);
+        }
+      }
+      const syncs: [method: string, route: string, body?: unknown][] = [
+        ["GET", ""], ["GET", `/images/${hash}`], ["GET", `/batches/${FIRST}/renders`], ["PUT", `/batches/${FIRST}`, facts(FIRST_SHA)],
+        ["POST", "/decisions/reached", { environment: ENV, commits: [FIRST_SHA] }], ["POST", "/batches/base", { environment: ENV, branch: "main", gitSha: NEXT_SHA, commits: [FIRST_SHA] }],
+      ];
+      for (const token of [null, "wrong", OTHER_UPLOAD]) {
+        for (const [method, route, body] of syncs) {
+          expect(await saidBy(await projectApi("42")(method, route, token, body), "42"), route).toEqual(await saidBy(await projectApi("999")(method, route, token, body), "999"));
+        }
+        const find = async (name: string) => saidBy(await app.request(`${ORIGIN}/api/repositories/diffplug/${name}`, { headers: token === null ? {} : { authorization: `Bearer ${token}` } }), name);
+        expect(await find("selfie")).toEqual(await find("nothing"));
+      }
+    }));
+
+  it("protects a refusal and a redirect as it does a page, so another site that opens one learns nothing from what's missing", () =>
+    quietly(async () => {
+      const ask = (path: string) => app.request(`${ORIGIN}${path}`, { headers: { cookie } });
+      const [page, refused, redirected, api] = await Promise.all([ask("/diffplug/selfie"), ask("/diffplug/nothing"), ask("/diffplug/SELFIE"), ask("/diffplug/nothing/api/stories")]);
+      expect([page, refused, redirected, api].map(({ status }) => status)).toEqual([200, 404, 308, 404]);
+      expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+      for (const name of ["cross-origin-opener-policy", "cross-origin-resource-policy", "content-security-policy", "x-frame-options", "referrer-policy", "cache-control"])
+        for (const answer of [refused, redirected, api]) expect(answer.headers.get(name), name).toBe(page.headers.get(name));
+      expect(page.headers.get("cache-control")).toBe("no-store");
+    }));
+
+  it("sends the bare origin to the first project they may see, and names none to anyone who can see none", () =>
+    quietly(async () => {
+      const home = async (headers: Record<string, string> = {}) => (await app.request(`${ORIGIN}/`, { headers })).headers.get("location");
+      expect(await home()).toBe("/diffplug/other");
+      expect(await home({ cookie: STRANGER })).toBe("/diffplug/other");
+      expect(await home({ cookie })).toBe("/diffplug/selfie");
+      privateIds = ["42", "43", "44", "45", "46"];
+      clock += 6 * 60_000;
+      expect(await home()).toBe("/sign-in");
+      privateIds = ["42"];
+      clock += 6 * 60_000;
+    }));
+
+  it("answers as if it didn't exist when the auth adapter never answers", () =>
+    quietly(async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        whileLookedUp = () => void Promise.resolve().then(() => vi.advanceTimersByTime(5000));
+        const stalled = await app.request(`${ORIGIN}/diffplug/selfie/api/stories`, { headers: { cookie: "__Host-pgstencil.session_token=stalled" } });
+        expect(stalled.status).toBe(404);
+      } finally {
+        whileLookedUp = () => undefined;
+        vi.useRealTimers();
+      }
+    }));
+
+  it("gives no pass to someone let in while it was public, even if it's made private before they're answered", () =>
+    quietly(async () => {
+      privateIds = [];
+      clock += 6 * 60_000;
+      whileLookedUp = () => {
+        privateIds = ["42"];
+        clock += 6 * 60_000;
+      };
+      try {
+        const view = await review("GET", `/batches/${FIRST}`, { session: STRANGER });
+        expect(((await view.json()) as { storybook: { url: string } }).storybook.url).toBe(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`);
+      } finally {
+        whileLookedUp = () => undefined;
+      }
+      expect((await app.request(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`)).status).toBe(404);
+    }));
+
+  it("offers somewhere to sign in, back to what was asked for", () =>
+    quietly(async () => {
+      const page = await app.request(`${ORIGIN}/diffplug/selfie/batches/${FIRST}?x=1`);
+      expect(await page.text()).toContain(`href="/sign-in?next=${encodeURIComponent(`/diffplug/selfie/batches/${FIRST}?x=1`)}"`);
+    }));
+
+  it("still takes its own CI's pushes and the writer's token", async () => {
+    expect(await (await api("GET", "", UPLOAD)).json()).toEqual({ view: true, upload: true, decide: false });
+    expect(await (await api("GET", "", WRITER_TOKEN)).json()).toEqual({ view: true, upload: true, decide: true });
+    // What CI compares a new image with, it fetches.
+    expect((await api("GET", `/images/${hash}`, UPLOAD)).status).toBe(200);
+    const found = await app.request(`${ORIGIN}/api/repositories/diffplug/selfie`, { headers: { authorization: `Bearer ${UPLOAD}` } });
+    expect(await found.json()).toEqual({ project: "42" });
+  });
+
+  it("shows the writer everything, asking the auth adapter once in 5 minutes, and never keeping it past their session", () =>
+    quietly(async () => {
+      const before = accountLookups;
+      const page = await app.request(`${ORIGIN}/diffplug/selfie`, { headers: { cookie } });
+      expect(page.status).toBe(200);
+      expect(page.headers.get("content-security-policy")).toContain("default-src 'self'");
+      expect(page.headers.getSetCookie()[0]).toMatch(/^__Host-selfie-view=\d+-[0-9a-f]{64}; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax; Secure$/);
+      const view = cookiesOf(page)[0]!;
+      const image = (cookies: string) => app.request(`${ORIGIN}/diffplug/selfie/api/images/${hash}`, { headers: { cookie: cookies } });
+      for (let i = 0; i < 5; i++) expect((await image(`${cookie}; ${view}`)).status).toBe(200);
+      expect(accountLookups).toBe(before + 1);
+      // Alone, as after a sign-out, or with someone else's session.
+      expect((await image(view)).status).toBe(404);
+      expect((await image(`${STRANGER}; ${view}`)).status).toBe(404);
+      const asked = accountLookups;
+      clock += 5 * 60_000;
+      const again = await image(`${cookie}; ${view}`);
+      expect(again.status).toBe(200);
+      expect(accountLookups).toBe(asked + 1);
+      expect(cookiesOf(again)[0]).not.toBe(view);
+    }));
+
+  it("serves its built Storybook only by a link that runs out, good for that one alone", () =>
+    quietly(async (logged) => {
+      expect((await app.request(`${STORYBOOKS}/42/built-storybooks/${BUILD}/`)).status).toBe(404);
+      const linked = async () => ((await (await review("GET", `/batches/${FIRST}`, { signedIn: true })).json()) as { storybook: { url: string } }).storybook.url;
+      const url = await linked();
+      expect(url).toMatch(new RegExp(`^${STORYBOOKS}/42/\\d+-[0-9a-f]{64}/built-storybooks/${BUILD}/$`));
+      // The same when asked again, so a page's frames don't reload.
+      expect(await linked()).toBe(url);
+      const served = await app.request(url);
+      expect(served.status).toBe(200);
+      expect(served.headers.get("referrer-policy")).toBe("no-referrer");
+      // Or WebKit makes a service worker of a script it has cached, and never asks.
+      expect(served.headers.get("vary")).toBe("Service-Worker");
+      expect((await app.request(`${url}index.html`)).status).toBe(200);
+      expect((await app.request(url.replace("/42/", "/43/"))).status).toBe(404);
+      // Another build of the same project, which is there to be opened, but not by this link.
+      const other = "c".repeat(64);
+      const file = await gzip(new TextEncoder().encode("<html>story</html>"));
+      const fileHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("<html>story</html>")))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      expect((await api("PUT", `/storybooks/files/${fileHash}`, UPLOAD, file, { "content-encoding": "gzip" })).status).toBe(200);
+      expect((await api("PUT", `/storybooks/${other}`, UPLOAD, { files: [{ path: "index.html", fileHash }] })).status).toBe(200);
+      expect((await app.request(url.replace(BUILD, other))).status).toBe(404);
+      // A log keeps no link that still opens it.
+      expect((await app.request(`${url}missing.js`)).status).toBe(404);
+      expect(logged.mock.calls.at(-1)?.[0]).toContain(`/42/<pass>/built-storybooks/${BUILD}/missing.js`);
+      // Spelled with an escape, it opens it just the same.
+      const escaped = url.replace(/(\/\d+)-/, "$1%2D");
+      expect((await app.request(escaped)).status).toBe(200);
+      for (const spelled of [escaped, escaped.replace("%2D", "%252D")]) {
+        expect((await app.request(`${spelled}missing.js`)).status).toBe(404);
+        expect(logged.mock.calls.at(-1)?.[0]).toContain("/42/<pass>/");
+      }
+      expect(JSON.stringify(logged.mock.calls)).not.toMatch(/\d+(-|%(25)*2D)[0-9a-f]{64}/i);
+      // Any project's service worker could list the pages open on that origin, and a private one's address carries its pass.
+      for (const script of [`${url}index.html`, `${STORYBOOKS}/43/built-storybooks/${BUILD}/sw.js`])
+        for (const headers of [{ "service-worker": "script" }, { "sec-fetch-dest": "serviceworker" }] as Record<string, string>[]) expect((await app.request(script, { headers })).status).toBe(403);
+      clock += 2 * 60 * 60_000;
+      const late = await app.request(url);
+      expect(late.status).toBe(410);
+      expect(late.headers.get("cache-control")).toBe("no-store");
+    }));
+
+  it("is hidden again once GitHub hasn't been able to say for 5 minutes that it's public", () =>
+    quietly(async () => {
+      const status = async () => (await review("GET", "/stories")).status;
+      privateIds = [];
+      clock += 6 * 60_000;
+      expect(await status()).toBe(200);
+      const asked = visibilityAsked;
+      expect(await status()).toBe(200);
+      expect(visibilityAsked).toBe(asked);
+      privateIds = new Error("GitHub is down");
+      clock += 3 * 60_000;
+      // Its last answer still holds.
+      expect(await status()).toBe(200);
+      expect(visibilityAsked).toBe(asked + 1);
+      clock += 2 * 60_000;
+      expect(await status()).toBe(404);
+      privateIds = [];
+      clock += 16_000;
+      expect(await status()).toBe(200);
+      // And when its last answer runs out while GitHub is still being asked.
+      privateIds = new Error("GitHub is down");
+      clock += 5 * 60_000 - 1000;
+      whileAsked = () => void (clock += 5000);
+      try {
+        expect(await status()).toBe(404);
+      } finally {
+        whileAsked = () => undefined;
+      }
+      // And an answer that comes late never replaces one asked for since.
+      privateIds = [];
+      clock += 6 * 60_000;
+      let answer = () => undefined as void;
+      holdVisibility = new Promise((resolve) => (answer = resolve));
+      const before = visibilityAsked;
+      const older = status();
+      await vi.waitFor(() => expect(visibilityAsked).toBe(before + 1));
+      clock += 1000;
+      privateIds = ["42"];
+      expect(await status()).toBe(404);
+      answer();
+      expect(await older).toBe(404);
+      expect(await status()).toBe(404);
+    }));
 });

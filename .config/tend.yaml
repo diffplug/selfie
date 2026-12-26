@@ -10,7 +10,9 @@ workflows:
     # after Dormouse's weekly run, since this one opens the dependency PRs.
     cron: "17 17 * * 0"
   ci-failures:
-    watched_workflows: ["Selfie", "Site", "App production release"]
+    # Never "Security audit", nor "App production release", which runs it: this answers a failure in public
+    # (docs/specs/security-audit.md -> Embargo). "Selfie" runs the same tests on every push to main.
+    watched_workflows: ["Selfie", "Site"]
 
 # Node and dependencies for the agent, which can't reach the npm registry from
 # its sandbox. Mirrors npm-release.yml's test setup, so sessions can run

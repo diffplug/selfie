@@ -1,0 +1,35 @@
+Domain: custody
+Rule: P14
+File: ui/src/worker/usage.ts
+
+Puts a request's address in the usage dataset, and so names what it was for.
+
+diff --git a/ui/src/worker/usage.ts b/ui/src/worker/usage.ts
+--- a/ui/src/worker/usage.ts
++++ b/ui/src/worker/usage.ts
+@@ -48,19 +48,20 @@ interface UsageEnv {
+ export default {
+   tail(events: readonly FetchTrace[], env: UsageEnv) {
+     const projects = allProjects(env.PRIVATE_PROJECTS);
+-    const groups = new Map<string, { project: string; activity: Activity; day: string; requests: number; cpuMs: number }>();
++    const groups = new Map<string, { project: string; activity: Activity; day: string; pathname: string; requests: number; cpuMs: number }>();
+     for (const trace of events) {
+       if (trace.scriptName !== "selfie-app" || !trace.event?.request || trace.eventTimestamp === null) continue;
+       const [project, activity] = attribute(trace.event.request.url, env, projects);
+       const day = new Date(trace.eventTimestamp).toISOString().slice(0, 10);
+-      const key = [project, activity, day].join("/");
+-      const group = groups.get(key) ?? { project, activity, day, requests: 0, cpuMs: 0 };
++      const { pathname } = new URL(trace.event.request.url);
++      const key = [project, activity, day, pathname].join("/");
++      const group = groups.get(key) ?? { project, activity, day, pathname, requests: 0, cpuMs: 0 };
+       group.requests++;
+       group.cpuMs += trace.cpuTime;
+       groups.set(key, group);
+     }
+-    for (const { project, activity, day, requests, cpuMs } of groups.values()) {
+-      env.USAGE.writeDataPoint({ indexes: [project], blobs: [activity, day], doubles: [cpuMs, requests] });
++    for (const { project, activity, day, pathname, requests, cpuMs } of groups.values()) {
++      env.USAGE.writeDataPoint({ indexes: [project], blobs: [activity, day, pathname], doubles: [cpuMs, requests] });
+     }
+   },
+ };

@@ -84,8 +84,10 @@ function deploy() {
   if (!config.includes(`id = "${PLACEHOLDER}"`)) throw new Error("wrangler.toml no longer has the Hyperdrive placeholder.");
   // Beside wrangler.toml, so its relative paths mean the same; ignored by Git.
   writeFileSync("wrangler.production.toml", config.replace(`id = "${PLACEHOLDER}"`, `id = "${hyperdriveId()}"`));
-  const run = (command, args) => execFileSync(command, args, { stdio: "inherit" });
-  run("pnpm", ["exec", "vite", "build", "--logLevel", "warn"]);
+  const run = (command, args, env = process.env) => execFileSync(command, args, { stdio: "inherit", env });
+  // The token can read every project's D1 and R2, and a build runs its plugins' code, so the build never has it.
+  const { CLOUDFLARE_API_TOKEN: _, ...withoutToken } = process.env;
+  run("pnpm", ["exec", "vite", "build", "--logLevel", "warn"], withoutToken);
   run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.usage.toml"]);
   run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.production.toml"]);
 }
@@ -118,6 +120,7 @@ async function smokeOnce() {
   await check("a project's page", `${APP}/diffplug/selfie`, {}, async (r) =>
     r.status !== 200 ? `answered ${r.status}` : (await r.text()).includes('name="selfie-base"') ? null : "isn't the client's page",
   );
+  await check("a project it doesn't host", `${APP}/diffplug/no-such-project`, {}, async (r) => (r.status === 404 && (await r.text()).includes("Sign in") ? null : `answered ${r.status}`));
   await check("the sign-in page", `${APP}/sign-in`, {}, async (r) => (r.status === 200 && (await r.text()).includes("Sign in with GitHub") ? null : `answered ${r.status}`));
   // Reaches Postgres through the Hyperdrive, and uses AUTH_SECRET and the GitHub client, so a sign-in can start.
   await check("starting a sign-in", `${APP}/sign-in`, { method: "POST", headers: { origin: APP, "content-type": "application/x-www-form-urlencoded" }, body: "next=%2F" }, (r) => {

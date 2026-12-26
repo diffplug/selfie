@@ -22,3 +22,19 @@ it("keeps CPU and request day with bounded project and activity labels on both o
     { indexes: ["shared"], blobs: ["shared", "2026-12-07"], doubles: [28, 4] },
   ]);
 });
+
+it("counts a private project's usage, its built Storybooks' passes and all, once it's told the project's name", () => {
+  const PRIVATE_PROJECTS = JSON.stringify([{ id: "7", owner: "someone", name: "hidden", defaultBranch: "main" }]);
+  const urls = ["https://app.selfie.dev/someone/hidden/api/stories", "https://selfieusercontent.com/7/123-abc/built-storybooks/hash/foo"];
+  const labels = (secret: string | undefined) => {
+    const points: { indexes: string[]; blobs: string[] }[] = [];
+    usage.tail(urls.map((url) => ({ scriptName: "selfie-app", event: { request: { url } }, eventTimestamp: 0, cpuTime: 1 })), {
+      APP_ORIGIN: "https://app.selfie.dev", STORYBOOK_ORIGIN: "https://selfieusercontent.com",
+      ...(secret === undefined ? {} : { PRIVATE_PROJECTS: secret }),
+      USAGE: { writeDataPoint: (point) => points.push(point) },
+    });
+    return points.map(({ indexes, blobs }) => [indexes[0], blobs[0]]);
+  };
+  expect(labels(PRIVATE_PROJECTS)).toEqual([["7", "review"], ["7", "storybook"]]);
+  expect(labels(undefined)).toEqual([["shared", "shared"]]);
+});

@@ -5,6 +5,7 @@ import type { Blobs } from "./blob.ts";
 import { gunzip, gzip } from "./gzip.ts";
 import { insertHashKeyStatement, lookupHashKeyStatement, missingHashes } from "./hash-keys.ts";
 import { assertImageHash, isImageHash, sha256, toHex } from "./image-hash.ts";
+import { InputError } from "./input-error.ts";
 import type { Sql } from "./sql.ts";
 import { uuidBytes } from "./sql-bytes.ts";
 
@@ -143,7 +144,7 @@ WHERE render_batches.id = ${uuidBytes("?3")} AND found.key IS NOT NULL RETURNING
       params: [...lookup.params, batchId],
       idempotent: true,
     });
-    if (rows.length === 0) throw new RangeError(`This store doesn't hold both batch ${batchId} and built Storybook ${build}`);
+    if (rows.length === 0) throw new InputError(`This store doesn't hold both batch ${batchId} and built Storybook ${build}`);
   }
 
   /** The kept built Storybook that rendered a batch, if there is one. */

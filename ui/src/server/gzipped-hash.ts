@@ -1,12 +1,13 @@
 // What a gzipped upload holds, checked as it streams, so a server holds only what was sent. Node and a Worker with
 // `nodejs_compat` both hash a stream by `node:crypto`, which Web Crypto can't. See docs/specs/sync.md -> What a store takes.
 import { createHash } from "node:crypto";
+import { InputError } from "selfie-store";
 
 /** Bytes that would be more than a caller takes once decompressed. */
 export class TooLargeError extends Error {}
 
 /**
- * The hex SHA-256 of what gzip holds, refusing what isn't gzip with a `RangeError`, and stopping with `TooLargeError`
+ * The hex SHA-256 of what gzip holds, refusing what isn't gzip with an `InputError`, and stopping with `TooLargeError`
  * once it passes `maxBytes`, so a small body can't make a server do unbounded work.
  */
 export async function sha256OfGzipped(gzipped: Uint8Array, maxBytes: number): Promise<string> {
@@ -22,7 +23,7 @@ export async function sha256OfGzipped(gzipped: Uint8Array, maxBytes: number): Pr
   let length = 0;
   for (;;) {
     const read = await reader.read().catch((error: unknown) => {
-      throw new RangeError("That isn't gzip.", { cause: error });
+      throw new InputError("That isn't gzip.", { cause: error });
     });
     if (read.done) return hash.digest("hex");
     length += read.value.length;

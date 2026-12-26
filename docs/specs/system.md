@@ -1,6 +1,6 @@
 # System
 
-> Status: partly built — rendering environments are built in `docs/specs/render.md`, local approvals in `docs/specs/renders.md`, the local CLI in `docs/specs/cli.md`, the local review UI in `docs/specs/ui.md`, and a Worker for one writer's public projects in `docs/specs/cloud.md`; everything under `## Future` is design.
+> Status: partly built — rendering environments are built in `docs/specs/render.md`, local approvals in `docs/specs/renders.md`, the local CLI in `docs/specs/cli.md`, the local review UI in `docs/specs/ui.md`, and a Worker for one writer's projects in `docs/specs/cloud.md`; everything under `## Future` is design.
 >
 > - See `docs/specs/glossary.md` for vocabulary.
 > - Owns the staged build order and the behavior spanning the local app and the cloud. Image storage belongs to `docs/specs/store.md`.
@@ -150,6 +150,19 @@ flowchart LR
 - What a key fits is worked out only in a browser, and kept nowhere.
 - Accepting a crosscut redraws a story's golden and diff image in the browser, from both images, with the hunks left explained again in the Web Worker against the redrawn golden, which gives the diff image and its `PixelDiff` (`docs/specs/ui.md` → Screens, Repeated changes).
 
+## Cloud data
+
+Source of truth: `ui/wrangler.toml`, `ui/src/worker/`.
+
+| Data | Lives in |
+|---|---|
+| Sign-in's users, their GitHub accounts, and sessions, through pgstencil and an uncached Hyperdrive | Neon Postgres |
+| A project's render metadata | That project's own D1 database |
+| Image bytes, and built Storybooks' files | R2 |
+
+- **Never put render metadata in Neon or account data in a project's D1.**
+- Reserved: Neon also holds app installations and which D1 database belongs to each project, for **Scope: github-access** ([Build order](#build-order)).
+
 ## Future
 
 ### Any two checkpoints
@@ -166,25 +179,11 @@ A composite hunk would be the one merge: the differ cuts down to raw hunks, and 
 
 An agent skill could help a project test its own setup and find an environment that works for it.
 
-### Opaque images only
-
-Selfie is for fully opaque images, and transparency is never allowed: `docs/specs/store.md` → Image identity owns the rule, and `docs/specs/store.md` → Image decoding what happens to an image with alpha.
-
-### Cloud data
-
-| Data | Lives in |
-|---|---|
-| Sign-in's users, their GitHub accounts, and sessions, through pgstencil and an uncached Hyperdrive; reserved for `github-access`, app installations and which D1 database belongs to each project | Neon Postgres |
-| A project's render metadata | That project's own D1 database |
-| Image bytes, and built Storybooks' files | R2 |
-
-- **Never put render metadata in Neon or account data in a project's D1.**
-
 ### Build order
 
 **Scope: store** — `docs/specs/store.md`.
 
-**Scope: cloud-deploy** — The same Hono app ([Local review](#local-review)) deployed at `app.selfie.dev`, with per-project D1 and R2, is built for a few public repositories and one writer (`docs/specs/cloud.md`). Its one writer signs in through GitHub, with accounts in Neon through pgstencil and Hyperdrive ([Cloud data](#cloud-data)). What's left is private repositories, which wait for `github-access`.
+**Scope: cloud-deploy** — The same Hono app ([Local review](#local-review)) deployed at `app.selfie.dev`, with per-project D1 and R2, is built for a few repositories, public or private, and one writer (`docs/specs/cloud.md`). Its one writer signs in through GitHub, with accounts in Neon through pgstencil and Hyperdrive ([Cloud data](#cloud-data)). What's left is more people, which waits for `github-access`.
 
 **Scope: github-access** — Sign-in through GitHub for anyone with access, rather than one writer, and access checks from what GitHub reports (`docs/specs/access.md` → Future), before the service holds anyone else's images.
 

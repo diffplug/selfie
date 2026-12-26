@@ -100,7 +100,13 @@ Say first what it asks of them, then go through these in order, and stop and say
    curl -s -o /dev/null -w '%{http_code}\n' https://app.selfie.dev/api/repositories/<owner>/<name>
    ```
 
-   200 means it does. 404 means it doesn't, since the service only hosts the public repositories written into `ui/src/worker/index.ts`, so stop here and say so.
+   200 means it does. 404 means it doesn't, or that the repository is private, since the service never says it hosts one of those. For a private one, ask again with the upload token step 3 uses, if this machine has its file, adding `-H @-` and the header on standard input, so the token is never in a command:
+
+   ```sh
+   printf 'Authorization: Bearer %s' "$(cat ~/.config/selfie-cloud/upload-tokens/<owner>-<name>)" | curl -s -o /dev/null -w '%{http_code}\n' -H @- https://app.selfie.dev/api/repositories/<owner>/<name>
+   ```
+
+   The service only hosts repositories its operator has added, so on a 404 here too, stop and say so.
 
 2. **Have the person install the GitHub App on this repository.** It's theirs to do, at <https://github.com/apps/selfie-dev/installations/new>. It writes statuses and reads commits, and when someone signs in, reads their email address. Wait until they say it's done.
 

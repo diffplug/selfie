@@ -3,6 +3,7 @@
 // adapter from outside. See docs/specs/access.md -> Who can do what.
 
 import { errorId, logError } from "../server/http.ts";
+import { passes } from "./passes.ts";
 import { sentOnPage } from "./sign-in-page.ts";
 
 /** What a request to the auth adapter gets back. */
@@ -19,6 +20,11 @@ export interface Login {
   signOut(request: Request): Promise<Response>;
   /** The writer, if this request's cookie is their session, or else nobody. */
   writerOf(request: Request): Promise<string | null>;
+  /**
+   * Whether this request's session may view a private project, which for now only the writer's may. Unlike `writerOf`,
+   * its answer lasts up to `VIEW_MS`, in a cookie to set, so that a page's hundreds of images don't each ask the adapter.
+   */
+  mayView(request: Request): Promise<{ readonly may: boolean; readonly setCookie: string | null }>;
 }
 
 export interface LoginConfig {
@@ -31,7 +37,13 @@ export interface LoginConfig {
   readonly writerName: string;
   /** Where anyone else goes after signing in: selfie.dev's beta ask, at `#join=<email>`. */
   readonly signupUrl: string;
+  /** What signs the cookie that says a session may view. */
+  readonly secret: string;
+  readonly now?: () => number;
 }
+
+/** How long a session that could view a private project goes without being asked about again. */
+export const VIEW_MS = 5 * 60 * 1000;
 
 export const SUCCESS_PATH = "/signed-in";
 export const ERROR_PATH = "/sign-in?failed=1";
@@ -42,7 +54,8 @@ export const ERROR_PATH = "/sign-in?failed=1";
  */
 export function localPath(next: unknown, origin: string): string {
   const url = typeof next === "string" ? URL.parse(next, origin) : null;
-  return url?.origin === origin ? `${url.pathname}${url.search}${url.hash}` : "/";
+  // A path that starts with two slashes is another site's address once it's in a `Location`.
+  return url?.origin === origin && !url.pathname.startsWith("//") ? `${url.pathname}${url.search}${url.hash}` : "/";
 }
 
 function cookieValues(header: string | null): Map<string, string> {
@@ -83,12 +96,20 @@ const decoded = (value: string) => {
   }
 };
 
-const hasSession = (request: Request) => [...cookieValues(request.headers.get("cookie")).keys()].some((name) => name.endsWith(".session_token"));
+/** This request's session cookies, as one text, or nothing if it has none. */
+const sessionOf = (request: Request): string | null => {
+  const held = [...cookieValues(request.headers.get("cookie"))].filter(([name]) => name.endsWith(".session_token"));
+  return held.length === 0 ? null : JSON.stringify(held);
+};
 
-export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signupUrl }: LoginConfig): Login {
+const hasSession = (request: Request) => sessionOf(request) !== null;
+
+export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signupUrl, secret, now = Date.now }: LoginConfig): Login {
   const https = origin.startsWith("https:");
   const nextCookie = https ? "__Host-selfie-next" : "selfie-next";
+  const viewCookie = https ? "__Host-selfie-view" : "selfie-view";
   const secure = https ? "; Secure" : "";
+  const views = passes(secret, "view");
 
   /** A write the adapter takes: from this origin, with its CSRF token, as JSON. Both answers set cookies the browser keeps. */
   async function write(request: Request, path: string, body: unknown): Promise<[csrf: Response, response: Response]> {
@@ -125,6 +146,17 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
     if (!response.ok) throw new Error(`The adapter's account list answered ${response.status}`);
     const accounts = (await response.json()) as readonly { providerId?: unknown; accountId?: unknown }[];
     return accounts.some(({ providerId, accountId }) => providerId === "github" && String(accountId) === writerGithubId) ? writerName : null;
+  }
+
+  async function mayView(request: Request) {
+    const session = sessionOf(request);
+    if (session === null) return { may: false, setCookie: null };
+    // For this very session, so it's no use once a sign-out has taken the session's own cookie.
+    const pass = cookieValues(request.headers.get("cookie")).get(viewCookie);
+    if (pass !== undefined && (await views.check(pass, session, now())) === "good") return { may: true, setCookie: null };
+    if ((await writerOf(request)) === null) return { may: false, setCookie: null };
+    const issued = await views.issue(session, now() + VIEW_MS);
+    return { may: true, setCookie: `${viewCookie}=${issued}; Path=/; Max-Age=${VIEW_MS / 1000}; HttpOnly; SameSite=Lax${secure}` };
   }
 
   return {
@@ -165,5 +197,6 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
     },
 
     writerOf,
+    mayView,
   };
 }
