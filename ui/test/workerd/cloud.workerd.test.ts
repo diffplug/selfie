@@ -8,7 +8,7 @@ import { D1BindingAdapter } from "selfie-store/adapters/d1-binding";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
 import type { HostedListing } from "../../src/worker/projects.ts";
-import { registry } from "../../src/worker/registry.ts";
+import { registry, type LastCopies } from "../../src/worker/registry.ts";
 import type { RewindableObject } from "../../src/worker/rewind.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
 import { storybookOriginOf } from "../../src/worker/storybook-origins.ts";
@@ -54,6 +54,8 @@ let whileLookedUp: () => void = () => undefined;
 /** What Postgres says is registered, or that it won't say. */
 let rows: readonly HostedListing[] | Error = [];
 let registryAsked = 0;
+/** What Postgres says of the latest night's copies, or that it won't say. */
+let copies: LastCopies | null | Error = null;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
@@ -163,6 +165,10 @@ beforeAll(() => {
       return rows;
     }, () => clock),
     registeredObject: (id) => env.PROJECTS.getByName(id) as unknown as RewindableObject,
+    lastCopies: async () => {
+      if (copies instanceof Error) throw copies;
+      return copies;
+    },
     bucket: env.BLOBS as R2BucketLike,
     reviewOrigin: ORIGIN,
     storybookSite: STORYBOOKS,
@@ -1156,6 +1162,41 @@ describe("a registered project", () => {
       // It opens nothing else.
       expect((await projectApi("70")("PUT", `/batches/${NEXT}`, OPERATOR_TOKEN, facts(NEXT_SHA))).status).toBe(403);
     }));
+
+  it("says whether last night's copies are all there, and nothing else, asking at most once a minute", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const hours = (count: number) => clock - count * 60 * 60_000;
+      const asked: [LastCopies | null | Error, number][] = [[null, 503], [{ finishedAt: hours(3), failed: 0 }, 200], [{ finishedAt: hours(27), failed: 0 }, 503], [{ finishedAt: hours(3), failed: 1 }, 503], [new Error("down"), 503]];
+      for (const [answer, status] of asked) {
+        copies = answer;
+        clock += 60_000;
+        expect((await page("/api/health/copies")).status).toBe(status);
+      }
+      copies = { finishedAt: clock, failed: 0 };
+      expect((await page("/api/health/copies")).status).toBe(503);
+    } finally {
+      copies = null;
+      logged.mockRestore();
+    }
+  });
+
+  it("is copied whole, and never as a mix of two moments", async () => {
+    const object = env.PROJECTS.getByName("70") as unknown as RewindableObject & { copy(id: string): Promise<ReadableStream<Uint8Array>> };
+    const lines = (await new Response(await object.copy("70")).text()).trimEnd().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines[0]).toMatchObject({ format: 1, of: "project 70" });
+    expect(lines.at(-1)).toMatchObject({ rows: { render_batches: 1, renders: 1, images: 1, schema_version: 1 } });
+    // More than one read's worth, so there's a middle to write in.
+    const many = { sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60000) INSERT INTO stories (id) SELECT 'a-story-with-quite-a-long-name-' || i FROM n" };
+    await object.execute([many]);
+    const reader = (await object.copy("70")).getReader();
+    await reader.read();
+    await object.execute([{ sql: "DELETE FROM stories WHERE id LIKE 'a-story-with%'" }]);
+    // Cloudflare says only that the stream was cut off, but never that it ended.
+    await expect((async () => {
+      while (!(await reader.read()).done);
+    })()).rejects.toThrow();
+  });
 
   it("never takes the place of one written down with the Worker", () =>
     withRows([{ ...added, id: "47", owner: "someone", name: "taken" }, { ...added, id: "71", owner: "diffplug", name: "selfie" }], async () => {

@@ -11,13 +11,13 @@
 | **No log holds anything that opens private data**, nor what `PRIVATE_PROJECTS` says. | `ui/test/workerd/cloud.workerd.test.ts`, `ui/test/worker-projects.test.ts` |
 
 - **FAIL IF** `P12` `preflight` in `ui/scripts/production.mjs` stops refusing a release when a bucket `ui/wrangler.toml` binds has an `r2.dev` URL or a custom domain, or when Cloudflare's answer can't be read; or the code presigns an R2 URL or gives anyone one.
-- **FAIL IF** `P13` anything the Worker or its Tail Worker logs could hold a token, a cookie, a Storybook pass, the contents of `PRIVATE_PROJECTS`, a registered project's name, or an image's or file's bytes. Trace every `console` call and `logError` in `ui/src/worker/` and `ui/src/server/`, thrown errors' messages and causes included.
+- **FAIL IF** `P13` anything the Worker or its Tail Worker logs could hold a token, a cookie, a Storybook pass, the contents of `PRIVATE_PROJECTS`, a Backblaze key, a registered project's name, or an image's or file's bytes. Trace every `console` call and `logError` in `ui/src/worker/` and `ui/src/server/`, thrown errors' messages and causes included.
 - **FAIL IF** `P14` a point written to the usage dataset holds more than the project ID or `shared`, activity, UTC day, request count, and CPU total, or a route serves any of it. Inspect `ui/src/worker/usage.ts`.
 - **FAIL IF** `P15` the Worker answers with an error's own message or stack where it isn't one of the coded errors `ui/src/server/app.ts` and `ui/src/server/sync.ts` name.
 
 ## Leaving the service
 
-- **FAIL IF** `P16` the Worker sends a project's data anywhere but the viewer who asked, `api.github.com`, and that project's own D1 or Durable Object and R2, but for the owner and name that the registry in Postgres holds; or tells GitHub more than a commit's status, on that project's own repository.
+- **FAIL IF** `P16` the Worker sends a project's data anywhere but the viewer who asked, `api.github.com`, and that project's own D1 or Durable Object and R2, but for the owner and name that the registry in Postgres holds, and the nightly copies of both that `selfie-backup` keeps in its one Backblaze bucket; or tells GitHub more than a commit's status, on that project's own repository.
 - **FAIL IF** `P17` a review page can load a script, style, font, image, or frame from, or send data to, any origin but its own and built Storybooks', under `STORYBOOK_SITE`.
 - **FAIL IF** `P18` `selfie push` or `selfie pull` can send a token, or a project's data, anywhere but the remote named by `--remote` or `SELFIE_REMOTE`, over a redirect included. Inspect `cli/src/sync.ts`.
 

@@ -22,6 +22,15 @@ export const loadProjects = (url: string): Promise<HostedListing[]> =>
     `SELECT id::text, owner, name, former_names AS "formerNames", default_branch AS "defaultBranch", listed_private AS "listedPrivate" FROM projects ORDER BY added_at, id`,
   );
 
+/** When the latest night's copies were done, and how many projects' weren't, or null if there's been no night. */
+export const loadLastCopies = async (url: string): Promise<LastCopies | null> =>
+  (await queryDatabase<{ finishedAt: Date; failed: number }>(url, `SELECT finished_at AS "finishedAt", failed FROM nightly_copies ORDER BY day DESC LIMIT 1`)).map(({ finishedAt, failed }) => ({ finishedAt: finishedAt.getTime(), failed }))[0] ?? null;
+
+export interface LastCopies {
+  readonly finishedAt: number;
+  readonly failed: number;
+}
+
 export function registry(load: () => Promise<readonly HostedListing[]>, now: () => number = Date.now): Registry {
   // Only an answer is kept, and never the asking, since a request waiting on another's would wait forever if that one were canceled.
   let held: { readonly projects: readonly HostedListing[]; readonly asked: number } | null = null;

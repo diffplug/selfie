@@ -158,7 +158,7 @@ Source of truth: `ui/wrangler.toml`, `ui/src/worker/`.
 |---|---|
 | Sign-in's users, their GitHub accounts, and sessions, through pgstencil and an uncached Hyperdrive | Neon Postgres |
 | Which projects are hosted, but for those the Worker's code or its secret lists | Neon Postgres |
-| A project's render metadata | That project's own D1 database, or its Durable Object if it's registered |
+| A project's render metadata | That project's own D1 database, or its Durable Object if it's registered, whose nightly copies are in Backblaze B2 |
 | Image bytes, and built Storybooks' files | R2 |
 
 - **Never put render metadata in Neon or account data in a project's D1.**

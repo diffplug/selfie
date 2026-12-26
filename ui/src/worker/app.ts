@@ -16,7 +16,7 @@ import type { GitHub } from "./github.ts";
 import { localPath, type Login } from "./login.ts";
 import { passes } from "./passes.ts";
 import { projectNamed } from "./projects.ts";
-import type { Registry } from "./registry.ts";
+import type { LastCopies, Registry } from "./registry.ts";
 import { rewind, REWIND_MS, type RewindableObject } from "./rewind.ts";
 import { noProjectPage, signInPage } from "./sign-in-page.ts";
 import { everyStorybookOrigin, isStorybookOrigin, storybookOriginOf } from "./storybook-origins.ts";
@@ -44,6 +44,8 @@ export interface CloudConfig {
   readonly registry: Registry;
   /** The object that is a registered project's own database, by its repository's ID. Asking anything of it makes it. */
   readonly registeredObject: (id: string) => RewindableObject;
+  /** How the latest night's copies went. */
+  readonly lastCopies: () => Promise<LastCopies | null>;
   readonly bucket: R2BucketLike;
   readonly reviewOrigin: string;
   /** The site each kept built Storybook has an origin of its own under, and which serves none itself. */
@@ -63,6 +65,10 @@ export interface CloudConfig {
   readonly assets: { fetch(request: Request): Promise<Response> };
   readonly now?: () => number;
 }
+
+/** How old the latest night's copies can be, and how long what's said of them is kept, since anyone can ask. */
+const COPIES_MS = 26 * 60 * 60 * 1000;
+const COPIES_KEPT_MS = 60 * 1000;
 
 /** How many later commits a decision says the status of again, besides its own. See docs/specs/cloud.md -> Commit status. */
 const MAX_STATUSES_REACHING = 50;
@@ -323,6 +329,19 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.get("/api/auth/callback/github", (context) => login.callback(context.req.raw));
   app.get("/signed-in", signInPolicy, (context) => login.landed(context.req.raw));
   app.post("/sign-out", sameOrigin(() => reviewOrigin), (context) => login.signOut(context.req.raw));
+
+  // For a check outside Cloudflare, which says only whether they're there, and nothing of what's hosted.
+  let copies: { readonly there: boolean; readonly until: number } | null = null;
+  app.get("/api/health/copies", noStoreByDefault, async (context) => {
+    if (copies === null || copies.until <= now()) {
+      const last = await config.lastCopies().catch((error: unknown) => {
+        console.error(`How the nightly copies went couldn't be read: ${error instanceof Error ? error.message : "unknown"}`);
+        return null;
+      });
+      copies = { there: last !== null && last.failed === 0 && last.finishedAt > now() - COPIES_MS, until: now() + COPIES_KEPT_MS };
+    }
+    return copies.there ? context.text("Last night's copies are all there.") : context.text("Last night's copies aren't all there.", 503);
+  });
 
   // Without the operator's token it's no route at all, which is what the sync routes after it say.
   app.post("/api/operator/projects/:project/rewind", noStoreByDefault, async (context, next) => {

@@ -11,6 +11,7 @@ debug-storybook.log
 .DS_Store
 .wrangler/
 ui/wrangler.production.toml
+ui/wrangler.backup.production.toml
 .pgstencil/
 npm-package/
 .playwright-cli/
