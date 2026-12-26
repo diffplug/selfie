@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
@@ -114,6 +115,16 @@ test("publishes nothing an agent wrote, and gives it nothing worth taking", () =
   assert.ok(steps.findIndex((step) => step.includes('rm -f "audit-$DOMAIN.md"')) < steps.findIndex((step) => step.includes("claude-code-action@")));
   // Debug logging prints the agent's whole output, whatever the action was asked.
   assert.match(steps[0], /if: runner\.debug == '1'[^]*exit 1/);
+  // And right before the agent, whatever turned it on, since the action reads it from the environment.
+  const agent = steps.findIndex((step) => step.includes("claude-code-action@"));
+  const guard = /run: \|\n([^]+)/.exec(steps[agent - 1])[1];
+  const refused = (env) => spawnSync("bash", ["-c", guard], { env: { PATH: process.env.PATH, ...env } }).status;
+  assert.equal(refused({}), 0);
+  for (const name of ["ACTIONS_STEP_DEBUG", "ACTIONS_RUNNER_DEBUG", "RUNNER_DEBUG"]) assert.equal(refused({ [name]: "true" }), 1, name);
+  // No dependency's code runs before the agent's.
+  assert.deepEqual(audit.match(/pnpm (?:install|i|add|run|test|build).*/g), ["pnpm install --frozen-lockfile --ignore-scripts"]);
+  const { env } = JSON.parse(/settings: '(.+)'/.exec(steps[agent])[1]);
+  assert.deepEqual(env, { GITHUB_STEP_SUMMARY: "/dev/null", GITHUB_ENV: "/dev/null", GITHUB_PATH: "/dev/null", GITHUB_OUTPUT: "/dev/null" });
 });
 
 test("has no bot answer a failed audit in public", () => {

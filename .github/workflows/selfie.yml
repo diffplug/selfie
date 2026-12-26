@@ -2,17 +2,21 @@ name: Selfie
 on:
   push:
     branches: ["**"]
+permissions:
+  contents: read
 jobs:
   # Not named `selfie`, which is the commit status's context, so a check list can tell the two apart.
   storybook:
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # What a commit reaches is what its approvals come from, so this needs all of its history.
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           node-version: 26
       - run: npm install --global pnpm@10.30.1 && pnpm install --frozen-lockfile
       - uses: ./.github/actions/selfie
@@ -22,8 +26,9 @@ jobs:
       # The render above built the Storybook, so the npm package is checked against it on every push.
       - run: pnpm build:ui && pnpm npm-package 0.0.0-ci "$RUNNER_TEMP/package"
       # Built on 26, checked on the Node the package promises: docs/specs/cli.md -> Package.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false
           node-version: 24
       - run: cli/scripts/check-npm-package.sh "$RUNNER_TEMP/package"
       # The action passes with failed stories, but here the job fails on one, so CI goes red without the status.
@@ -39,9 +44,12 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          package-manager-cache: false
           node-version: 26
       - run: npm install --global pnpm@10.30.1 && pnpm install --frozen-lockfile
       - run: pnpm test
