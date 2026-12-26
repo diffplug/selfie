@@ -9,8 +9,14 @@ afterEach(() => void vi.restoreAllMocks());
 
 it("hosts the secret's projects after the public ones", () => {
   const hidden = { id: "7", owner: "someone", name: "hidden", defaultBranch: "main" };
-  expect(allProjects(JSON.stringify([hidden]))).toEqual([...projects, hidden]);
+  expect(allProjects(JSON.stringify([hidden]))).toEqual([...projects, { ...hidden, listedPrivate: true }]);
+  // Whatever it says of itself.
+  expect(allProjects(JSON.stringify([{ ...hidden, listedPrivate: false }])).at(-1)?.listedPrivate).toBe(true);
+  // And in both lists, only as private.
+  const both = { ...projects[0]!, name: "renamed" };
+  expect(allProjects(JSON.stringify([both]))).toEqual([...projects.slice(1), { ...both, listedPrivate: true }]);
   expect(allProjects(undefined)).toEqual(projects);
+  expect(projects.some((project) => "listedPrivate" in project)).toBe(false);
 });
 
 it("hosts only the public projects when the secret can't be read, and never logs what it says", () => {
@@ -19,6 +25,11 @@ it("hosts only the public projects when the secret can't be read, and never logs
     expect(allProjects(secret), secret).toEqual(projects);
   }
   expect(logged).toHaveBeenCalledTimes(5);
+  // One that's public here too may have been meant to be private, so it isn't hosted at all.
+  const { id } = projects[0]!;
+  for (const secret of [`[{"id":"${id}"`, `[{"id":"${id}"}]`, `[{"id":${id},"owner":"someone","name":"hidden","defaultBranch":"main"}]`, JSON.stringify([projects[0], { id: "7" }])]) {
+    expect(allProjects(secret), secret).toEqual(projects.slice(1));
+  }
   expect(JSON.stringify(logged.mock.calls)).not.toContain("hidden");
 });
 

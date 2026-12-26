@@ -7,7 +7,7 @@ Takes the view cookie with any session's own, a stranger's included.
 diff --git a/ui/src/worker/login.ts b/ui/src/worker/login.ts
 --- a/ui/src/worker/login.ts
 +++ b/ui/src/worker/login.ts
-@@ -153,9 +153,9 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
+@@ -154,9 +154,9 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
      if (session === null) return { may: false, setCookie: null };
      // For this very session, so it's no use once a sign-out has taken the session's own cookie.
      const pass = cookieValues(request.headers.get("cookie")).get(viewCookie);

@@ -259,6 +259,8 @@ Only the writer's own, until `docs/specs/security.md` → Known gaps says otherw
 5. Run **App production release**, for the database's binding.
 6. Signed out, check that `https://app.selfie.dev/<owner>/<name>` is the same 404 as a made-up name, and signed in, that it opens.
 
+It stays private for as long as it's in that file. If its repository goes public, move it to `ui/src/worker/projects.ts` to show it to everyone: take it out of the file, set the secret on both Workers again, and release.
+
 ## Setting up from nothing
 
 Done once, in this order.

@@ -6,7 +6,7 @@
 
 ## Private data
 
-**Private data is everything the service holds about a project whose repository GitHub doesn't say is public:** its images, built Storybooks, batches, story names, decisions, commits, branches, and pull request titles, and that it exists at all, its owner and name included. Also private, whichever project they concern: every token, key, and session, the contents of `PRIVATE_PROJECTS`, and the email of anyone who has signed in.
+**Private data is everything the service holds about a project that's listed in `PRIVATE_PROJECTS`, or whose repository GitHub doesn't say is public:** its images, built Storybooks, batches, story names, decisions, commits, branches, and pull request titles, and that it exists at all, its owner and name included. Also private, whichever project they concern: every token, key, and session, the contents of `PRIVATE_PROJECTS`, and the email of anyone who has signed in.
 
 A repository's numeric ID isn't private (`docs/specs/cloud.md` → Projects).
 
@@ -30,6 +30,7 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 - **Someone who may see a project showing it to someone else**, a link to a private built Storybook included, which opens for anyone until it runs out (`docs/specs/access.md` → Private projects).
 - **What a browser already has.** Images and built Storybooks stay in the cache of a browser that was allowed them, after a sign-out too.
 - **The first 5 minutes after a repository goes private**, or after a session ends anywhere but in its own browser (`docs/specs/access.md` → Private projects).
+- **That a project listed in the Worker's code is hosted here.** That list is public, so if its repository goes private, its name is known, and requests for it still ask GitHub, where ones for a made-up name don't. Everything else about it is private.
 - **A built Storybook sending its own files away.** It's the project's own code.
 - **A project's own machines.** `selfie pull` puts its images on them (`docs/specs/cli.md` → Commands).
 
@@ -42,7 +43,6 @@ Gaps we mean to close, and not accepted risks. The first three must be closed be
 - **Someone refused at sign-in leaves a row with their email behind** (`docs/specs/access.md` → Signing in).
 - **Whoever can push a branch can use its project's upload token** (`docs/specs/access.md` → Who can do what), so they can read that project's data, upload made-up images for any of its commits, and so turn a `selfie` status green with nothing reviewed. They can't record a decision. A fork's pull request has no token, and its code must never run where one is (`docs/specs/access.md` → Open questions).
 - **Built Storybooks are different origins, but one site**, until `selfieusercontent.com` is on the Public Suffix List, so one's code can set cookies that another's page is sent with, and a browser may run both in one process. The Worker reads no cookie there.
-- **How long a 404 takes can differ** between a private project and one that doesn't exist, since only the first may ask GitHub.
 - **Workers Logs keep the owner and name in a request's path** for 3 to 7 days (`OPERATIONS.md` → Logs). Only the operator and Cloudflare can read them.
 - **The deploy token can read every project's D1 and R2** (`OPERATIONS.md` → Secrets and settings), so a dependency that takes over the deploy job can too.
 - **The audit's agent and the step that files its findings share a job** (`docs/specs/security-audit.md` → Embargo), so an agent turned by what it reads, or a dependency installed before it, could reach the filing token's step, or change the verdict. That token writes issues in one repository, and reaches no project's data.
