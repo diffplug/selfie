@@ -5,11 +5,11 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExecutionContext } from "hono";
 import { D1BindingAdapter } from "selfie-store/adapters/d1-binding";
-import { DurableObjectAdapter, type ProjectObjectLike } from "selfie-store/adapters/durable-object";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
 import type { HostedListing } from "../../src/worker/projects.ts";
 import { registry } from "../../src/worker/registry.ts";
+import type { RewindableObject } from "../../src/worker/rewind.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
 import { storybookOriginOf } from "../../src/worker/storybook-origins.ts";
 import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
@@ -20,6 +20,7 @@ const STORYBOOKS = "https://storybooks.test";
 /** Where a kept built Storybook is, at the origin that's its own. */
 const storybookAt = async (project: string, build: string) => `${await storybookOriginOf(STORYBOOKS, project, build)}/${project}/built-storybooks/${build}/`;
 const WRITER_TOKEN = "the-writer-token";
+const OPERATOR_TOKEN = "the-operator-token";
 const FORMER = "https://hackathon.test";
 const UPLOAD = "the-upload-token";
 const OTHER_UPLOAD = "another-projects-upload-token";
@@ -161,13 +162,14 @@ beforeAll(() => {
       if (rows instanceof Error) throw rows;
       return rows;
     }, () => clock),
-    registeredSql: (id) => new DurableObjectAdapter(() => env.PROJECTS.getByName(id) as unknown as ProjectObjectLike),
+    registeredObject: (id) => env.PROJECTS.getByName(id) as unknown as RewindableObject,
     bucket: env.BLOBS as R2BucketLike,
     reviewOrigin: ORIGIN,
     storybookSite: STORYBOOKS,
     formerOrigins: [FORMER],
     login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/", secret: "the-auth-secret", now: () => clock }),
     writerToken: WRITER_TOKEN,
+    operatorToken: OPERATOR_TOKEN,
     passSecret: "the-auth-secret",
     now: () => clock,
     github: {
@@ -1133,6 +1135,26 @@ describe("a registered project", () => {
         privateIds = [];
         clock += 6 * 60_000;
       }
+    }));
+
+  it("is rewound only by the operator's token, only to when it can be, and only if the registry lists it", () =>
+    withRows([added], async () => {
+      const ask = async (token: string | null, id: string, body: unknown) => {
+        const response = await app.request(`${ORIGIN}/api/operator/projects/${id}/rewind`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...(token === null ? {} : { authorization: `Bearer ${token}` }) },
+          body: JSON.stringify(body),
+        });
+        return [response.status, ((await response.json()) as { error: { code: string; message: string } }).error.message];
+      };
+      const time = new Date(clock - 60_000).toISOString();
+      for (const token of [null, "", WRITER_TOKEN, UPLOAD]) expect(await ask(token, "70", { time })).toEqual([404, "No such route."]);
+      expect((await ask(OPERATOR_TOKEN, "71", { time }))[0]).toBe(404);
+      expect((await ask(OPERATOR_TOKEN, "42", { time }))[0]).toBe(409);
+      const days = (count: number) => new Date(clock - count * 24 * 60 * 60_000).toISOString();
+      for (const body of [null, {}, { time: "yesterday" }, { time: 5 }, { time: days(31) }, { time: days(-1) }, { undo: "" }, { time, undo: "a" }]) expect((await ask(OPERATOR_TOKEN, "70", body))[0]).toBe(400);
+      // It opens nothing else.
+      expect((await projectApi("70")("PUT", `/batches/${NEXT}`, OPERATOR_TOKEN, facts(NEXT_SHA))).status).toBe(403);
     }));
 
   it("never takes the place of one written down with the Worker", () =>

@@ -224,6 +224,7 @@ Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put
 | `SELFIE_UPLOAD_TOKEN_<repository id>` | One for each project: its CI's upload token |
 | `PRIVATE_PROJECTS` | Only if a private repository is hosted: those projects, as below. `preflight` doesn't check for it |
 | `SELFIE_WRITER_TOKEN` | The writer's bearer token, for `SELFIE_TOKEN` in their own `selfie push`, `pull`, and `approve` |
+| `SELFIE_OPERATOR_TOKEN` | What rewinding a project asks for, as below. Never leave it in a shell's environment |
 
 To give a repository its token, or a new one if it leaked, run this from the root of this repository, with that repository's ID and `<owner>/<name>`. It keeps the token in a file named for the repository, which the quickstart skill sets a repository's secret from, and never prints it:
 
@@ -278,6 +279,25 @@ A row in the registry hosts a repository within a minute, with no release (`docs
 
 Deleting the row stops hosting it, and leaves its database and its R2 objects behind.
 
+### Rewinding a project
+
+This takes one registered project's database back to any moment in the last 30 days, for a bad migration or bug (`docs/specs/cloud.md` → Rewinding a project). Everything recorded since then goes, decisions included, so stop its CI first. From `ui/`, with a UTC time:
+
+```sh
+SELFIE_OPERATOR_TOKEN="$(cat "$HOME/.config/selfie-cloud/operator-token")" node scripts/rewind.mjs <repository id> 2026-12-26T18:00:00Z
+```
+
+It prints what the project held before and after, and the command that undoes it, which the Worker's log has too. If it says that it didn't finish, run the same thing again. Commits pushed since then need their CI run again.
+
+A project with a D1 database of its own is taken back with `pnpm exec wrangler d1 time-travel restore selfie-project-<repository id> --timestamp=<time>`.
+
+To make the token, or a new one if it leaked:
+
+```sh
+file="$HOME/.config/selfie-cloud/operator-token"
+(umask 077 && openssl rand -hex 32 | tr -d '\n' > "$file") && pnpm --dir ui exec wrangler secret put SELFIE_OPERATOR_TOKEN < "$file"
+```
+
 ## Setting up from nothing
 
 Done once, in this order.
@@ -314,7 +334,7 @@ Done once, in this order.
    ```
 
    Use Neon's direct host, not its `-pooler` one, since Hyperdrive pools. Its ID is `HYPERDRIVE_ID`. `ui/wrangler.toml` keeps a placeholder, which `deploy` replaces.
-4. Set every Worker secret above on `selfie-app`. Copy `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` from the hackathon's Worker's entries in the password manager. Generate `AUTH_SECRET` and `SELFIE_WRITER_TOKEN` fresh, with `openssl rand -hex 32`, and give each project its upload token as above.
+4. Set every Worker secret above on `selfie-app`. Copy `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` from the hackathon's Worker's entries in the password manager. Generate `AUTH_SECRET`, `SELFIE_WRITER_TOKEN`, and `SELFIE_OPERATOR_TOKEN` fresh, with `openssl rand -hex 32`, and give each project its upload token as above.
 5. Create the two API tokens above.
 
 ### 4. Moving off the hackathon's Worker

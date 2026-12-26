@@ -1,0 +1,70 @@
+// Taking one project's database back to an earlier moment. See docs/specs/cloud.md -> Rewinding a project.
+import { initStoreSchema, Sql } from "selfie-store";
+import { DurableObjectAdapter, type ProjectObjectLike } from "selfie-store/adapters/durable-object";
+
+/** How far back Cloudflare keeps an object's history. */
+export const REWIND_MS = 30 * 24 * 60 * 60 * 1000;
+/** How many times the object is asked to restart, or asked for anything once it's restarting. */
+const TRIES = 5;
+
+/** What a project's object answers, by RPC. */
+export interface RewindableObject extends ProjectObjectLike {
+  run(): Promise<string>;
+  rewindWhenRestarted(to: number | string): Promise<string>;
+  restart(): Promise<void>;
+}
+
+/** How much a database holds, and nothing of what. */
+export interface Held {
+  readonly batches: number;
+  readonly renders: number;
+  readonly decisions: number;
+}
+
+export interface Rewound {
+  /** The bookmark that takes it back to just before this. */
+  readonly undo: string;
+  /** Null if it couldn't be read, which may be why it's being taken back. */
+  readonly before: Held | null;
+  /** Null if it couldn't be read, or brought to this release's schema, for the reason `problem` gives. */
+  readonly after: Held | null;
+  readonly problem: string | null;
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * `object` makes a new stub each time, since one that has thrown may be no use again. `begun` is told the bookmark that
+ * undoes this before anything changes, so it's never lost with the answer.
+ */
+export async function rewind(object: () => RewindableObject, to: number | string, begun: (undo: string) => void, wait: (ms: number) => Promise<void> = pause): Promise<Rewound> {
+  const sql = new Sql(new DurableObjectAdapter(object));
+  const held = async (): Promise<Held> => {
+    const [row] = await sql.run({
+      sql: "SELECT (SELECT count(*) FROM render_batches) AS batches, (SELECT count(*) FROM renders) AS renders, (SELECT count(*) FROM decisions) AS decisions",
+      idempotent: true,
+    });
+    return row as unknown as Held;
+  };
+  const before = await held().catch(() => null);
+  const run = await object().run();
+  const undo = await object().rewindWhenRestarted(to);
+  begun(undo);
+  try {
+    // Restarting fails the very request that asks for it, as losing that request would, so only another run says that it happened.
+    for (let tries = 1; ; tries++) {
+      await object().restart().catch(() => undefined);
+      const now = await object().run().catch(() => run);
+      if (now !== run) break;
+      if (tries === TRIES) throw new Error("It didn't restart, and rewinds whenever it next does");
+      await wait(100 * 2 ** tries);
+    }
+    // Running Workers already hold that its schema is this release's, and it may have been an earlier one's then.
+    await initStoreSchema(sql);
+    return { undo, before, after: await held(), problem: null };
+  } catch (error) {
+    return { undo, before, after: null, problem: messageOf(error) };
+  }
+}

@@ -60,6 +60,10 @@
 
 **Private names in Neon.** It does mean that Neon holds the names of private repositories, which it didn't.
 
+## Rewinding a project
+
+**A token of its own.** The writer's is in the environment of everyday shells and of the agents that work in them, and one wrong request here loses a project's recent decisions until it's undone. It also goes once GitHub decides who may do what, and rewinding stays the operator's.
+
 ## Limits
 
 **Red while uploads are paused.** Green would say images were checked when they weren't. No status at all looks like Selfie being slow, and a repository that doesn't require one would merge for weeks without noticing. Red is the exception to a status being red only when the code has to change, since here too nothing gets better until someone acts. Turning Selfie off is the owner's to choose, and not something it does by itself.
