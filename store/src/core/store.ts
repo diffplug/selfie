@@ -30,15 +30,40 @@ export function imageInsertStatement(hash: string): SqlStatement {
   return insertHashKeyStatement("images", hash);
 }
 
-/** The schema `initStoreSchema` sets up. A store at any other version is refused until it's recreated. */
+/** What takes a store from one version to the next, with everything in it kept. Never changed once it's released. */
+export interface StoreMigration {
+  /** The version it starts from. It leaves the store at the one after. */
+  readonly from: number;
+  /** Run as one transaction, with the change of version. Each must fit in one request, whatever the store holds. */
+  readonly statements: readonly SqlStatement[];
+  /** The oldest version whose code can still read and write the store after this, such as `from` if it only adds what that code never looks at. */
+  readonly usableBy: number;
+}
+
+/** A schema, and how an older store reaches it. */
+export interface StoreSchema {
+  readonly version: number;
+  /** In order. A store older than the first is refused. */
+  readonly migrations: readonly StoreMigration[];
+  /** Creates whatever is missing, in a store at this version. */
+  readonly tables: readonly string[];
+}
+
+/** The schema version `initStoreSchema` leaves a store at. */
 export const STORE_SCHEMA_VERSION = 2;
 
 const CREATE_STORE_TABLES = [CREATE_IMAGES_TABLE, ...CREATE_BATCH_TABLES, ...CREATE_BUILT_STORYBOOK_TABLES];
 /** Every table `initStoreSchema` creates, by name. */
 export const STORE_TABLES = CREATE_STORE_TABLES.flatMap((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? []);
 
-// One row. D1 refuses `PRAGMA user_version`, so the version is a table's.
-const CREATE_VERSION_TABLE = "CREATE TABLE IF NOT EXISTS schema_version (only INTEGER PRIMARY KEY CHECK (only = 1), version INTEGER NOT NULL) STRICT";
+const STORE_SCHEMA: StoreSchema = { version: STORE_SCHEMA_VERSION, migrations: [], tables: CREATE_STORE_TABLES };
+
+// One row. D1 refuses `PRAGMA user_version`, so the version is a table's. With no `usable_by`, only its own version's code can use the store.
+const CREATE_VERSION_TABLE = "CREATE TABLE IF NOT EXISTS schema_version (only INTEGER PRIMARY KEY CHECK (only = 1), version INTEGER NOT NULL, usable_by INTEGER) STRICT";
+// For a store from before that column.
+const ADD_USABLE_BY = "ALTER TABLE schema_version ADD COLUMN usable_by INTEGER";
+// Breaks the table's own CHECK, and so ends the whole transaction, unless the store is still at the version a migration starts from.
+const ONLY_AT_VERSION = "INSERT INTO schema_version(only, version) SELECT 2, version FROM schema_version WHERE version <> CAST(?1 AS INTEGER)";
 // Only a store with none of the tables is new. One that has some and no version predates versions.
 const STAMP_NEW_STORE = `INSERT INTO schema_version(only, version) SELECT 1, CAST(?1 AS INTEGER)
 WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?2)))
@@ -60,20 +85,52 @@ export class StoreSchemaError extends Error {
   }
 }
 
+interface VersionRow {
+  readonly version: number;
+  /** Null if only that version's own code can use it, and missing if the store has no such column yet. */
+  readonly usable_by?: number | null;
+}
+
+/** Runs one migration, unless another connection has meanwhile. Either way, the store's version is to be read again. */
+async function migrate(sql: Sql, { from, statements, usableBy }: StoreMigration, row: VersionRow): Promise<void> {
+  try {
+    await sql.transact([
+      { sql: ONLY_AT_VERSION, params: [from] },
+      ...(row.usable_by === undefined ? [{ sql: ADD_USABLE_BY }] : []),
+      ...statements,
+      { sql: "UPDATE schema_version SET version = CAST(?1 AS INTEGER), usable_by = CAST(?2 AS INTEGER)", params: [from + 1, usableBy] },
+    ]);
+  } catch (error) {
+    const [now] = await sql.run({ sql: "SELECT version FROM schema_version", idempotent: true });
+    // Someone else's did it, so this one had nothing to do.
+    if ((now?.version as number) > from) return;
+    throw error;
+  }
+}
+
 /**
- * Sets up the store's tables if they are missing, after checking that it's at this schema version, in
- * two requests. Safe to call concurrently. Throws `StoreSchemaError` for a store at another version:
- * see `docs/specs/renders.md` -> Schema.
+ * Sets up the store's tables if they are missing, after bringing it to this schema version, in two
+ * requests if it's there already. Safe to call concurrently. Throws `StoreSchemaError` for a store
+ * no migration starts from, or a newer one that says this code can't use it: see
+ * `docs/specs/renders.md` -> Schema. Only a test gives it a `schema`.
  */
-export async function initStoreSchema(sql: Sql): Promise<void> {
-  const [, , rows] = await sql.batch([
-    { sql: CREATE_VERSION_TABLE, idempotent: true },
-    { sql: STAMP_NEW_STORE, params: [STORE_SCHEMA_VERSION, JSON.stringify(STORE_TABLES)], idempotent: true },
-    { sql: "SELECT version FROM schema_version", idempotent: true },
-  ]);
-  const found = (rows?.[0]?.version as number | undefined) ?? null;
-  if (found !== STORE_SCHEMA_VERSION) throw new StoreSchemaError(found);
-  await sql.batch(CREATE_STORE_TABLES.map((statement) => ({ sql: statement, idempotent: true })));
+export async function initStoreSchema(sql: Sql, { version, migrations, tables }: StoreSchema = STORE_SCHEMA): Promise<void> {
+  for (;;) {
+    const [, , rows] = await sql.batch([
+      { sql: CREATE_VERSION_TABLE, idempotent: true },
+      { sql: STAMP_NEW_STORE, params: [version, JSON.stringify(STORE_TABLES)], idempotent: true },
+      { sql: "SELECT * FROM schema_version", idempotent: true },
+    ]);
+    const row = rows?.[0] as unknown as VersionRow | undefined;
+    if (row === undefined) throw new StoreSchemaError(null);
+    if (row.version === version) break;
+    // Set up already, by the newer code whose tables these are.
+    if (row.version > version && (row.usable_by ?? row.version) <= version) return;
+    const next = migrations.find(({ from }) => from === row.version);
+    if (row.version > version || next === undefined) throw new StoreSchemaError(row.version);
+    await migrate(sql, next, row);
+  }
+  await sql.batch(tables.map((statement) => ({ sql: statement, idempotent: true })));
 }
 
 export interface ReceivingStoreOptions {

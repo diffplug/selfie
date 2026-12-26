@@ -43,10 +43,28 @@ export class SqliteAdapter implements SqlAdapter {
   }
 
   async execute(statements: readonly SqlStatement[]): Promise<SqlRow[][]> {
+    return this.#run(statements);
+  }
+
+  #run(statements: readonly SqlStatement[]): SqlRow[][] {
     return statements.map(({ sql, params = [] }) => {
       const rows = this.#db.prepare(sql).all(...params);
       return rows.map((row) => ({ ...row }) as SqlRow);
     });
+  }
+
+  async transact(statements: readonly SqlStatement[]): Promise<SqlRow[][]> {
+    // Takes the write lock at once, waiting for it, since one taken after a read fails if another connection wrote between.
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const rows = this.#run(statements);
+      this.#db.exec("COMMIT");
+      return rows;
+    } catch (error) {
+      // Some failures, such as a full disk, have already rolled it back.
+      if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   close(): void {

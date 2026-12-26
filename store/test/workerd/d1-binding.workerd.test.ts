@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { D1BindingAdapter } from "selfie-store/adapters/d1-binding";
 import { imageInsertStatement, initStoreSchema, RenderBatches, Sql, type SqlAdapter } from "../../src/core/index.ts";
 import { describeBatchContract } from "../contract/render-batches-contract.ts";
+import { describeMigrationContract } from "../contract/migration-contract.ts";
 import { describeSqlContract } from "../contract/sql-contract.ts";
 import { dropAllTables } from "../support/d1-harness.ts";
 import { insertedKey, withParamMode } from "../support/sql-params.ts";
@@ -44,6 +45,8 @@ describeSqlContract("D1 binding in workerd", async () => ({
   },
   destroy: sweep,
 }));
+
+describeMigrationContract("D1 binding in workerd", async () => ({ connect: async () => connect(), destroy: sweep }));
 
 describeBatchContract("D1 binding in workerd", "number", async () => ({ connect, destroy: sweep }));
 

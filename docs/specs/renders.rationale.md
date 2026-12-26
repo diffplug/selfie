@@ -134,8 +134,10 @@ Many decisions on one image have a different cost. With 1,000 decisions on the s
 - **Storage.** About 1.37 GB a month assumes about 46 bytes a row. Local SQLite measured 39 bytes a row by file growth with 30 character story IDs, which would be 1.17 GB a month and about 256 days to the limit. D1's own overhead was not measured.
 - **The limit.** D1's docs list 10 GB per database on the paid plan and 500 MB on the free plan, as checked 2026-11. On the free plan this rate reaches the limit in about 11 days.
 
-## Changing the schema in place
+## Changing the schema
 
 **A first statement that fails.** The interface has no transactions to read a version in and then act on it, only a request that's one transaction. A row that breaks `schema_version`'s own `CHECK`, inserted only when the version isn't the expected one, ends the whole request.
 
-**The oldest code that can use it.** While a release goes out, Workers on the old code and the new both reach one project's database, and the first new one migrates it. Refusing every newer version, as now, would fail the old ones until they're gone. The same goes for someone with two versions of the CLI.
+**Rows back under the same name.** Dropping a table deletes its rows, and each that another table refers to is a broken foreign key, held until the transaction ends. Inserting its row again settles it, and renaming a table that already has the row doesn't, so SQLite's usual way, a copy renamed into place, fails at the commit. SQLite's own advice is to turn foreign keys off first, which can't be done inside a transaction.
+
+**The oldest code that can use it.** While a release goes out, Workers on the old code and the new both reach one project's database, and the first new one migrates it. Refusing every newer version would fail the old ones until they're gone. The same goes for someone with two versions of the CLI.

@@ -107,7 +107,8 @@ The store core runs unchanged locally and in the cloud, the way Hono does for HT
 | Blob | Put, get, and check for bytes by key | Filesystem, [R2](#r2-adapter) |
 
 - **Never import a platform API into the store core**, such as `node:fs` or a Cloudflare type. Only adapters may, and the core uses Web-standard types. Typecheck enforces this: `store/src/core` compiles with no Node types.
-- **Must limit the SQL interface to what every adapter supports**, so a statement that works locally also works on D1. It offers no transactions, and refuses transaction and `ATTACH` statements.
+- **Must limit the SQL interface to what every adapter supports**, so a statement that works locally also works on D1. It refuses transaction and `ATTACH` statements, and offers one transaction, `Sql.transact`, whose statements are all sent at once.
+- **Must run `transact`'s statements so that all take effect or none do, or leave it out**, as the D1 REST adapter does, whose API doesn't promise it. Only changing the schema needs it (`docs/specs/renders.md` → Changing the schema).
 - **Must resolve an empty batch to no rows in the SQL interface, and never pass one to an adapter**, since D1 refuses one.
 - **Must check every statement and blob key in the interfaces, above the adapters**, so no adapter can skip a check. An adapter only executes, and the store accepts only the checked `Sql` and `Blobs`.
 - **Must enforce the 100 bound parameter limit in the SQL interface for every adapter**, so an oversized query fails locally rather than only on D1. A numbered parameter counts as SQLite counts it: `?101` needs 101 parameters, and a reused `?1` counts once.

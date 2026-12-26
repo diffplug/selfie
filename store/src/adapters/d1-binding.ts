@@ -18,4 +18,9 @@ export class D1BindingAdapter implements SqlAdapter {
     const results = await this.#db.batch(statements.map(({ sql, params = [] }) => this.#db.prepare(sql).bind(...params)) as never[]);
     return results.map(({ results: rows }) => rows as SqlRow[]);
   }
+
+  /** A batch already is one. */
+  transact(statements: readonly SqlStatement[]): Promise<SqlRow[][]> {
+    return this.execute(statements);
+  }
 }
