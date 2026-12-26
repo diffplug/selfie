@@ -134,7 +134,7 @@ What differs from what's approved isn't what a commit changed: a default branch 
 Source of truth: `CREATE_BATCH_TABLES` in `store/src/core/render-batches.ts`, `initStoreSchema` in `store/src/core/store.ts`.
 
 ```sql
-schema_version(only PK = 1, version)
+schema_version(only PK = 1, version, usable_by)
 environments(key PK, id UNIQUE)
 stories(key PK, id UNIQUE)
 commits(key PK, sha_bytes BLOB)
@@ -154,7 +154,7 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 
 - **Must declare every table `STRICT`**, so a value of the wrong type is refused rather than kept (rationale).
 - **Must leave out the CLI's local table** (`docs/specs/cli.md` → Recording only if necessary): it's in a local `store.db`, not this schema, and D1 doesn't have it.
-- **Must keep the store's schema version in `schema_version`, and check it before setting anything up**, in a request of its own: a store with none of these tables gets this version, `STORE_SCHEMA_VERSION`, and one at any other version, or with some of them and no version, is refused with `StoreSchemaError`, with nothing added but an empty `schema_version` (rationale).
+- **Must keep the store's schema version in `schema_version`, and check it before setting anything up**, in a request of its own: a store with none of these tables gets this version, `STORE_SCHEMA_VERSION`, and one with some of them and no version is refused with `StoreSchemaError`, with nothing added but an empty `schema_version` (rationale). [Changing the schema](#changing-the-schema) says what one at another version gets.
 - **Must then only add missing tables and indexes**, in one request.
 - **Must store a Git commit SHA as its 20 SHA-1 bytes or 32 SHA-256 bytes, and exchange it as full lowercase hex.** (rationale)
 - **Must store a batch ID as 16 bytes, and exchange it as a lowercase, hyphenated UUID**: a batch's own, the one it reused, and a decision's (rationale).
@@ -164,6 +164,18 @@ commit_parents(commit_key → commits.key, parent_key → commits.key)  PK (comm
 - **Must hold what repeats across a great many rows once, by an integer key, and never let a key leave the store**, as with image keys (rationale). A batch's `id`, a story's ID, a commit's SHA, an environment's ID, an actor's name, and an image's hash are what leave it. **Must give a name its key in the same request, before the first row that uses it.**
 - **May list a batch's pages in any order**, and `next` only says where the next one starts. A comparison lists stories by name.
 - **Never scan a table:** every statement reaches its rows through one of these keys, and none through an index SQLite builds for itself, which reads the whole table. `store/test/render-batches.test.ts` checks SQLite's query plan for everything a review sends. `finished_batches` and `finished_whole_batches` hold only what `RenderBatches.newestFinished` and `newestFinishedWhole` look for with no branch, so each answer is one index's last entry. `commit_parents_by_parent` is what walks from a commit to those whose history holds it (`docs/specs/cloud.md` → Commit status).
+
+## Changing the schema
+
+Source of truth: `StoreMigration` and `initStoreSchema` in `store/src/core/store.ts`; tests in `store/test/contract/migration-contract.ts`. No migration exists yet, since nothing has changed since version 2.
+
+- **Must bring an older store to this version with its batches and decisions kept, by migrations, each from one version to the next**, run in order whenever a store is opened, and never change one once it's released. A store no migration starts from, which version 1 is, is refused with `StoreSchemaError`.
+- **Must run a migration's statements and the change to `schema_version` as one transaction**, through `Sql.transact` (`docs/specs/store.md` → Adapters), so a store is at one version or the next, whatever fails.
+- **Must begin each with a statement that fails unless the store is at the version it starts from**, so of two that start together, one runs and the other rolls back, then reads the version again (rationale).
+- **Must keep in `usable_by` the oldest version whose code can still use the store**, or null for only its own version's, **and open a newer store that says this code can, adding nothing to it**, so a release's old and new code can both run while it goes out (rationale). Any other newer store is refused. A change that old code can't use takes two releases: one that adds, and a later one that removes.
+- **Must remake a table that others refer to by inserting its rows back under its own name**, with `PRAGMA defer_foreign_keys = on` first, and never by renaming a copy, which leaves the foreign keys broken (rationale).
+- **Must fit each migration in one request, whatever a store holds.** One that would move too many rows adds the new column alone, with something else filling it a page at a time, and a later migration relies on it.
+- **Must test each on a store that the version before it made**, kept as a fixture with every table filled, comparing what `RenderBatches` reads before and after.
 
 ## Requests
 
@@ -176,18 +188,6 @@ Source of truth: `store/src/core/render-batches.ts`; `store/test/render-batches.
 
 ## Future
 
-### Changing the schema in place
-
-**Scope: schema-migrations** — A store at an older version is brought up to this one with its batches and decisions kept, on a person's machine and in the cloud, in place of being refused until it's reset.
-
-- **Must keep one list of migrations, each from one version to the next**, as SQL statements in `store/`, and never change one once it's released. A store runs each it lacks, in order.
-- **Must run a migration's statements and the change to `schema_version` as one transaction**, so a store is at one version or the next, whatever fails.
-- **Must have every adapter that migrates a store run one request as one transaction.** Local SQLite doesn't yet: a request that fails there keeps the statements before it (`docs/specs/store.md` → Adapters). An adapter that can't promise it refuses to migrate.
-- **Must begin each with a statement that fails unless the store is at the version it starts from**, so of two that start together, one runs and the other rolls back, then reads the version again (rationale).
-- **Must keep, beside the version, the oldest version whose code can still use the store, and open a newer store that says this code can**, so a release's old and new code can both run while it goes out (rationale). A change that old code can't use takes two releases: one that adds, and a later one that removes.
-- **Must test each on a store that the version before it made**, kept as a fixture with every table filled, comparing what `RenderBatches` reads before and after.
-- **Never move so many rows in one migration that it could outlast a request.** One that must fills the new column a page at a time, and a later migration relies on it.
-- A store from version 1, or from before versions, is still refused.
 
 ### Approvals from history in the cloud
 

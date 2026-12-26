@@ -66,6 +66,8 @@ export {
   imageInsertStatement,
   initStoreSchema,
   STORE_SCHEMA_VERSION,
+  type StoreMigration,
+  type StoreSchema,
   StoreSchemaError,
   ReceivingStore,
   Store,

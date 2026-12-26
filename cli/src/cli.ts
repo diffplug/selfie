@@ -144,7 +144,7 @@ async function withProject(context: Context, work: (project: Project) => Promise
       project.close();
     }
   } catch (error) {
-    // Nothing migrates a store yet: docs/specs/store.md -> Open questions.
+    // Only one that no migration starts from: docs/specs/renders.md -> Changing the schema.
     const where = `This project's store.db under ${selfieHome(context.env)}`;
     if (error instanceof StoreSchemaError && error.newer) {
       throw new SelfieError("newer-store", `${where} was set up by a newer Selfie. Update Selfie to use it. (${error.message})`);

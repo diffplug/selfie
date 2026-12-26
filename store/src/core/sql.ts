@@ -25,6 +25,8 @@ export interface SqlAdapter {
    * local SQLite does not.
    */
   execute(statements: readonly SqlStatement[]): Promise<SqlRow[][]>;
+  /** The same as one transaction, so if any statement fails, none took effect. Left out by an adapter that can't promise that. */
+  transact?(statements: readonly SqlStatement[]): Promise<SqlRow[][]>;
 }
 
 const MAX_BOUND_PARAMETERS = 100;
@@ -60,6 +62,14 @@ export class Sql {
     if (statements.length === 0) return [];
     statements.forEach(checkStatement);
     return this.#adapter.execute(statements);
+  }
+
+  /** Several statements in one request, which all take effect or none do. */
+  async transact(statements: readonly SqlStatement[]): Promise<SqlRow[][]> {
+    if (this.#adapter.transact === undefined) throw new SqlInterfaceError("This adapter can't run statements as one transaction");
+    if (statements.length === 0) return [];
+    statements.forEach(checkStatement);
+    return this.#adapter.transact(statements);
   }
 }
 
