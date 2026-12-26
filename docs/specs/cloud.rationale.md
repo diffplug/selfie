@@ -52,9 +52,13 @@
 
 **Tagged, as Dormouse's Hosted is.** A release is run by hand, rarely more than once a day, so the day names it, and a second one that day gets a revision. The tag says which commit was live after which run, for a rollback or a bug report, and since it's made only after the live origins answered, a tag is a release that worked. A separate App makes it because `GITHUB_TOKEN` can't be let past a ruleset, and an App can be let past for `app/` tags alone.
 
-## A registry of projects
+## The registry
 
-**In sign-in's Postgres.** It's one small set of rows that every project's requests read at once, beside the accounts that add projects, with one schema, one backup, and one thing to run. A D1 database for it would keep public pages and CI's uploads, which need no session, apart from sign-in being down, but it would be a second shared database to migrate, back up, and restore in step with the first. What each Worker already holds covers most of a short outage instead. One that has just started holds nothing, and fails until Postgres is back. It does mean that Neon holds the names of private repositories, which it didn't.
+**In sign-in's Postgres.** It's one small set of rows that every project's requests read at once, beside the accounts that add projects, with one schema, one backup, and one thing to run. A D1 database for it would keep public pages and CI's uploads, which need no session, apart from sign-in being down, but it would be a second shared database to migrate, back up, and restore in step with the first. What each Worker already holds covers most of a short outage instead. One that has just started holds nothing, and fails until Postgres is back.
+
+**The whole list.** It's small, so reading all of it costs about what reading one row does. Looked up by name, every made-up one would reach Postgres, or need remembering, and one that's there would answer at another speed.
+
+**Private names in Neon.** It does mean that Neon holds the names of private repositories, which it didn't.
 
 ## Limits
 

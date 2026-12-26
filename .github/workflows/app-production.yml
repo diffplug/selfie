@@ -70,7 +70,7 @@ jobs:
         run: node scripts/production.mjs preflight
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      - name: Apply and validate sign-in's migrations
+      - name: Apply and validate the Postgres migrations
         working-directory: ui
         run: pnpm db:migrate && pnpm db:validate
         env:

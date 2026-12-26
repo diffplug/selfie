@@ -136,7 +136,7 @@ Source of truth: `store/src/adapters/d1-binding.ts`; tests in `store/test/worker
 
 ## Durable Object adapter
 
-Source of truth: `store/src/adapters/durable-object.ts`; tests in `store/test/workerd/durable-object.workerd.test.ts`. Nothing outside the tests uses it yet: **Scope: project-objects** in `docs/specs/cloud.md` → Future does.
+Source of truth: `store/src/adapters/durable-object.ts`; tests in `store/test/workerd/durable-object.workerd.test.ts`. The cloud reaches each registered project's database through it (`docs/specs/cloud.md` → The registry).
 
 It reaches the SQLite of a Durable Object, which is one project's database, made by being named (rationale). One half runs inside the object, and the other in the Worker that asks it.
 

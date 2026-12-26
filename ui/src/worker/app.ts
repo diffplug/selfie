@@ -2,8 +2,7 @@
 // whoever looks, and kept built Storybooks on an origin of their own. See docs/specs/cloud.md.
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, type Comparison } from "selfie-store";
-import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
+import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, type Comparison, type SqlAdapter } from "selfie-store";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
 import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject } from "../server/hosted.ts";
@@ -16,6 +15,7 @@ import type { GitHub } from "./github.ts";
 import { localPath, type Login } from "./login.ts";
 import { passes } from "./passes.ts";
 import { projectNamed } from "./projects.ts";
+import type { Registry } from "./registry.ts";
 import { noProjectPage, signInPage } from "./sign-in-page.ts";
 import { everyStorybookOrigin, isStorybookOrigin, storybookOriginOf } from "./storybook-origins.ts";
 
@@ -29,13 +29,19 @@ export interface CloudProject {
   readonly defaultBranch: string;
   /** It's private whatever GitHub says, which is never asked whether it is. */
   readonly listedPrivate?: boolean;
-  readonly db: D1DatabaseLike;
+  /** Its own database. */
+  readonly sql: SqlAdapter;
   /** What CI uploads to this project with, and to no other, which can't approve anything. With none, nothing uploads here. */
   readonly uploadToken: string | undefined;
 }
 
 export interface CloudConfig {
+  /** Those written down with the Worker. */
   readonly projects: readonly CloudProject[];
+  /** Those added since. */
+  readonly registry: Registry;
+  /** A registered project's own database, by its repository's ID. Asking anything of it makes it. */
+  readonly registeredSql: (id: string) => SqlAdapter;
   readonly bucket: R2BucketLike;
   readonly reviewOrigin: string;
   /** The site each kept built Storybook has an origin of its own under, and which serves none itself. */
@@ -71,6 +77,8 @@ const STORYBOOK_PASS_MS = 60 * 60 * 1000;
 const SESSION_TIMEOUT_MS = 5000;
 /** Says on a request's context whether it was let in because the project is public, and not for who sent it. */
 const SEEN_AS_PUBLIC = "seenAsPublic";
+/** The project a request was let into, on its context, so that nothing past there looks it up again. */
+const FOUND = "found";
 
 /** For the pages this Worker writes itself, which load nothing. `form-action` allows what signing in posts to and is sent on to. */
 const SIGN_IN_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'";
@@ -84,7 +92,7 @@ export function createCloudApp(config: CloudConfig): Hono {
 
   /** Each project's store, kept for a Worker's life, along with what it holds on to of kept built Storybooks. */
   const open = (project: CloudProject) => {
-    const sql = new Sql(new D1BindingAdapter(project.db));
+    const sql = new Sql(project.sql);
     const blob = new Blobs(new R2BlobStorage({ bucket, project: project.id }));
     // Kept for a while, so each look at the page doesn't ask GitHub. Only an answer is, and never the asking, since a
     // request waiting on another's would wait forever if that one were canceled. Whoever looks meanwhile asks too.
@@ -164,12 +172,37 @@ export function createCloudApp(config: CloudConfig): Hono {
   };
   type Opened = ReturnType<typeof open>;
   const opened = projects.map(open);
-  const byId = (id: string | undefined) => opened.find(({ project }) => project.id === id);
-  // Whatever their capitals, as GitHub finds a repository, and as `selfie push` asks, with its origin's in lowercase.
-  const byName = (owner: string | undefined, name: string | undefined) => {
-    const project = projectNamed(projects, owner, name);
-    return project && byId(project.id);
+  /** Each registered project's store, with what the registry said of it when it was opened. */
+  let registered: ReadonlyMap<string, { readonly listed: string; readonly found: Opened }> = new Map();
+  const openRegistered = async (): Promise<readonly Opened[]> => {
+    const next = new Map<string, { readonly listed: string; readonly found: Opened }>();
+    for (const listing of await config.registry.list()) {
+      // One written down with the Worker is that one, wherever else it's listed.
+      if (projects.some(({ id }) => id === listing.id)) continue;
+      const listed = JSON.stringify(listing);
+      const before = registered.get(listing.id);
+      // Opened again only if it's changed, such as by a rename, since it holds on to what GitHub said of it.
+      next.set(listing.id, before?.listed === listed ? before : { listed, found: open({ ...listing, sql: config.registeredSql(listing.id), uploadToken: undefined }) });
+    }
+    registered = next;
+    return [...next.values()].map(({ found }) => found);
   };
+  /**
+   * The project `among` picks from a list. The registry is read for every one but those named in the Worker's code,
+   * so that if it can't be, a project listed as private fails as one that doesn't exist does.
+   */
+  const find = async (among: (listed: readonly CloudProject[]) => CloudProject | undefined): Promise<Opened | undefined> => {
+    const here = among(projects);
+    const written = opened.find(({ project }) => project === here);
+    if (written !== undefined && !written.project.listedPrivate) return written;
+    const others = await openRegistered();
+    if (written !== undefined) return written;
+    const there = among(others.map(({ project }) => project));
+    return others.find(({ project }) => project === there);
+  };
+  const byId = (id: string | undefined) => find((listed) => listed.find((project) => project.id === id));
+  // Whatever their capitals, as GitHub finds a repository, and as `selfie push` asks, with its origin's in lowercase.
+  const byName = (owner: string | undefined, name: string | undefined) => find((listed) => projectNamed(listed, owner, name));
 
   /**
    * Says what a commit reads as where people look, then reads it again, and says it again if it reads differently. GitHub
@@ -225,12 +258,12 @@ export function createCloudApp(config: CloudConfig): Hono {
   storybooks.use(async (context, next) =>
     context.req.header("service-worker") !== undefined || context.req.header("sec-fetch-dest") === "serviceworker" ? context.text("A hosted Storybook can't register a service worker.", 403) : next(),
   );
-  const readStorybook = async (project: string | undefined, build: string, file: string) => (await byId(project)?.hosted.storybooks.readGzippedFile(build, file)) ?? null;
+  const readStorybook = async (project: string | undefined, build: string, file: string) => (await (await byId(project))?.hosted.storybooks.readGzippedFile(build, file)) ?? null;
   /** Whether a build was asked for at its own origin. At any other, what's asked for isn't there. */
   const atItsOrigin = async (context: Context, project: string, build: string) => new URL(context.req.url).origin === (await storybookOriginOf(storybookSite, project, build));
   storybooks.route("/:project", keptStorybookRoutes(async (build, file, context) => {
     const project = context.req.param("project")!;
-    return (await atItsOrigin(context, project, build)) && (await byId(project)?.isPublic()) ? readStorybook(project, build, file) : null;
+    return (await atItsOrigin(context, project, build)) && (await (await byId(project))?.isPublic()) ? readStorybook(project, build, file) : null;
   }));
   // A private project's, whose link carries a pass, since no session cookie reaches this origin. In the path, so that
   // every file the Storybook loads, all by relative URLs, carries it too.
@@ -292,7 +325,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     createSyncApi({
       now,
       async open(id, token) {
-        const found = byId(id);
+        const found = await byId(id);
         if (found === undefined) return null;
         const access = await accessOf(found, token);
         // Before its database is touched, so failing there never tells someone it's here.
@@ -312,7 +345,7 @@ export function createCloudApp(config: CloudConfig): Hono {
         } satisfies SyncProject;
       },
       async findProject(owner, name, token) {
-        const found = byName(owner, name);
+        const found = await byName(owner, name);
         return found !== undefined && (await accessOf(found, token)).view ? found.project.id : null;
       },
     }),
@@ -349,7 +382,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     }
   };
 
-  // The first they may see, and never one's name to anyone who can't.
+  // The first they may see of those written down with the Worker, and never one's name to anyone who can't.
   app.get("/", reviewHeaders, noStoreByDefault, async (context) => {
     // Asked about once, however many are private, since how many is private too.
     let may: boolean | undefined;
@@ -362,10 +395,11 @@ export function createCloudApp(config: CloudConfig): Hono {
   /** Lets through whoever may see the project, and answers the same whether there's none or they can't, before anything else is said of it. */
   const visibleProject = (refuse: (context: Context) => Response | Promise<Response>) => async (context: Context, next: () => Promise<void>) => {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
-    const found = byName(owner, repo);
+    const found = await byName(owner, repo);
     const { may, asPublic, setCookie } = await viewing(found, context.req.raw);
     if (found === undefined || !may) return refuse(context);
     context.set(SEEN_AS_PUBLIC, asPublic);
+    context.set(FOUND, found);
     // Everything past here, and every link the client makes, has the one spelling the project is listed under.
     // The path's own first two segments are compared, since the params are read without the escapes the path may spell them with.
     const url = new URL(context.req.url);
@@ -389,7 +423,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.route(
     "/:owner/:repo/api",
     createReviewApi(async (context) => {
-      const found = byName(context.req.param("owner"), context.req.param("repo"))!;
+      const found = context.get(FOUND) as Opened;
       await found.ready();
       const { hosted, views } = context.get(SEEN_AS_PUBLIC) === false ? found.asPrivate : found.asPublic;
       return hostedReviewSource(hosted, views, {

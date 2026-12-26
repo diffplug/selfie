@@ -6,7 +6,7 @@
 
 ## Private data
 
-**Private data is everything the service holds about a project that's listed in `PRIVATE_PROJECTS`, or whose repository GitHub doesn't say is public:** its images, built Storybooks, batches, story names, decisions, commits, branches, and pull request titles, and that it exists at all, its owner and name included. Also private, whichever project they concern: every token, key, and session, the contents of `PRIVATE_PROJECTS`, and the email of anyone who has signed in.
+**Private data is everything the service holds about a project that's listed as private, in `PRIVATE_PROJECTS` or the registry, or whose repository GitHub doesn't say is public:** its images, built Storybooks, batches, story names, decisions, commits, branches, and pull request titles, and that it exists at all, its owner and name included. Also private, whichever project they concern: every token, key, and session, the contents of `PRIVATE_PROJECTS`, and the email of anyone who has signed in.
 
 A repository's numeric ID isn't private (`docs/specs/cloud.md` → Projects).
 
@@ -22,7 +22,7 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 | A project's CI | Its own project's data, by its upload token |
 | Whoever can merge to `main` here | Everything, since a release deploys `main` |
 | Cloudflare | Everything the Worker stores and logs |
-| Neon | Sign-in's users, emails, and sessions, and no project's data. Reserved: each project's owner and name, private ones included, for **Scope: project-registry** (`docs/specs/cloud.md` → Future) |
+| Neon | Sign-in's users, emails, and sessions, and each registered project's owner and name, private ones included (`docs/specs/cloud.md` → The registry), and nothing else of any project's |
 | GitHub | Who may see a repository, and each commit's status |
 
 ## What isn't defended

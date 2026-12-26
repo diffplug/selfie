@@ -26,11 +26,14 @@ export default defineConfig({
           cloudflareTest({
             // Local D1 and R2 only. Wrangler's config isn't given, so no account or login is involved.
             remoteBindings: false,
+            // Only for its Durable Object. The tests make the app themselves.
+            main: "./src/worker/project-object.ts",
             miniflare: {
               compatibilityDate: JSON.parse(deployed("compatibility_date")) as string,
               compatibilityFlags: JSON.parse(deployed("compatibility_flags")) as string[],
               r2Buckets: ["BLOBS"],
               d1Databases: ["DB"],
+              durableObjects: { PROJECTS: { className: "ProjectObject", useSQLite: true } },
               // Otherwise Miniflare downloads request metadata when it starts.
               cf: false,
             },

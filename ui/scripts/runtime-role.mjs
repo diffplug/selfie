@@ -1,5 +1,5 @@
 // Creates or updates `selfie_app`, the role the Worker's Hyperdrive connects as, with only the DML that
-// sign-in's tables need, including those later migrations add. Run it as the migration role, after
+// sign-in's tables need, including those later migrations add, and only reading the registry of projects. Run it as the migration role, after
 // `pnpm db:migrate`, with both values from the environment so neither is in a command's arguments:
 //
 //   DATABASE_URL=… SELFIE_APP_PASSWORD=… node scripts/runtime-role.mjs
@@ -18,7 +18,8 @@ const [{ exists }] = await queryDatabase(url, "SELECT EXISTS (SELECT 1 FROM pg_r
 await run(`${exists ? "ALTER" : "CREATE"} ROLE selfie_app LOGIN PASSWORD '${password}'`);
 await run("GRANT USAGE ON SCHEMA public TO selfie_app");
 await run("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO selfie_app");
+await run("REVOKE INSERT, UPDATE, DELETE ON projects FROM selfie_app");
 await run("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO selfie_app");
 await run("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO selfie_app");
 await run("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO selfie_app");
-console.log(`${exists ? "Updated" : "Created"} selfie_app, with DML on sign-in's tables.`);
+console.log(`${exists ? "Updated" : "Created"} selfie_app, with DML on sign-in's tables, and only reading projects.`);

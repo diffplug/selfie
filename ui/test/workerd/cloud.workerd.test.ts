@@ -4,8 +4,12 @@ import { gzip } from "selfie-store";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExecutionContext } from "hono";
+import { D1BindingAdapter } from "selfie-store/adapters/d1-binding";
+import { DurableObjectAdapter, type ProjectObjectLike } from "selfie-store/adapters/durable-object";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
+import type { HostedListing } from "../../src/worker/projects.ts";
+import { registry } from "../../src/worker/registry.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
 import { storybookOriginOf } from "../../src/worker/storybook-origins.ts";
 import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
@@ -46,6 +50,9 @@ let holdVisibility: Promise<void> | null = null;
 let whileAsked: () => void = () => undefined;
 /** Runs while the auth adapter is being asked whose session it is. */
 let whileLookedUp: () => void = () => undefined;
+/** What Postgres says is registered, or that it won't say. */
+let rows: readonly HostedListing[] | Error = [];
+let registryAsked = 0;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
@@ -141,14 +148,20 @@ async function pushBatch(id: string, sha: string, { images = { a: hash } as Reco
 beforeAll(() => {
   app = createCloudApp({
     projects: [
-      { id: "42", owner: "diffplug", name: "selfie", formerNames: ["selfie-hackathon"], defaultBranch: "main", db: env.DB as never, uploadToken: UPLOAD },
+      { id: "42", owner: "diffplug", name: "selfie", formerNames: ["selfie-hackathon"], defaultBranch: "main", sql: new D1BindingAdapter(env.DB), uploadToken: UPLOAD },
       // Each of these shares the one database, since none of them is ever written to.
-      { id: "43", owner: "diffplug", name: "other", defaultBranch: "main", db: env.DB as never, uploadToken: OTHER_UPLOAD },
-      { id: "44", owner: "diffplug", name: "never-set", defaultBranch: "main", db: env.DB as never, uploadToken: undefined },
-      { id: "45", owner: "diffplug", name: "set-empty", defaultBranch: "main", db: env.DB as never, uploadToken: "" },
-      { id: "46", owner: "DiffPlug", name: "Capitals", defaultBranch: "main", db: env.DB as never, uploadToken: undefined },
-      { id: "47", owner: "diffplug", name: "secret", formerNames: ["secret-before"], defaultBranch: "main", listedPrivate: true, db: env.DB as never, uploadToken: undefined },
+      { id: "43", owner: "diffplug", name: "other", defaultBranch: "main", sql: new D1BindingAdapter(env.DB), uploadToken: OTHER_UPLOAD },
+      { id: "44", owner: "diffplug", name: "never-set", defaultBranch: "main", sql: new D1BindingAdapter(env.DB), uploadToken: undefined },
+      { id: "45", owner: "diffplug", name: "set-empty", defaultBranch: "main", sql: new D1BindingAdapter(env.DB), uploadToken: "" },
+      { id: "46", owner: "DiffPlug", name: "Capitals", defaultBranch: "main", sql: new D1BindingAdapter(env.DB), uploadToken: undefined },
+      { id: "47", owner: "diffplug", name: "secret", formerNames: ["secret-before"], defaultBranch: "main", listedPrivate: true, sql: new D1BindingAdapter(env.DB), uploadToken: undefined },
     ],
+    registry: registry(async () => {
+      registryAsked++;
+      if (rows instanceof Error) throw rows;
+      return rows;
+    }, () => clock),
+    registeredSql: (id) => new DurableObjectAdapter(() => env.PROJECTS.getByName(id) as unknown as ProjectObjectLike),
     bucket: env.BLOBS as R2BucketLike,
     reviewOrigin: ORIGIN,
     storybookSite: STORYBOOKS,
@@ -1066,4 +1079,94 @@ describe("a project whose repository is private", () => {
       expect(await older).toBe(404);
       expect(await status()).toBe(404);
     }));
+});
+
+describe("a registered project", () => {
+  const added: HostedListing = { id: "70", owner: "someone", name: "added", formerNames: ["before"], defaultBranch: "main", listedPrivate: false };
+  /** With these rows, a minute later, and then none. */
+  const withRows = async (listed: typeof rows, work: () => Promise<void>) => {
+    rows = listed;
+    clock += 60_000;
+    try {
+      await work();
+    } finally {
+      rows = [];
+      clock += 60_000;
+    }
+  };
+  const page = async (path: string, headers: Record<string, string> = {}) => app.request(`${ORIGIN}${path}`, { headers });
+  const lookup = async (name: string, token?: string) => (await app.request(`${ORIGIN}/api/repositories/${name}`, { headers: token === undefined ? {} : { authorization: `Bearer ${token}` } })).status;
+
+  it("is hosted within a minute of being added, in a database of its own, and gone within one of being removed", async () => {
+    expect((await page("/someone/added")).status).toBe(404);
+    await withRows([added], async () => {
+      expect((await page("/someone/added")).status).toBe(200);
+      expect((await page("/Someone/before/tree?a=1")).headers.get("location")).toBe("/someone/added/tree?a=1");
+      const there = projectApi("70");
+      expect((await there("PUT", `/images/${hash}`, WRITER_TOKEN, png)).status).toBe(200);
+      expect((await there("PUT", `/batches/${FIRST}`, WRITER_TOKEN, facts(FIRST_SHA))).status).toBe(200);
+      expect((await there("POST", `/batches/${FIRST}/renders`, WRITER_TOKEN, { renders: [{ story: "a", imageHash: hash }] })).status).toBe(200);
+      expect((await there("POST", `/batches/${FIRST}/finish`, WRITER_TOKEN, { count: 1, finishedAt: 600 })).status).toBe(200);
+      const batch = await page(`/someone/added/api/batches/${FIRST}`);
+      expect(await batch.json()).toMatchObject({ counts: { added: 1 } });
+      // Nobody's upload token works there yet, another project's least of all.
+      expect((await there("PUT", `/batches/${NEXT}`, UPLOAD, facts(NEXT_SHA))).status).toBe(403);
+    });
+    expect((await page("/someone/added")).status).toBe(404);
+  });
+
+  it.each([["GitHub says it's private", false], ["it's listed as private, never asking GitHub", true]])("is hidden like any other private one when %s, and shown to the writer", (_why, listedPrivate) =>
+    withRows([{ ...added, listedPrivate }], async () => {
+      if (!listedPrivate) privateIds = ["70"];
+      try {
+        clock += 6 * 60_000;
+        const before = visibilityAsked;
+        const [hidden, none] = [await page("/someone/added"), await page("/someone/never")];
+        const said = async (response: Response) => (await response.text()).replace(/[0-9A-Z]{8}/g, "").replaceAll("added", "never");
+        expect(hidden.status).toBe(404);
+        expect(await said(hidden)).toBe(await said(none));
+        expect(await lookup("someone/added")).toBe(404);
+        expect(await lookup("someone/added", WRITER_TOKEN)).toBe(200);
+        expect((await page("/someone/added", { cookie })).status).toBe(200);
+        expect(visibilityAsked > before).toBe(!listedPrivate);
+      } finally {
+        privateIds = [];
+        clock += 6 * 60_000;
+      }
+    }));
+
+  it("never takes the place of one written down with the Worker", () =>
+    withRows([{ ...added, id: "47", owner: "someone", name: "taken" }, { ...added, id: "71", owner: "diffplug", name: "selfie" }], async () => {
+      // 47 is listed as private, so nothing the registry says shows it.
+      expect((await page("/someone/taken")).status).toBe(404);
+      expect((await (await app.request(`${ORIGIN}/api/repositories/diffplug/selfie`)).json()) as unknown).toEqual({ project: "42" });
+    }));
+
+  it("is read all at once, however many names are asked for", async () => {
+    clock += 60_000;
+    const before = registryAsked;
+    for (const name of ["a", "b", "c"]) expect(await lookup(`someone/${name}`)).toBe(404);
+    expect(registryAsked).toBe(before + 1);
+  });
+
+  it("fails alike for one that's private and one that isn't there, while the registry can't be read, and leaves the public ones be", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      rows = new Error("down");
+      clock += 61 * 60_000;
+      const answers = await Promise.all(["/diffplug/secret", "/diffplug/never"].map(async (path) => {
+        const response = await page(path);
+        return [response.status, (await response.text()).replace(/[0-9A-Z]{8}/g, "")];
+      }));
+      expect(answers[0]).toEqual(answers[1]);
+      expect(answers[0]![0]).toBe(500);
+      expect(await lookup("diffplug/secret")).toBe(await lookup("diffplug/never"));
+      expect((await page("/diffplug/selfie")).status).toBe(200);
+      expect(await lookup("diffplug/selfie")).toBe(200);
+    } finally {
+      rows = [];
+      clock += 60_000;
+      logged.mockRestore();
+    }
+  });
 });

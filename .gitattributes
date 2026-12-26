@@ -3,3 +3,5 @@
 # Tests compare these byte for byte too.
 *.png binary
 *.patch text eol=lf
+# Each one's checksum is kept in the database it ran on.
+*.sql text eol=lf

@@ -45,6 +45,15 @@ id = "00000000000000000000000000000000"
 binding = "BLOBS"
 bucket_name = "selfie-blobs"
 
+# Each registered project's database is the object named by its repository's ID (docs/specs/cloud.md -> The registry).
+[[durable_objects.bindings]]
+name = "PROJECTS"
+class_name = "ProjectObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ProjectObject"]
+
 [[d1_databases]]
 binding = "DB_1442175397"
 database_name = "selfie-project-1442175397"
