@@ -3,6 +3,8 @@ ui/dist/
 ui/dist-addon/
 ui/storybook-static/
 ui/storybook-fixtures/
+# Storybook's own, written where it runs when it fails.
+debug-storybook.log
 .pnpm-store/
 *.tsbuildinfo
 .claude/worktrees/

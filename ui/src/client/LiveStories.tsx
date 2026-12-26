@@ -6,18 +6,16 @@ import { Button, Heading, Link, Text } from "@primer/react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Viewport } from "selfie-store";
 import type { BatchView, LiveNote, RenderRow } from "../shared/api.ts";
-import { liveBoxReportOf, liveStateOf, type LiveState } from "../shared/live-story.ts";
 import { isOnImageOf } from "../shared/notes.ts";
 import { postCapture } from "./api.ts";
-import { askLiveStory, shootLiveStory } from "./askLiveStory.ts";
 import { isHosted } from "./base.ts";
-import type { Capture } from "./capture.ts";
 import { LAYER_WORDS } from "./ImageCompare.tsx";
 import type { FeedbackState } from "./keptNotes.ts";
 import { Keys } from "./Keys.tsx";
 import { NoteBoxes } from "./NoteBoxes.tsx";
 import { RejectionWindow } from "./RejectionWindow.tsx";
 import { useDrawnBox } from "./useDrawnBox.ts";
+import { useLiveNote } from "./useLiveNote.ts";
 
 export const storyFrameUrl = (build: string, story: string) => `${build}iframe.html?id=${encodeURIComponent(story)}&viewMode=story`;
 
@@ -126,15 +124,6 @@ export interface LiveControl {
   readonly reject: () => boolean;
 }
 
-/** A note being begun on a live story: what it showed, and what its page said, kept while notes are written on it. */
-interface Noting {
-  readonly side: LiveSide;
-  /** Its capture and what its page said are in, which nothing may show over the story before. */
-  readonly ready: boolean;
-  readonly shot: (Capture & { readonly url: string }) | null;
-  readonly state: LiveState | null;
-}
-
 export function LiveStories({
   row,
   view,
@@ -168,14 +157,9 @@ export function LiveStories({
   const [scales, setScales] = useState<Readonly<Record<LiveSide, number>>>({ golden: 1, current: 1 });
   const pointedAt = useRef<LiveSide | null>(null);
 
-  const [noting, setNoting] = useState<Noting | null>(null);
-  // Which note was begun last, so what an earlier one captured is dropped.
-  const begun = useRef(0);
-  // The capture the store has, so each note on it after the first needs nothing sent.
-  const kept = useRef<{ readonly shot: Capture; readonly hash: string } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { noting, problem, begin, stop: stopNoting, record } = useLiveNote<LiveSide>(postCapture);
   const writing = useRef<HTMLTextAreaElement>(null);
-  const side = noting?.side ?? "current";
+  const side = noting?.about ?? "current";
   const { drawn, clear: clearDrawn, handlers: drawing } = useDrawnBox({
     story: `${story} ${side}`,
     cssPixels: scales[side],
@@ -184,14 +168,8 @@ export function LiveStories({
   });
 
   const stop = () => {
-    begun.current++;
-    kept.current = null;
+    stopNoting();
     clearDrawn();
-    setProblem(null);
-    setNoting((was) => {
-      if (was?.shot) URL.revokeObjectURL(was.shot.url);
-      return null;
-    });
   };
   // A note is on the story it was begun on, and only while its live story shows.
   useEffect(() => stop, [story, open]);
@@ -201,15 +179,9 @@ export function LiveStories({
     const box = frame?.parentElement ?? null;
     if (noting !== null || feedback === undefined || frame === null || box === null) return;
     onBegin?.();
-    const mine = ++begun.current;
-    // At once, as someone asks, since a browser asks to capture only then. Nothing shows over the story until both
-    // are in, since it would take the pointer from what it's over, and could be in the capture.
-    const { shot: shooting, said } = shootLiveStory(frame, isHosted ? null : box);
-    setNoting({ side: on, ready: false, shot: null, state: null });
-    void shooting.then(async (shot) => [shot, await said()] as const).then(([shot, answer]) => {
-      if (begun.current !== mine) return;
-      setNoting({ side: on, ready: true, shot: shot === null ? null : { ...shot, url: URL.createObjectURL(shot.png) }, state: liveStateOf(answer?.state) });
-    });
+    // Nothing shows over the story until it's held, since it would take the pointer from what it's over, and could be in
+    // the capture.
+    begin(on, frame, isHosted ? null : box);
   };
 
   useImperativeHandle(control, () => ({
@@ -223,21 +195,8 @@ export function LiveStories({
 
   const save = async (text: string) => {
     if (noting === null || !noting.ready || feedback === undefined) return;
-    const { side: on, shot, state } = noting;
-    const box = drawn;
-    const frame = frames[on].current;
-    const asking = box === null || frame === null ? null : askLiveStory(frame, { ask: "box", box });
-    let capture: LiveNote["capture"] = null;
-    if (shot !== null) {
-      try {
-        const hash = kept.current?.shot === shot ? kept.current.hash : await postCapture(shot.png);
-        kept.current = { shot, hash };
-        capture = { hash, width: shot.width, height: shot.height };
-      } catch (error) {
-        setProblem(`The capture couldn't be kept, so this note has none: ${(error as Error).message}`);
-      }
-    }
-    const inBox = liveBoxReportOf((await asking)?.box);
+    const { about: on } = noting;
+    const said = await record(frames[on].current, drawn);
     await feedback.add({
       story,
       batchId: view.batch.id,
@@ -247,7 +206,7 @@ export function LiveStories({
       removed: row.state === "removed",
       box: null,
       text,
-      live: { side: on, viewport: viewports[on], box, capture, report: state === null ? null : { ...state, inBox } },
+      live: { side: on, viewport: viewports[on], box: drawn, ...said },
     });
     clearDrawn();
   };
@@ -273,7 +232,7 @@ export function LiveStories({
             }}
             onScale={(scale) => setScales((known) => (known[on] === scale ? known : { ...known, [on]: scale }))}
           >
-            {noting?.side === on && noting.ready && (
+            {noting?.about === on && noting.ready && (
               <div className="selfie-live-overlay selfie-stack" {...drawing}>
                 {noting.shot !== null && <img draggable={false} src={noting.shot.url} alt={`${story}, ${on}, as it was`} />}
                 <NoteBoxes notes={[]} drawn={drawn} size={viewports[on]} />
@@ -282,7 +241,7 @@ export function LiveStories({
           </StoryFrame>
           {feedback !== undefined && (
             <div className="selfie-live-actions">
-              {noting?.side === on ? (
+              {noting?.about === on ? (
                 <Text className="selfie-muted selfie-small" data-pending={noting.ready ? undefined : ""}>
                   {!noting.ready
                     ? "Capturing it as it is…"
@@ -299,7 +258,7 @@ export function LiveStories({
                   Reject as it is now
                 </Button>
               )}
-              {noting?.side === on && problem !== null && <Text className="selfie-small selfie-live-problem">{problem}</Text>}
+              {noting?.about === on && problem !== null && <Text className="selfie-small selfie-live-problem">{problem}</Text>}
             </div>
           )}
         </>

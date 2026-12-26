@@ -4,7 +4,7 @@
 >
 > - Owns notes, rejecting, live notes, and the shelf. `docs/specs/storybook-addon.md` owns the notes written in a running Storybook, which reuse them. `docs/specs/ui.md` owns the routes, the screens they sit on, and where a page keeps things, and `docs/specs/access.md` who may reach them.
 
-Source of truth: `ui/src/client/RejectionWindow.tsx`, `ui/src/client/Feedback.tsx`, `ui/src/client/keptNotes.ts`, and `ui/src/shared/notes.ts`, and for live notes, `ui/src/client/LiveStories.tsx`, `ui/src/client/capture.ts`, `ui/src/client/livePage.ts`, and `ui/src/shared/live-story.ts`; tests in `ui/test/filter.test.ts`, `ui/test/kept.test.ts`, `ui/test/live-story.test.ts`, and `cli/test/ui-capture.test.ts`, and stories in `Parts/Rejection window`, `Parts/Shelf`, `Pages/Batch`, `Pages/Story/States`, `Pages/Story/Notes`, and `Pages/Story/Live`.
+Source of truth: `ui/src/client/RejectionWindow.tsx`, `ui/src/client/Feedback.tsx`, `ui/src/client/keptNotes.ts`, and `ui/src/shared/notes.ts`, and for live notes, `ui/src/client/LiveStories.tsx`, `ui/src/client/useLiveNote.ts`, `ui/src/client/capture.ts`, `ui/src/client/livePage.ts`, and `ui/src/shared/live-story.ts`; tests in `ui/test/filter.test.ts`, `ui/test/kept.test.ts`, `ui/test/live-story.test.ts`, and `cli/test/ui-capture.test.ts`, and stories in `Parts/Rejection window`, `Parts/Shelf`, `Pages/Batch`, `Pages/Story/States`, `Pages/Story/Notes`, and `Pages/Story/Live`.
 
 ## Where notes are kept
 

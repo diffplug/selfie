@@ -3,28 +3,21 @@
 import { CommentIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { StorybookNote } from "../../shared/addon.ts";
-import { liveBoxReportOf, liveStateOf, type LiveState } from "../../shared/live-story.ts";
-import { askLiveStory, shootLiveStory } from "../askLiveStory.ts";
-import type { Capture } from "../capture.ts";
 import { Shelf } from "../Feedback.tsx";
 import { Keys } from "../Keys.tsx";
 import { NoteBoxes, type Size } from "../NoteBoxes.tsx";
 import { RejectionWindow } from "../RejectionWindow.tsx";
 import { useDrawnBox } from "../useDrawnBox.ts";
+import { useLiveNote } from "../useLiveNote.ts";
 import { keepCapture, useStorybookNotes } from "./notes.ts";
 import { BEGIN_KEYS, currentStory, onBeginKeys, previewFrame, storyHref, urlValue, useCurrentStory } from "./storybook.ts";
 
-/** A note being begun: what the story was, and what it showed, kept while notes are written on it. */
-interface Noting {
+/** What a note's begun on: the story, as Storybook showed it. */
+interface Showing {
   readonly story: string;
   readonly viewport: Size;
   readonly args: string | null;
   readonly globals: string | null;
-  /** Its capture and what its page said are in, which nothing may show over the story before. */
-  readonly ready: boolean;
-  readonly shot: (Capture & { readonly url: string }) | null;
-  readonly state: LiveState | null;
 }
 
 /** Where the story's frame is on screen, followed for as long as something's over it, however Storybook moves it. */
@@ -78,33 +71,21 @@ function Capturing({ onSkip }: { readonly onSkip: () => void }) {
 export function Addon() {
   const feedback = useStorybookNotes();
   const showing = useCurrentStory();
-  const [noting, setNoting] = useState<Noting | null>(null);
-  // Which note was begun last, so what an earlier one captured is dropped.
-  const begun = useRef(0);
-  // The capture the store has, so each note on it after the first needs nothing sent.
-  const kept = useRef<{ readonly shot: Capture; readonly hash: string } | null>(null);
-  // Goes on without the capture being waited for, as when a browser's question is missed, or never comes.
-  const skip = useRef<() => void>(() => undefined);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { noting, problem, begin, stop: stopNoting, record, skip } = useLiveNote<Showing>(keepCapture);
+  const on = noting?.about ?? null;
   const writing = useRef<HTMLTextAreaElement>(null);
   const rect = useFrameRect(noting?.ready === true);
-  const place = noting === null || rect === null ? null : heldIn(rect, noting.viewport);
+  const place = on === null || rect === null ? null : heldIn(rect, on.viewport);
   const { drawn, clear: clearDrawn, handlers: drawing } = useDrawnBox({
-    story: noting?.story ?? "",
+    story: on?.story ?? "",
     cssPixels: place?.scale ?? 1,
-    size: noting?.viewport,
+    size: on?.viewport,
     onDrawn: () => writing.current?.focus(),
   });
 
   const stop = () => {
-    begun.current++;
-    kept.current = null;
+    stopNoting();
     clearDrawn();
-    setProblem(null);
-    setNoting((was) => {
-      if (was?.shot) URL.revokeObjectURL(was.shot.url);
-      return null;
-    });
   };
 
   const start = () => {
@@ -112,44 +93,23 @@ export function Addon() {
     const story = currentStory();
     const page = frame?.contentWindow;
     if (noting !== null || frame === null || page == null || story === null) return;
-    const mine = ++begun.current;
     const viewport = { width: page.innerWidth, height: page.innerHeight };
     // Storybook's own zoom.
     const zoom = frame.getBoundingClientRect().width / viewport.width;
-    // At once, as someone asks, since a browser asks to capture only then.
-    const { shot: capturing, said } = shootLiveStory(frame, frame);
-    const shooting = Promise.race([capturing, new Promise<null>((resolve) => (skip.current = () => resolve(null)))]);
-    setNoting({ story, viewport, args: urlValue("args"), globals: urlValue("globals"), ready: false, shot: null, state: null });
-    void shooting.then(async (shot) => [shot, await said()] as const).then(([shot, answer]) => {
-      if (begun.current !== mine) return;
-      // As it was captured, since a browser that asked first may have resized the page, to say it's being captured.
-      const captured = shot === null ? viewport : { width: Math.round(shot.shown.width / zoom), height: Math.round(shot.shown.height / zoom) };
-      setNoting((was) => was && { ...was, viewport: captured, ready: true, shot: shot === null ? null : { ...shot, url: URL.createObjectURL(shot.png) }, state: liveStateOf(answer?.state) });
-    });
+    const about = { story, viewport, args: urlValue("args"), globals: urlValue("globals") };
+    // As it was captured, since a browser that asked first may have resized the page, to say it's being captured.
+    begin(about, frame, frame, ({ shown }) => ({ ...about, viewport: { width: Math.round(shown.width / zoom), height: Math.round(shown.height / zoom) } }));
   };
   const latest = useRef(start);
   latest.current = start;
   useEffect(() => onBeginKeys(() => latest.current()), []);
 
   const save = async (text: string) => {
-    if (noting === null || !noting.ready) return;
-    const { story, viewport, args, globals, shot, state } = noting;
-    const box = drawn;
-    const frame = previewFrame();
+    if (on === null || !noting?.ready) return;
+    const { story, viewport, args, globals } = on;
     // Of the story the note's on, which Storybook may have gone on from.
-    const asking = box === null || frame === null || currentStory() !== story ? null : askLiveStory(frame, { ask: "box", box });
-    let capture: StorybookNote["live"]["capture"] = null;
-    if (shot !== null) {
-      try {
-        const hash = kept.current?.shot === shot ? kept.current.hash : await keepCapture(shot.png);
-        kept.current = { shot, hash };
-        capture = { hash, width: shot.width, height: shot.height };
-      } catch (error) {
-        setProblem(`The capture couldn't be kept, so this note has none: ${(error as Error).message}`);
-      }
-    }
-    const inBox = liveBoxReportOf((await asking)?.box);
-    await feedback.add({ story, text, live: { viewport, box, capture, report: state === null ? null : { ...state, inBox }, args, globals } });
+    const said = await record(currentStory() === story ? previewFrame() : null, drawn);
+    await feedback.add({ story, text, live: { viewport, box: drawn, ...said, args, globals } });
     clearDrawn();
   };
 
@@ -161,19 +121,19 @@ export function Addon() {
         : "It's held as it was.";
   return (
     <>
-      {noting?.ready && rect !== null && place !== null && (
+      {noting?.ready && on !== null && rect !== null && place !== null && (
         <div className="selfie-addon-held" data-captured={noting.shot !== null || undefined} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}>
           <div className="selfie-stack" style={place.style} {...drawing}>
-            {noting.shot !== null && <img draggable={false} src={noting.shot.url} alt={`${noting.story}, as it was`} />}
-            <NoteBoxes notes={[]} drawn={drawn} size={noting.viewport} />
+            {noting.shot !== null && <img draggable={false} src={noting.shot.url} alt={`${on.story}, as it was`} />}
+            <NoteBoxes notes={[]} drawn={drawn} size={on.viewport} />
           </div>
         </div>
       )}
-      {noting?.ready && (
+      {noting?.ready && on !== null && (
         <RejectionWindow
-          story={noting.story}
+          story={on.story}
           words={{ title: "Note on", hint: `Tell your agent what's wrong. You can point to a region by dragging on the story. ${problem ?? held}` }}
-          notes={feedback.notes.filter(({ story }) => story === noting.story)}
+          notes={feedback.notes.filter(({ story }) => story === on.story)}
           movesOn={false}
           writing={writing}
           onSave={save}
@@ -189,7 +149,7 @@ export function Addon() {
               </Button>
             )
           : !noting.ready && (
-              <Capturing onSkip={() => skip.current()} />
+              <Capturing onSkip={skip} />
             )}
         <Shelf feedback={feedback} pending={feedback.notes} current={showing} storyHref={storyHref} onDeleteAll={() => feedback.removeAll(feedback.notes)} />
       </div>
