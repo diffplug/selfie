@@ -163,7 +163,17 @@ Source of truth: `store/src/adapters/r2.ts`; tests in `store/test/workerd/r2.wor
 
 **Scope: store**
 
+### Durable Object adapter
+
+**Scope: project-objects** — Each hosted project's database is the SQLite of a Durable Object of its own, in place of a D1 database bound by name, so a project needs no database made or bound for it, and no release (rationale).
+
+- **Must hold one project in one object, named by the project's identifier**, the same one its R2 prefix has.
+- **Must run one request's statements as one transaction**, as D1 does.
+- **Must run the SQL contract and `docs/specs/renders.md`'s against it inside workerd**, as part of `pnpm test`, and check there that it enforces foreign keys.
+- **Must keep what it's told out of memory between requests**, since a release or Cloudflare may restart it at any time. **May resend after a restart only what's marked idempotent**, as the D1 REST adapter does.
+- **Must report the rows each request read and wrote, and the database's size**, as Cloudflare bills them, for `docs/specs/cloud.md` → Limits.
+- **Must state the storage's shape itself**, so nothing in `store/` imports a Cloudflare type.
+
 ### Open questions
 
 - **Removing what's kept.** Nothing removes a kept image or built Storybook, so a local store only grows, by what a built Storybook changes. Decide what may go, since a batch or a decision can still refer to it. A derived blob refers to nothing, and nothing refers to one, so an old tag's can go by prefix whenever its tag is replaced, though nothing does that yet.
-- **Schema migrations.** How a schema change reaches every project database, which a store's schema version can find (`docs/specs/renders.md` → Schema).

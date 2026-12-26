@@ -100,6 +100,67 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 ## Future
 
+### A registry of projects
+
+**Scope: project-registry** — The projects hosted are rows in Postgres, in place of a list in the Worker's code and one in a secret, so adding one needs no release.
+
+- **Must keep it in the Postgres that signing in uses, in tables of its own**, reached through the same Hyperdrive (rationale).
+- **Must hold for each project its repository's numeric ID, its owner, name, former names, and default branch as GitHub last said them, its state, its limits, and which GitHub account added it, by numeric ID.** It holds no render metadata. The owner and name of a private repository are private data, so **must say in `docs/specs/security.md` → Who is trusted that Neon has them, in the change that puts the first one there**.
+- **Must ask it before naming a project's Durable Object**, since naming one makes it.
+- **Must hold an answer for a minute before asking again**, so a pause or a deletion takes hold within one, **and go on using it for up to an hour while Postgres can't answer**, so a short outage stops few public pages and uploads (rationale). **Must answer a project it can't look up as an error that's the same for every name**, so failing never says which exist.
+- **Must follow a rename or a transfer by the repository's ID.**
+- **Must treat every project in it as `docs/specs/access.md` → Private projects treats one that isn't in the Worker's code**: public only when GitHub says so. `PRIVATE_PROJECTS` goes once its projects are here.
+
+### Moving to project objects
+
+- **Must move one project at a time**, with its uploads and decisions refused meanwhile, then compare every table's row count, and every decision, before its row in the registry names the object.
+- **Must keep its D1 database unchanged for 30 days after**, and then delete it. Its R2 objects don't move.
+
+### Limits
+
+**Scope: project-limits**
+
+- **Must count a project's renders, new files, and stored bytes in its own object, in the same transaction as what they count**, so two uploads at once can't both pass the last of a limit.
+- **Must refuse a file larger than the project's limit before reading it whole.**
+- **Must refuse a new batch once a project is over a limit or is paused, and take the rest of one already begun**, up to a fixed amount more, so no batch is left half recorded for passing a line in the middle.
+- **Must post a red `selfie` status on the commit of a batch it refuses for this**, saying that uploads are paused and why, and linking to where the project's limits are shown (rationale). It's `error`, GitHub's other red state, and not a failed story's `failure`.
+- **Must refuse it with a code of its own, on which `selfie push` says the same and fails, and so does the action**, so it's red even if the status can't be posted.
+- **Must let a rerun of that job replace the red status once uploads resume.**
+- **Never post green or yellow for a commit that wasn't checked for this, and never go quiet.** A repository that would rather go on without Selfie stops requiring the status, or takes its workflow out.
+- **Must keep showing what a project already has, and keep taking decisions**, whatever its limits.
+- **Must let the operator pause a project's uploads without a release.**
+
+### Deleting a project
+
+**Scope: project-deletion**
+
+- **Must let whoever has admin access on GitHub delete it**, and answer it as a project that doesn't exist from then on.
+- **Must erase its database, every object under its R2 prefix, and its row in the registry 5 days after it's asked for**, and keep nothing that says it was here. The operator can bring it back until then. What's left then is the nightly copies, the registry's among them, and its object's and Postgres's own point-in-time recovery, none of which goes back more than 30 days ([Recovery](#recovery)), so nothing is left 35 days after it's asked for.
+- **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled.**
+- **Must begin again with nothing if the repository is added after that.**
+
+### Recovery
+
+**Scope: recovery**
+
+- **Must let the operator take one project's database back to a moment in the last 30 days**, by its object's own point-in-time recovery, without touching another's.
+- **Must write a copy of each project changed that day, and of the registry, every night, somewhere that nothing holding this service's own credentials can delete**, and that deletes each by itself after 30 days.
+- **Must keep the restore window of the registry's Postgres at 30 days or less**, a setting of its Neon project that `OPERATIONS.md` says and the release's preflight checks.
+- **Must restore a copy on a schedule into an object nobody can reach, and compare its row counts and decisions**, saying so if one fails or a night has none.
+- **Never delete an R2 object of a project that's still here in under 35 days from when nothing refers to it**, so a database taken back never refers to what's gone. Deleting a whole project doesn't wait for this, since there's no going back to it after its 5 days.
+
+### Adding a project
+
+**Scope: onboarding** — A person adds their own repository, public or private.
+
+- **Must take only a repository the GitHub App is installed on, from someone GitHub says has admin access to it**, never on the word of an `installation_id` in a URL, which anyone can write.
+- **Must list only the repositories that person can administer.**
+- **Must let in only the GitHub accounts the operator has invited, while that's how it's opened**, by numeric ID, and take a request from anyone else.
+- **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
+- **Must show whoever has admin access the project's limits, what it's used of them, and how to delete it.**
+
+### Smaller things
+
 - A status saying a commit is still rendering, between a push and its batch. Until then a commit has no `selfie` status for those minutes.
 - Following a branch's earlier batches, so a force-push keeps the approvals its old commits had. Until then it asks again.
 - A status on a fork's pull request, which gets no upload token (`docs/specs/access.md` → Pull requests from forks).

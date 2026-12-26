@@ -176,6 +176,19 @@ Source of truth: `store/src/core/render-batches.ts`; `store/test/render-batches.
 
 ## Future
 
+### Changing the schema in place
+
+**Scope: schema-migrations** — A store at an older version is brought up to this one with its batches and decisions kept, on a person's machine and in the cloud, in place of being refused until it's reset.
+
+- **Must keep one list of migrations, each from one version to the next**, as SQL statements in `store/`, and never change one once it's released. A store runs each it lacks, in order.
+- **Must run a migration's statements and the change to `schema_version` as one transaction**, so a store is at one version or the next, whatever fails.
+- **Must have every adapter that migrates a store run one request as one transaction.** Local SQLite doesn't yet: a request that fails there keeps the statements before it (`docs/specs/store.md` → Adapters). An adapter that can't promise it refuses to migrate.
+- **Must begin each with a statement that fails unless the store is at the version it starts from**, so of two that start together, one runs and the other rolls back, then reads the version again (rationale).
+- **Must keep, beside the version, the oldest version whose code can still use the store, and open a newer store that says this code can**, so a release's old and new code can both run while it goes out (rationale). A change that old code can't use takes two releases: one that adds, and a later one that removes.
+- **Must test each on a store that the version before it made**, kept as a fixture with every table filled, comparing what `RenderBatches` reads before and after.
+- **Never move so many rows in one migration that it could outlast a request.** One that must fills the new column a page at a time, and a later migration relies on it.
+- A store from version 1, or from before versions, is still refused.
+
 ### Approvals from history in the cloud
 
 **Scope: approvals-sync** — Approvals work the same in the cloud (`docs/specs/cloud.md` → Without Git or a decoder) and move through `docs/specs/sync.md`. What's left is what's open below.
