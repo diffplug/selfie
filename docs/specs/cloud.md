@@ -135,7 +135,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 **Scope: project-deletion**
 
 - **Must let whoever has admin access on GitHub delete it**, and answer it as a project that doesn't exist from then on.
-- **Must erase its database and every object under its R2 prefix after a wait**, during which the operator can bring it back, and its copies within 35 days of the request.
+- **Must erase its database and every object under its R2 prefix 5 days after it's asked for**, until when the operator can bring it back. What's left then is its nightly copies and its object's own point-in-time recovery, neither of which goes back more than 30 days ([Recovery](#recovery)), so nothing is left 35 days after it's asked for.
 - **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled.**
 - **Must begin again with nothing if the repository is added after that.**
 
@@ -144,9 +144,9 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 **Scope: recovery**
 
 - **Must let the operator take one project's database back to a moment in the last 30 days**, by its object's own point-in-time recovery, without touching another's.
-- **Must write a copy of each project changed that day, and of the registry, every night, somewhere that nothing holding this service's own credentials can delete.**
+- **Must write a copy of each project changed that day, and of the registry, every night, somewhere that nothing holding this service's own credentials can delete**, and that deletes each by itself after 30 days.
 - **Must restore a copy on a schedule into an object nobody can reach, and compare its row counts and decisions**, saying so if one fails or a night has none.
-- **Never delete an R2 object in under 35 days from when nothing refers to it**, so a database taken back never refers to what's gone.
+- **Never delete an R2 object of a project that's still here in under 35 days from when nothing refers to it**, so a database taken back never refers to what's gone. Deleting a whole project doesn't wait for this, since there's no going back to it after its 5 days.
 
 ### Adding a project
 
