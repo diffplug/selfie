@@ -135,7 +135,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 **Scope: project-deletion**
 
 - **Must let whoever has admin access on GitHub delete it**, and answer it as a project that doesn't exist from then on.
-- **Must erase its database, every object under its R2 prefix, and its row in the registry 5 days after it's asked for**, keeping nothing that says it was here, until when the operator can bring it back. What's left then is the nightly copies, the registry's among them, and its object's and Postgres's own point-in-time recovery, none of which goes back more than 30 days ([Recovery](#recovery)), so nothing is left 35 days after it's asked for.
+- **Must erase its database, every object under its R2 prefix, and its row in the registry 5 days after it's asked for**, and keep nothing that says it was here. The operator can bring it back until then. What's left then is the nightly copies, the registry's among them, and its object's and Postgres's own point-in-time recovery, none of which goes back more than 30 days ([Recovery](#recovery)), so nothing is left 35 days after it's asked for.
 - **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled.**
 - **Must begin again with nothing if the repository is added after that.**
 
