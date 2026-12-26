@@ -38,7 +38,7 @@ Source of truth: `ui/`.
 - **Must use `branding/logo-icon.svg` for the review page's home-link mark and `branding/favicon.svg` for its favicon**, bundled by Vite for both local and hosted review pages: the favicon as a content-addressed asset under `/assets/`, and the mark inlined into the script bundle as a `data:` URI while it stays under Vite's 4 KiB inline limit.
 - **Must follow Primer's color mode from the system**, light or dark.
 - **Must serve the client from `ui/src/client/` with `--dev`, updating an open page as its files change, over the review server's own port**, so a terminal's proxy to that port carries the updates too, and behind every check in `docs/specs/access.md` → Local review server. **Never load Vite without `--dev`**, since the published package has none. An edit to anything the server runs needs a restart (rationale).
-- **Must keep `ui/dist/` out of Git.** `prepare` builds it on `pnpm install`, `pnpm test` in `ui/` builds it, and so does `pnpm build:ui` (rationale).
+- **Must keep `ui/dist/`, and the Storybook addon's `ui/dist-addon/`, out of Git.** `prepare` builds them on `pnpm install`, `pnpm test` in `ui/` builds them, and so does `pnpm build:ui` (rationale).
 
 ## ReviewSource
 
@@ -61,6 +61,7 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 | `image(hash)` | Stored bytes, or null |
 | `derived(tag, pairs)` | Each pair's derived blob under that tag, as kept, in order, or null for one not held (`docs/specs/store.md` → Derived blobs) |
 | `keepDerived(pair, tag, bytes)` | Keeps what a page worked out of a pair under that tag, as sent, on someone's own machine, and refuses with `read-only` in the cloud |
+| `keepCapture(png)` | Keeps a capture of a live story as any image is, and gives its hash, on someone's own machine, and refuses with `read-only` in the cloud (`docs/specs/feedback.md` → Live notes) |
 
 On someone's own machine, a `LocalReviewSource` also has its project's `scope` ([Kept](#kept)) and its folder's name, which the local server puts in the page it serves ([Routes](#routes)).
 
@@ -89,13 +90,14 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 | `GET /api/images/:hash` | The stored file, with its media type |
 | `POST /api/derived/read` | `{ tag, pairs }`, at most `MAX_DERIVED_PAIRS`, 200, each `{ current, golden }`, answers `{ held }`: each pair held under that tag, in the order asked, with its `text` as it was kept, for `readRecord` (`docs/specs/system.md` → A pair's record). `fetchDerived` in `ui/src/client/api.ts` sends as many as a list takes |
 | `PUT /api/derived/:current/:golden/:tag` | `keepDerived`, with the body as it's sent, at most `SYNC_LIMITS.derivedBytes`, 64 KiB, and answers `{ stored: true }` |
+| `POST /api/captures` | A PNG of at most 16 MiB, sent as its bytes, for `keepCapture`, and answers `{ imageHash }`. One that isn't a PNG, or doesn't decode, is `bad-request` |
 
 | Status | `error.code` | When |
 |---|---|---|
 | 400 | `bad-batch-id`, `bad-image-hash`, `bad-request` | The request can't mean anything |
 | 401 | `not-signed-in` | A decision in the cloud from someone who isn't signed in (`docs/specs/access.md` → Who can do what) |
 | 403 | `bad-host`, `bad-origin`, `bad-request-kind` | `docs/specs/access.md` → Local review server |
-| 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, keeping what a page worked out, and the session and what it keeps |
+| 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, keeping what a page worked out or captured, and the session and what it keeps |
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |
 | 409 | `render-busy`, `render-failed`, `stale-decision`, `no-actor`, `batch-not-finished` | The request can't apply to the data as it stands |
 | 413 | `derived-too-large`, `body-too-large`, `storage-refused` | A derived blob past `SYNC_LIMITS.derivedBytes`, a JSON body past what its route takes, or a kept value past what pages may keep ([Kept](#kept)) |
@@ -240,6 +242,7 @@ Source of truth: `ui/src/client/`.
 - **Must link a render to its story in the very built Storybook that rendered its batch, if that's kept, or else the directory `selfie ui` hosts, and then say it may not match** (`BatchView.storybook`). A removed story has no link.
 - **Must offer the live stories, closed and loading nothing until opened, and stay open or closed from story to story**: the kept built Storybook of the batch behind its reference, beside the batch's own, in frames (`docs/specs/access.md` → Local review server), each at the size its own image rendered at, which is the story's own (`BatchView.storyViewports`, `RenderRow.goldenViewport`) or else its batch's (`RenderBatch.viewport`), and scaled to fit, each saying why if it has none (rationale).
 - **Must give a live story the keyboard only when it's clicked in**, taking focus back from one that focuses itself as it loads, so this page's keys keep working (rationale).
+- **Must let someone reject a live story as it is, with `r` while pointing at it, or under it** (`docs/specs/feedback.md` → Live notes).
 - **Must leave the browser's history alone when moving a live story along**, so Back leaves the screen as it does anywhere else (rationale).
 - **Must keep how someone is looking when moving between stories**, and must never show one story's image under another's name while it loads.
 - **Must say when every image in a batch has a decision, and send someone on to the open pull request from the batch's branch, on GitHub, where it's merged or talked about, if there is one**, from the story they decided last and from the batch's page, and with none, from a story back to the list. Only the cloud knows a pull request, by `batchContext(id)`'s `pullRequest` (`docs/specs/cloud.md` → Pages).
@@ -289,7 +292,7 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 | `s`, `f`, `d` | A render | Side by side, stacked then flip, diff |
 | `z`, `c` | A render | Next zoom, center on the hunk being looked at or else the change |
 | `l` | A render | Open or close the live stories |
-| `r` | A render | Reject, then go to the next once it's saved |
+| `r` | A render | Reject, then go to the next once it's saved. Over a live story, reject it as it is |
 | `c`, `r` | A story with no render | Render it, or render it to reject it |
 | `w` | A render | Show the image a note was written on, or go back |
 | `n`, `p` | A render | Next and previous hunk |

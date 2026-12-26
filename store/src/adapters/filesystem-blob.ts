@@ -34,6 +34,8 @@ export class FilesystemBlobStorage implements BlobStorage {
     }
     // Before returning, because the caller goes on to write a row that relies on
     // these bytes surviving. Includes the parents mkdir may have just created.
+    // Windows won't sync a directory, and its file system journals the rename itself.
+    if (process.platform === "win32") return;
     for (let dir = dirname(target); ; dir = dirname(dir)) {
       const handle = await open(dir, "r");
       try {

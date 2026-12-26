@@ -18,7 +18,7 @@ import { imagesOf, ImageCompare } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
 import { AppLink, batchPath, here, navigate, storyPath } from "./router.tsx";
 import { ActionFailure, ErrorText } from "./ActionFailure.tsx";
-import { LiveStories, StorybookLinkTo } from "./LiveStories.tsx";
+import { LiveStories, StorybookLinkTo, type LiveControl } from "./LiveStories.tsx";
 import { LoadFailure, Loading } from "./Status.tsx";
 import type { Crosscut } from "../shared/crosscuts.ts";
 import { describeBox, groupHunks, isLayoutOnly } from "../shared/hunks.ts";
@@ -34,7 +34,7 @@ const SHORTCUTS: readonly (readonly [string, string, Need | null])[] = [
   ["j", "Next story", null],
   ["k", "Previous story", null],
   ["a", "Approve, then go to the next", null],
-  ["r", "Reject: write notes on what's wrong, for your agent", null],
+  ["r", "Reject: write notes on what's wrong, for your agent, on the image, or on the live story the pointer is over, as it is", null],
   ["s", "Side by side", "images"],
   ["f", "Stacked at the current zoom, then flip between current and what it's compared with", "images"],
   ["d", "Show the diff", "diff"],
@@ -229,7 +229,10 @@ export function DetailScreen({
   const ownRejecting = useRejecting(story);
   const [rejectingStory, setRejectingStory] = rejecting ?? ownRejecting;
   const writing = useRef<HTMLTextAreaElement>(null);
+  // What `r` does over a live story, which is to write a note on it as it is.
+  const live = useRef<LiveControl | null>(null);
   const reject = () => {
+    if (live.current?.reject()) return;
     setRejectingStory(story);
     writing.current?.focus();
   };
@@ -327,6 +330,10 @@ export function DetailScreen({
 
   // There's a next change to go to from rejecting this one.
   const movesOn = decidable && next !== null;
+  const rejected = () => {
+    setMessage(movesOn ? `Rejected ${row.story}. On to the next.` : `Rejected ${row.story}.`);
+    if (decidable) go(next);
+  };
   const images = imagesOf(row, notedImage);
   return (
     <Stack gap="condensed">
@@ -423,7 +430,17 @@ export function DetailScreen({
       )}
       <OfferedBanner offered={offered} onLookThrough={lookThrough} />
       {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
-      <LiveStories row={row} view={view} open={liveOpen} onToggle={() => setLiveOpen(!liveOpen)} />
+      <LiveStories
+        row={row}
+        view={view}
+        open={liveOpen}
+        onToggle={() => setLiveOpen(!liveOpen)}
+        feedback={feedback}
+        control={live}
+        movesOn={movesOn}
+        onBegin={() => setRejectingStory(null)}
+        onRejected={rejected}
+      />
       <ImageCompare
         row={row}
         diff={diff}
@@ -438,10 +455,7 @@ export function DetailScreen({
         onReject={reject}
         onStopRejecting={() => setRejectingStory(null)}
         movesOn={movesOn}
-        onRejected={() => {
-          setMessage(movesOn ? `Rejected ${row.story}. On to the next.` : `Rejected ${row.story}.`);
-          if (decidable) go(next);
-        }}
+        onRejected={rejected}
       />
       {helpOpen && <ShortcutsDialog has={{ image: images.length > 0, images: images.length > 1, diff: diff !== null, hunks: groups.length > 0, noted: images.includes("noted") }} onClose={() => setHelpOpen(false)} />}
     </Stack>

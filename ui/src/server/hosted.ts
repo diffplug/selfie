@@ -195,5 +195,9 @@ export function hostedReviewSource(
     keepDerived: async () => {
       throw coded("read-only", "Only selfie ui keeps what a page works out, on your own machine.");
     },
+    // Nothing leaves a cloud page until someone copies it: docs/specs/feedback.md -> In the cloud.
+    keepCapture: async () => {
+      throw coded("read-only", "Only selfie ui keeps a capture of a live story, on your own machine.");
+    },
   };
 }

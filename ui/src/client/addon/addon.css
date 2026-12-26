@@ -1,0 +1,81 @@
+/* The addon draws over Storybook's own page, which keeps every pointer but the ones on what it draws. */
+.selfie-addon {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  color: var(--fgColor-default);
+  font-size: var(--text-body-size-medium);
+  line-height: 1.5;
+  text-align: left;
+  pointer-events: none;
+}
+
+.selfie-addon-held,
+.selfie-addon-dock > *,
+.selfie-addon .selfie-rejection-window {
+  pointer-events: auto;
+}
+
+.selfie-addon-held {
+  position: fixed;
+  overflow: hidden;
+}
+
+/* Nothing of the story shows around what's held of it. */
+.selfie-addon-held[data-captured] {
+  background: var(--bgColor-inset);
+}
+
+.selfie-addon-held .selfie-stack {
+  position: absolute;
+  margin: 0;
+}
+
+.selfie-addon-held img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.selfie-addon-dock {
+  position: fixed;
+  right: var(--base-size-16);
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--base-size-8);
+}
+
+.selfie-addon-dock .selfie-shelf {
+  position: static;
+  width: auto;
+  max-width: min(30rem, calc(100vw - 2 * var(--base-size-16)));
+}
+
+.selfie-addon-dock .selfie-shelf:has(.selfie-shelf-body) {
+  width: min(30rem, calc(100vw - 2 * var(--base-size-16)));
+}
+
+.selfie-addon-begin {
+  box-shadow: var(--shadow-floating-small);
+}
+
+.selfie-addon-begin:last-child {
+  margin-bottom: var(--base-size-8);
+}
+
+.selfie-addon-waiting {
+  max-width: 20rem;
+  padding: var(--base-size-8) var(--base-size-12);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-default);
+}
+
+.selfie-addon-asking {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--base-size-8);
+}

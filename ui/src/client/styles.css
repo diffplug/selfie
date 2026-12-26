@@ -911,10 +911,39 @@ code {
   min-width: 0;
 }
 
+/* Its own stacking context, so the browser can capture it alone (`ui/src/client/capture.ts`). */
 .selfie-live-frame {
+  position: relative;
+  isolation: isolate;
   overflow: hidden;
   border: var(--borderWidth-thin) solid var(--borderColor-default);
   border-radius: var(--borderRadius-medium);
+}
+
+/* Over a live story a note is being written on: what it showed, held still, and the box drawn on it. */
+.selfie-live-overlay {
+  position: absolute;
+  inset: 0;
+  /* The story's very own box, with none of the room a stack leaves above it. */
+  margin: 0;
+}
+
+.selfie-live-overlay img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.selfie-live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-height: var(--base-size-32);
+}
+
+.selfie-live-problem {
+  color: var(--fgColor-danger);
 }
 
 .selfie-live-frame iframe {

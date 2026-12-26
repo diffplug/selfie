@@ -19,6 +19,9 @@ export const FOLDER = meta("selfie-folder") ?? BASE.slice(1);
 /** In the cloud: anyone can look, only the writer can decide, notes stay in the browser, and rendering on a person's own machine. */
 export const isHosted = BASE !== "";
 
+/** Where the addon answers, in Storybook, which has no review server: docs/specs/storybook-addon.md. */
+export const ADDON_SERVER = meta("selfie-addon-server");
+
 /** Anyone can on someone's own machine, and in the cloud, only whoever's signed in. */
 export const canDecide = ({ actor }: Pick<BatchView, "actor">) => !isHosted || actor !== null;
 

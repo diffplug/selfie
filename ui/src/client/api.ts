@@ -93,3 +93,6 @@ export const fetchSession = (known: number | null) => request<SessionView>(known
 export const putKept = (key: string, value: string | null) => send<{ readonly kept: true }>("PUT", `/kept/${encodeURIComponent(key)}`, { value });
 
 export const imageUrl = (hash: string) => `${BASE}/api/images/${hash}`;
+
+/** Keeps a capture of a live story as an image, and gives its hash. Only `selfie ui` keeps one. */
+export const postCapture = async (png: Blob): Promise<string> => (await request<{ readonly imageHash: string }>("/captures", { method: "POST", headers: WRITE_HEADERS, body: png })).imageHash;

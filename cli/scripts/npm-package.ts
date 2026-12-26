@@ -18,7 +18,7 @@ const OUT = path.resolve(outArg ?? path.join(ROOT, "npm-package"));
 
 /** What the CLI runs, from each workspace package. The Worker in `ui/src/worker` and the client aren't run from here. */
 const SOURCES = ["cli/src", "store/src", "render/src", "ui/src/server", "ui/src/shared"];
-const COPIED = ["cli/skills", "ui/dist", "LICENSE"];
+const COPIED = ["cli/skills", "ui/dist", "ui/dist-addon", "LICENSE"];
 const WORKSPACE = { "selfie-cli": "cli", "selfie-store": "store", "selfie-render": "render", "selfie-ui": "ui" } as const;
 /** `ui/` also depends on what only its Worker runs, so only these of its dependencies come along. */
 const UI_DEPENDENCIES = ["hono", "@hono/node-server"];
@@ -52,7 +52,7 @@ function rewrite(specifier: string, file: string): string {
 // `from "x"`, `import "x"`, and `import("x")`, which is every form the sources use.
 const SPECIFIER = /\b(from\s*|import\s*\(\s*|import\s+)(["'])([^"']+)\2/g;
 
-await stat(path.join(ROOT, "ui/dist/index.html")).catch(() => {
+await Promise.all(["ui/dist/index.html", "ui/dist-addon/addon.js"].map((file) => stat(path.join(ROOT, file)))).catch(() => {
   throw new Error("Build the review UI first: pnpm build:ui");
 });
 await rm(OUT, { recursive: true, force: true });
@@ -89,6 +89,8 @@ await writeJson(path.join(OUT, "package.json"), {
   repository: { type: "git", url: "git+https://github.com/diffplug/selfie.git" },
   type: "module",
   bin: Object.fromEntries(Object.entries(manifests.cli!.bin ?? {}).map(([name, file]) => [name, toJs(path.posix.join("cli", file))])),
+  // What Storybook loads for `addons: ["selfie.dev"]`: docs/specs/storybook-addon.md.
+  exports: { "./preset": "./cli/src/storybook/preset.js", "./package.json": "./package.json" },
   engines: { node: ">=24.7.0" },
   dependencies,
 });

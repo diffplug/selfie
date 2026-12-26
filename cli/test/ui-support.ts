@@ -43,13 +43,18 @@ export const get = (url: string, headers: Record<string, string> = {}) => app.re
 export const PAGE_HEADERS = { host: HOST, origin: ORIGIN, "content-type": "application/json", "x-selfie-request": REQUEST_HEADER_VALUE };
 
 export const change = (url: string, body: unknown, headers: Record<string, string> = {}) =>
-  app.request(url, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { ...PAGE_HEADERS, ...headers } });
+  app.request(url, { method: "POST", body: typeof body === "string" || body instanceof Uint8Array ? (body as string | Uint8Array<ArrayBuffer>) : JSON.stringify(body), headers: { ...PAGE_HEADERS, ...headers } });
 
 /** A body sent exactly as given, as a page sends a record it worked out. */
 export const put = (url: string, body: string, headers: Record<string, string> = {}) => app.request(url, { method: "PUT", body, headers: { ...PAGE_HEADERS, ...headers } });
 
 export const decideOn = (batchId: string, decision: string, renders: unknown) => change(`/api/batches/${batchId}/decisions`, { decision, renders });
 export const viewOf = async (batchId: string) => (await (await get(`/api/batches/${batchId}`)).json()) as any;
+
+export async function refusedWith(response: Response, status: number, code: string) {
+  expect(response.status).toBe(status);
+  expect(await response.json()).toMatchObject({ error: { code } });
+}
 
 /** Reviews and approves all, through the page, so `h.stories` are what a later batch compares with. */
 export async function approveAll() {

@@ -12,7 +12,7 @@ import { html } from "hono/html";
 import type { LocalReviewSource } from "../shared/api.ts";
 import { createReviewApi, pageHeaders, sameOriginWrites } from "./app.ts";
 import { coded, errorCodes, failure } from "./http.ts";
-import { keptStorybookRoutes, storybookHeaders, type StorybookFileReader } from "./storybook.ts";
+import { keptStorybookRoutes, STORY_PAGE, storyPageResponse, storybookHeaders, type StorybookFileReader } from "./storybook.ts";
 
 const LOOPBACK = "127.0.0.1";
 /** The `selfie-ui` package's own folder. */
@@ -117,6 +117,7 @@ export function createStorybookApp({
   app.use("*", async (context, next) => {
     const file = servedBuildFile(await buildFiles(dir), context.req.path);
     if (file === null) return next();
+    if (file === STORY_PAGE) return storyPageResponse(await readFile(path.join(dir, file), "utf8"), context);
     return serveStatic({ root: dir, path: file })(context, next);
   });
   return app;

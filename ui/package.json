@@ -5,6 +5,7 @@
   "license": "FSL-1.1-MIT",
   "type": "module",
   "exports": {
+    "./addon": "./src/shared/addon.ts",
     "./api": "./src/shared/api.ts",
     "./batch-view": "./src/server/batch-view.ts",
     "./command": "./src/shared/command.ts",
@@ -15,6 +16,7 @@
     "./app": "./src/server/app.ts",
     "./hunks": "./src/shared/hunks.ts",
     "./notes": "./src/shared/notes.ts",
+    "./live-story": "./src/shared/live-story.ts",
     "./plural": "./src/shared/plural.ts",
     "./render-progress": "./src/shared/renderProgress.ts",
     "./local": "./src/server/local.ts",
@@ -23,12 +25,13 @@
     "./sync-api": "./src/shared/sync-api.ts"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.addon.config.ts",
     "build-storybook": "node --disable-warning=ExperimentalWarning ../cli/scripts/generate-storybook-fixtures.ts && storybook build --quiet",
     "storybook": "node --disable-warning=ExperimentalWarning ../cli/scripts/generate-storybook-fixtures.ts && storybook dev -p 6007",
-    "prepare": "vite build",
-    "test": "pnpm typecheck && vite build --logLevel warn && vitest run",
+    "prepare": "vite build && vite build --config vite.addon.config.ts",
+    "test": "pnpm typecheck && vite build --logLevel warn && vite build --config vite.addon.config.ts --logLevel warn && vitest run",
     "typecheck": "tsc -p tsconfig.differ.json && tsc -p tsconfig.json && tsc -p tsconfig.workerd.json",
+    "generate:live-page": "node --disable-warning=ExperimentalWarning scripts/generate-live-page.ts",
     "deploy": "vite build --logLevel warn && wrangler deploy",
     "db:migrate": "pgstencil migrate --require-database-url",
     "db:validate": "pgstencil validate --require-database-url",

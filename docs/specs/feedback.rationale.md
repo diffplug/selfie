@@ -20,6 +20,16 @@
 
 **Why a note holds the story's image as well as its own.** A note may be on the golden, or on the image an earlier note is on, which the story's own image already differs from. Judged by the image it's on, such a note would close on the first render after it, whether or not anything changed, and stay pending when an agent put the golden back.
 
+## Live notes
+
+**Why the browser's own capture.** A script that draws a page into an image leaves out pictures from other sites and some CSS, so it can show an agent what the person never saw, and the agent would act on that. The browser's own capture is the pixels on screen, at the cost of a prompt once a page, in Chrome and Edge. Where it can't capture, what the page says still tells an agent which element, and in what state.
+
+**Why on the image beside it.** A note of its own kind would need its own rules for rejecting and for being acted on. On the image beside it, a live note rejects that story, and is pending until a new image replaces that one, as any note does. Its box is all of that image, since what was drawn is on the live story, which needn't line up with the render.
+
+**Why nothing shows over it until it's captured.** A hover is the commonest reason to note a live story rather than its image, and a layer under the pointer ends it.
+
+**Why what the page says is cut short and quoted.** The script runs beside the story's code, which is whatever branch was built, and an agent is given what it says. One line a fact, cut short, and quoted as the page's own, it can't pass for what the person wrote.
+
 ## The shelf
 
 **Why only copying.** There used to be Send to agent as well, to an agent blocked in `selfie agent-await-feedback`, and `selfie notes`, which printed each note with a picture of it. Pasting does the same for any agent, with nothing left running and nothing kept in the store to say who's waiting. A review shows differences and failures. A note can also be on an unchanged story, or on a reference that has since changed. Looking up the image by hash makes both available without keeping a copy per note.

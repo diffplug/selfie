@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `selfie skill quickstart` adds the Storybook addon as part of setting up a repository.
+- `selfie.dev` is a Storybook addon too, for Storybook 8 and later. Add `addons: ["selfie.dev"]` to `.storybook/main.ts`, run `storybook dev` on Node 24.7.0 or later, and press Alt+Shift+R on any story, or click Note for agent, to write a note for your agent on it as it is. Copy all gives the agent every note, with a `selfie image` command for what you saw. It needs no render, and adds nothing to a built Storybook.
+- A note can be written on a live story as it is, hovered, scrolled, or typed into: point at it and press `r`, or pick Reject as it is now under it. In Chrome and Edge, `selfie ui` keeps the browser's own capture of it, and Copy all gives the agent a `selfie image` command for that capture. In every browser, and in the cloud, the note also quotes what the story's page said: its story file, what's in the box, what's under the pointer and focused, and the last few clicks and keys.
+
+### Fixed
+
+- Selfie can write to its store on Windows, which refused every image with `EPERM`.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
