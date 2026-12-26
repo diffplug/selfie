@@ -105,7 +105,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 **Scope: project-registry** — The projects hosted are rows in Postgres, in place of a list in the Worker's code and one in a secret, so adding one needs no release.
 
 - **Must keep it in the Postgres that signing in uses, in tables of its own**, reached through the same Hyperdrive (rationale).
-- **Must hold for each project its repository's numeric ID, its owner, name, former names, and default branch as GitHub last said them, its state, its limits, and which GitHub account added it, by numeric ID.** It holds no render metadata.
+- **Must hold for each project its repository's numeric ID, its owner, name, former names, and default branch as GitHub last said them, its state, its limits, and which GitHub account added it, by numeric ID.** It holds no render metadata. The owner and name of a private repository are private data, so **must say in `docs/specs/security.md` → Who is trusted that Neon has them, in the change that puts the first one there**.
 - **Must ask it before naming a project's Durable Object**, since naming one makes it.
 - **Must hold an answer for a minute before asking again**, so a pause or a deletion takes hold within one, **and go on using it for up to an hour while Postgres can't answer**, so a short outage stops few public pages and uploads (rationale). **Must answer a project it can't look up as an error that's the same for every name**, so failing never says which exist.
 - **Must follow a rename or a transfer by the repository's ID.**
@@ -145,6 +145,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 - **Must let the operator take one project's database back to a moment in the last 30 days**, by its object's own point-in-time recovery, without touching another's.
 - **Must write a copy of each project changed that day, and of the registry, every night, somewhere that nothing holding this service's own credentials can delete**, and that deletes each by itself after 30 days.
+- **Must keep the restore window of the registry's Postgres at 30 days or less**, a setting of its Neon project that `OPERATIONS.md` says and the release's preflight checks.
 - **Must restore a copy on a schedule into an object nobody can reach, and compare its row counts and decisions**, saying so if one fails or a night has none.
 - **Never delete an R2 object of a project that's still here in under 35 days from when nothing refers to it**, so a database taken back never refers to what's gone. Deleting a whole project doesn't wait for this, since there's no going back to it after its 5 days.
 

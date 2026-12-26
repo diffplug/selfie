@@ -22,7 +22,7 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 | A project's CI | Its own project's data, by its upload token |
 | Whoever can merge to `main` here | Everything, since a release deploys `main` |
 | Cloudflare | Everything the Worker stores and logs |
-| Neon | Sign-in's users, emails, and sessions, and no project's data |
+| Neon | Sign-in's users, emails, and sessions, and no project's data. Reserved: each project's owner and name, private ones included, for **Scope: project-registry** (`docs/specs/cloud.md` → Future) |
 | GitHub | Who may see a repository, and each commit's status |
 
 ## What isn't defended
