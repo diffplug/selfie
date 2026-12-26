@@ -123,7 +123,10 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 - **Must count a project's renders, new files, and stored bytes in its own object, in the same transaction as what they count**, so two uploads at once can't both pass the last of a limit.
 - **Must refuse a file larger than the project's limit before reading it whole.**
 - **Must refuse a new batch once a project is over a limit or is paused, and take the rest of one already begun**, up to a fixed amount more, so no batch is left half recorded for passing a line in the middle.
-- **Must answer with a code of its own, which `selfie push` and the action say as a warning**, and exit 0.
+- **Must post a red `selfie` status on the commit of a batch it refuses for this**, saying that uploads are paused and why, and linking to where the project's limits are shown (rationale). It's `error`, GitHub's other red state, and not a failed story's `failure`.
+- **Must refuse it with a code of its own, on which `selfie push` says the same and fails, and so does the action**, so it's red even if the status can't be posted.
+- **Must let a rerun of that job replace the red status once uploads resume.**
+- **Never post green or yellow for a commit that wasn't checked for this, and never go quiet.** A repository that would rather go on without Selfie stops requiring the status, or takes its workflow out.
 - **Must keep showing what a project already has, and keep taking decisions**, whatever its limits.
 - **Must let the operator pause a project's uploads without a release.**
 
@@ -154,10 +157,6 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 - **Must let in only the GitHub accounts the operator has invited, while that's how it's opened**, by numeric ID, and take a request from anyone else.
 - **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
 - **Must show whoever has admin access the project's limits, what it's used of them, and how to delete it.**
-
-### Open questions
-
-- **What a required `selfie` status does while uploads are paused.** With no batch there's no status, so a repository that requires one can't merge. Green would say images were checked when they weren't.
 
 ### Smaller things
 

@@ -193,6 +193,6 @@ An agent skill could help a project test its own setup and find an environment t
 
 **Scope: change-grouping** — Muse Spark reads before/after renders with the code diff and the stated intent, groups changed renders by the code change that caused them, and flags changes nobody asked for, for batch approval or rejection. Is not ordered against `sync` or `trust`.
 
-**Scope: customer-subdomains** — Possible future offer: a subdomain per customer. 
+**Scope: customer-subdomains** — Possible future offer: a subdomain per customer.
 
 **Scope: remote-notes** is defined in `docs/specs/feedback.md` → Future.

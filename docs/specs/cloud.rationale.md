@@ -55,3 +55,7 @@
 ## A registry of projects
 
 **Not in sign-in's Postgres.** A public page, an image, and a push need to know the project, and none of them needs sign-in, so putting the list there would make every one of them wait on it, and fail with it. A fixed D1 database is what a binding is good for, and it can be searched across projects, which an object for each can't.
+
+## Limits
+
+**Red while uploads are paused.** Green would say images were checked when they weren't. No status at all looks like Selfie being slow, and a repository that doesn't require one would merge for weeks without noticing. Red is the exception to a status being red only when the code has to change, since here too nothing gets better until someone acts. Turning Selfie off is the owner's to choose, and not something it does by itself.
