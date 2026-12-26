@@ -43,7 +43,8 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - run: pnpm install --frozen-lockfile
+      # No scripts, our own `prepare` included, so no dependency runs before the agent does.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       # Before the agent, so that a run that could file nothing costs nothing.
       - name: Check the audit's secrets are set
         env:
@@ -56,6 +57,12 @@ jobs:
       # So what's judged is this run's report, and never one that was committed.
       - name: Start with no report
         run: rm -f "audit-$DOMAIN.md"
+      # The action reads these from its environment, which any step above could have added to.
+      - name: Refuse to run with debug logging turned on since
+        run: |
+          [ -z "${ACTIONS_STEP_DEBUG-}${ACTIONS_RUNNER_DEBUG-}${RUNNER_DEBUG-}" ] && exit 0
+          echo "::error::Debug logging would publish what the audit finds. Something turned it on during the job."
+          exit 1
       - name: Audit
         # What it wrote is judged whether or not it finished.
         continue-on-error: true
@@ -66,6 +73,8 @@ jobs:
           github_token: ${{ github.token }}
           show_full_output: "false"
           display_report: "false"
+          # What the agent's own commands see, so none of them writes to the public summary, or to a later step's environment.
+          settings: '{"env":{"GITHUB_STEP_SUMMARY":"/dev/null","GITHUB_ENV":"/dev/null","GITHUB_PATH":"/dev/null","GITHUB_OUTPUT":"/dev/null"}}'
           claude_args: >-
             --model opus
             --allowed-tools "Read,Write,Edit,Bash,Grep,Glob"
