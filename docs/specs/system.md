@@ -187,7 +187,7 @@ An agent skill could help a project test its own setup and find an environment t
 
 **Scope: github-access** — Sign-in through GitHub for anyone with access, rather than one writer, and access checks from what GitHub reports (`docs/specs/access.md` → Future), before the service holds anyone else's images.
 
-**Hosting anyone's repository** — in this order, and nobody else's project is hosted until all of it is built: `project-objects` (`docs/specs/store.md`), then `project-registry` and `recovery` (`docs/specs/cloud.md`) before any project moves, `github-access` with its CI uploads, `project-limits` and `project-deletion`, and `onboarding`.
+**Hosting anyone's repository** — in this order, and nobody else's project is hosted until all of it is built: `project-objects`, `project-registry`, and `recovery` (`docs/specs/cloud.md`) before any project moves, `github-access` with its CI uploads, `project-limits` and `project-deletion`, and `onboarding`.
 
 **Scope: trust** — The cloud accepts local results without re-rendering.
 

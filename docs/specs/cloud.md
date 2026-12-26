@@ -111,6 +111,13 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 - **Must follow a rename or a transfer by the repository's ID.**
 - **Must treat every project in it as `docs/specs/access.md` → Private projects treats one that isn't in the Worker's code**: public only when GitHub says so. `PRIVATE_PROJECTS` goes once its projects are here.
 
+### Project objects
+
+**Scope: project-objects** — Each project's database is the SQLite of a Durable Object of its own, through `docs/specs/store.md` → Durable Object adapter, in place of a D1 database bound by name.
+
+- **Must hold one project in one object, named by its repository's numeric ID**, as its R2 prefix is.
+- **Must keep what it's told out of memory between requests**, since a release or Cloudflare may restart it at any time.
+
 ### Moving to project objects
 
 - **Must move one project at a time**, with its uploads and decisions refused meanwhile, then compare every table's row count, and every decision, before its row in the registry names the object.
