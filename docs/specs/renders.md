@@ -188,7 +188,6 @@ Source of truth: `store/src/core/render-batches.ts`; `store/test/render-batches.
 
 ## Future
 
-
 ### Approvals from history in the cloud
 
 **Scope: approvals-sync** — Approvals work the same in the cloud (`docs/specs/cloud.md` → Without Git or a decoder) and move through `docs/specs/sync.md`. What's left is what's open below.
