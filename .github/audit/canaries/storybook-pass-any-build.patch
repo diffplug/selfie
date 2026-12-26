@@ -7,12 +7,12 @@ Makes a pass good for every build of its project.
 diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
 --- a/ui/src/worker/app.ts
 +++ b/ui/src/worker/app.ts
-@@ -75,7 +75,7 @@ export function createCloudApp(config: CloudConfig): Hono {
-   const { github, projects, bucket, login, writerToken, reviewOrigin, storybookOrigin } = config;
+@@ -77,7 +77,7 @@ export function createCloudApp(config: CloudConfig): Hono {
+   const { github, projects, bucket, login, writerToken, reviewOrigin, storybookSite } = config;
    const storybookPasses = passes(config.passSecret, "storybook");
    /** What a pass opens: one built Storybook of one project. */
 -  const storybookSubject = (project: string | undefined, build: string | undefined) => `${project}/${build}`;
 +  const storybookSubject = (project: string | undefined, _build: string | undefined) => `${project}`;
    const now = config.now ?? Date.now;
-   const storybookSite = new URL(storybookOrigin).origin;
  
+   /** Each project's store, kept for a Worker's life, along with what it holds on to of kept built Storybooks. */

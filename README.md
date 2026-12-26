@@ -108,7 +108,7 @@ We previously launched [Selfie](https://lib.selfie.dev), a snapshot testing libr
 Selfie stores data in two places:
 
 - **Locally,** at `~/.config/selfie/<git-origin-slugified>/`, in SQLite and image files. Locally generated renders live here, along with what's mirrored from the cloud.
-- **In the cloud,** in a Hono app on Cloudflare Workers at `app.selfie.dev`, with render metadata in a per-project D1 database and image bytes in R2. Signing in goes through GitHub, with [pgstencil](https://github.com/diffplug/pgstencil) keeping its sessions in Postgres. Built Storybooks are served from `selfieusercontent.com`, a site of their own.
+- **In the cloud,** in a Hono app on Cloudflare Workers at `app.selfie.dev`, with render metadata in a per-project D1 database and image bytes in R2. Signing in goes through GitHub, with [pgstencil](https://github.com/diffplug/pgstencil) keeping its sessions in Postgres. Built Storybooks are served from `selfieusercontent.com`, a site of their own, each on its own subdomain.
 
 The landing page at `selfie.dev` is plain HTML in [`site/`](site/), on Cloudflare Pages. [OPERATIONS.md](OPERATIONS.md) says how each is deployed.
 

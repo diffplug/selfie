@@ -12,6 +12,10 @@
 
 **Another site for Storybooks.** Another subdomain of `selfie.dev` would be the same site, so a branch's Storybook could set cookies the app reads and send requests `SameSite` doesn't stop. A different registrable domain, `selfieusercontent.com`, gets neither, as `dormouseusercontent.com` does for Dormouse. The hackathon used the Worker's workers.dev name, which the Public Suffix List made a site of its own.
 
+**A label that's a hash of the project and the build.** A hostname is seen by DNS and by anyone on the network, where a path isn't. A repository's name there would name a private one, and change on a rename. Its ID, or a hash of that alone, would show which visits are to the same project, and IDs are few enough to hash them all and look one up. A build's own hash can't be guessed, so with it hashed in, the label says neither, and needs no secret and no table: the Worker works it out again from the path. The project is hashed in too, so two with the very same build share nothing. One level of subdomain is what a wildcard certificate covers.
+
+**A sandbox that allows forms.** Without `allow-forms`, a browser never runs a story's own `onSubmit`, so `form-action 'none'` is what stops the form instead. None of this stops a Storybook from drawing a page that looks like someone else's.
+
 **A landing page on another origin.** The landing page loads third-party things, a mailing-list form and video thumbnails, and may load analytics. On its own origin none of it can read the app's pages or ride its cookie. The two are still the same site, so the app's routes keep their own `Origin` checks.
 
 ## Pages

@@ -1,11 +1,12 @@
 // Tail events arrive after the producer finishes, including work done in waitUntil.
 import { allProjects, projectNamed, type ListedProject } from "./projects.ts";
+import { isStorybookOrigin } from "./storybook-origins.ts";
 
 type Activity = "sync" | "review" | "storybook" | "shared";
 type Attribution = readonly [string, Activity];
 const shared: Attribution = ["shared", "shared"];
 
-function attribute(rawUrl: string, env: { APP_ORIGIN: string; STORYBOOK_ORIGIN: string }, projects: readonly ListedProject[]): Attribution {
+function attribute(rawUrl: string, env: { APP_ORIGIN: string; STORYBOOK_SITE: string }, projects: readonly ListedProject[]): Attribution {
   const url = new URL(rawUrl);
   const parts = url.pathname.split("/").slice(1, 5);
   let path: string[];
@@ -16,7 +17,7 @@ function attribute(rawUrl: string, env: { APP_ORIGIN: string; STORYBOOK_ORIGIN: 
   }
   const [first, second, third, fourth] = path;
   // A private project's has a pass between the two.
-  if (url.origin === env.STORYBOOK_ORIGIN && (second === "built-storybooks" || third === "built-storybooks")) {
+  if (isStorybookOrigin(url, env.STORYBOOK_SITE) && (second === "built-storybooks" || third === "built-storybooks")) {
     const project = projects.find((p) => p.id === first);
     return project ? [project.id, "storybook"] : shared;
   }
@@ -39,7 +40,7 @@ interface FetchTrace {
 
 interface UsageEnv {
   APP_ORIGIN: string;
-  STORYBOOK_ORIGIN: string;
+  STORYBOOK_SITE: string;
   /** As `selfie-app` has it. Without it, a private project's usage counts as shared. */
   PRIVATE_PROJECTS?: string;
   USAGE: { writeDataPoint(point: { indexes: string[]; blobs: string[]; doubles: number[] }): void };

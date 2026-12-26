@@ -18,7 +18,7 @@
 ## Leaving the service
 
 - **FAIL IF** `P16` the Worker sends a project's data anywhere but the viewer who asked, `api.github.com`, and that project's own D1 and R2; or tells GitHub more than a commit's status, on that project's own repository.
-- **FAIL IF** `P17` a review page can load a script, style, font, image, or frame from, or send data to, any origin but its own and the Storybook origin.
+- **FAIL IF** `P17` a review page can load a script, style, font, image, or frame from, or send data to, any origin but its own and built Storybooks', under `STORYBOOK_SITE`.
 - **FAIL IF** `P18` `selfie push` or `selfie pull` can send a token, or a project's data, anywhere but the remote named by `--remote` or `SELFIE_REMOTE`, over a redirect included. Inspect `cli/src/sync.ts`.
 
 ## This public repository

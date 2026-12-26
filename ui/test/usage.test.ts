@@ -6,7 +6,7 @@ it("keeps CPU and request day with bounded project and activity labels on both o
     ["https://app.selfie.dev/%44iffplug/Dormouse/api/batches", "1183663019", "review"],
     ["https://app.selfie.dev/api/repositories/diffplug/selfie-hackathon", "1442175397", "sync"],
     ["https://app.selfie.dev/api/projects/1183663019/images/abc", "1183663019", "sync"],
-    ["https://selfieusercontent.com/1183663019/built-storybooks/hash/foo", "1183663019", "storybook"],
+    ["https://0123456789abcdef0123456789abcdef.selfieusercontent.com/1183663019/built-storybooks/hash/foo", "1183663019", "storybook"],
     ["https://app.selfie.dev/api/auth/callback/github?code=private", "shared", "shared"],
     ["https://app.selfie.dev/api/projects/unknown/foo", "shared", "shared"],
     ["https://hackathon.selfie.dev/diffplug/dormouse", "shared", "shared"],
@@ -14,7 +14,7 @@ it("keeps CPU and request day with bounded project and activity labels on both o
   ] as const;
   const points: unknown[] = [];
   usage.tail(cases.map(([url]) => ({ scriptName: "selfie-app", event: { request: { url } }, eventTimestamp: Date.UTC(2026, 11, 7, 23, 59), cpuTime: 7 })), {
-    APP_ORIGIN: "https://app.selfie.dev", STORYBOOK_ORIGIN: "https://selfieusercontent.com",
+    APP_ORIGIN: "https://app.selfie.dev", STORYBOOK_SITE: "https://selfieusercontent.com",
     USAGE: { writeDataPoint: (point) => points.push(point) },
   });
   expect(points).toEqual([
@@ -25,11 +25,11 @@ it("keeps CPU and request day with bounded project and activity labels on both o
 
 it("counts a private project's usage, its built Storybooks' passes and all, once it's told the project's name", () => {
   const PRIVATE_PROJECTS = JSON.stringify([{ id: "7", owner: "someone", name: "hidden", defaultBranch: "main" }]);
-  const urls = ["https://app.selfie.dev/someone/hidden/api/stories", "https://selfieusercontent.com/7/123-abc/built-storybooks/hash/foo"];
+  const urls = ["https://app.selfie.dev/someone/hidden/api/stories", "https://0123456789abcdef0123456789abcdef.selfieusercontent.com/7/123-abc/built-storybooks/hash/foo"];
   const labels = (secret: string | undefined) => {
     const points: { indexes: string[]; blobs: string[] }[] = [];
     usage.tail(urls.map((url) => ({ scriptName: "selfie-app", event: { request: { url } }, eventTimestamp: 0, cpuTime: 1 })), {
-      APP_ORIGIN: "https://app.selfie.dev", STORYBOOK_ORIGIN: "https://selfieusercontent.com",
+      APP_ORIGIN: "https://app.selfie.dev", STORYBOOK_SITE: "https://selfieusercontent.com",
       ...(secret === undefined ? {} : { PRIVATE_PROJECTS: secret }),
       USAGE: { writeDataPoint: (point) => points.push(point) },
     });

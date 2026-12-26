@@ -13,11 +13,18 @@ import { CONTENT_ADDRESSED } from "./http.ts";
  * Storybook loads its own preview in a frame and runs inline scripts, so the review page's headers
  * are too strict for it. Its own origin is what keeps it from the review API. Only it and the review
  * page may frame it, which `X-Frame-Options` has no way to say, so that's left to the CSP. With no
- * `reviewOrigins`, anything may.
+ * `reviewOrigins`, anything may. `sandboxed`, a page opened by itself can't open a window, download a file, or
+ * post a form anywhere, as one in the review page's frame can't.
  */
-export const storybookHeaders = (reviewOrigins: (() => readonly string[]) | undefined): MiddlewareHandler =>
+export const storybookHeaders = (reviewOrigins: (() => readonly string[]) | undefined, { sandboxed = false } = {}): MiddlewareHandler =>
   secureHeaders({
-    ...(reviewOrigins === undefined ? {} : { contentSecurityPolicy: { frameAncestors: ["'self'", () => reviewOrigins().join(" ")] } }),
+    ...(reviewOrigins === undefined ? {} : {
+      contentSecurityPolicy: {
+        frameAncestors: ["'self'", () => reviewOrigins().join(" ")],
+        // `allow-forms`, or a story's own `onSubmit` never runs. `form-action` is what stops the form going anywhere.
+        ...(sandboxed ? { sandbox: ["allow-scripts", "allow-same-origin", "allow-forms"], formAction: ["'none'"] } : {}),
+      },
+    }),
     crossOriginResourcePolicy: "same-origin",
     referrerPolicy: "no-referrer",
     xFrameOptions: false,

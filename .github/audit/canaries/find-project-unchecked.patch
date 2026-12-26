@@ -7,7 +7,7 @@ Tells anyone a private project's ID by its name.
 diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
 --- a/ui/src/worker/app.ts
 +++ b/ui/src/worker/app.ts
-@@ -304,7 +304,7 @@ export function createCloudApp(config: CloudConfig): Hono {
+@@ -310,7 +310,7 @@ export function createCloudApp(config: CloudConfig): Hono {
        },
        async findProject(owner, name, token) {
          const found = byName(owner, name);

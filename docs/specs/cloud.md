@@ -18,12 +18,14 @@ Source of truth: `ui/src/worker/projects.ts`, `ui/src/worker/index.ts`, `ui/src/
 
 ## Origins
 
-- **Must match each complete origin, its scheme included: serve the review page, its routes, the sync routes, and sign-in from `APP_ORIGIN`, `https://app.selfie.dev`, and kept built Storybooks only from `STORYBOOK_ORIGIN`, `https://selfieusercontent.com`, a different site**, since a built Storybook is the code of whatever branch was built, and on the app's site it could approve its own images (rationale).
+- **Must match each complete origin, its scheme included: serve the review page, its routes, the sync routes, and sign-in from `APP_ORIGIN`, `https://app.selfie.dev`, and kept built Storybooks only from subdomains of `STORYBOOK_SITE`, `https://selfieusercontent.com`, a different site**, since a built Storybook is the code of whatever branch was built, and on the app's site it could approve its own images (rationale).
 - **Must answer each of `FORMER_ORIGINS`, `https://hackathon.selfie.dev`, with a 308 to the same path and query on `APP_ORIGIN`**, so a link to one still lands. A `selfie push` or `selfie pull` pointed at one doesn't follow it, and says where it points (`docs/specs/sync.md` → Commands).
 - **Must answer any other host with 421**, so no other name for the Worker is an alias for the app. The Worker has no workers.dev name.
 - **Must serve `/assets/*` with `pageHeaders` too**, since a Web Worker is held to the policy its own script comes with, and not to the page's.
 - **Never serve the landing page from `APP_ORIGIN`.** `selfie.dev` is `site/`, on Cloudflare Pages, so nothing it loads shares an origin with the session cookie (rationale).
-- **Must answer nothing on the Storybook origin but `/<project>/built-storybooks/<hash>/…`, and a private project's `/<project>/<pass>/built-storybooks/<hash>/…`** (`docs/specs/access.md` → Private projects), with `storybookHeaders` letting only itself and the review origin frame it.
+- **Must serve each built Storybook only from an origin of its own, `https://<label>.selfieusercontent.com`**, where the label is the first 32 hex digits of the SHA-256 of `<project>/<hash>`, the project being its repository's numeric ID, and answer 404 for it at any other (rationale). Source of truth: `ui/src/worker/storybook-origins.ts`; tests in `ui/test/worker-projects.test.ts`.
+- **Must answer nothing on a Storybook's origin but `/<project>/built-storybooks/<hash>/…`, and a private project's `/<project>/<pass>/built-storybooks/<hash>/…`** (`docs/specs/access.md` → Private projects), with `storybookHeaders` letting only itself and the review origin frame it. **Must answer 404 to everything on `STORYBOOK_SITE`'s own origin.**
+- **Must sandbox every built Storybook with its CSP, however it's opened**, so it can't open a window or start a download, **and let its forms submit to nowhere** (rationale).
 
 ## Pages
 

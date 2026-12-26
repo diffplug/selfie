@@ -17,6 +17,7 @@ import { localPath, type Login } from "./login.ts";
 import { passes } from "./passes.ts";
 import { projectNamed } from "./projects.ts";
 import { noProjectPage, signInPage } from "./sign-in-page.ts";
+import { everyStorybookOrigin, isStorybookOrigin, storybookOriginOf } from "./storybook-origins.ts";
 
 export interface CloudProject {
   /** The repository's numeric ID. */
@@ -35,7 +36,8 @@ export interface CloudConfig {
   readonly projects: readonly CloudProject[];
   readonly bucket: R2BucketLike;
   readonly reviewOrigin: string;
-  readonly storybookOrigin: string;
+  /** The site each kept built Storybook has an origin of its own under, and which serves none itself. */
+  readonly storybookSite: string;
   /** Where this service used to be, each answered with a permanent redirect to `reviewOrigin`, method and all. */
   readonly formerOrigins?: readonly string[];
   /** Signing in through GitHub, which only the writer can do. */
@@ -72,12 +74,11 @@ const SEEN_AS_PUBLIC = "seenAsPublic";
 const SIGN_IN_POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'";
 
 export function createCloudApp(config: CloudConfig): Hono {
-  const { github, projects, bucket, login, writerToken, reviewOrigin, storybookOrigin } = config;
+  const { github, projects, bucket, login, writerToken, reviewOrigin, storybookSite } = config;
   const storybookPasses = passes(config.passSecret, "storybook");
   /** What a pass opens: one built Storybook of one project. */
   const storybookSubject = (project: string | undefined, build: string | undefined) => `${project}/${build}`;
   const now = config.now ?? Date.now;
-  const storybookSite = new URL(storybookOrigin).origin;
 
   /** Each project's store, kept for a Worker's life, along with what it holds on to of kept built Storybooks. */
   const open = (project: CloudProject) => {
@@ -119,10 +120,10 @@ export function createCloudApp(config: CloudConfig): Hono {
         return held.isPublic;
       }
     };
-    const publicStorybookUrl = async (build: string) => `${storybookOrigin}/${project.id}${keptStorybookPath(build)}`;
+    const publicStorybookUrl = async (build: string) => `${await storybookOriginOf(storybookSite, project.id, build)}/${project.id}${keptStorybookPath(build)}`;
     const passedStorybookUrl = async (build: string) => {
       const until = (Math.floor(now() / STORYBOOK_PASS_MS) + 2) * STORYBOOK_PASS_MS;
-      return `${storybookOrigin}/${project.id}/${await storybookPasses.issue(storybookSubject(project.id, build), until)}${keptStorybookPath(build)}`;
+      return `${await storybookOriginOf(storybookSite, project.id, build)}/${project.id}/${await storybookPasses.issue(storybookSubject(project.id, build), until)}${keptStorybookPath(build)}`;
     };
     const hosted: Omit<HostedProject, "storybookUrl"> = {
       batches: new RenderBatches({ sql }),
@@ -213,23 +214,26 @@ export function createCloudApp(config: CloudConfig): Hono {
     return { view: await isPublic(), upload: false, decider: null };
   };
 
-  // A built Storybook is the code of whatever branch was built, so it never shares an origin with what can approve.
+  // A built Storybook is the code of whatever branch was built, so it never shares an origin with what can approve,
+  // nor with any other build, whose link and storage its code could then read.
   const storybooks = new Hono();
-  storybooks.use(storybookHeaders(() => [reviewOrigin]), noStoreByDefault);
-  // From no project, public ones included, since they all share this origin: a service worker can list every page open
-  // on it, whoever's, and a private one's address carries its pass.
+  storybooks.use(storybookHeaders(() => [reviewOrigin], { sandboxed: true }), noStoreByDefault);
+  // From no project, public ones included: it would go on running in a browser after the link that opened it ran out.
   storybooks.use(async (context, next) =>
     context.req.header("service-worker") !== undefined || context.req.header("sec-fetch-dest") === "serviceworker" ? context.text("A hosted Storybook can't register a service worker.", 403) : next(),
   );
   const readStorybook = async (project: string | undefined, build: string, file: string) => (await byId(project)?.hosted.storybooks.readGzippedFile(build, file)) ?? null;
+  /** Whether a build was asked for at its own origin. At any other, what's asked for isn't there. */
+  const atItsOrigin = async (context: Context, project: string, build: string) => new URL(context.req.url).origin === (await storybookOriginOf(storybookSite, project, build));
   storybooks.route("/:project", keptStorybookRoutes(async (build, file, context) => {
-    const project = context.req.param("project");
-    return (await byId(project)?.isPublic()) ? readStorybook(project, build, file) : null;
+    const project = context.req.param("project")!;
+    return (await atItsOrigin(context, project, build)) && (await byId(project)?.isPublic()) ? readStorybook(project, build, file) : null;
   }));
   // A private project's, whose link carries a pass, since no session cookie reaches this origin. In the path, so that
   // every file the Storybook loads, all by relative URLs, carries it too.
   storybooks.use(`/:project/:pass${keptStorybookPath(":build")}*`, async (context, next) => {
     const { project, pass, build } = context.req.param() as Record<"project" | "pass" | "build", string>;
+    if (!(await atItsOrigin(context, project, build))) return context.text("Not found.", 404);
     const checked = await storybookPasses.check(pass, storybookSubject(project, build), now());
     if (checked === "expired") return context.text("This link has run out. Reload the review page it came from.", 410);
     if (checked === "invalid") return context.text("Not found.", 404);
@@ -247,7 +251,9 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.onError((error, context) => (error instanceof HTTPException ? error.getResponse() : context.text("Something went wrong in the Selfie server.", 500)));
   app.use("*", async (context, next) => {
     const url = new URL(context.req.url);
-    if (url.origin === storybookSite) return storybooks.fetch(context.req.raw);
+    if (isStorybookOrigin(url, storybookSite)) return storybooks.fetch(context.req.raw);
+    // Where they all were once, and are no more, so nothing shares it.
+    if (url.origin === new URL(storybookSite).origin) return context.text("Not found.", 404);
     // 308, so a link to an old origin still lands. It can't carry a `selfie push`, since fetch drops the token on the way.
     if (formerSites.has(url.origin)) return context.redirect(`${reviewOrigin}${url.pathname}${url.search}`, 308);
     // Any other name for this Worker, such as its workers.dev one, is never an alias for the review origin.
@@ -309,7 +315,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     }),
   );
 
-  const reviewHeaders = pageHeaders(storybookOrigin);
+  const reviewHeaders = pageHeaders(everyStorybookOrigin(storybookSite));
 
   // Under the page's own policy, since a worker takes the one its script comes with, and not the page's.
   app.get("/assets/*", reviewHeaders, async (context) => {
@@ -318,9 +324,13 @@ export function createCloudApp(config: CloudConfig): Hono {
     return new Response(file.body, file);
   });
 
-  /** Whether whoever sent this may see the project, and a cookie to set that says so for a while, if they had to be asked about. */
-  const viewing = async (found: Opened, request: Request): Promise<{ readonly may: boolean; readonly asPublic: boolean; readonly setCookie: string | null }> => {
-    if (await found.isPublic()) return { may: true, asPublic: true, setCookie: null };
+  /**
+   * Whether whoever sent this may see the project, and a cookie to set that says so for a while, if they had to be asked
+   * about. With no project, they're asked about all the same, since the auth adapter limits how often one address may ask,
+   * and running out sooner for a guessed name would say there's a project there.
+   */
+  const viewing = async (found: Opened | undefined, request: Request): Promise<{ readonly may: boolean; readonly asPublic: boolean; readonly setCookie: string | null }> => {
+    if (await found?.isPublic()) return { may: true, asPublic: true, setCookie: null };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const late = new Promise<never>((_, reject) => {
@@ -338,8 +348,10 @@ export function createCloudApp(config: CloudConfig): Hono {
 
   // The first they may see, and never one's name to anyone who can't.
   app.get("/", reviewHeaders, noStoreByDefault, async (context) => {
+    // Asked about once, however many are private, since how many is private too.
+    let may: boolean | undefined;
     for (const found of opened) {
-      if ((await viewing(found, context.req.raw)).may) return context.redirect(`/${found.project.owner}/${found.project.name}`);
+      if ((await found.isPublic()) || (may ??= (await viewing(undefined, context.req.raw)).may)) return context.redirect(`/${found.project.owner}/${found.project.name}`);
     }
     return context.redirect("/sign-in");
   });
@@ -348,9 +360,8 @@ export function createCloudApp(config: CloudConfig): Hono {
   const visibleProject = (refuse: (context: Context) => Response | Promise<Response>) => async (context: Context, next: () => Promise<void>) => {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
     const found = byName(owner, repo);
-    if (found === undefined) return refuse(context);
     const { may, asPublic, setCookie } = await viewing(found, context.req.raw);
-    if (!may) return refuse(context);
+    if (found === undefined || !may) return refuse(context);
     context.set(SEEN_AS_PUBLIC, asPublic);
     // Everything past here, and every link the client makes, has the one spelling the project is listed under.
     // The path's own first two segments are compared, since the params are read without the escapes the path may spell them with.
