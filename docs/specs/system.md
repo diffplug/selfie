@@ -161,7 +161,7 @@ Source of truth: `ui/wrangler.toml`, `ui/src/worker/`.
 | Image bytes, and built Storybooks' files | R2 |
 
 - **Never put render metadata in Neon or account data in a project's D1.**
-- Reserved: which projects there are goes in a D1 database of its own, for **Scope: project-registry** (`docs/specs/cloud.md` → Future).
+- Reserved: Neon also holds which projects there are, for **Scope: project-registry** (`docs/specs/cloud.md` → Future).
 
 ## Future
 
