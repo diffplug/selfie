@@ -29,7 +29,8 @@ const bucket = await call("b2_update_bucket", {
   bucketId,
   bucketType: "allPrivate",
   defaultRetention: { mode: "compliance", period: { duration: 30, unit: "days" } },
-  lifecycleRules: [{ fileNamePrefix: "", daysFromUploadingToHiding: 30, daysFromHidingToDeleting: 1 }],
+  // The last is for the parts of a file that was never finished, which nothing else would delete.
+  lifecycleRules: [{ fileNamePrefix: "", daysFromUploadingToHiding: 30, daysFromHidingToDeleting: 1, daysFromStartingToCancelingUnfinishedLargeFiles: 1 }],
 });
 const retention = bucket.fileLockConfiguration?.value?.defaultRetention;
 if (retention?.mode !== "compliance" || retention.period?.duration !== 30 || retention.period?.unit !== "days") throw new Error("B2 didn't keep the default retention. Does the bucket have Object Lock on?");
