@@ -54,7 +54,7 @@
 
 ## A registry of projects
 
-**Not in sign-in's Postgres.** A public page, an image, and a push need to know the project, and none of them needs sign-in, so putting the list there would make every one of them wait on it, and fail with it. A fixed D1 database is what a binding is good for, and it can be searched across projects, which an object for each can't.
+**In sign-in's Postgres.** It's one small set of rows that every project's requests read at once, beside the accounts that add projects, with one schema, one backup, and one thing to run. A D1 database for it would keep public pages and CI's uploads, which need no session, apart from sign-in being down, but it would be a second shared database to migrate, back up, and restore in step with the first. What each Worker already holds covers most of a short outage instead. One that has just started holds nothing, and fails until Postgres is back. It does mean that Neon holds the names of private repositories, which it didn't.
 
 ## Limits
 

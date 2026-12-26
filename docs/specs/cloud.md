@@ -102,12 +102,12 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 ### A registry of projects
 
-**Scope: project-registry** — The projects hosted are rows in one database, in place of a list in the Worker's code and one in a secret, so adding one needs no release.
+**Scope: project-registry** — The projects hosted are rows in Postgres, in place of a list in the Worker's code and one in a secret, so adding one needs no release.
 
-- **Must keep it in one D1 database of its own, bound in `ui/wrangler.toml`**, and not in sign-in's Postgres, so signing in being down takes down no page and no upload (rationale).
-- **Must hold for each project its repository's numeric ID, its owner, name, former names, and default branch as GitHub last said them, its state, its limits, and which GitHub account added it, by numeric ID.** It holds no render metadata, and no one's email.
+- **Must keep it in the Postgres that signing in uses, in tables of its own**, reached through the same Hyperdrive (rationale).
+- **Must hold for each project its repository's numeric ID, its owner, name, former names, and default branch as GitHub last said them, its state, its limits, and which GitHub account added it, by numeric ID.** It holds no render metadata.
 - **Must ask it before naming a project's Durable Object**, since naming one makes it.
-- **Must hold an answer for at most a minute**, so a pause or a deletion takes hold within one. **Must answer a project it can't look up as an error that's the same for every name**, so failing never says which exist.
+- **Must hold an answer for a minute before asking again**, so a pause or a deletion takes hold within one, **and go on using it for up to an hour while Postgres can't answer**, so a short outage stops few public pages and uploads (rationale). **Must answer a project it can't look up as an error that's the same for every name**, so failing never says which exist.
 - **Must follow a rename or a transfer by the repository's ID.**
 - **Must treat every project in it as `docs/specs/access.md` → Private projects treats one that isn't in the Worker's code**: public only when GitHub says so. `PRIVATE_PROJECTS` goes once its projects are here.
 
