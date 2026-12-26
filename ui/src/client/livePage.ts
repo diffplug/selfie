@@ -38,12 +38,18 @@
 
   const squeeze = (text: string | null | undefined): string => (text ?? "").slice(0, 50 * MAX_TEXT).replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
 
+  // By name, since an element of a page the story frames is no `instanceof` this page's own classes.
+  const isInput = (element: Element): element is HTMLInputElement => element.localName === "input";
+  const isField = (element: Element): element is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement => ["input", "select", "textarea"].includes(element.localName);
+  // The page a frame shows, or null for one of another origin, which this can't read, or for anything else.
+  const pageIn = (element: Element | null | undefined): Document | null => (element?.localName === "iframe" ? (element as HTMLIFrameElement).contentDocument : null);
+
   const roleOf = (element: Element): string | null => {
     const given = element.getAttribute("role")?.trim().split(/\s+/)[0];
     if (given) return squeeze(given);
     const tag = element.localName;
     if (tag === "a") return element.hasAttribute("href") ? "link" : null;
-    if (element instanceof HTMLInputElement) {
+    if (isInput(element)) {
       const { type } = element;
       if (type === "hidden") return null;
       if (type === "checkbox" || type === "radio") return type;
@@ -55,28 +61,27 @@
 
   const nameOf = (element: Element): string => {
     const labelledBy = element.getAttribute("aria-labelledby");
-    const byIds = labelledBy ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ") : "";
-    const labels =
-      element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement ? [...(element.labels ?? [])].map((label) => label.textContent).join(" ") : "";
+    const byIds = labelledBy ? labelledBy.split(/\s+/).map((id) => element.ownerDocument.getElementById(id)?.textContent ?? "").join(" ") : "";
+    const labels = isField(element) ? [...(element.labels ?? [])].map((label) => label.textContent).join(" ") : "";
     return squeeze(element.getAttribute("aria-label") || byIds || labels || element.getAttribute("alt") || element.getAttribute("title") || element.getAttribute("placeholder") || "");
   };
 
   const valueOf = (element: Element): string | null => {
-    if (element instanceof HTMLInputElement) {
+    if (isInput(element)) {
       if (element.type === "password") return element.value === "" ? "" : "(hidden)";
       if (element.type === "checkbox" || element.type === "radio") return element.checked ? "checked" : "not checked";
       return squeeze(element.value);
     }
-    return element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement ? squeeze(element.value) : null;
+    return isField(element) ? squeeze(element.value) : null;
   };
 
   const quoted = (value: string) => `"${value.replace(/["\\]/g, "\\$&")}"`;
   const selectorOf = (element: Element): string => {
     const parts: string[] = [];
     let at: Element | null = element;
-    while (at !== null && at !== document.documentElement && parts.length < 4) {
+    while (at !== null && at !== element.ownerDocument.documentElement && parts.length < 4) {
       const here: Element = at;
-      if (here.id !== "" && document.querySelectorAll(`#${CSS.escape(here.id)}`).length === 1) {
+      if (here.id !== "" && element.ownerDocument.querySelectorAll(`#${CSS.escape(here.id)}`).length === 1) {
         parts.unshift(`#${CSS.escape(here.id)}`);
         break;
       }
@@ -101,7 +106,7 @@
     tag: element.localName,
     role: roleOf(element),
     name: nameOf(element),
-    text: squeeze(element instanceof HTMLElement ? element.innerText : element.textContent),
+    text: squeeze((element as Partial<HTMLElement>).innerText ?? element.textContent),
     selector: selectorOf(element),
     value: valueOf(element),
   });
@@ -133,32 +138,51 @@
     steps.push({ did, key, element: describe(target) });
     if (steps.length > MAX_STEPS) steps.shift();
   };
-  const actedOn = (target: EventTarget | null): Element | null =>
-    target instanceof Element ? (target.closest("button, a[href], input, select, textarea, label, summary, [role]") ?? target) : null;
-  document.addEventListener(
-    "click",
-    (event) => {
-      const target = actedOn(event.target);
-      if (target !== null) record("clicked", target);
-    },
-    true,
-  );
-  document.addEventListener(
-    "input",
-    (event) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) record("typed", event.target);
-    },
-    true,
-  );
-  document.addEventListener(
-    "keydown",
-    (event) => {
-      if (!["Enter", "Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(event.key)) return;
-      const target = actedOn(event.target);
-      if (target !== null) record("pressed", target, event.key);
-    },
-    true,
-  );
+  const elementAt = (target: EventTarget | null): Element | null => ((target as Node | null)?.nodeType === Node.ELEMENT_NODE ? (target as Element) : null);
+  const actedOn = (target: EventTarget | null): Element | null => {
+    const element = elementAt(target);
+    return element?.closest("button, a[href], input, select, textarea, label, summary, [role]") ?? element;
+  };
+  const listened = new WeakSet<Document>();
+  const listenTo = (page: Document) => {
+    if (listened.has(page)) return;
+    listened.add(page);
+    page.addEventListener(
+      "click",
+      (event) => {
+        const target = actedOn(event.target);
+        if (target !== null) record("clicked", target);
+      },
+      true,
+    );
+    page.addEventListener(
+      "input",
+      (event) => {
+        const target = elementAt(event.target);
+        if (target !== null && isField(target)) record("typed", target);
+      },
+      true,
+    );
+    page.addEventListener(
+      "keydown",
+      (event) => {
+        if (!["Enter", "Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(event.key)) return;
+        const target = actedOn(event.target);
+        if (target !== null) record("pressed", target, event.key);
+      },
+      true,
+    );
+    // A page the story frames, once it's there, and again each time the frame goes to another.
+    page.addEventListener(
+      "load",
+      (event) => {
+        const framed = pageIn(elementAt(event.target));
+        if (framed !== null) listenTo(framed);
+      },
+      true,
+    );
+  };
+  listenTo(document);
 
   // The story's file, which only the Storybook's index says.
   const index = new URL("index.json", location.href);
@@ -178,11 +202,19 @@
   };
 
   // Nothing for the page itself, which is what's hovered or focused when nothing in it is.
-  const describeInPage = (element: Element | null | undefined) => (element == null || element === document.body || element === document.documentElement ? null : describe(element));
+  const inPage = (element: Element | null | undefined): Element | null =>
+    element == null || element === element.ownerDocument.body || element === element.ownerDocument.documentElement ? null : element;
+  // What `find` finds in this page, or if that's a frame, in the page it shows, or the frame itself when that has none.
+  const innermost = (find: (page: Document) => Element | null | undefined, page: Document = document): Element | null => {
+    const element = inPage(find(page));
+    const framed = pageIn(element);
+    return framed === null ? element : (innermost(find, framed) ?? element);
+  };
 
+  const described = (element: Element | null) => (element === null ? null : describe(element));
   const state = async () => {
-    const hovered = describeInPage([...document.querySelectorAll(":hover")].at(-1));
-    const focused = describeInPage(document.activeElement);
+    const hovered = described(innermost((page) => [...page.querySelectorAll(":hover")].at(-1)));
+    const focused = described(innermost((page) => page.activeElement));
     forgetOthers();
     const did = steps.map((step) => ({ ...step, element: { ...step.element } }));
     return {
@@ -197,7 +229,7 @@
   type Box = { x: number; y: number; width: number; height: number };
   const inBox = (box: Box) => {
     const hasText = (element: Element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
-    const visible = (element: Element) => {
+    const visible = (element: Element, box: Box) => {
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return false;
       const overlap =
@@ -205,9 +237,26 @@
       return overlap * 2 >= rect.width * rect.height && getComputedStyle(element).visibility !== "hidden";
     };
     // Mostly inside the box, and something a person would name: a role, its own text, or a picture.
-    const inside = [...document.body.querySelectorAll("*")]
-      .slice(0, MAX_SCANNED)
-      .filter((element) => (element.localName === "svg" || element.closest("svg") === null) && (roleOf(element) !== null || hasText(element) || element.localName === "svg") && visible(element));
+    const inside: Element[] = [];
+    let scanned = 0;
+    const scan = (page: Document, box: Box) => {
+      for (const element of page.body?.querySelectorAll("*") ?? []) {
+        if (++scanned > MAX_SCANNED) return;
+        if ((element.localName === "svg" || element.closest("svg") === null) && (roleOf(element) !== null || hasText(element) || element.localName === "svg") && visible(element, box)) inside.push(element);
+        const framed = pageIn(element);
+        if (framed === null) continue;
+        // The part of the box over the frame, from the top left of the page it shows.
+        const rect = element.getBoundingClientRect();
+        const left = rect.left + element.clientLeft;
+        const top = rect.top + element.clientTop;
+        const x = Math.max(box.x, left);
+        const y = Math.max(box.y, top);
+        const width = Math.min(box.x + box.width, left + element.clientWidth) - x;
+        const height = Math.min(box.y + box.height, top + element.clientHeight) - y;
+        if (width > 0 && height > 0) scan(framed, { x: x - left, y: y - top, width, height });
+      }
+    };
+    scan(document, box);
     const interactive = new Set(inside.filter((element) => INTERACTIVE.has(roleOf(element) ?? "")));
     // Worked out going up from each once, since comparing each with every other takes seconds on a big table.
     const inControl = new Set<Element>();
