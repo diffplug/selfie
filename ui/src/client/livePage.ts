@@ -227,59 +227,85 @@
   };
 
   type Box = { x: number; y: number; width: number; height: number };
-  const inBox = (box: Box) => {
+  type Edges = { left: number; top: number; right: number; bottom: number };
+  /** An element a person would name, as it was, with nothing of the page's own, so the story can let go of it. */
+  type Held = {
+    readonly all: Edges;
+    /** Around what's drawn in it, since a heading is as wide as its column, and a person draws around its words. */
+    readonly contents: Edges;
+    /** What of the page it's in shows. */
+    readonly showing: Edges;
+    readonly interactive: boolean;
+    /** The one here it's in, by its place, or -1. */
+    readonly within: number;
+    readonly described: ReturnType<typeof describe>;
+  };
+  const overlapOf = (a: Edges, b: Edges): Edges => ({
+    left: Math.max(a.left, b.left),
+    top: Math.max(a.top, b.top),
+    right: Math.min(a.right, b.right),
+    bottom: Math.min(a.bottom, b.bottom),
+  });
+  const areaOf = ({ left, top, right, bottom }: Edges) => Math.max(0, right - left) * Math.max(0, bottom - top);
+  const mostlyIn = (edges: Edges, box: Edges) => areaOf(edges) > 0 && areaOf(overlapOf(edges, box)) * 2 >= areaOf(edges);
+
+  // Everything on screen a person would name: a role, its own text, or a picture.
+  const everythingShown = (): Held[] => {
     const hasText = (element: Element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
-    type Edges = { left: number; top: number; right: number; bottom: number };
-    const mostlyIn = ({ left, top, right, bottom }: Edges, box: Box) => {
-      if (right <= left || bottom <= top) return false;
-      const overlap = Math.max(0, Math.min(right, box.x + box.width) - Math.max(left, box.x)) * Math.max(0, Math.min(bottom, box.y + box.height) - Math.max(top, box.y));
-      return overlap * 2 >= (right - left) * (bottom - top);
-    };
-    // By what's drawn in it too, since a heading is as wide as its column, and a person draws around its words.
-    const contentsOf = (element: Element, all: Edges): Edges => {
-      const range = element.ownerDocument.createRange();
-      range.selectNodeContents(element);
-      const drawn = range.getBoundingClientRect();
-      return { left: Math.max(all.left, drawn.left), top: Math.max(all.top, drawn.top), right: Math.min(all.right, drawn.right), bottom: Math.min(all.bottom, drawn.bottom) };
-    };
-    const visible = (element: Element, box: Box) => {
-      const all = element.getBoundingClientRect();
-      return (mostlyIn(all, box) || mostlyIn(contentsOf(element, all), box)) && getComputedStyle(element).visibility !== "hidden";
-    };
-    // Mostly inside the box, and something a person would name: a role, its own text, or a picture.
-    const inside: Element[] = [];
+    const held: Held[] = [];
+    const places = new Map<Element, number>();
     let scanned = 0;
-    const scan = (page: Document, box: Box) => {
+    // `x` and `y` are where the page is in this one, for one the story frames.
+    const scan = (page: Document, x: number, y: number, showing: Edges) => {
+      const placed = ({ left, top, right, bottom }: Edges): Edges => ({ left: left + x, top: top + y, right: right + x, bottom: bottom + y });
       for (const element of page.body?.querySelectorAll("*") ?? []) {
         if (++scanned > MAX_SCANNED) return;
-        if ((element.localName === "svg" || element.closest("svg") === null) && (roleOf(element) !== null || hasText(element) || element.localName === "svg") && visible(element, box)) inside.push(element);
+        if (element.localName !== "svg" && element.closest("svg") !== null) continue;
+        const role = roleOf(element);
         const framed = pageIn(element);
-        if (framed === null) continue;
-        // The part of the box over the frame, from the top left of the page it shows.
-        const rect = element.getBoundingClientRect();
-        const left = rect.left + element.clientLeft;
-        const top = rect.top + element.clientTop;
-        const x = Math.max(box.x, left);
-        const y = Math.max(box.y, top);
-        const width = Math.min(box.x + box.width, left + element.clientWidth) - x;
-        const height = Math.min(box.y + box.height, top + element.clientHeight) - y;
-        if (width > 0 && height > 0) scan(framed, { x: x - left, y: y - top, width, height });
+        const named = role !== null || element.localName === "svg" || hasText(element);
+        if (!named && framed === null) continue;
+        const all = placed(element.getBoundingClientRect());
+        if (areaOf(overlapOf(all, showing)) === 0) continue;
+        if (named && getComputedStyle(element).visibility !== "hidden") {
+          const range = page.createRange();
+          range.selectNodeContents(element);
+          let within = -1;
+          for (let at = element.parentElement; at !== null && within === -1; at = at.parentElement) within = places.get(at) ?? -1;
+          places.set(element, held.length);
+          held.push({ all, contents: overlapOf(all, placed(range.getBoundingClientRect())), showing, interactive: INTERACTIVE.has(role ?? ""), within, described: describe(element) });
+        }
+        if (framed !== null) {
+          const left = all.left + element.clientLeft;
+          const top = all.top + element.clientTop;
+          scan(framed, left, top, overlapOf(showing, { left, top, right: left + element.clientWidth, bottom: top + element.clientHeight }));
+        }
       }
     };
-    scan(document, box);
-    const interactive = new Set(inside.filter((element) => INTERACTIVE.has(roleOf(element) ?? "")));
-    // Worked out going up from each once, since comparing each with every other takes seconds on a big table.
-    const inControl = new Set<Element>();
-    const holding = new Set<Element>();
-    for (const element of inside) {
-      for (let at = element.parentElement; at !== null; at = at.parentElement) {
+    scan(document, 0, 0, { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight });
+    return held;
+  };
+
+  // What it showed when it was last captured, since a story goes on while notes are written on its picture.
+  let held: readonly Held[] | null = null;
+  const inBox = ({ x, y, width, height }: Box) => {
+    const shown = (held ??= everythingShown());
+    const inside = new Set<number>();
+    shown.forEach(({ all, contents, showing }, place) => {
+      const box = overlapOf(showing, { left: x, top: y, right: x + width, bottom: y + height });
+      if (mostlyIn(all, box) || mostlyIn(contents, box)) inside.add(place);
+    });
+    const inControl = new Set<number>();
+    const holding = new Set<number>();
+    for (const place of inside) {
+      for (let at = shown[place]!.within; at !== -1; at = shown[at]!.within) {
         holding.add(at);
-        if (interactive.has(at)) inControl.add(element);
+        if (inside.has(at) && shown[at]!.interactive) inControl.add(place);
       }
     }
     // A control is named once, whatever's inside it, and anything else is its innermost.
-    const named = inside.filter((element) => !inControl.has(element) && (interactive.has(element) || !holding.has(element)));
-    return { elements: named.slice(0, MAX_ELEMENTS).map(describe), more: Math.max(0, named.length - MAX_ELEMENTS) };
+    const named = [...inside].filter((place) => !inControl.has(place) && (shown[place]!.interactive || !holding.has(place)));
+    return { elements: named.slice(0, MAX_ELEMENTS).map((place) => shown[place]!.described), more: Math.max(0, named.length - MAX_ELEMENTS) };
   };
 
   const isBox = (box: unknown): box is Box =>
@@ -291,7 +317,10 @@
     if (event.source !== window.parent || event.source === window || event.origin === "null" || asked?.protocol !== PROTOCOL || typeof asked.id !== "number") return;
     const answer = (body: object) => window.parent.postMessage({ protocol: PROTOCOL, id: asked.id, ...body }, event.origin);
     if (asked.ask === "state") void state().then((said) => answer({ state: said }));
-    else if (asked.ask === "box" && isBox(asked.box)) answer({ box: inBox(asked.box) });
+    else if (asked.ask === "hold") {
+      held = everythingShown();
+      answer({});
+    } else if (asked.ask === "box" && isBox(asked.box)) answer({ box: inBox(asked.box) });
   });
 })();
 

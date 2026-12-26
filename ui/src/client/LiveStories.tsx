@@ -204,8 +204,7 @@ export function LiveStories({
     const mine = ++begun.current;
     // At once, as someone asks, since a browser asks to capture only then. Nothing shows over the story until both
     // are in, since it would take the pointer from what it's over, and could be in the capture.
-    const asking = isHosted ? askLiveStory(frame, { ask: "state" }) : null;
-    const { shot: shooting, said } = asking !== null ? { shot: Promise.resolve(null), said: () => asking } : shootLiveStory(frame, box);
+    const { shot: shooting, said } = shootLiveStory(frame, isHosted ? null : box);
     setNoting({ side: on, ready: false, shot: null, state: null });
     void shooting.then(async (shot) => [shot, await said()] as const).then(([shot, answer]) => {
       if (begun.current !== mine) return;

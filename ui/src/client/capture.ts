@@ -136,8 +136,9 @@ export interface Capture {
  * This element as the screen shows it, as a PNG, or null where the browser can't, or the person won't let it. The
  * first time on a page, the browser asks, so this must be called as someone does something, before anything awaits, and
  * `onAllowed` is called once they've let it, before narrowing it to the element, which can lose the page its pointer.
+ * `onTaken` is called as soon as it has the picture, before it's made a PNG.
  */
-export async function captureElement(element: HTMLElement, onAllowed?: () => void): Promise<Capture | null> {
+export async function captureElement(element: HTMLElement, { onAllowed, onTaken }: { readonly onAllowed?: () => void; readonly onTaken?: () => void } = {}): Promise<Capture | null> {
   const narrowing = targets();
   if (refused || narrowing === null || typeof navigator.mediaDevices?.getDisplayMedia !== "function") return null;
   const asked = shared === null;
@@ -169,6 +170,7 @@ export async function captureElement(element: HTMLElement, onAllowed?: () => voi
   canvas.width = width;
   canvas.height = height;
   canvas.getContext("2d")?.drawImage(video, 0, 0, width, height);
+  onTaken?.();
   const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   return png === null ? null : { png, width, height, shown: { width: shown.width, height: shown.height }, asked };
 }

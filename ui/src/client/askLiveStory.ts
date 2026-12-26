@@ -32,15 +32,28 @@ export function askLiveStory(frame: HTMLIFrameElement, ask: Readonly<Record<stri
 type Answer = Readonly<Record<string, unknown>> | null;
 
 /**
- * A live story as it is: its capture, of `element`, and what its page says it shows, of the same moment. That's as this
- * is called, or if the browser asks someone to allow the capture first, as they do, since the pointer has been elsewhere.
+ * A live story as it is: its capture, of `element`, or null for none to be tried, and what its page says it shows, of
+ * the same moment. That's as this is called, or if the browser asks someone to allow the capture first, as they do,
+ * since the pointer has been elsewhere. `said` is for once `shot` is in, or isn't waited for any longer. The page keeps
+ * what was where in the capture, to say what's in a box drawn on it later, since the story goes on meanwhile.
  */
-export function shootLiveStory(frame: HTMLIFrameElement, element: HTMLElement): { readonly shot: Promise<Capture | null>; readonly said: () => Promise<Answer> } {
+export function shootLiveStory(frame: HTMLIFrameElement, element: HTMLElement | null): { readonly shot: Promise<Capture | null>; readonly said: () => Promise<Answer> } {
   const ask = () => askLiveStory(frame, { ask: "state" });
   let asking = ask();
-  const shot = captureElement(element, () => {
+  let held = false;
+  const hold = () => {
+    if (held) return;
+    held = true;
+    void askLiveStory(frame, { ask: "hold" });
+  };
+  const onAllowed = () => {
     const before = asking;
     asking = ask().then((answer) => answer ?? before);
-  });
-  return { shot, said: () => asking };
+  };
+  const shot = element === null ? Promise.resolve(null) : captureElement(element, { onAllowed, onTaken: hold });
+  const said = () => {
+    hold();
+    return asking;
+  };
+  return { shot, said };
 }

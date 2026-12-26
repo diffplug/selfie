@@ -38,7 +38,7 @@ export const useCurrentStory = (): string | null =>
 const TYPING = "input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]:not([contenteditable=false])";
 
 /**
- * Calls this for a press of `key` in Storybook's page or in the story, unless it's typed into something, or the story
+ * Calls this for a press of `key` in Storybook's page or in the story, or a page of this origin the story frames, unless it's typed into something, or the story
  * or Storybook takes it.
  */
 export function onKey(key: string, act: () => void): () => void {
@@ -51,29 +51,23 @@ export function onKey(key: string, act: () => void): () => void {
       if (!event.defaultPrevented) act();
     });
   };
-  let inStory: Window | null = null;
-  const reach = () => {
-    inStory = previewFrame()?.contentWindow ?? null;
+  const over = new AbortController();
+  const { signal } = over;
+  // A page, and each it frames now or later. The frame's own window is new with each page it loads.
+  const listenIn = (page: Window | null) => {
     try {
-      inStory?.addEventListener("keydown", listen);
+      if (page === null) return;
+      page.addEventListener("keydown", listen, { signal });
+      page.document.addEventListener("load", onLoad, { capture: true, signal });
+      for (const frame of page.document.querySelectorAll("iframe")) listenIn(frame.contentWindow);
     } catch {
       // Another origin's, whose keys are its own.
     }
   };
-  // Each page the frame loads is a new window, and the frame itself may not be there yet.
   const onLoad = (event: Event) => {
-    if (event.target === previewFrame()) reach();
+    const frame = event.target as Partial<HTMLIFrameElement> | null;
+    if (frame?.localName === "iframe") listenIn(frame.contentWindow ?? null);
   };
-  window.addEventListener("keydown", listen);
-  document.addEventListener("load", onLoad, true);
-  reach();
-  return () => {
-    window.removeEventListener("keydown", listen);
-    document.removeEventListener("load", onLoad, true);
-    try {
-      inStory?.removeEventListener("keydown", listen);
-    } catch {
-      // As above.
-    }
-  };
+  listenIn(window);
+  return () => over.abort();
 }
