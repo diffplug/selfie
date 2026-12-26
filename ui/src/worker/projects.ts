@@ -8,6 +8,12 @@ export interface ListedProject {
   readonly formerNames?: readonly string[];
 }
 
+/** A listed project, and which list it came from. */
+export type HostedListing = ListedProject & {
+  /** It's in the secret, so it's private whatever GitHub says, and GitHub is never asked. */
+  readonly listedPrivate?: boolean;
+};
+
 // This file is public, so a private repository is never named here: it goes in the `PRIVATE_PROJECTS` secret.
 export const projects: readonly ListedProject[] = [
   { id: "1442175397", owner: "diffplug", defaultBranch: "main", name: "selfie", formerNames: ["selfie-hackathon"] },
@@ -26,9 +32,9 @@ function isListed(value: unknown): value is ListedProject {
 /**
  * Every project hosted: those above, then those in the `PRIVATE_PROJECTS` secret, a JSON list of the same shape.
  * One that can't be read hosts none of its projects, and the public ones carry on. The log never says what was in it.
- * Being listed there hides a name from this repository and nothing more: GitHub says which projects are private.
+ * One listed there is private, even if it's above too, and GitHub says which of the others are public.
  */
-export function allProjects(secret: string | undefined): readonly ListedProject[] {
+export function allProjects(secret: string | undefined): readonly HostedListing[] {
   if (!secret) return projects;
   let hidden: unknown;
   try {
@@ -40,7 +46,8 @@ export function allProjects(secret: string | undefined): readonly ListedProject[
     console.error("PRIVATE_PROJECTS isn't a JSON list of projects, each with an id, owner, name, and defaultBranch, so none of them is hosted.");
     return projects;
   }
-  return [...projects, ...hidden];
+  const listed = hidden.map((project) => ({ ...project, listedPrivate: true }));
+  return [...projects.filter(({ id }) => !listed.some((project) => project.id === id)), ...listed];
 }
 
 export function projectNamed<T extends { owner: string; name: string; formerNames?: readonly string[] }>(

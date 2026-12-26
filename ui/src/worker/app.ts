@@ -27,6 +27,8 @@ export interface CloudProject {
   /** What the repository was called before, each answered with a redirect to its name now. */
   readonly formerNames?: readonly string[];
   readonly defaultBranch: string;
+  /** It's private whatever GitHub says, which is never asked whether it is. */
+  readonly listedPrivate?: boolean;
   readonly db: D1DatabaseLike;
   /** What CI uploads to this project with, and to no other, which can't approve anything. With none, nothing uploads here. */
   readonly uploadToken: string | undefined;
@@ -103,6 +105,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     let visibility: { readonly isPublic: boolean; readonly askAgain: number; readonly until: number } | null = null;
     /** Whether anyone may see it. Not known to be public counts as private, so GitHub being down for long hides everything. */
     const isPublic = async (): Promise<boolean> => {
+      if (project.listedPrivate) return false;
       const asked = now();
       if (visibility !== null && visibility.askAgain > asked) return visibility.isPublic;
       try {

@@ -147,6 +147,7 @@ beforeAll(() => {
       { id: "44", owner: "diffplug", name: "never-set", defaultBranch: "main", db: env.DB as never, uploadToken: undefined },
       { id: "45", owner: "diffplug", name: "set-empty", defaultBranch: "main", db: env.DB as never, uploadToken: "" },
       { id: "46", owner: "DiffPlug", name: "Capitals", defaultBranch: "main", db: env.DB as never, uploadToken: undefined },
+      { id: "47", owner: "diffplug", name: "secret", formerNames: ["secret-before"], defaultBranch: "main", listedPrivate: true, db: env.DB as never, uploadToken: undefined },
     ],
     bucket: env.BLOBS as R2BucketLike,
     reviewOrigin: ORIGIN,
@@ -998,6 +999,24 @@ describe("a project whose repository is private", () => {
       const late = await app.request(url);
       expect(late.status).toBe(410);
       expect(late.headers.get("cache-control")).toBe("no-store");
+    }));
+
+  it("is private if it's listed as private, whatever GitHub says, and GitHub is never asked", () =>
+    quietly(async () => {
+      privateIds = [];
+      clock += 6 * 60_000;
+      const asked = visibilityAsked;
+      const get = (path: string, headers: Record<string, string> = {}) => app.request(`${ORIGIN}${path}`, { headers });
+      for (const name of ["secret", "secret-before", "SECRET"])
+        for (const headers of [{}, { cookie: STRANGER }] as Record<string, string>[]) {
+          expect((await get(`/diffplug/${name}`, headers)).status).toBe(404);
+          expect((await get(`/diffplug/${name}/api/stories`, headers)).status).toBe(404);
+          expect((await get(`/api/repositories/diffplug/${name}`, headers)).status).toBe(404);
+        }
+      for (const token of [null, "wrong", UPLOAD]) expect((await projectApi("47")("GET", "", token)).status).toBe(404);
+      expect((await app.request(await storybookAt("47", BUILD))).status).toBe(404);
+      expect((await get("/diffplug/secret/api/stories", { cookie })).status).toBe(200);
+      expect(visibilityAsked).toBe(asked);
     }));
 
   it("is hidden again once GitHub hasn't been able to say for 5 minutes that it's public", () =>

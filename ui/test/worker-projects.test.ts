@@ -9,8 +9,14 @@ afterEach(() => void vi.restoreAllMocks());
 
 it("hosts the secret's projects after the public ones", () => {
   const hidden = { id: "7", owner: "someone", name: "hidden", defaultBranch: "main" };
-  expect(allProjects(JSON.stringify([hidden]))).toEqual([...projects, hidden]);
+  expect(allProjects(JSON.stringify([hidden]))).toEqual([...projects, { ...hidden, listedPrivate: true }]);
+  // Whatever it says of itself.
+  expect(allProjects(JSON.stringify([{ ...hidden, listedPrivate: false }])).at(-1)?.listedPrivate).toBe(true);
+  // And in both lists, only as private.
+  const both = { ...projects[0]!, name: "renamed" };
+  expect(allProjects(JSON.stringify([both]))).toEqual([...projects.slice(1), { ...both, listedPrivate: true }]);
   expect(allProjects(undefined)).toEqual(projects);
+  expect(projects.some((project) => "listedPrivate" in project)).toBe(false);
 });
 
 it("hosts only the public projects when the secret can't be read, and never logs what it says", () => {
