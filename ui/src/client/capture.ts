@@ -109,29 +109,37 @@ export interface Capture {
   readonly png: Blob;
   readonly width: number;
   readonly height: number;
+  /**
+   * The element's own size on the page as it was captured, in CSS pixels. Nothing else says it: a browser may capture
+   * at a density of its own, which `devicePixelRatio` doesn't give.
+   */
+  readonly shown: { readonly width: number; readonly height: number };
   /** The browser asked first, so it's of the element once someone let it be, which may have ended a hover. */
   readonly asked: boolean;
 }
 
 /**
  * This element as the screen shows it, as a PNG, or null where the browser can't, or the person won't let it. The
- * first time on a page, the browser asks, so this must be called as someone does something, before anything awaits.
+ * first time on a page, the browser asks, so this must be called as someone does something, before anything awaits, and
+ * `onAllowed` is called once they've let it, before narrowing it to the element, which can lose the page its pointer.
  */
-export async function captureElement(element: HTMLElement): Promise<Capture | null> {
+export async function captureElement(element: HTMLElement, onAllowed?: () => void): Promise<Capture | null> {
   const narrowing = targets();
   if (refused || narrowing === null || typeof navigator.mediaDevices?.getDisplayMedia !== "function") return null;
   const asked = shared === null;
   const capturing = await (shared ??= open());
   if (capturing === null || capturing.track.readyState !== "live") return null;
+  if (asked) onAllowed?.();
   const { track, video } = capturing;
   const narrow = track[narrowing.narrow];
   if (narrow === undefined) return null;
   const stopChanging = keepChanging(element);
+  let shown = element.getBoundingClientRect();
   try {
     await narrow.call(track, await narrowing.make.fromElement(element));
     // Its shape as it is now, since the browser's own bar, saying the tab is captured, may resize the page meanwhile.
     const isOfIt = () => {
-      const shown = element.getBoundingClientRect();
+      shown = element.getBoundingClientRect();
       return video.videoWidth > 0 && video.videoHeight > 0 && shown.height > 0 && Math.abs(video.videoWidth / video.videoHeight / (shown.width / shown.height) - 1) < 0.05;
     };
     if (!(await frameSince(video, performance.now(), isOfIt))) return null;
@@ -147,5 +155,5 @@ export async function captureElement(element: HTMLElement): Promise<Capture | nu
   canvas.height = height;
   canvas.getContext("2d")?.drawImage(video, 0, 0, width, height);
   const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  return png === null ? null : { png, width, height, asked };
+  return png === null ? null : { png, width, height, shown: { width: shown.width, height: shown.height }, asked };
 }

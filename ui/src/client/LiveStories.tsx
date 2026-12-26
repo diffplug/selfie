@@ -9,9 +9,9 @@ import type { BatchView, LiveNote, RenderRow } from "../shared/api.ts";
 import { liveBoxReportOf, liveStateOf, type LiveState } from "../shared/live-story.ts";
 import { isOnImageOf } from "../shared/notes.ts";
 import { postCapture } from "./api.ts";
-import { askLiveStory } from "./askLiveStory.ts";
+import { askLiveStory, shootLiveStory } from "./askLiveStory.ts";
 import { isHosted } from "./base.ts";
-import { captureElement, type Capture } from "./capture.ts";
+import type { Capture } from "./capture.ts";
 import { LAYER_WORDS } from "./ImageCompare.tsx";
 import type { FeedbackState } from "./keptNotes.ts";
 import { Keys } from "./Keys.tsx";
@@ -204,10 +204,10 @@ export function LiveStories({
     const mine = ++begun.current;
     // At once, as someone asks, since a browser asks to capture only then. Nothing shows over the story until both
     // are in, since it would take the pointer from what it's over, and could be in the capture.
-    const shooting = isHosted ? Promise.resolve(null) : captureElement(box);
-    const asking = askLiveStory(frame, { ask: "state" });
+    const asking = isHosted ? askLiveStory(frame, { ask: "state" }) : null;
+    const { shot: shooting, said } = asking !== null ? { shot: Promise.resolve(null), said: () => asking } : shootLiveStory(frame, box);
     setNoting({ side: on, ready: false, shot: null, state: null });
-    void Promise.all([shooting, asking]).then(([shot, answer]) => {
+    void shooting.then(async (shot) => [shot, await said()] as const).then(([shot, answer]) => {
       if (begun.current !== mine) return;
       setNoting({ side: on, ready: true, shot: shot === null ? null : { ...shot, url: URL.createObjectURL(shot.png) }, state: liveStateOf(answer?.state) });
     });

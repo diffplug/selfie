@@ -5,8 +5,8 @@ import { Button, Text } from "@primer/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { StorybookNote } from "../../shared/addon.ts";
 import { liveBoxReportOf, liveStateOf, type LiveState } from "../../shared/live-story.ts";
-import { askLiveStory } from "../askLiveStory.ts";
-import { captureElement, type Capture } from "../capture.ts";
+import { askLiveStory, shootLiveStory } from "../askLiveStory.ts";
+import type { Capture } from "../capture.ts";
 import { Shelf } from "../Feedback.tsx";
 import { Keys } from "../Keys.tsx";
 import { NoteBoxes, type Size } from "../NoteBoxes.tsx";
@@ -117,13 +117,13 @@ export function Addon() {
     // Storybook's own zoom.
     const zoom = frame.getBoundingClientRect().width / viewport.width;
     // At once, as someone asks, since a browser asks to capture only then.
-    const shooting = Promise.race([captureElement(frame), new Promise<null>((resolve) => (skip.current = () => resolve(null)))]);
-    const asking = askLiveStory(frame, { ask: "state" });
+    const { shot: capturing, said } = shootLiveStory(frame, frame);
+    const shooting = Promise.race([capturing, new Promise<null>((resolve) => (skip.current = () => resolve(null)))]);
     setNoting({ story, viewport, args: urlValue("args"), globals: urlValue("globals"), ready: false, shot: null, state: null });
-    void Promise.all([shooting, asking]).then(([shot, answer]) => {
+    void shooting.then(async (shot) => [shot, await said()] as const).then(([shot, answer]) => {
       if (begun.current !== mine) return;
       // As it was captured, since a browser that asked first may have resized the page, to say it's being captured.
-      const captured = shot === null ? viewport : { width: Math.round(shot.width / window.devicePixelRatio / zoom), height: Math.round(shot.height / window.devicePixelRatio / zoom) };
+      const captured = shot === null ? viewport : { width: Math.round(shot.shown.width / zoom), height: Math.round(shot.shown.height / zoom) };
       setNoting((was) => was && { ...was, viewport: captured, ready: true, shot: shot === null ? null : { ...shot, url: URL.createObjectURL(shot.png) }, state: liveStateOf(answer?.state) });
     });
   };

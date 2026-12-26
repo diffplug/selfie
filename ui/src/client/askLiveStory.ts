@@ -1,5 +1,6 @@
 // Asking a live story's page what it shows, through Selfie's script in it (`./livePage.ts`).
 import { LIVE_STORY_PROTOCOL } from "../shared/live-story.ts";
+import { captureElement, type Capture } from "./capture.ts";
 
 let asked = 0;
 
@@ -26,4 +27,20 @@ export function askLiveStory(frame: HTMLIFrameElement, ask: Readonly<Record<stri
     window.addEventListener("message", listen);
     page.postMessage({ protocol: LIVE_STORY_PROTOCOL, id, ...ask }, origin);
   });
+}
+
+type Answer = Readonly<Record<string, unknown>> | null;
+
+/**
+ * A live story as it is: its capture, of `element`, and what its page says it shows, of the same moment. That's as this
+ * is called, or if the browser asks someone to allow the capture first, as they do, since the pointer has been elsewhere.
+ */
+export function shootLiveStory(frame: HTMLIFrameElement, element: HTMLElement): { readonly shot: Promise<Capture | null>; readonly said: () => Promise<Answer> } {
+  const ask = () => askLiveStory(frame, { ask: "state" });
+  let asking = ask();
+  const shot = captureElement(element, () => {
+    const before = asking;
+    asking = ask().then((answer) => answer ?? before);
+  });
+  return { shot, said: () => asking };
 }
