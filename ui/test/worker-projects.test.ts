@@ -25,6 +25,11 @@ it("hosts only the public projects when the secret can't be read, and never logs
     expect(allProjects(secret), secret).toEqual(projects);
   }
   expect(logged).toHaveBeenCalledTimes(5);
+  // One that's public here too may have been meant to be private, so it isn't hosted at all.
+  const { id } = projects[0]!;
+  for (const secret of [`[{"id":"${id}"`, `[{"id":"${id}"}]`, `[{"id":${id},"owner":"someone","name":"hidden","defaultBranch":"main"}]`, JSON.stringify([projects[0], { id: "7" }])]) {
+    expect(allProjects(secret), secret).toEqual(projects.slice(1));
+  }
   expect(JSON.stringify(logged.mock.calls)).not.toContain("hidden");
 });
 

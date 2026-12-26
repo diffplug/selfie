@@ -31,7 +31,7 @@ function isListed(value: unknown): value is ListedProject {
 
 /**
  * Every project hosted: those above, then those in the `PRIVATE_PROJECTS` secret, a JSON list of the same shape.
- * One that can't be read hosts none of its projects, and the public ones carry on. The log never says what was in it.
+ * One that can't be read hosts none of its projects, even one that's above too, and the others carry on. The log never says what was in it.
  * One listed there is private, even if it's above too, and GitHub says which of the others are public.
  */
 export function allProjects(secret: string | undefined): readonly HostedListing[] {
@@ -44,7 +44,8 @@ export function allProjects(secret: string | undefined): readonly HostedListing[
   }
   if (!Array.isArray(hidden) || !hidden.every(isListed)) {
     console.error("PRIVATE_PROJECTS isn't a JSON list of projects, each with an id, owner, name, and defaultBranch, so none of them is hosted.");
-    return projects;
+    // Nor one above that it mentions, which it may have been meant to make private.
+    return projects.filter(({ id }) => !secret.includes(id));
   }
   const listed = hidden.map((project) => ({ ...project, listedPrivate: true }));
   return [...projects.filter(({ id }) => !listed.some((project) => project.id === id)), ...listed];
