@@ -22,7 +22,7 @@ Source of truth: `ui/src/worker/registry.ts`, `find` in `ui/src/worker/app.ts`, 
 
 Projects can also be rows in Postgres, so adding one needs no release. `OPERATIONS.md` → Adding a project says how.
 
-- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale).
+- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it**, though it writes sign-in's tables.
 - **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, and which GitHub account added it, by numeric ID**, and no render metadata.
 - **Must treat one listed as private as `docs/specs/access.md` → Private projects treats one in `PRIVATE_PROJECTS`**, and take whether any other is public from GitHub. **Must list a private repository as private**, since asking GitHub about it takes time that a made-up name doesn't.
 - **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale).

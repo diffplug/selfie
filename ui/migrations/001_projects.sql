@@ -15,3 +15,12 @@ CREATE TABLE projects (
 );
 -- GitHub finds a repository whatever its capitals.
 CREATE UNIQUE INDEX projects_by_name ON projects (lower(owner), lower(name));
+-- The Worker only reads it, but its role is given every new table's DML by default. Where the role is made after this,
+-- `scripts/runtime-role.mjs` takes it away.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'selfie_app') THEN
+    REVOKE INSERT, UPDATE, DELETE ON projects FROM selfie_app;
+  END IF;
+END
+$$;
