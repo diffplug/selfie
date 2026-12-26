@@ -1,13 +1,13 @@
 ---
 name: quickstart
-description: Set up Selfie in a repository with a Storybook, get a person to their first rendered story, and offer commit statuses on GitHub. Use when someone asks to set up, install, or try Selfie. Works out the configuration, checks it really renders, and warns about anything that will get in their way.
+description: Set up Selfie in a repository with a Storybook, add its Storybook addon, get a person to their first rendered story, and offer commit statuses on GitHub. Use when someone asks to set up, install, or try Selfie. Works out the configuration, checks it really renders, and warns about anything that will get in their way.
 ---
 
 # Set up Selfie
 
 Get this repository to where a person can open Selfie and see their stories. Work it out yourself and don't ask for what you can find. Say what you found and every warning at the end, in plain words.
 
-Never commit, stash, delete, or install a Storybook without asking. Those are the person's to decide. Writing `selfie.config.json` is the one change you're here to make, until the person asks for [commit statuses](#6-offer-commit-statuses).
+Never commit, stash, delete, or install a Storybook without asking. Those are the person's to decide. Writing `selfie.config.json` and [adding the addon](#3-add-the-storybook-addon) are the only changes you're here to make, until the person asks for [commit statuses](#7-offer-commit-statuses).
 
 Run Selfie as `npx selfie.dev`, as every command below does, and write it that way in every command you give the person. It runs this repository's own copy if it has one, and downloads Selfie if not. Never run `npx selfie`, which is an unrelated package.
 
@@ -45,11 +45,25 @@ Write `selfie.config.json` at the top of the repository, with the directory rela
 }
 ```
 
-## 3. Prove it
+## 3. Add the Storybook addon
+
+The addon lets a person mark up a story in their running Storybook and paste the notes to you, with nothing rendered. It adds nothing to a built Storybook, so it doesn't change what Selfie renders.
+
+If `.storybook/main.*` already lists `selfie.dev` in `addons`, go on to step 4. Leave the addon out, and say why at the end, if the Storybook is older than version 8. If the repository pins a Node older than 24.7.0, add it only if its package manager accepts that, and say that the addon shows only when Storybook runs on 24.7.0 or later. On an older one, Storybook runs without it and says so in its terminal.
+
+1. **Install `selfie.dev` as a dev dependency of the package that holds `.storybook`**, with the repository's package manager, as in `npm install --save-dev selfie.dev`, `npm install --save-dev selfie.dev -w <name>`, or `pnpm --filter <name> add -D selfie.dev`.
+2. **Check that this version has the addon**, from that package's directory: `node -e "require.resolve('selfie.dev/preset')"`. If it fails, the version is from before the addon. Uninstall it, and leave the addon out.
+3. **Add `"selfie.dev"` to `addons` in `.storybook/main.*`**, after what's there, or add `addons: ["selfie.dev"]` if there's no such list. Change nothing else in the file.
+
+If the install is refused, undo what it changed, leave the addon out, and say what it said. The rest works without it.
+
+## 4. Prove it
 
 Make sure the repository's dependencies are installed first, since a fresh clone or worktree has none, and a build then fails on whatever it can't find. If `node_modules` is missing, install them with the repository's package manager, and say that you did. This doesn't change any tracked file, or it shouldn't: if it does, say so. The build may need network access, so if you're in a sandbox and it fails on a fetch or seems to hang, ask for network access rather than killing it and guessing.
 
-Run the build command from the top of the repository. Then confirm `iframe.html` and `index.json` are in `storybookDir`, and count the entries in `index.json` whose `type` is `story`. If the build fails, or there are no stories, stop and show what happened.
+Run the build command from the top of the repository. Then confirm `iframe.html` and `index.json` are in `storybookDir`, and count the entries in `index.json` whose `type` is `story`. If the build fails, or there are no stories, stop and show what happened. If it fails only with the addon in `addons`, take the addon out and go on, and say so.
+
+If you added the addon, check that a running Storybook has it. Start the package's `storybook dev` script in the background on a free port without opening a browser, as with `-p 6106 --ci`, fetch its `/` until it answers, look for `selfie-addon` in the page, and stop it. If it isn't there, look for why in what Storybook printed, and say so.
 
 Then render one story for real, which records nothing:
 
@@ -59,25 +73,26 @@ npx selfie.dev flakes --times 2 --story '<any story ID from index.json>'
 
 The first render downloads the browser, which can take minutes, so say that before you start. Exit 0 means it renders. Exit 1 means it rendered and something varied, which is worth reporting and doesn't block anything. Exit 2 means it couldn't run, so stop and show why. If Docker can't get the image for this machine's platform, say so, and that a project can set `environment.runner` in the config.
 
-## 4. Look for what will get in their way
+## 5. Look for what will get in their way
 
 Check each of these, and warn about what applies:
 
-- **Uncommitted changes:** `git status --porcelain`, which counts untracked files, and now includes `selfie.config.json`. Rendering still works, but every render is marked as uncommitted, so what it shows may not match the commit, and `selfie push` won't send it. Say that a folder that's always there, such as one of worktrees, belongs in `.gitignore`. List the files, and separate the config you just wrote from what was already there. Don't touch them: say what to commit or ignore.
+- **Uncommitted changes:** `git status --porcelain`, which counts untracked files, and now includes `selfie.config.json`, and with the addon, `.storybook/main.*`, `package.json`, and the lockfile. Rendering still works, but every render is marked as uncommitted, so what it shows may not match the commit, and `selfie push` won't send it. Say that a folder that's always there, such as one of worktrees, belongs in `.gitignore`. List the files, and separate what you just changed from what was already there. Don't touch them: say what to commit or ignore.
 - **The built Storybook isn't ignored:** `git check-ignore <storybookDir>`. If it isn't, the built Storybook itself makes every render uncommitted. Say to add it to `.gitignore`.
 - **A shallow clone:** `git rev-parse --is-shallow-repository`. Approvals from before where its history stops can't be reached, so stories may ask again.
 - **Freezes made for another visual testing tool:** grep `.storybook/` and the Storybook's Vitest config for `argos`, `chromatic`, `percy`, and `loki`. A project that freezes cursors, animations, or timers only while one of those runs will flake in Selfie, which renders the plain built Storybook. Say what the freezes key on, and offer the fix in `selfie skill fix-flakes` → Freezes made for another tool, which is often an `initScript` that sets that flag and changes no project code. It's a new file and a config key, so ask before writing it.
 - **A big Storybook:** say how many stories there are, and that rendering them all takes a while. Don't guess how long from one story.
 
-## 5. Hand it over
+## 6. Hand it over
 
-`npx selfie.dev` keeps running until it's stopped, so **never wait for it to finish**. It builds, serves, and prints `{ url, ... }` on stdout. If you can start long-running processes, start it there with `--no-build`, since step 3 just built it, and give the person the URL. Otherwise, give them the command to run themselves, which also opens their browser.
+`npx selfie.dev` keeps running until it's stopped, so **never wait for it to finish**. It builds, serves, and prints `{ url, ... }` on stdout. If you can start long-running processes, start it there with `--no-build`, since step 4 just built it, and give the person the URL. Otherwise, give them the command to run themselves, which also opens their browser.
 
 Then report, briefly:
 
 - what you found: the Storybook, its build command, how many stories
-- what you changed: `selfie.config.json`
-- every warning from step 4, and what to do about each. Leave out the project's own build warnings, such as CSS or bundle sizes, which have nothing to do with Selfie
+- what you changed: `selfie.config.json`, and for the addon, `.storybook/main.*`, `package.json`, and the lockfile
+- how to use the addon: restart Storybook if it's running, open a story, and click **Note for agent**, or press Alt+Shift+R (Option+Shift+R on a Mac) to keep a hover or an open menu. Drag a box around what's wrong, write, save, and **Copy all** into you. Chrome asks once to share the tab, for the picture
+- every warning from step 5, and what to do about each. Leave out the project's own build warnings, such as CSS or bundle sizes, which have nothing to do with Selfie
 - what's next:
   1. In the browser, pick a story and press `c` to render it.
   2. To set what later renders compare with: **Render all**, **Review the newest batch**, **Approve all**. Any branch will do.
@@ -86,9 +101,9 @@ Then report, briefly:
 
 If `selfie flakes` reported anything, mention `npx selfie.dev skill fix-flakes`. Say that a story whose play function throws reads as failed, and can't be approved until it's fixed, so a project with some will show them on its first full render.
 
-Approvals made here stay here until they're pushed, so someone who goes on to step 6 approves on the site.
+Approvals made here stay here until they're pushed, so someone who goes on to step 7 approves on the site.
 
-## 6. Offer commit statuses
+## 7. Offer commit statuses
 
 Selfie can give every pushed commit a `selfie` status on GitHub, linked to its renders and its Storybook: red if a story failed, yellow if something's undecided, green if it all matches what's approved. Offer this at the end, and do it only if the person says yes, since it commits a workflow and needs them to act on GitHub.
 
@@ -145,7 +160,7 @@ Say first what it asks of them, then go through these in order, and stop and say
 
    It needs Node 26 for Selfie, and arm64 so that its images match the pinned environment. If the repository pins another Node for its own scripts, leave that as it is, and say that this combination hasn't been tried if it's the first.
 
-5. **Ask before committing and pushing** `selfie.config.json`, the workflow, and any `.gitignore` change, on a branch or wherever the person says. Pushing starts the first run, which takes a few minutes, and more for a big Storybook.
+5. **Ask before committing and pushing** `selfie.config.json`, the addon's changes, the workflow, and any `.gitignore` change, on a branch or wherever the person says. Pushing starts the first run, which takes a few minutes, and more for a big Storybook.
 
 6. **Check the run**, with `gh run list --branch <branch>` and `gh run view <id> --log-failed`. Once it's done, the commit has a status:
 

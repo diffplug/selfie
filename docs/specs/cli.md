@@ -323,7 +323,7 @@ Source of truth: `cli/src/flakes.ts`, `cli/src/skills.ts`, `cli/skills/`; tests 
 - **Must name a `play` error in every render `play` in `kinds`, and one in only some `errors`**, so a steady failure isn't called a flake.
 - **Must compare by pixels**, naming the most different pair and a picture of what differs. **Must call two images different whenever the differ finds a hunk between them**, even one it calls moved or spacing, since a review shows that story as changed.
 
-`selfie skill` prints a guide for a coding agent, in the format of an agent skill, so it works for a project that only has the CLI. `selfie skill quickstart` sets Selfie up in a repository, and `selfie skill fix-flakes` is how to use the above. This repository links the same file from `.claude/skills/`.
+`selfie skill` prints a guide for a coding agent, in the format of an agent skill, so it works for a project that only has the CLI. `selfie skill quickstart` sets Selfie up in a repository, with its Storybook addon (`docs/specs/storybook-addon.md`), and `selfie skill fix-flakes` is how to use the above. This repository links the same file from `.claude/skills/`.
 
 - **Must keep a skill's text in `cli/skills/<name>/SKILL.md`, as the one copy.**
 - **Must say only what's been seen to work:** a row in a skill's table comes from a real case (rationale).

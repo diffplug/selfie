@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 import type { StorybookNote } from "../src/shared/addon.ts";
 import { textForAgent } from "../src/client/addon/notes.ts";
-import { storyHref } from "../src/client/addon/storybook.ts";
+import { isBegin, storyHref } from "../src/client/addon/storybook.ts";
 
 const HASH = "ab".repeat(32);
 const note: StorybookNote = {
@@ -39,4 +39,19 @@ test("says so where there's no capture and the page said nothing", () => {
 test("goes to a story, or a docs page, by Storybook's own address", () => {
   expect(storyHref("button--primary")).toBe("?path=/story/button--primary");
   expect(storyHref("button--docs")).toBe("?path=/docs/button--docs");
+});
+
+test("begins a note with Alt+Shift+R, whatever character that types, and never with a plain key", () => {
+  const keys = { altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, repeat: false, key: "R", code: "KeyR" };
+  expect(isBegin(keys)).toBe(true);
+  // Option on a Mac.
+  expect(isBegin({ ...keys, key: "‰" })).toBe(true);
+  // Another layout, by its letter and not its place.
+  expect(isBegin({ ...keys, code: "Semicolon" })).toBe(true);
+  expect(isBegin({ ...keys, key: "B" })).toBe(false);
+  expect(isBegin({ ...keys, altKey: false })).toBe(false);
+  expect(isBegin({ ...keys, shiftKey: false })).toBe(false);
+  // AltGr, which types in many layouts.
+  expect(isBegin({ ...keys, ctrlKey: true })).toBe(false);
+  expect(isBegin({ ...keys, repeat: true })).toBe(false);
 });

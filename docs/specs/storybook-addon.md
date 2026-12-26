@@ -16,7 +16,7 @@ Source of truth: `cli/src/storybook/preset.ts` and `cli/src/storybook/server.ts`
 
 ## Notes in Storybook
 
-- **Must begin a note with `r`, in Storybook's page or in the story, or with Note for agent.** Never on a key typed into something, or one the story takes for itself. That's so in a page the story frames too, unless it's of another origin, which keeps its keys, so there it's the button.
+- **Must begin a note with Note for agent, or with Alt+Shift+R in Storybook's page or in the story, and never with a plain key**, which is the component's (rationale). It works while typing, but not where the story takes those keys for itself. It works in a page the story frames too, unless that's of another origin, which keeps its keys, so there it's the button.
 - **Must capture the story's frame, and ask its page, as a live note does** (`docs/specs/feedback.md` → Live notes), and hold the story still on that capture at the shape it was captured.
 - **Must say to look for the browser's question once a capture takes over a second, and offer to write the note without one**, since a browser may never ask, or its question go unseen.
 - **Must take the story from the preview frame's URL, or from Storybook's own when a story has changed the frame's**, as one with a router does.

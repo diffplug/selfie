@@ -13,7 +13,7 @@ import { NoteBoxes, type Size } from "../NoteBoxes.tsx";
 import { RejectionWindow } from "../RejectionWindow.tsx";
 import { useDrawnBox } from "../useDrawnBox.ts";
 import { keepCapture, useStorybookNotes } from "./notes.ts";
-import { currentStory, onKey, previewFrame, storyHref, urlValue, useCurrentStory } from "./storybook.ts";
+import { BEGIN_KEYS, currentStory, onBeginKeys, previewFrame, storyHref, urlValue, useCurrentStory } from "./storybook.ts";
 
 /** A note being begun: what the story was, and what it showed, kept while notes are written on it. */
 interface Noting {
@@ -129,7 +129,7 @@ export function Addon() {
   };
   const latest = useRef(start);
   latest.current = start;
-  useEffect(() => onKey("r", () => latest.current()), []);
+  useEffect(() => onBeginKeys(() => latest.current()), []);
 
   const save = async (text: string) => {
     if (noting === null || !noting.ready) return;
@@ -157,7 +157,7 @@ export function Addon() {
     noting?.shot == null
       ? "Your browser didn't capture it, so your notes say what its page said."
       : noting.shot.asked
-        ? "It's held as it was once your browser let it be captured, which may have ended a hover. To capture it again, cancel and press R."
+        ? "It's held as it was once your browser let it be captured, which may have ended a hover. To capture it again, cancel and begin another."
         : "It's held as it was.";
   return (
     <>
@@ -184,7 +184,7 @@ export function Addon() {
       <div className="selfie-addon-dock">
         {noting === null
           ? showing !== null && (
-              <Button className="selfie-addon-begin" size="small" leadingVisual={CommentIcon} trailingVisual={() => <Keys keys="r" />} onClick={start}>
+              <Button className="selfie-addon-begin" size="small" leadingVisual={CommentIcon} trailingVisual={() => <Keys keys={BEGIN_KEYS} />} onClick={start}>
                 Note for agent
               </Button>
             )

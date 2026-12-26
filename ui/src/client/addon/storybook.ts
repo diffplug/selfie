@@ -35,21 +35,26 @@ export const useCurrentStory = (): string | null =>
     return () => clearInterval(timer);
   }, currentStory);
 
-const TYPING = "input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]:not([contenteditable=false])";
+/**
+ * What begins a note, as `Keys` draws it. It's nothing in Storybook 8 to 10, nor in Chrome, Edge, or macOS, and a plain
+ * key would be the component's. Alt+R alone is Storybook's, and starts the story over.
+ */
+export const BEGIN_KEYS = "Alt+Shift+R";
+
+/** Whether these are `BEGIN_KEYS`, by the letter, or by its place where Option makes a Mac type another character. */
+export const isBegin = ({ altKey, shiftKey, ctrlKey, metaKey, repeat, key, code }: Pick<KeyboardEvent, "altKey" | "shiftKey" | "ctrlKey" | "metaKey" | "repeat" | "key" | "code">): boolean =>
+  altKey && shiftKey && !ctrlKey && !metaKey && !repeat && (/^[a-z]$/i.test(key) ? key.toUpperCase() === "R" : code === "KeyR");
 
 /**
- * Calls this for a press of `key` in Storybook's page or in the story, or a page of this origin the story frames, unless it's typed into something, or the story
- * or Storybook takes it.
+ * Calls this for a press of `BEGIN_KEYS` in Storybook's page or in the story, or a page of this origin the story frames,
+ * even while typing, unless the story or Storybook takes it.
  */
-export function onKey(key: string, act: () => void): () => void {
+export function onBeginKeys(act: () => void): () => void {
   const listen = (event: KeyboardEvent) => {
-    if (event.key !== key || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
-    const target = event.composedPath()[0] as { closest?: (selector: string) => Element | null } | undefined;
-    if (target?.closest?.(TYPING)) return;
-    // After everyone's had it, since a story's own listener may come after this one.
-    setTimeout(() => {
-      if (!event.defaultPrevented) act();
-    });
+    if (event.defaultPrevented || !isBegin(event)) return;
+    // Or a Mac types a character into the field that's being typed in.
+    event.preventDefault();
+    act();
   };
   const over = new AbortController();
   const { signal } = over;
