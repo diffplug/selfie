@@ -9,7 +9,7 @@ Source of truth: `cli/src/storybook/preset.ts` and `cli/src/storybook/server.ts`
 ## In Storybook
 
 - **Must load with one line, `addons: ["selfie.dev"]`**, which Storybook finds as the package's `./preset` (`docs/specs/cli.md` → Package).
-- **Must use only what Storybook's config takes, `managerHead` and `previewHead`, its preview frame, and its URL, and never import its API**, so one addon works in every version from 8 on (rationale).
+- **Must use only what Storybook's config takes, `managerHead`, `previewHead`, and `experimental_devServer`, its preview frame, and its URL, and never import its API**, so one addon works in every version from 8 on (rationale).
 - **Must add nothing to a built Storybook**, since that's what Selfie renders (`docs/specs/render.md`).
 - **Must leave Storybook running where the addon can't, and say why once in its terminal**, as with a Node too old for the store or a folder that isn't in a Git repository.
 - **Must draw in a shadow root of its own**, so neither its styles nor Storybook's reach the other, and keep keys typed there from Storybook's shortcuts.
@@ -26,13 +26,12 @@ Source of truth: `cli/src/storybook/preset.ts` and `cli/src/storybook/server.ts`
 - **Must keep every note until someone deletes it, and offer to delete all once exactly those have been copied**, since no batch says when one's been acted on.
 - **Must say in the text for an agent that each note is on the working tree as it was then**, name the story's file as its page did, and give the capture as an `npx selfie.dev image` command.
 
-## Its server
+## Where it answers
 
-Storybook's own server takes routes from an addon only from version 9 on, so the addon has one, for as long as Storybook runs.
-
-- **Must listen only on loopback, on a port of its own, and check the `Host` header**, as the review server does (`docs/specs/access.md` → Local review server). A Storybook opened from another machine shows no addon, since that machine has no such server.
-- **Must serve only the addon's script and stylesheet, and take only a PNG of at most 16 MiB at `POST /captures`**, which it keeps in the project's store.
-- **Must take a capture only from a loopback origin, with the token it put in Storybook's page**, a new one each run.
+- **Must answer on Storybook's own port, under `/selfie-addon/`, and have its page ask there by a relative URL**, so the addon is there wherever Storybook is, as through a port forwarded to another machine (rationale). Storybook takes such routes, by `experimental_devServer`, from version 9 on.
+- **Must answer in Storybook 8 on a loopback port of its own**, checking the `Host` header as the review server does (`docs/specs/access.md` → Local review server), and taking a capture only from a loopback origin. So in Storybook 8 there's no addon on a page opened from another machine.
+- **Must serve only the addon's script and stylesheet, and take only a PNG of at most 16 MiB at `captures`**, which it keeps in the project's store.
+- **Must take a capture only with the token it put in Storybook's page**, a new one each run, and send no CORS headers on Storybook's own port, so no other site can read it or send it.
 
 ## Future
 

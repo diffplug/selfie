@@ -9,3 +9,7 @@
 ## Notes in Storybook
 
 **Why in the browser.** `selfie ui` keeps its pages' notes on its server since it's on a new port each run. A Storybook is usually on the same one, so its origin's storage lasts. Two projects, or two worktrees, can take turns on that port, so the key names both.
+
+## Where it answers
+
+**Why Storybook's own port.** A Storybook often runs somewhere other than the browser: over SSH, in a dev container, or on another machine, with its one port forwarded. An addon on a second, random port is missing there with nothing to say why.

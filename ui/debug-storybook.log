@@ -1,0 +1,43 @@
+[20:22:10.965] [INFO] storybook v10.6.5
+[20:22:11.433] [DEBUG] Command "yarn.cmd" not found, trying next variation...
+[20:22:11.465] [DEBUG] Command "yarn.exe" not found, trying next variation...
+[20:22:11.499] [DEBUG] Command "yarn.ps1" not found, trying next variation...
+[20:22:11.712] [DEBUG] Getting package.json info for C:/Users/EdgarTwigg/.t3/worktrees/selfie/main/ui/package.json...
+[20:22:11.879] [DEBUG] Could not determine @babel/preset-env version in use. In case of runtime errors with @babel/preset-env, you may need to set the babelRemoveBugfixes feature flag in your `main.ts` file.
+[20:22:12.002] [DEBUG] Serving static files from [36mui/storybook-fixtures[39m at [36m/[39m
+[20:22:12.003] [DEBUG] Serving static files from [36msite/public/apple-touch-icon.png[39m at [36m/apple-touch-icon.png[39m
+[20:22:12.003] [DEBUG] Serving static files from [36msite/public/icon.svg[39m at [36m/icon.svg[39m
+[20:22:12.003] [DEBUG] Serving static files from [36msite/public/logo.svg[39m at [36m/logo.svg[39m
+[20:22:12.003] [DEBUG] Serving static files from [36msite/public/fonts/Jost-Italic.woff2[39m at [36m/fonts/Jost-Italic.woff2[39m
+[20:22:12.003] [DEBUG] Serving static files from [36msite/public/fonts/Jost.woff2[39m at [36m/fonts/Jost.woff2[39m
+[20:22:12.003] [DEBUG] Serving static files from [36msite/public/fonts/Neucha.woff2[39m at [36m/fonts/Neucha.woff2[39m
+[20:22:12.003] [DEBUG] Serving static files from [36msite/public/img/og.png[39m at [36m/img/og.png[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/public/img/plates/arm-hand.webp[39m at [36m/img/plates/arm-hand.webp[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/public/img/plates/arm-thumb-base.webp[39m at [36m/img/plates/arm-thumb-base.webp[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/public/img/plates/arm-thumb.webp[39m at [36m/img/plates/arm-thumb.webp[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/public/img/plates/today.webp[39m at [36m/img/plates/today.webp[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/public/img/plates/yesterday.webp[39m at [36m/img/plates/yesterday.webp[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/404.html[39m at [36m/404.html[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/figures.js[39m at [36m/figures.js[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/git.js[39m at [36m/git.js[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/hero.js[39m at [36m/hero.js[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/index.html[39m at [36m/home.html[39m
+[20:22:12.004] [DEBUG] Serving static files from [36msite/join.js[39m at [36m/join.js[39m
+[20:22:12.005] [DEBUG] Serving static files from [36msite/noted.js[39m at [36m/noted.js[39m
+[20:22:12.005] [DEBUG] Serving static files from [36msite/page.js[39m at [36m/page.js[39m
+[20:22:12.005] [DEBUG] Serving static files from [36msite/points.js[39m at [36m/points.js[39m
+[20:22:12.005] [DEBUG] Serving static files from [36msite/style.css[39m at [36m/style.css[39m
+[20:22:12.005] [DEBUG] Serving static files from [36msite/welcome.html[39m at [36m/welcome.html[39m
+[20:22:12.005] [INFO] Starting...
+[20:22:12.263] [DEBUG] Starting preview..
+[20:22:12.360] [DEBUG] Change detection enabled.
+[20:22:12.361] [DEBUG] Change detection: snapshotting Vite resolve config (restart required if vite.config.ts changes)
+[20:22:12.361] [DEBUG] Change detection: ignored 12 regex alias(es); related modules tracked as opaque-leaf.
+[20:22:12.361] [DEBUG] ChangeDetectionResolverFactory: skipped regex aliases [/^@storybook\/global$/, /^storybook\/test$/, /^storybook\/actions$/, /^storybook\/preview-api$/, /^storybook\/internal\/channels$/, /^storybook\/internal\/client-logger$/, /^storybook\/internal\/core-events$/, /^storybook\/internal\/preview-errors$/, /^storybook\/internal\/types$/, /^storybook\/internal\/preview-api$/, /^\/?@vite\/env/, /^\/?@vite\/client/]
+[20:22:12.364] [ERROR] [38;2;241;97;97mError: listen EADDRINUSE: address already in use 127.0.0.1:6007[39m
+    at Server.setupListenHandle [as _listen2] (node:net:2392:16)
+    at listenInCluster (node:net:2506:12)
+    at node:net:2735:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+[20:22:12.365] [WARN] Broken build, fix the error above.
+You may need to refresh the browser.
