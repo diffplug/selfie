@@ -229,12 +229,22 @@
   type Box = { x: number; y: number; width: number; height: number };
   const inBox = (box: Box) => {
     const hasText = (element: Element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
+    type Edges = { left: number; top: number; right: number; bottom: number };
+    const mostlyIn = ({ left, top, right, bottom }: Edges, box: Box) => {
+      if (right <= left || bottom <= top) return false;
+      const overlap = Math.max(0, Math.min(right, box.x + box.width) - Math.max(left, box.x)) * Math.max(0, Math.min(bottom, box.y + box.height) - Math.max(top, box.y));
+      return overlap * 2 >= (right - left) * (bottom - top);
+    };
+    // By what's drawn in it too, since a heading is as wide as its column, and a person draws around its words.
+    const contentsOf = (element: Element, all: Edges): Edges => {
+      const range = element.ownerDocument.createRange();
+      range.selectNodeContents(element);
+      const drawn = range.getBoundingClientRect();
+      return { left: Math.max(all.left, drawn.left), top: Math.max(all.top, drawn.top), right: Math.min(all.right, drawn.right), bottom: Math.min(all.bottom, drawn.bottom) };
+    };
     const visible = (element: Element, box: Box) => {
-      const rect = element.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return false;
-      const overlap =
-        Math.max(0, Math.min(rect.right, box.x + box.width) - Math.max(rect.left, box.x)) * Math.max(0, Math.min(rect.bottom, box.y + box.height) - Math.max(rect.top, box.y));
-      return overlap * 2 >= rect.width * rect.height && getComputedStyle(element).visibility !== "hidden";
+      const all = element.getBoundingClientRect();
+      return (mostlyIn(all, box) || mostlyIn(contentsOf(element, all), box)) && getComputedStyle(element).visibility !== "hidden";
     };
     // Mostly inside the box, and something a person would name: a role, its own text, or a picture.
     const inside: Element[] = [];

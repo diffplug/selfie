@@ -66,6 +66,20 @@ async function open(): Promise<Capturing | null> {
 
 /** How long a capture may take once it's allowed. */
 const FRAMES_MS = 3000;
+/** How long of that to wait for a frame of exactly the element's shape, before taking one that's close. */
+const EXACT_MS = 1500;
+
+/**
+ * Whether a frame is the shape of the element as it is now: to a pixel or so either way, or if only `closely`, to 5%.
+ * Any looser and one from while the browser's own bar was still resizing the page is taken, which puts a box drawn on
+ * it off what it's around.
+ */
+export function isShapeOf(frame: { readonly width: number; readonly height: number }, shown: { readonly width: number; readonly height: number }, closely: boolean): boolean {
+  if (!(frame.width > 0 && frame.height > 0 && shown.width > 0 && shown.height > 0)) return false;
+  if (closely) return Math.abs(frame.width / frame.height / (shown.width / shown.height) - 1) < 0.05;
+  const density = frame.width / shown.width;
+  return Math.abs(shown.height * density - frame.height) <= (2 + density) * Math.max(1, shown.height / shown.width);
+}
 
 /**
  * Keeps the browser making frames of this element, which it does only as something in it changes, until what this gives
@@ -138,11 +152,12 @@ export async function captureElement(element: HTMLElement, onAllowed?: () => voi
   try {
     await narrow.call(track, await narrowing.make.fromElement(element));
     // Its shape as it is now, since the browser's own bar, saying the tab is captured, may resize the page meanwhile.
+    const narrowed = performance.now();
     const isOfIt = () => {
       shown = element.getBoundingClientRect();
-      return video.videoWidth > 0 && video.videoHeight > 0 && shown.height > 0 && Math.abs(video.videoWidth / video.videoHeight / (shown.width / shown.height) - 1) < 0.05;
+      return isShapeOf({ width: video.videoWidth, height: video.videoHeight }, shown, performance.now() - narrowed > EXACT_MS);
     };
-    if (!(await frameSince(video, performance.now(), isOfIt))) return null;
+    if (!(await frameSince(video, narrowed, isOfIt))) return null;
   } catch {
     // Not an element of this tab, or one it can't capture, as when another tab was chosen.
     return null;
