@@ -945,6 +945,10 @@ describe("a project whose repository is private", () => {
       // Alone, as after a sign-out, or with someone else's session.
       expect((await image(view)).status).toBe(404);
       expect((await image(`${STRANGER}; ${view}`)).status).toBe(404);
+      // Nor with one that was sent along with the writer's, which is the one that was asked about.
+      const both = cookiesOf(await image(`${cookie}; ${STRANGER}`))[0]!;
+      expect(both).toMatch(/^__Host-selfie-view=/);
+      expect((await image(`${STRANGER}; ${both}`)).status).toBe(404);
       const asked = accountLookups;
       clock += 5 * 60_000;
       const again = await image(`${cookie}; ${view}`);

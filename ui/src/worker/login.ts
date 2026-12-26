@@ -58,14 +58,15 @@ export function localPath(next: unknown, origin: string): string {
   return url?.origin === origin && !url.pathname.startsWith("//") ? `${url.pathname}${url.search}${url.hash}` : "/";
 }
 
-function cookieValues(header: string | null): Map<string, string> {
-  const values = new Map<string, string>();
-  for (const part of (header ?? "").split(";")) {
+/** Every cookie sent, in order, one sent twice included. */
+function cookiePairs(header: string | null): [name: string, value: string][] {
+  return (header ?? "").split(";").flatMap((part) => {
     const at = part.indexOf("=");
-    if (at > 0) values.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
-  }
-  return values;
+    return at > 0 ? [[part.slice(0, at).trim(), part.slice(at + 1).trim()] as [string, string]] : [];
+  });
 }
+
+const cookieValues = (header: string | null) => new Map(cookiePairs(header));
 
 /** Only what the adapter reads: the browser's cookies, and the address its rate limits count. */
 function forwarded(request: Request, extraCookies: readonly string[] = []): Headers {
@@ -96,9 +97,9 @@ const decoded = (value: string) => {
   }
 };
 
-/** This request's session cookies, as one text, or nothing if it has none. */
+/** Every session cookie of this request, as one text, or nothing if it has none. All of them, since which of two with one name counts is up to the adapter. */
 const sessionOf = (request: Request): string | null => {
-  const held = [...cookieValues(request.headers.get("cookie"))].filter(([name]) => name.endsWith(".session_token"));
+  const held = cookiePairs(request.headers.get("cookie")).filter(([name]) => name.endsWith(".session_token"));
   return held.length === 0 ? null : JSON.stringify(held);
 };
 
