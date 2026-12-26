@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { isImageHash } from "selfie-store";
 import { describeLiveReport } from "../shared/live-story.ts";
 import { SELFIE } from "../shared/command.ts";
-import type { BoundingBox, LiveNote, NewNote, Note } from "../shared/api.ts";
+import type { BoundingBox, LiveNote, NewNote, Note, NoteBase } from "../shared/api.ts";
 import { adding, describeNote, nextId, notesKey, notesOf, removing, type NotesPlace } from "../shared/notes.ts";
 import { plural } from "../shared/plural.ts";
 import type { RequestError } from "./api.ts";
@@ -12,26 +12,30 @@ import { FOLDER, isHosted, SCOPE } from "./base.ts";
 import { kept, useKept, useUnkept } from "./kept.ts";
 import { boxBetween } from "./useDrawnBox.ts";
 
-export interface FeedbackState {
+/** What the shelf needs of the notes it lists. */
+export interface ShelfNotes<N extends NoteBase> {
   /** Every note this page keeps, oldest first. */
-  readonly notes: readonly Note[];
+  readonly notes: readonly N[];
   /** Why the last change wasn't kept, though the page has it. */
   readonly error: RequestError | null;
   readonly clearError: () => void;
-  readonly add: (note: NewNote) => Promise<void>;
-  readonly remove: (note: Note) => Promise<void>;
+  readonly remove: (note: N) => Promise<void>;
   /** What to paste into an agent for these notes, the ones this page lists as pending. */
-  readonly textFor: (pending: readonly Note[]) => string;
+  readonly textFor: (pending: readonly N[]) => string;
+}
+
+export interface FeedbackState extends ShelfNotes<Note> {
+  readonly add: (note: NewNote) => Promise<void>;
 }
 
 /** `--box` for a box an image command can take, or nothing. */
-function cropOf(box: BoundingBox | null): string {
+export function cropOf(box: BoundingBox | null): string {
   const coords = box === null ? [] : [box.x, box.y, box.width, box.height];
   return box !== null && coords.every((n) => Number.isSafeInteger(n) && n >= 0) && box.width > 0 && box.height > 0 ? ` --box ${coords.join(",")}` : "";
 }
 
 /** A live note's box in the pixels of its capture, which is at the screen's density rather than the story's. */
-function boxOnCapture({ box, viewport }: LiveNote, capture: NonNullable<LiveNote["capture"]>): BoundingBox | null {
+export function boxOnCapture({ box, viewport }: Pick<LiveNote, "box" | "viewport">, capture: NonNullable<LiveNote["capture"]>): BoundingBox | null {
   if (box === null) return null;
   const across = capture.width / viewport.width;
   const down = capture.height / viewport.height;

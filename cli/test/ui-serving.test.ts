@@ -172,7 +172,7 @@ describe("selfie ui", () => {
       await config({ buildCommand: command });
       const { stop, exit, json, stderr } = await bare();
       expect(stderr()).toContain(`Building: ${command}`);
-      expect(await (await fetch(`${json().storybookUrl}iframe.html`)).text()).toBe("built");
+      expect(await (await fetch(`${json().storybookUrl}iframe.html`)).text()).toMatch(/built$/);
       await expect(readdir(h.repo)).resolves.toContain("built-here");
       stop.abort();
       expect(await exit).toBe(0);

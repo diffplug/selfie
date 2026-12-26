@@ -1,6 +1,6 @@
 // What a note says, and whether it's been acted on, for any page.
 import { isUndecided, type ComparedRender } from "selfie-store";
-import type { LiveNote, Note } from "./api.ts";
+import type { LiveNote, Note, NoteBase } from "./api.ts";
 import { describeBox } from "./hunks.ts";
 
 /** Where the notes a page shows were written: the branch of its batch, or with none, its commit. */
@@ -19,15 +19,15 @@ export const notesKey = (scope: string, { branch, gitSha }: NotesPlace): string 
 /** A note as a page kept it, which has no `renderedHash` or `removed` if it was kept before notes held them. */
 type KeptNote = Omit<Note, "renderedHash" | "removed"> & Partial<Pick<Note, "renderedHash" | "removed">>;
 
-export const nextId = (notes: readonly Note[]) => Math.max(0, ...notes.map(({ id }) => id)) + 1;
+export const nextId = (notes: readonly NoteBase[]) => Math.max(0, ...notes.map(({ id }) => id)) + 1;
 
 /**
  * Whether a kept note is this one, by when it was written and what it says, never its `id` alone, since a change made
  * again on another tab's notes may number it anew and give its old number to another tab's note.
  */
 const isNote =
-  ({ at, story, text }: Omit<Note, "id">) =>
-  (kept: Note) =>
+  ({ at, story, text }: Omit<NoteBase, "id">) =>
+  (kept: NoteBase) =>
     kept.at === at && kept.story === story && kept.text === text;
 
 /**
@@ -37,14 +37,14 @@ const isNote =
  * answer was lost.
  */
 export const adding =
-  (note: Omit<Note, "id">, id: number) =>
-  (notes: readonly Note[]): readonly Note[] =>
-    notes.some(isNote(note)) ? notes : [...notes, { ...note, id: notes.some((kept) => kept.id === id) ? nextId(notes) : id }];
+  <N extends NoteBase>(note: Omit<N, "id">, id: number) =>
+  (notes: readonly N[]): readonly N[] =>
+    notes.some(isNote(note)) ? notes : [...notes, { ...note, id: notes.some((kept) => kept.id === id) ? nextId(notes) : id } as N];
 
 /** Removes this note. */
 export const removing =
-  (note: Note) =>
-  (notes: readonly Note[]): readonly Note[] =>
+  <N extends NoteBase>(note: N) =>
+  (notes: readonly N[]): readonly N[] =>
     notes.filter((kept) => !isNote(note)(kept));
 
 /**

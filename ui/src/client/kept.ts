@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from "react";
 import type { SessionView } from "../shared/api.ts";
 import { fetchSession, putKept, RequestError } from "./api.ts";
-import { isHosted } from "./base.ts";
+import { ADDON_SERVER, isHosted } from "./base.ts";
 import { asRequestError } from "./request-error.ts";
 
 export type Session = Omit<SessionView, "kept" | "version">;
@@ -56,7 +56,7 @@ function stored(key: string): string | null {
 // What the browser's changes that weren't kept make of what it has, so the page reads the same until either changes.
 const replayed = new Map<string, { readonly stored: string | null; readonly value: string | null }>();
 
-/** In the cloud: this browser's, which says when another tab changes something. */
+/** In the cloud, and in Storybook: this browser's, which says when another tab changes something. */
 const browser: Backend = {
   get(key) {
     const now = stored(key);
@@ -184,7 +184,7 @@ const server: Backend = {
   },
 };
 
-const backend = isHosted ? browser : server;
+const backend = isHosted || ADDON_SERVER !== null ? browser : server;
 
 export const kept = { get: backend.get, change: backend.change };
 export const startKeeping = backend.start;

@@ -369,6 +369,7 @@ Source of truth: `cli/scripts/npm-package.ts`, `cli/scripts/check-npm-package.sh
 
 - **Must publish as `selfie.dev`, with one command, `selfie`** (rationale), holding the CLI and the parts of `store/`, `render/`, and `ui/` it runs, and none of the Worker's.
 - **Must start every command it gives someone to run with `npx selfie.dev`, never a bare `selfie`**: in what the CLI prints, its help, the review page, what Copy all gives an agent, and the skills, through `SELFIE` in `ui/src/shared/command.ts` where code writes one (rationale). Prose that only names a command, such as a spec's, may say `selfie review`.
+- **Must export only `./preset`, which makes the package a Storybook addon** (`docs/specs/storybook-addon.md`), and `./package.json`.
 - **Must publish each source file as the JavaScript that stripping its types leaves, at the same path with `.js` for `.ts`**, an import of a workspace package becoming a relative path, so every path a file finds from its own location holds (rationale).
 - **Must run published on Node 24.7.0 or later**, though the repository needs 26 (rationale).
 - **Must install the packed package in an empty directory, and render a story with it on Node 24, on every push and before publishing**, with `cli/scripts/check-npm-package.sh`.

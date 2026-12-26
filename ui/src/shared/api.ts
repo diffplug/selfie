@@ -230,9 +230,18 @@ export type { DecisionTarget };
  * What a person says is wrong with an image, for an agent to act on: on a story, on one image of it, and maybe a box
  * of that. It's pending until a batch rendered after it shows the story with another image than it had (`isActedOn`).
  */
-export interface Note {
+/** What any note is, wherever it was written. */
+export interface NoteBase {
   readonly id: number;
   readonly story: string;
+  readonly text: string;
+  /** When it was written, which says which batches came after it. */
+  readonly at: number;
+  /** What it says of a live story, for a note written on one. */
+  readonly live?: unknown;
+}
+
+export interface Note extends NoteBase {
   /** The batch it was written on. */
   readonly batchId: string;
   /** The image it's about, or null for a story with no image, such as one that failed. */
@@ -243,9 +252,6 @@ export interface Note {
   readonly removed: boolean;
   /** Null for all of the image. */
   readonly box: BoundingBox | null;
-  readonly text: string;
-  /** When it was written, which says which batches came after it. */
-  readonly at: number;
   /** What it says of a live story, for a note written on one, which is on the image beside it: `docs/specs/feedback.md` -> Live notes. */
   readonly live?: LiveNote;
 }

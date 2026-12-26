@@ -51,6 +51,8 @@ You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`se
 
 **In the cloud,** a GitHub Action renders every pushed branch and uploads its batch. Each commit gets a `selfie` status: red if a story failed, yellow if a change isn't approved yet, and green if everything matches what's approved.
 
+**In your running Storybook,** you can write the same notes with nothing rendered. Run `npm install --save-dev selfie.dev`, add `addons: ["selfie.dev"]` to `.storybook/main.ts`, and press `r` on any story: hover it or type in it first, drag a box around what's wrong, and copy the notes into your agent.
+
 A project needs a `selfie.config.json` at its Git top level, which says where its built Storybook is and how to build it, and may also set its environment, init script, and how close changed hunks join.
 
 ### In Dormouse

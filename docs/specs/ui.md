@@ -38,7 +38,7 @@ Source of truth: `ui/`.
 - **Must use `branding/logo-icon.svg` for the review page's home-link mark and `branding/favicon.svg` for its favicon**, bundled by Vite for both local and hosted review pages: the favicon as a content-addressed asset under `/assets/`, and the mark inlined into the script bundle as a `data:` URI while it stays under Vite's 4 KiB inline limit.
 - **Must follow Primer's color mode from the system**, light or dark.
 - **Must serve the client from `ui/src/client/` with `--dev`, updating an open page as its files change, over the review server's own port**, so a terminal's proxy to that port carries the updates too, and behind every check in `docs/specs/access.md` → Local review server. **Never load Vite without `--dev`**, since the published package has none. An edit to anything the server runs needs a restart (rationale).
-- **Must keep `ui/dist/` out of Git.** `prepare` builds it on `pnpm install`, `pnpm test` in `ui/` builds it, and so does `pnpm build:ui` (rationale).
+- **Must keep `ui/dist/`, and the Storybook addon's `ui/dist-addon/`, out of Git.** `prepare` builds them on `pnpm install`, `pnpm test` in `ui/` builds them, and so does `pnpm build:ui` (rationale).
 
 ## ReviewSource
 

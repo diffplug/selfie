@@ -110,7 +110,20 @@
   const steps: { did: string; key: string | null; element: ReturnType<typeof describe> }[] = [];
   // The field the last step typed into, held weakly, so the story can let go of it.
   let typedInto: WeakRef<Element> | null = null;
+  // The story they were done to, since a running Storybook goes from one to the next in this same page.
+  let steppedOn: string | null = null;
+  // The last one its URL named, since a story with a router of its own changes that.
+  let named: string | null = null;
+  const storyId = () => (named = new URLSearchParams(location.search).get("id") ?? named);
+  storyId();
+  const forgetOthers = () => {
+    if (steppedOn === storyId()) return;
+    steppedOn = storyId();
+    steps.length = 0;
+    typedInto = null;
+  };
   const record = (did: string, target: Element, key: string | null = null) => {
+    forgetOthers();
     const last = steps.at(-1);
     if (did === "typed" && last !== undefined && typedInto?.deref() === target) {
       last.element.value = valueOf(target);
@@ -147,16 +160,22 @@
     true,
   );
 
-  // The story's file, which only the built Storybook's index says.
-  let storyFile: Promise<string | null> | null = null;
-  const fileOfStory = (): Promise<string | null> =>
-    (storyFile ??= fetch(new URL("index.json", location.href))
+  // The story's file, which only the Storybook's index says.
+  const index = new URL("index.json", location.href);
+  let storyFile: { readonly story: string | null; readonly file: Promise<string | null> } | null = null;
+  const fileOfStory = (): Promise<string | null> => {
+    const story = storyId();
+    if (storyFile?.story === story) return storyFile.file;
+    const file = fetch(index)
       .then((response) => (response.ok ? response.json() : null))
-      .then((index: { entries?: Record<string, { importPath?: unknown }> } | null) => {
-        const importPath = index?.entries?.[new URLSearchParams(location.search).get("id") ?? ""]?.importPath;
+      .then((held: { entries?: Record<string, { importPath?: unknown }> } | null) => {
+        const importPath = held?.entries?.[story ?? ""]?.importPath;
         return typeof importPath === "string" ? squeeze(importPath) : null;
       })
-      .catch(() => null));
+      .catch(() => null);
+    storyFile = { story, file };
+    return file;
+  };
 
   // Nothing for the page itself, which is what's hovered or focused when nothing in it is.
   const describeInPage = (element: Element | null | undefined) => (element == null || element === document.body || element === document.documentElement ? null : describe(element));
@@ -164,6 +183,7 @@
   const state = async () => {
     const hovered = describeInPage([...document.querySelectorAll(":hover")].at(-1));
     const focused = describeInPage(document.activeElement);
+    forgetOthers();
     const did = steps.map((step) => ({ ...step, element: { ...step.element } }));
     return {
       storyFile: await fileOfStory(),

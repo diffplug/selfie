@@ -3,7 +3,7 @@
 import { GrabberIcon } from "@primer/octicons-react";
 import { Button, Stack, Text, Textarea } from "@primer/react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import type { Note } from "../shared/api.ts";
+import type { NoteBase } from "../shared/api.ts";
 import { flyToShelf } from "./Feedback.tsx";
 import { useHoldHotkeys } from "./hooks.ts";
 import { NoteRow } from "./hoveredNote.tsx";
@@ -49,8 +49,10 @@ export interface RejectionWindowProps {
   readonly story: string;
   /** It's for notes on the story's live story, as it was when they were begun. */
   readonly live?: boolean;
+  /** What it says of itself where a note rejects nothing, as in Storybook. */
+  readonly words?: { readonly title: string; readonly hint: string };
   /** This story's pending notes on the image showing, which make it rejected, so with one, an empty box is done with. */
-  readonly notes: readonly Note[];
+  readonly notes: readonly Pick<NoteBase, "id" | "text">[];
   /** There's a next change to go to. */
   readonly movesOn: boolean;
   /** Done once the page has the note, which empties the box for another. */
@@ -62,7 +64,7 @@ export interface RejectionWindowProps {
   readonly writing?: RefObject<HTMLTextAreaElement | null>;
 }
 
-export function RejectionWindow({ story, live = false, notes, movesOn, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
+export function RejectionWindow({ story, live = false, words, notes, movesOn, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const own = useRef<HTMLTextAreaElement>(null);
@@ -91,27 +93,32 @@ export function RejectionWindow({ story, live = false, notes, movesOn, onSave, o
       else if (empty && noted) onNext();
     } else if (event.key === "Escape") {
       if (empty && !noted) onCancel();
-      else if (event.target instanceof HTMLElement) event.target.blur();
+      else {
+        // Its own first target, since from outside a shadow root it reads as the root's host.
+        const target = event.composedPath()[0];
+        if (target instanceof HTMLElement) target.blur();
+      }
     }
   };
   const keys = useRef(onKeyDown);
   keys.current = onKeyDown;
   useEffect(() => {
     const listen = (event: KeyboardEvent) => keys.current(event);
-    document.addEventListener("keydown", listen);
-    return () => document.removeEventListener("keydown", listen);
+    // On the way down, since the addon stops its own keys on the way up, before Storybook's shortcuts have them.
+    document.addEventListener("keydown", listen, true);
+    return () => document.removeEventListener("keydown", listen, true);
   }, []);
   return (
     <section
       className="selfie-rejection-window"
       role="dialog"
-      aria-label={`Rejecting ${story}${live ? ", as it ran" : ""}`}
+      aria-label={words === undefined ? `Rejecting ${story}${live ? ", as it ran" : ""}` : `${words.title} ${story}`}
       data-moved={place === null ? undefined : ""}
       style={place === null ? undefined : { left: place.left, top: place.top }}
     >
       <header className="selfie-rejection-window-title" {...handlers}>
         <GrabberIcon className="selfie-muted" />
-        <strong>{live ? "Rejecting as it ran" : "Rejecting"}</strong>
+        <strong>{words?.title ?? (live ? "Rejecting as it ran" : "Rejecting")}</strong>
         <span className="selfie-rejection-window-story selfie-muted">{story}</span>
       </header>
       <form
@@ -140,7 +147,7 @@ export function RejectionWindow({ story, live = false, notes, movesOn, onSave, o
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
-        <Text className="selfie-muted selfie-small">Tell your agent what's wrong. You can point to a region by dragging on {live ? "the live story" : "the image"}.</Text>
+        <Text className="selfie-muted selfie-small">{words?.hint ?? <>Tell your agent what's wrong. You can point to a region by dragging on {live ? "the live story" : "the image"}.</>}</Text>
         <Stack direction="horizontal" align="center" justify="end" gap="condensed">
           <Button disabled={!empty} onClick={leave} trailingVisual={() => <Keys keys={noted ? "Mod+Shift+Enter" : "Escape"} />}>
             {!noted ? "Cancel" : movesOn ? "Go to next change" : "Done"}

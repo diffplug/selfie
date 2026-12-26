@@ -6,14 +6,16 @@ import { Button, Heading, Link, Text } from "@primer/react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Viewport } from "selfie-store";
 import type { BatchView, LiveNote, RenderRow } from "../shared/api.ts";
-import { LIVE_STORY_PROTOCOL, liveBoxReportOf, liveStateOf, type LiveState } from "../shared/live-story.ts";
+import { liveBoxReportOf, liveStateOf, type LiveState } from "../shared/live-story.ts";
 import { isOnImageOf } from "../shared/notes.ts";
 import { postCapture } from "./api.ts";
+import { askLiveStory } from "./askLiveStory.ts";
 import { isHosted } from "./base.ts";
 import { captureElement, type Capture } from "./capture.ts";
-import { LAYER_WORDS, NoteBoxes } from "./ImageCompare.tsx";
+import { LAYER_WORDS } from "./ImageCompare.tsx";
 import type { FeedbackState } from "./keptNotes.ts";
 import { Keys } from "./Keys.tsx";
+import { NoteBoxes } from "./NoteBoxes.tsx";
 import { RejectionWindow } from "./RejectionWindow.tsx";
 import { useDrawnBox } from "./useDrawnBox.ts";
 
@@ -37,33 +39,6 @@ export function StorybookLinkTo({ row, view }: { row: RenderRow; view: BatchView
       {!storybook.exactStorybook && <Text className="selfie-muted">This batch&apos;s own build wasn&apos;t kept, so it&apos;s the latest, which may not match.</Text>}
     </>
   );
-}
-
-let asked = 0;
-
-/**
- * Asks a live story's page, through Selfie's script in it, and gives its answer, or null if none comes in time, as
- * from a page Selfie didn't serve. Only its own frame's answer to this very question counts.
- */
-export function askLiveStory(frame: HTMLIFrameElement, ask: Readonly<Record<string, unknown>>, ms = 1000): Promise<Readonly<Record<string, unknown>> | null> {
-  const page = frame.contentWindow;
-  if (page === null) return Promise.resolve(null);
-  const origin = new URL(frame.src, window.location.href).origin;
-  const id = ++asked;
-  return new Promise((resolve) => {
-    const done = (answer: Readonly<Record<string, unknown>> | null) => {
-      window.removeEventListener("message", listen);
-      clearTimeout(timer);
-      resolve(answer);
-    };
-    const listen = (event: MessageEvent) => {
-      const answer = event.data as Record<string, unknown> | null;
-      if (event.source === page && event.origin === origin && answer?.protocol === LIVE_STORY_PROTOCOL && answer.id === id) done(answer);
-    };
-    const timer = setTimeout(() => done(null), ms);
-    window.addEventListener("message", listen);
-    page.postMessage({ protocol: LIVE_STORY_PROTOCOL, id, ...ask }, origin);
-  });
 }
 
 /** Lays a story out at the size it was rendered at, and scales it to fit, as an image is. */

@@ -69,13 +69,19 @@ const FRAMES_MS = 3000;
 
 /**
  * Keeps the browser making frames of this element, which it does only as something in it changes, until what this gives
- * is called. What changes is one all but clear pixel, which the pointer goes through, so what's hovered stays so.
+ * is called. What changes is one all but clear pixel, which the pointer goes through, so what's hovered stays so. A frame
+ * holds no such pixel, so all of it goes from opaque to too little less to round to another color, and back.
  */
 function keepChanging(element: HTMLElement): () => void {
+  const timing = { duration: 100, iterations: Infinity, easing: "steps(2, jump-none)" };
+  if (element instanceof HTMLIFrameElement) {
+    const fading = element.animate([{ opacity: 0.9995 }, { opacity: 0.999 }], timing);
+    return () => fading.cancel();
+  }
   const pixel = document.createElement("div");
   pixel.style.cssText = "position:absolute;top:0;left:0;width:1px;height:1px;background:#808080;opacity:0.004;pointer-events:none";
   element.append(pixel);
-  const changing = pixel.animate([{ transform: "translateX(0)" }, { transform: "translateX(1px)" }], { duration: 100, iterations: Infinity, easing: "steps(2, jump-none)" });
+  const changing = pixel.animate([{ transform: "translateX(0)" }, { transform: "translateX(1px)" }], timing);
   return () => {
     changing.cancel();
     pixel.remove();
@@ -123,8 +129,11 @@ export async function captureElement(element: HTMLElement): Promise<Capture | nu
   const stopChanging = keepChanging(element);
   try {
     await narrow.call(track, await narrowing.make.fromElement(element));
-    const shown = element.getBoundingClientRect();
-    const isOfIt = () => video.videoWidth > 0 && video.videoHeight > 0 && shown.height > 0 && Math.abs(video.videoWidth / video.videoHeight / (shown.width / shown.height) - 1) < 0.05;
+    // Its shape as it is now, since the browser's own bar, saying the tab is captured, may resize the page meanwhile.
+    const isOfIt = () => {
+      const shown = element.getBoundingClientRect();
+      return video.videoWidth > 0 && video.videoHeight > 0 && shown.height > 0 && Math.abs(video.videoWidth / video.videoHeight / (shown.width / shown.height) - 1) < 0.05;
+    };
     if (!(await frameSince(video, performance.now(), isOfIt))) return null;
   } catch {
     // Not an element of this tab, or one it can't capture, as when another tab was chosen.

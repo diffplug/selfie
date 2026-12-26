@@ -2,7 +2,7 @@
 // all three layers stay stacked and loaded, so switching costs no scroll and no flash. How someone
 // is looking stays the same from story to story, since this stays mounted across them.
 import { Button, SegmentedControl, Stack, Text } from "@primer/react";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactEventHandler, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactEventHandler, type ReactNode, type RefObject } from "react";
 import type { BoundingBox, Note, PixelDiff, RenderRow } from "../shared/api.ts";
 import { comparedImage, isOnImageOf, newestNotedImage } from "../shared/notes.ts";
 import { hull, type HunkGroup } from "../shared/hunks.ts";
@@ -13,11 +13,11 @@ import { useHighlight, type Highlight } from "./differ.ts";
 import { useDevicePixelRatio, useHotkeys, type HunkSelection } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { Keys } from "./Keys.tsx";
+import { NoteBoxes, placed, type Size } from "./NoteBoxes.tsx";
 import { RejectionWindow } from "./RejectionWindow.tsx";
 import { HunkList } from "./HunkList.tsx";
 import { stepped } from "./selection.ts";
 import { useDrawnBox } from "./useDrawnBox.ts";
-import { NoteChip, useIsPointedAt } from "./hoveredNote.tsx";
 
 /** `"size"` is the size the page really was. A number is how many device pixels show one image pixel. */
 const ZOOMS = ["size", 1, 2, 4, 8] as const;
@@ -71,8 +71,6 @@ const boxOn = ({ current, golden }: HunkGroup, layer: Layer): BoundingBox | null
 /** So a hunk too big to center doesn't sit right against the edge. */
 const MARGIN = 16;
 
-type Size = { readonly width: number; readonly height: number };
-
 /** Over one image, as shares of its size, so at any zoom. The list says the same to assistive technology. */
 function HunkOutlines({ groups, layer, size, selection }: { groups: readonly HunkGroup[]; layer: Layer; size: Size; selection: HunkSelection }) {
   const { selected, focused, toggle, setFocused } = selection;
@@ -102,42 +100,6 @@ function HunkOutlines({ groups, layer, size, selection }: { groups: readonly Hun
           )
         );
       })}
-    </div>
-  );
-}
-
-export const share = (part: number, whole: number) => `${(part / whole) * 100}%`;
-export const placed = ({ x, y, width, height }: BoundingBox, size: Size) => ({
-  left: share(x, size.width),
-  top: share(y, size.height),
-  width: share(width, size.width),
-  height: share(height, size.height),
-});
-
-/** A box drawn around what these notes are about, or with none, a frame around the whole image, with their chips. */
-function NoteBox({ ids, style }: { readonly ids: readonly number[]; readonly style?: CSSProperties }) {
-  return (
-    <div className="selfie-note-box" data-whole={style === undefined || undefined} data-hovered={useIsPointedAt(ids) || undefined} style={style}>
-      <span className="selfie-note-chips">
-        {ids.map((id) => (
-          <NoteChip key={id} id={id} />
-        ))}
-      </span>
-    </div>
-  );
-}
-
-/**
- * What's being said about this image: each note's box, and one frame around all of it for the notes on the whole
- * image. They're never in the way of clicking or drawing on it, but for their chips, which point at the note.
- */
-export function NoteBoxes({ notes, drawn, size }: { notes: readonly Note[]; drawn: BoundingBox | null; size: Size }) {
-  const whole = notes.filter(({ box }) => box === null).map(({ id }) => id);
-  return (
-    <div className="selfie-outlines" aria-hidden="true">
-      {whole.length > 0 && <NoteBox ids={whole} />}
-      {notes.map(({ id, box }) => box !== null && <NoteBox key={id} ids={[id]} style={placed(box, size)} />)}
-      {drawn !== null && <div className="selfie-note-box" data-drawing style={placed(drawn, size)} />}
     </div>
   );
 }

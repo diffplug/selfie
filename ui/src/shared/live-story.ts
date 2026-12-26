@@ -64,7 +64,7 @@ export const MAX_LIVE_STEPS = 10;
 export const MAX_LIVE_ELEMENTS = 8;
 
 /** Selfie's script in a live story's page (`ui/src/client/livePage.ts`), which its generator checks can be in one. */
-const SCRIPT_TAG = `<script>${LIVE_PAGE_SCRIPT}</script>`;
+export const SCRIPT_TAG = `<script>${LIVE_PAGE_SCRIPT}</script>`;
 
 /** A built Storybook's `iframe.html` with Selfie's script in it, as the first thing it runs, so it sees the story from its start. */
 export function withLiveStoryScript(html: string): string {

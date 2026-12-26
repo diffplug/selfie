@@ -4,7 +4,7 @@ import { newestRenders, type DecisionKind, type PlacedDecision, type RenderBatch
 import { readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isBuiltStorybook } from "selfie-ui/local";
-import { keptStorybookPath } from "selfie-ui/api";
+import { keptStorybookPath, type Note } from "selfie-ui/api";
 import { adding, notesKey, notesOf } from "selfie-ui/notes";
 import { storybookHash, readStoriesInOrder, readStoryIndex, type RenderProgressEvent } from "selfie-render";
 import { batchViews } from "selfie-ui/batch-view";
@@ -44,7 +44,7 @@ export async function moveOldKept(project: Project): Promise<void> {
     for (const [key, value] of [...left]) {
       let differs = false;
       if (key === "selfie:notes:") {
-        await kept.change(notesKey(scopeOf(project), { branch, gitSha }), (now) => JSON.stringify(notesOf(value).reduce((all, note) => adding(note, note.id)(all), notesOf(now))));
+        await kept.change(notesKey(scopeOf(project), { branch, gitSha }), (now) => JSON.stringify(notesOf(value).reduce((all, note) => adding<Note>(note, note.id)(all), notesOf(now))));
       } else {
         await kept.change(key, (now) => {
           differs = now !== null && now !== value;

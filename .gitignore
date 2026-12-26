@@ -1,5 +1,6 @@
 node_modules/
 ui/dist/
+ui/dist-addon/
 ui/storybook-static/
 ui/storybook-fixtures/
 .pnpm-store/
