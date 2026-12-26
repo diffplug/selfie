@@ -100,6 +100,67 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 ## Future
 
+### A registry of projects
+
+**Scope: project-registry** — The projects hosted are rows in one database, in place of a list in the Worker's code and one in a secret, so adding one needs no release.
+
+- **Must keep it in one D1 database of its own, bound in `ui/wrangler.toml`**, and not in sign-in's Postgres, so signing in being down takes down no page and no upload (rationale).
+- **Must hold for each project its repository's numeric ID, its owner, name, former names, and default branch as GitHub last said them, its state, its limits, and which GitHub account added it, by numeric ID.** It holds no render metadata, and no one's email.
+- **Must ask it before naming a project's Durable Object**, since naming one makes it.
+- **Must hold an answer for at most a minute**, so a pause or a deletion takes hold within one. **Must answer a project it can't look up as an error that's the same for every name**, so failing never says which exist.
+- **Must follow a rename or a transfer by the repository's ID.**
+- **Must treat every project in it as `docs/specs/access.md` → Private projects treats one that isn't in the Worker's code**: public only when GitHub says so. `PRIVATE_PROJECTS` goes once its projects are here.
+
+### Moving to project objects
+
+- **Must move one project at a time**, with its uploads and decisions refused meanwhile, then compare every table's row count, and every decision, before its row in the registry names the object.
+- **Must keep its D1 database unchanged for 30 days after**, and then delete it. Its R2 objects don't move.
+
+### Limits
+
+**Scope: project-limits**
+
+- **Must count a project's renders, new files, and stored bytes in its own object, in the same transaction as what they count**, so two uploads at once can't both pass the last of a limit.
+- **Must refuse a file larger than the project's limit before reading it whole.**
+- **Must refuse a new batch once a project is over a limit or is paused, and take the rest of one already begun**, up to a fixed amount more, so no batch is left half recorded for passing a line in the middle.
+- **Must answer with a code of its own, which `selfie push` and the action say as a warning**, and exit 0.
+- **Must keep showing what a project already has, and keep taking decisions**, whatever its limits.
+- **Must let the operator pause a project's uploads without a release.**
+
+### Deleting a project
+
+**Scope: project-deletion**
+
+- **Must let whoever has admin access on GitHub delete it**, and answer it as a project that doesn't exist from then on.
+- **Must erase its database and every object under its R2 prefix after a wait**, during which the operator can bring it back, and its copies within 35 days of the request.
+- **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled.**
+- **Must begin again with nothing if the repository is added after that.**
+
+### Recovery
+
+**Scope: recovery**
+
+- **Must let the operator take one project's database back to a moment in the last 30 days**, by its object's own point-in-time recovery, without touching another's.
+- **Must write a copy of each project changed that day, and of the registry, every night, somewhere that nothing holding this service's own credentials can delete.**
+- **Must restore a copy on a schedule into an object nobody can reach, and compare its row counts and decisions**, saying so if one fails or a night has none.
+- **Never delete an R2 object in under 35 days from when nothing refers to it**, so a database taken back never refers to what's gone.
+
+### Adding a project
+
+**Scope: onboarding** — A person adds their own repository, public or private.
+
+- **Must take only a repository the GitHub App is installed on, from someone GitHub says has admin access to it**, never on the word of an `installation_id` in a URL, which anyone can write.
+- **Must list only the repositories that person can administer.**
+- **Must let in only the GitHub accounts the operator has invited, while that's how it's opened**, by numeric ID, and take a request from anyone else.
+- **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
+- **Must show whoever has admin access the project's limits, what it's used of them, and how to delete it.**
+
+### Open questions
+
+- **What a required `selfie` status does while uploads are paused.** With no batch there's no status, so a repository that requires one can't merge. Green would say images were checked when they weren't.
+
+### Smaller things
+
 - A status saying a commit is still rendering, between a push and its batch. Until then a commit has no `selfie` status for those minutes.
 - Following a branch's earlier batches, so a force-push keeps the approvals its old commits had. Until then it asks again.
 - A status on a fork's pull request, which gets no upload token (`docs/specs/access.md` → Pull requests from forks).

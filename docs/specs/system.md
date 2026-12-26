@@ -161,7 +161,7 @@ Source of truth: `ui/wrangler.toml`, `ui/src/worker/`.
 | Image bytes, and built Storybooks' files | R2 |
 
 - **Never put render metadata in Neon or account data in a project's D1.**
-- Reserved: Neon also holds app installations and which D1 database belongs to each project, for **Scope: github-access** ([Build order](#build-order)).
+- Reserved: which projects there are goes in a D1 database of its own, for **Scope: project-registry** (`docs/specs/cloud.md` → Future).
 
 ## Future
 
@@ -187,12 +187,12 @@ An agent skill could help a project test its own setup and find an environment t
 
 **Scope: github-access** — Sign-in through GitHub for anyone with access, rather than one writer, and access checks from what GitHub reports (`docs/specs/access.md` → Future), before the service holds anyone else's images.
 
+**Hosting anyone's repository** — in this order, and nobody else's project is hosted until all of it is built: `schema-migrations` (`docs/specs/renders.md`), `project-objects` (`docs/specs/store.md`), then `project-registry` and `recovery` (`docs/specs/cloud.md`) before any project moves, `github-access` with its CI uploads, `project-limits` and `project-deletion`, and `onboarding`.
+
 **Scope: trust** — The cloud accepts local results without re-rendering.
 
 **Scope: change-grouping** — Muse Spark reads before/after renders with the code diff and the stated intent, groups changed renders by the code change that caused them, and flags changes nobody asked for, for batch approval or rejection. Is not ordered against `sync` or `trust`.
 
-**Scope: platforms-upgrade** — Possible future: reach each project's existing D1 through Workers for Platforms bindings, when one Worker can no longer bind them all. Requires no data migration.
-
-**Scope: customer-subdomains** — Possible future offer: a subdomain per customer. Independent of `platforms-upgrade`.
+**Scope: customer-subdomains** — Possible future offer: a subdomain per customer. 
 
 **Scope: remote-notes** is defined in `docs/specs/feedback.md` → Future.

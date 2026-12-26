@@ -51,3 +51,7 @@
 ## Releases
 
 **Tagged, as Dormouse's Hosted is.** A release is run by hand, rarely more than once a day, so the day names it, and a second one that day gets a revision. The tag says which commit was live after which run, for a rollback or a bug report, and since it's made only after the live origins answered, a tag is a release that worked. A separate App makes it because `GITHUB_TOKEN` can't be let past a ruleset, and an App can be let past for `app/` tags alone.
+
+## A registry of projects
+
+**Not in sign-in's Postgres.** A public page, an image, and a push need to know the project, and none of them needs sign-in, so putting the list there would make every one of them wait on it, and fail with it. A fixed D1 database is what a binding is good for, and it can be searched across projects, which an object for each can't.

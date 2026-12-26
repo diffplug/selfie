@@ -92,7 +92,8 @@ GitHub decides. Selfie keeps no member list of its own.
 | Approve changes, or undo approvals | Write access | Write access |
 | Upload batches | Write access | Write access |
 
-- **Must decide from the repository's `permissions` and `private` fields as GitHub reports them**, using the user's token for a signed-in user and an installation token for an anonymous viewer (rationale).
+- **Must decide from what GitHub says of the repository and that person's role in it**, their account named by its numeric ID (rationale). Whether that's asked with the project's installation token or the person's own is open, below.
+- **Must give the operator no access that GitHub doesn't**: `SELFIE_WRITER_TOKEN` and the one writer go, and what an operator does to a project, such as pausing it, shows none of its contents.
 - **Never let an anonymous viewer change anything.**
 - **Must hold a person's access as [Private projects](#private-projects) holds a repository's visibility**, failing closed, with the same 404.
 - **May cache an access answer for at most 5 minutes**, and must drop it on any webhook about that repository, so a review page's many images don't each ask GitHub. Webhooks only shorten the window, since they don't cover every change (rationale).
@@ -131,6 +132,8 @@ Browsers already sign in through the GitHub App's web application flow ([Who can
 **Later:** a fork's pull request could keep its changed renders somewhere like Actions artifacts until a maintainer accepts them.
 
 ### Open questions
+
+- **Whose token asks for a person's role.** GitHub answers a user's role in a repository, teams and organization included, but its docs don't say whether an installation token may ask. If it may, no user's token is ever kept. If not, each is kept encrypted, on the server alone.
 
 A batch isn't uploaded until GitHub has its commit (`docs/specs/sync.md` → What a store takes), so anonymous viewers see no unpushed work.
 
