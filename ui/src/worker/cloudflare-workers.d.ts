@@ -2,7 +2,7 @@
 declare module "cloudflare:workers" {
   export class DurableObject {
     protected readonly ctx: {
-      readonly storage: import("selfie-store/adapters/durable-object").DurableStorageLike & {
+      readonly storage: import("selfie-store/adapters/durable-object").DurableStorageLike & import("../backup/copy.ts").ReadableStorageLike & {
         getBookmarkForTime(time: number): Promise<string>;
         onNextSessionRestoreBookmark(bookmark: string): Promise<string>;
       };

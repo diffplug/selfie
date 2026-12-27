@@ -35,11 +35,15 @@ Paste this into your coding agent, in your project:
 Set up Selfie in this repository. Run this, and follow what it prints:
 
 npx selfie.dev skill quickstart
+
+If npx stops with EBADDEVENGINES, use npx --force selfie.dev in every command.
 ```
 
 It works out how your Storybook builds, writes `selfie.config.json`, proves that a story really renders, warns you about anything in your way, such as uncommitted changes, and offers to set up commit statuses on GitHub. It won't commit anything without asking. You'll get a URL to open, and what to do next.
 
 You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`selfie.dev`](https://www.npmjs.com/package/selfie.dev). Run it as `npx selfie.dev`, which uses a project's own copy if it has one. Its command is `selfie`, but `npx selfie` runs an unrelated package.
+
+If `npx` stops with `EBADDEVENGINES`, run `npx --force selfie.dev` instead, in every Selfie command, including those Selfie prints. An [npm bug](https://github.com/npm/cli/pull/10302) makes `npx` refuse a project whose `devEngines` names another package manager, or a Node you aren't running. Leave `devEngines` as it is.
 
 ## How it works
 

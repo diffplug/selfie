@@ -10,7 +10,7 @@ import { imageUrl } from "./api.ts";
 import { useRecord } from "./records.ts";
 import { prepareNext, usePatchedGolden, type CrosscutState, type PatchedGolden } from "./crosscuts.ts";
 import { prepareHighlight } from "./differ.ts";
-import { canDecide, signInHref } from "./base.ts";
+import { canDecide, onlookerSays, signInHref } from "./base.ts";
 import { decisionRowOf, parseFilter, readErrorFor, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
 import { useHotkeys, useHunkSelection, useRejecting, useTitle, type BatchState } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
@@ -289,7 +289,7 @@ export function DetailScreen({
   const decide = async (decision: DecisionKind) => {
     if (row === null) return;
     if (!mayDecide) {
-      setMessage("Sign in to approve.");
+      setMessage(view.onlooker === null ? "Sign in to approve." : `${onlookerSays(view)}.`);
       return;
     }
     if (!decidable) {
@@ -359,7 +359,11 @@ export function DetailScreen({
         {decidable && (
           <Stack direction="horizontal" gap="condensed">
             {!mayDecide ? (
-              <LinkButton href={signInHref()}>Sign in to approve</LinkButton>
+              view.onlooker === null ? (
+                <LinkButton href={signInHref()}>Sign in to approve</LinkButton>
+              ) : (
+                <Text className="selfie-muted">{onlookerSays(view)}</Text>
+              )
             ) : isApproved(decisionRow) ? (
               <Button leadingVisual={UndoIcon} onClick={() => void decide("undone")}>
                 Undo approval

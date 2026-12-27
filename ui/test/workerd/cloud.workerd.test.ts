@@ -8,8 +8,9 @@ import { D1BindingAdapter } from "selfie-store/adapters/d1-binding";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
 import type { HostedListing } from "../../src/worker/projects.ts";
-import { registry } from "../../src/worker/registry.ts";
+import { registry, type LastCopies } from "../../src/worker/registry.ts";
 import type { RewindableObject } from "../../src/worker/rewind.ts";
+import type { PersonAccess } from "../../src/worker/github.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
 import { storybookOriginOf } from "../../src/worker/storybook-origins.ts";
 import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
@@ -20,6 +21,7 @@ const STORYBOOKS = "https://storybooks.test";
 /** Where a kept built Storybook is, at the origin that's its own. */
 const storybookAt = async (project: string, build: string) => `${await storybookOriginOf(STORYBOOKS, project, build)}/${project}/built-storybooks/${build}/`;
 const WRITER_TOKEN = "the-writer-token";
+const REFUSAL_MS = 15;
 const OPERATOR_TOKEN = "the-operator-token";
 const FORMER = "https://hackathon.test";
 const UPLOAD = "the-upload-token";
@@ -51,9 +53,20 @@ let holdVisibility: Promise<void> | null = null;
 let whileAsked: () => void = () => undefined;
 /** Runs while the auth adapter is being asked whose session it is. */
 let whileLookedUp: () => void = () => undefined;
+/** What GitHub lets each account do, whatever the project, or that it won't say. Whoever isn't here may do nothing. */
+const people: Record<string, PersonAccess | Error> = {
+  "2924992": { login: "nedtwigg", view: true, decide: true },
+  "1": { login: "stranger", view: false, decide: false },
+  "2": { login: "reader", view: true, decide: false },
+};
+let peopleAsked = 0;
+/** Makes GitHub take this long to say what someone may do. */
+let personTakes = 0;
 /** What Postgres says is registered, or that it won't say. */
 let rows: readonly HostedListing[] | Error = [];
 let registryAsked = 0;
+/** What Postgres says of the latest night's copies, or that it won't say. */
+let copies: LastCopies | null | Error = null;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
 let app: ReturnType<typeof createCloudApp>;
@@ -90,16 +103,13 @@ const fakeAuth: AuthFetch = async (request) => {
       response.headers.append("set-cookie", `__Host-pgstencil.session_token=${url.searchParams.get("code")}; Path=/; HttpOnly; SameSite=Lax; Secure`);
       return response;
     }
-    case "GET /api/auth/get-session":
-      if (session === "stranger") return json({ user: { email: "new.person+selfie@example.com", emailVerified: true } });
-      if (session === "unverified") return json({ user: { email: "maybe@example.com", emailVerified: false } });
-      return json(null);
     case "GET /api/auth/list-accounts":
       accountLookups++;
       whileLookedUp();
       if (session === "stalled") return new Promise<never>(() => undefined);
+      if (session === "reader") return json([{ providerId: "github", accountId: "2" }]);
       if (session === "writer") return json([{ providerId: "github", accountId: "2924992" }]);
-      if (session === "stranger" || session === "unverified" || session === "stuck") return json([{ providerId: "github", accountId: "1" }]);
+      if (session === "stranger" || session === "stuck") return json([{ providerId: "github", accountId: "1" }]);
       if (session === "broken") return new Response(null, { status: 500 });
       return Response.json({ message: "Unauthorized" }, { status: 401 });
     case "POST /api/auth/sign-out":
@@ -163,13 +173,25 @@ beforeAll(() => {
       return rows;
     }, () => clock),
     registeredObject: (id) => env.PROJECTS.getByName(id) as unknown as RewindableObject,
+    lastCopies: async () => {
+      if (copies instanceof Error) throw copies;
+      return copies;
+    },
     bucket: env.BLOBS as R2BucketLike,
     reviewOrigin: ORIGIN,
     storybookSite: STORYBOOKS,
     formerOrigins: [FORMER],
-    login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/", secret: "the-auth-secret", now: () => clock }),
+    login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, secret: "the-auth-secret", now: () => clock }),
     writerToken: WRITER_TOKEN,
+    refusalMs: REFUSAL_MS,
     operatorToken: OPERATOR_TOKEN,
+    // `actions-tokens.test.ts` checks how a real one is.
+    actions: {
+      repositoryOf: async (token) => {
+        if (token === "job-unchecked") throw new Error("GitHub's keys can't be read");
+        return /^job-of-(\d+)$/.exec(token)?.[1] ?? null;
+      },
+    },
     passSecret: "the-auth-secret",
     now: () => clock,
     github: {
@@ -182,6 +204,13 @@ beforeAll(() => {
         await held;
         if (says instanceof Error) throw says;
         return !says.includes(id);
+      },
+      accessOf: async (_repository, accountId) => {
+        peopleAsked++;
+        if (personTakes > 0) await new Promise((resolve) => setTimeout(resolve, personTakes));
+        const says = people[accountId] ?? null;
+        if (says instanceof Error) throw says;
+        return says;
       },
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
       postStatus: async (_repository, sha, status, url) => {
@@ -339,47 +368,57 @@ describe("the cloud service", () => {
     expect(started.headers.getSetCookie()[2]).toMatch(/^__Host-selfie-next=%2Fdiffplug%2Fselfie;/);
   });
 
-  it("signs anyone but the writer straight back out, offers them the mailing list, and never lets them decide", async () => {
-    const stranger = "__Host-pgstencil.session_token=stranger";
-    const landed = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: `${stranger}; __Host-selfie-next=%2Fdiffplug%2Fselfie` } });
-    /** Where a page sends its reader on to. Never a redirect, which the sign-in page's `form-action` would stop, being off this site. */
-    const sentOnTo = async (response: Response) => {
-      expect(response.status).toBe(200);
-      expect(response.headers.get("location")).toBeNull();
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
-      const [, to, link] = /<meta http-equiv="refresh" content="0; url=([^"]*)" \/>[^]*<a href="([^"]*)">/.exec(await response.text())!;
-      expect(link).toBe(to);
-      return to;
-    };
-    // In the fragment, which the browser never sends to a server.
-    expect(await sentOnTo(landed)).toBe("https://landing.test/#join=new.person%2Bselfie%40example.com");
-    expect(landed.headers.getSetCookie()).toContain("__Host-pgstencil.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
-    expect(landed.headers.getSetCookie()).toContain("__Host-selfie-next=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
-    expect(signedOut).toEqual(["stranger"]);
-    const view = await app.request(`${ORIGIN}/diffplug/selfie/api/batches/${FIRST}`, { headers: { origin: ORIGIN, cookie: stranger } });
-    expect(((await view.json()) as { actor: string | null }).actor).toBeNull();
+  it("signs anyone in, and lets only someone who can push to the repository decide", async () => {
+    const session = (who: string) => `__Host-pgstencil.session_token=${who}`;
+    const decide = { decision: "approved", renders: [{ story: "a", imageHash: hash }] };
+    for (const [who, login] of [["stranger", "stranger"], ["reader", "reader"]] as const) {
+      const landed = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: `${session(who)}; __Host-selfie-next=%2Fdiffplug%2Fselfie` } });
+      expect(landed.headers.get("location")).toBe("/diffplug/selfie");
+      expect(signedOut).toEqual([]);
+      const view = await review("GET", `/batches/${FIRST}`, { session: session(who) });
+      expect(await view.json()).toMatchObject({ actor: null, onlooker: login });
+      const refused = await review("POST", `/batches/${FIRST}/decisions`, { session: session(who), body: decide });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ error: { code: "may-not-approve" } });
+    }
+    expect(await (await review("GET", `/batches/${FIRST}`, { signedIn: true })).json()).toMatchObject({ actor: "nedtwigg", onlooker: null });
+    expect(await (await review("GET", `/batches/${FIRST}`)).json()).toMatchObject({ actor: null, onlooker: null });
+  });
 
-    const unverified = await app.request(`${ORIGIN}/signed-in`, { headers: { cookie: "__Host-pgstencil.session_token=unverified" } });
-    expect(await sentOnTo(unverified)).toBe("https://landing.test/#join=");
-    expect(signedOut).toEqual(["stranger", "unverified"]);
-    expect(await sentOnTo(await app.request(`${ORIGIN}/signed-in`))).toBe("https://landing.test/#join=");
+  it("stops taking decisions from someone within 5 minutes of GitHub saying they can't push, and at once if it can't say by then", async () => {
+    const actor = async () => ((await (await review("GET", `/batches/${FIRST}`, { signedIn: true })).json()) as { actor: string | null }).actor;
+    const before = people["2924992"]!;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await actor()).toBe("nedtwigg");
+      const asked = peopleAsked;
+      expect(await actor()).toBe("nedtwigg");
+      expect(peopleAsked).toBe(asked);
+      people["2924992"] = new Error("GitHub is down");
+      clock += 3 * 60_000;
+      expect(await actor()).toBe("nedtwigg");
+      clock += 2 * 60_000;
+      expect(await actor()).toBeNull();
+      expect((await review("POST", `/batches/${FIRST}/decisions`, { signedIn: true, body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } })).status).toBe(500);
+      people["2924992"] = { login: "nedtwigg", view: true, decide: false };
+      clock += 16_000;
+      expect(await actor()).toBeNull();
+    } finally {
+      people["2924992"] = before;
+      clock += 6 * 60_000;
+      logged.mockRestore();
+    }
   });
 
   it("answers a sign-out the adapter failed as an error, and never as if the session had ended", async () => {
     const stuck = "__Host-pgstencil.session_token=stuck";
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      for (const leaving of [
-        app.request(`${ORIGIN}/sign-out`, { method: "POST", headers: { origin: ORIGIN, cookie: stuck } }),
-        app.request(`${ORIGIN}/signed-in`, { headers: { cookie: stuck } }),
-      ]) {
-        const answer = await leaving;
-        expect(answer.status).toBe(500);
-        expect(answer.headers.get("location")).toBeNull();
-        expect(await answer.text()).toMatch(/\nError code: [0-9A-Z]{8}$/);
-      }
-      expect(logged.mock.calls.filter(([, cause]) => (cause as Error | undefined)?.message === "The adapter's /sign-out answered 500")).toHaveLength(2);
+      const answer = await app.request(`${ORIGIN}/sign-out`, { method: "POST", headers: { origin: ORIGIN, cookie: stuck } });
+      expect(answer.status).toBe(500);
+      expect(answer.headers.get("location")).toBeNull();
+      expect(await answer.text()).toMatch(/\nError code: [0-9A-Z]{8}$/);
+      expect(logged.mock.calls.filter(([, cause]) => (cause as Error | undefined)?.message === "The adapter's /sign-out answered 500")).toHaveLength(1);
       expect(signedOut).not.toContain("stuck");
     } finally {
       logged.mockRestore();
@@ -389,7 +428,7 @@ describe("the cloud service", () => {
     expect(left.status).toBe(303);
     expect(left.headers.get("location")).toBe("/");
     expect(left.headers.getSetCookie()).toContain("__Host-pgstencil.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
-    expect(signedOut).toEqual(["stranger", "unverified", "stranger"]);
+    expect(signedOut).toEqual(["stranger"]);
   });
 
   it("reaches the auth adapter from outside only through GitHub's callback", async () => {
@@ -412,7 +451,7 @@ describe("the cloud service", () => {
       const { error } = (await refused.json()) as { error: { code: string; id: string } };
       expect(error.code).toBe("not-signed-in");
       expect(error.id).toMatch(/^[0-9A-Z]{8}$/);
-      expect(lineOf(error.id)?.[0]).toBe(`Error ${error.id}: 401 for POST /diffplug/selfie/api/batches/${FIRST}/decisions, not-signed-in: Sign in to approve.`);
+      expect(lineOf(error.id)?.[0]).toBe(`Error ${error.id}: 401 for POST /<owner>/<name>/api/batches/${FIRST}/decisions, not-signed-in: Sign in to approve.`);
 
       const broken = await review("POST", `/batches/${FIRST}/decisions`, { session: "__Host-pgstencil.session_token=broken", body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } });
       expect(broken.status).toBe(500);
@@ -423,7 +462,9 @@ describe("the cloud service", () => {
 
       const missing = await app.request(`${ORIGIN}/someone/else`);
       const missingId = /Error code: ([0-9A-Z]{8})/.exec(await missing.text())![1]!;
-      expect(lineOf(missingId)?.[0]).toBe(`Error ${missingId}: 404 for GET /someone/else, no such project, or not for them to see`);
+      expect(lineOf(missingId)?.[0]).toBe(`Error ${missingId}: 404 for GET /<owner>/<name>, no such project, or not for them to see`);
+      for (const path of ["/someone/else/tree", "/someone/else/api/stories", "/someone%2Felse/api/stories", "//someone//else", "/api/repositories/someone/else", "/%61pi/repositories/someone/else", "/someone", "/api/repositories/someone", "/api/api/repositories/someone/else", "/api/someone/else", "/assets/someone/else", "/assets-someone/else", "/x/someone/else"]) await app.request(`${ORIGIN}${path}`);
+      expect(JSON.stringify(logged.mock.calls)).not.toMatch(/someone|else/);
 
       for (const how of ["refused", "crash"]) {
         const back = await app.request(`${ORIGIN}/api/auth/callback/github?code=${how}&state=s`);
@@ -830,7 +871,7 @@ describe("a project whose repository is private", () => {
         ["GET", ""], ["GET", `/batches/${FIRST}?x=1`], ["GET", "/api/stories"], ["GET", "/api/reviews"], ["GET", `/api/batches/${FIRST}`], ["GET", `/api/batches/${FIRST}/context`],
         ["GET", `/api/images/${hash}`], ["GET", "/api/nothing"], ["POST", `/api/batches/${FIRST}/decisions`, target], ["POST", "/api/derived/read", { tag: "diff-1", pairs: [] }],
       ];
-      for (const cookies of [undefined, STRANGER, "__Host-pgstencil.session_token=broken", "__Host-pgstencil.session_token=stranger; __Host-selfie-view=9999999999999-" + "0".repeat(64)]) {
+      for (const cookies of [undefined, STRANGER, "__Host-pgstencil.session_token=broken", "__Host-pgstencil.session_token=stranger; __Host-selfie-view-42=9999999999999-" + "0".repeat(64)]) {
         for (const [method, path, body] of routes) {
           const ask = async (name: string) =>
             saidBy(await app.request(`${ORIGIN}/diffplug/${name}${path}`, {
@@ -869,12 +910,8 @@ describe("a project whose repository is private", () => {
           expect(await asks(`/diffplug/selfie${path}`, session)).toBe(1);
           expect(await asks(`/diffplug/nothing${path}`, session)).toBe(1);
         }
-      // Nor does the bare origin say how many are private.
-      privateIds = ["42", "43", "44", "45", "46"];
-      clock += 6 * 60_000;
-      expect(await asks("/", STRANGER)).toBe(1);
-      privateIds = ["42"];
-      clock += 6 * 60_000;
+      // Nor does the bare origin ask at all.
+      expect(await asks("/", STRANGER)).toBe(0);
     }));
 
   it("protects a refusal and a redirect as it does a page, so another site that opens one learns nothing from what's missing", () =>
@@ -888,30 +925,23 @@ describe("a project whose repository is private", () => {
       expect(page.headers.get("cache-control")).toBe("no-store");
     }));
 
-  it("sends the bare origin to the first project they may see, and names none to anyone who can see none", () =>
+  it("sends the bare origin to the first project anyone may see, whoever asks, and names no private one", () =>
     quietly(async () => {
       const home = async (headers: Record<string, string> = {}) => (await app.request(`${ORIGIN}/`, { headers })).headers.get("location");
       expect(await home()).toBe("/diffplug/other");
       expect(await home({ cookie: STRANGER })).toBe("/diffplug/other");
-      expect(await home({ cookie })).toBe("/diffplug/selfie");
+      expect(await home({ cookie })).toBe("/diffplug/other");
       privateIds = ["42", "43", "44", "45", "46"];
       clock += 6 * 60_000;
-      expect(await home()).toBe("/sign-in");
+      for (const headers of [{}, { cookie }] as Record<string, string>[]) expect(await home(headers)).toBe("/sign-in");
       privateIds = ["42"];
       clock += 6 * 60_000;
     }));
 
   it("answers as if it didn't exist when the auth adapter never answers", () =>
     quietly(async () => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      try {
-        whileLookedUp = () => void Promise.resolve().then(() => vi.advanceTimersByTime(5000));
-        const stalled = await app.request(`${ORIGIN}/diffplug/selfie/api/stories`, { headers: { cookie: "__Host-pgstencil.session_token=stalled" } });
-        expect(stalled.status).toBe(404);
-      } finally {
-        whileLookedUp = () => undefined;
-        vi.useRealTimers();
-      }
+      const stalled = await app.request(`${ORIGIN}/diffplug/selfie/api/stories`, { headers: { cookie: "__Host-pgstencil.session_token=stalled" } });
+      expect(stalled.status).toBe(404);
     }));
 
   it("gives no pass to someone let in while it was public, even if it's made private before they're answered", () =>
@@ -946,13 +976,62 @@ describe("a project whose repository is private", () => {
     expect(await found.json()).toEqual({ project: "42" });
   });
 
+  it("refuses someone signed in no sooner and no later than for a project that doesn't exist, however long GitHub takes", () =>
+    quietly(async () => {
+      /** What it is, and whether it came no sooner than a refusal is due. */
+      const refusal = async (name: string) => {
+        const start = performance.now();
+        const { status: answer } = await app.request(`${ORIGIN}/diffplug/${name}/api/stories`, { headers: { cookie: STRANGER } });
+        return { answer, waited: performance.now() - start >= REFUSAL_MS - 2 };
+      };
+      try {
+        for (const takes of [0, REFUSAL_MS * 20]) {
+          personTakes = takes;
+          clock += 6 * 60_000;
+          const start = performance.now();
+          for (const name of ["selfie", "nothing"]) expect(await refusal(name), `${name} ${takes}`).toEqual({ answer: 404, waited: true });
+          expect(performance.now() - start).toBeLessThan(REFUSAL_MS * 15);
+        }
+      } finally {
+        personTakes = 0;
+        clock += 6 * 60_000;
+      }
+    }));
+
+  it("shows someone who can read the repository everything, and lets them decide nothing", () =>
+    quietly(async () => {
+      const session = "__Host-pgstencil.session_token=reader";
+      const view = await review("GET", `/batches/${FIRST}`, { session });
+      expect(view.status).toBe(200);
+      expect(await view.json()).toMatchObject({ actor: null, onlooker: "reader" });
+      expect((await review("POST", `/batches/${FIRST}/decisions`, { session, body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } })).status).toBe(403);
+      // What lets them see this one lets them see no other.
+      const pass = cookiesOf(view)[0]!;
+      const kept = people["2"]!;
+      people["2"] = { login: "reader", view: false, decide: false };
+      try {
+        expect((await review("GET", "/stories", { session: `${session}; ${pass}` })).status).toBe(200);
+        const elsewhere = (cookies: string) => app.request(`${ORIGIN}/diffplug/secret/api/stories`, { headers: { cookie: cookies } });
+        expect((await elsewhere(`${session}; ${pass}`)).status).toBe(404);
+        expect((await elsewhere(`${session}; ${pass.replace("view-42", "view-47")}`)).status).toBe(404);
+        // Nor this one, once GitHub's answer is 5 minutes old, however lately the cookie was made from it.
+        clock += 60_000;
+        const later = cookiesOf(await review("GET", "/stories", { session }))[0]!;
+        clock += 4 * 60_000;
+        expect((await review("GET", "/stories", { session: `${session}; ${later}` })).status).toBe(404);
+      } finally {
+        people["2"] = kept;
+        clock += 6 * 60_000;
+      }
+    }));
+
   it("shows the writer everything, asking the auth adapter once in 5 minutes, and never keeping it past their session", () =>
     quietly(async () => {
       const before = accountLookups;
       const page = await app.request(`${ORIGIN}/diffplug/selfie`, { headers: { cookie } });
       expect(page.status).toBe(200);
       expect(page.headers.get("content-security-policy")).toContain("default-src 'self'");
-      expect(page.headers.getSetCookie()[0]).toMatch(/^__Host-selfie-view=\d+-[0-9a-f]{64}; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax; Secure$/);
+      expect(page.headers.getSetCookie()[0]).toMatch(/^__Host-selfie-view-42=\d+-[0-9a-f]{64}; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax; Secure$/);
       const view = cookiesOf(page)[0]!;
       const image = (cookies: string) => app.request(`${ORIGIN}/diffplug/selfie/api/images/${hash}`, { headers: { cookie: cookies } });
       for (let i = 0; i < 5; i++) expect((await image(`${cookie}; ${view}`)).status).toBe(200);
@@ -962,7 +1041,7 @@ describe("a project whose repository is private", () => {
       expect((await image(`${STRANGER}; ${view}`)).status).toBe(404);
       // Nor with one that was sent along with the writer's, which is the one that was asked about.
       const both = cookiesOf(await image(`${cookie}; ${STRANGER}`))[0]!;
-      expect(both).toMatch(/^__Host-selfie-view=/);
+      expect(both).toMatch(/^__Host-selfie-view-42=/);
       expect((await image(`${STRANGER}; ${both}`)).status).toBe(404);
       const asked = accountLookups;
       clock += 5 * 60_000;
@@ -1002,7 +1081,7 @@ describe("a project whose repository is private", () => {
       expect(origin).not.toBe(otherOrigin);
       // A log keeps no link that still opens it.
       expect((await app.request(`${url}missing.js`)).status).toBe(404);
-      expect(logged.mock.calls.at(-1)?.[0]).toContain(`/42/<pass>/built-storybooks/${BUILD}/missing.js`);
+      expect(logged.mock.calls.at(-1)?.[0]).toContain(`/42/<pass>/built-storybooks/${BUILD}/…`);
       // Spelled with an escape, it opens it just the same.
       const escaped = url.replace(/(\/\d+)-/, "$1%2D");
       expect((await app.request(escaped)).status).toBe(200);
@@ -1083,6 +1162,32 @@ describe("a project whose repository is private", () => {
     }));
 });
 
+describe("a GitHub Actions job's token", () => {
+  const access = async (project: string, token: string | null) => {
+    const response = await projectApi(project)("GET", "", token);
+    return [response.status, (await response.text()).replace(/[0-9A-Z]{8}/g, "")];
+  };
+
+  it("uploads to its own repository's project alone, private or not, and never decides", async () => {
+    for (const project of ["42", "44", "47"]) expect(await access(project, `job-of-${project}`)).toEqual([200, JSON.stringify({ view: true, upload: true, decide: false })]);
+    expect((await api("POST", "/decisions", "job-of-42", { environment: ENV, decisions: [] })).status).toBe(403);
+    expect(await access("42", "job-of-43")).toEqual(await access("42", "wrong"));
+    expect(await access("47", "job-of-42")).toEqual(await access("999", "job-of-42"));
+    expect((await app.request(`${ORIGIN}/api/repositories/diffplug/secret`, { headers: { authorization: "Bearer job-of-47" } })).status).toBe(200);
+    expect((await app.request(`${ORIGIN}/api/repositories/diffplug/secret`, { headers: { authorization: "Bearer job-of-42" } })).status).toBe(404);
+    // A page never takes one.
+    expect((await app.request(`${ORIGIN}/diffplug/secret`, { headers: { authorization: "Bearer job-of-47" } })).status).toBe(404);
+  });
+
+  it("that can't be checked fails the same way whether or not there's such a project", async () => {
+    const failed = await access("47", "job-unchecked");
+    expect(failed[0]).toBe(500);
+    for (const project of ["42", "999"]) expect(await access(project, "job-unchecked")).toEqual(failed);
+    const finding = async (name: string) => (await app.request(`${ORIGIN}/api/repositories/diffplug/${name}`, { headers: { authorization: "Bearer job-unchecked" } })).status;
+    expect([await finding("secret"), await finding("never")]).toEqual([500, 500]);
+  });
+});
+
 describe("a registered project", () => {
   const added: HostedListing = { id: "70", owner: "someone", name: "added", formerNames: ["before"], defaultBranch: "main", listedPrivate: false };
   /** With these rows, a minute later, and then none. */
@@ -1105,19 +1210,22 @@ describe("a registered project", () => {
       expect((await page("/someone/added")).status).toBe(200);
       expect((await page("/Someone/before/tree?a=1")).headers.get("location")).toBe("/someone/added/tree?a=1");
       const there = projectApi("70");
-      expect((await there("PUT", `/images/${hash}`, WRITER_TOKEN, png)).status).toBe(200);
-      expect((await there("PUT", `/batches/${FIRST}`, WRITER_TOKEN, facts(FIRST_SHA))).status).toBe(200);
-      expect((await there("POST", `/batches/${FIRST}/renders`, WRITER_TOKEN, { renders: [{ story: "a", imageHash: hash }] })).status).toBe(200);
-      expect((await there("POST", `/batches/${FIRST}/finish`, WRITER_TOKEN, { count: 1, finishedAt: 600 })).status).toBe(200);
+      expect((await there("PUT", `/images/${hash}`, "job-of-70", png)).status).toBe(200);
+      expect((await there("PUT", `/batches/${FIRST}`, WRITER_TOKEN, facts(FIRST_SHA))).status).toBe(403);
+      expect((await there("PUT", `/batches/${FIRST}`, "job-of-70", facts(FIRST_SHA))).status).toBe(200);
+      expect((await there("POST", `/batches/${FIRST}/renders`, "job-of-70", { renders: [{ story: "a", imageHash: hash }] })).status).toBe(200);
+      expect((await there("POST", `/batches/${FIRST}/finish`, "job-of-70", { count: 1, finishedAt: 600 })).status).toBe(200);
       const batch = await page(`/someone/added/api/batches/${FIRST}`);
       expect(await batch.json()).toMatchObject({ counts: { added: 1 } });
-      // Nobody's upload token works there yet, another project's least of all.
+      // Its own CI's does, by the token GitHub gives a job, and no other project's.
+      expect((await there("PUT", `/batches/${NEXT}`, "job-of-70", facts(NEXT_SHA))).status).toBe(200);
+      expect((await there("PUT", `/batches/${NEXT}`, "job-of-42", facts(NEXT_SHA))).status).toBe(403);
       expect((await there("PUT", `/batches/${NEXT}`, UPLOAD, facts(NEXT_SHA))).status).toBe(403);
     });
     expect((await page("/someone/added")).status).toBe(404);
   });
 
-  it.each([["GitHub says it's private", false], ["it's listed as private, never asking GitHub", true]])("is hidden like any other private one when %s, and shown to the writer", (_why, listedPrivate) =>
+  it.each([["GitHub says it's private", false], ["it's listed as private, never asking GitHub", true]])("is hidden like any other private one when %s, and shown to someone GitHub lets read it", (_why, listedPrivate) =>
     withRows([{ ...added, listedPrivate }], async () => {
       if (!listedPrivate) privateIds = ["70"];
       try {
@@ -1128,7 +1236,8 @@ describe("a registered project", () => {
         expect(hidden.status).toBe(404);
         expect(await said(hidden)).toBe(await said(none));
         expect(await lookup("someone/added")).toBe(404);
-        expect(await lookup("someone/added", WRITER_TOKEN)).toBe(200);
+        // Nor is it shown to the operator, whose token is good only for those written down with the Worker.
+        expect(await lookup("someone/added", WRITER_TOKEN)).toBe(404);
         expect((await page("/someone/added", { cookie })).status).toBe(200);
         expect(visibilityAsked > before).toBe(!listedPrivate);
       } finally {
@@ -1149,13 +1258,50 @@ describe("a registered project", () => {
       };
       const time = new Date(clock - 60_000).toISOString();
       for (const token of [null, "", WRITER_TOKEN, UPLOAD]) expect(await ask(token, "70", { time })).toEqual([404, "No such route."]);
-      expect((await ask(OPERATOR_TOKEN, "71", { time }))[0]).toBe(404);
-      expect((await ask(OPERATOR_TOKEN, "42", { time }))[0]).toBe(409);
+      // One hosted but not registered, private or not, is answered as one that isn't hosted.
+      const none = await ask(OPERATOR_TOKEN, "71", { time });
+      expect(none[0]).toBe(404);
+      for (const id of ["42", "47"]) expect(await ask(OPERATOR_TOKEN, id, { time })).toEqual(none);
       const days = (count: number) => new Date(clock - count * 24 * 60 * 60_000).toISOString();
       for (const body of [null, {}, { time: "yesterday" }, { time: 5 }, { time: days(31) }, { time: days(-1) }, { undo: "" }, { time, undo: "a" }]) expect((await ask(OPERATOR_TOKEN, "70", body))[0]).toBe(400);
       // It opens nothing else.
       expect((await projectApi("70")("PUT", `/batches/${NEXT}`, OPERATOR_TOKEN, facts(NEXT_SHA))).status).toBe(403);
     }));
+
+  it("says whether last night's copies are all there, and nothing else, asking at most once a minute", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const hours = (count: number) => clock - count * 60 * 60_000;
+      const asked: [LastCopies | null | Error, number][] = [[null, 503], [{ finishedAt: hours(3), failed: 0 }, 200], [{ finishedAt: hours(27), failed: 0 }, 503], [{ finishedAt: hours(3), failed: 1 }, 503], [new Error("down"), 503]];
+      for (const [answer, status] of asked) {
+        copies = answer;
+        clock += 60_000;
+        expect((await page("/api/health/copies")).status).toBe(status);
+      }
+      copies = { finishedAt: clock, failed: 0 };
+      expect((await page("/api/health/copies")).status).toBe(503);
+    } finally {
+      copies = null;
+      logged.mockRestore();
+    }
+  });
+
+  it("is copied whole, and never as a mix of two moments", async () => {
+    const object = env.PROJECTS.getByName("70") as unknown as RewindableObject & { copy(id: string): Promise<ReadableStream<Uint8Array>> };
+    const lines = (await new Response(await object.copy("70")).text()).trimEnd().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines[0]).toMatchObject({ format: 1, of: "project 70" });
+    expect(lines.at(-1)).toMatchObject({ rows: { render_batches: 2, renders: 1, images: 1, schema_version: 1 } });
+    // More than one read's worth, so there's a middle to write in.
+    const many = { sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60000) INSERT INTO stories (id) SELECT 'a-story-with-quite-a-long-name-' || i FROM n" };
+    await object.execute([many]);
+    const reader = (await object.copy("70")).getReader();
+    await reader.read();
+    await object.execute([{ sql: "DELETE FROM stories WHERE id LIKE 'a-story-with%'" }]);
+    // Cloudflare says only that the stream was cut off, but never that it ended.
+    await expect((async () => {
+      while (!(await reader.read()).done);
+    })()).rejects.toThrow();
+  });
 
   it("never takes the place of one written down with the Worker", () =>
     withRows([{ ...added, id: "47", owner: "someone", name: "taken" }, { ...added, id: "71", owner: "diffplug", name: "selfie" }], async () => {

@@ -27,6 +27,10 @@ const SECRETS = [
   "GITHUB_APP_PRIVATE_KEY",
 ];
 
+/** Every secret `ui/src/backup/index.ts` reads, which no other Worker has. */
+const BACKUP = "selfie-backup";
+const BACKUP_SECRETS = ["B2_KEY_ID", "B2_KEY"];
+
 const need = (name) => {
   const value = process.env[name];
   if (!value) throw new Error(`Set ${name}.`);
@@ -67,10 +71,12 @@ async function preflight() {
   // A cached read could keep a session alive after its sign-out.
   if (hyperdrive.caching?.disabled !== true) throw new Error(`Hyperdrive ${hyperdrive.name} caches queries; turn caching off.`);
   // Cloudflare lists only their names, never a value.
-  const present = new Set((await cloudflare(`/workers/scripts/${WORKER}/secrets`)).map(({ name }) => name));
   const secrets = [...SECRETS, ...uploadTokenNames()];
-  const missing = secrets.filter((name) => !present.has(name));
-  if (missing.length > 0) throw new Error(`${WORKER} is missing secrets: ${missing.join(", ")}`);
+  for (const [worker, names] of [[WORKER, secrets], [BACKUP, BACKUP_SECRETS]]) {
+    const present = new Set((await cloudflare(`/workers/scripts/${worker}/secrets`)).map(({ name }) => name));
+    const missing = names.filter((name) => !present.has(name));
+    if (missing.length > 0) throw new Error(`${worker} is missing secrets: ${missing.join(", ")}`);
+  }
   // The wildcard record is made by hand, and without it no built Storybook opens.
   await lookup(new URL(STORYBOOK).hostname).catch((error) => {
     throw new Error(`selfieusercontent.com has no proxied DNS record for *, or it hasn't reached here yet: ${error.message}`);
@@ -88,16 +94,20 @@ async function preflight() {
 }
 
 function deploy() {
-  const config = readFileSync("wrangler.toml", "utf8");
-  if (!config.includes(`id = "${PLACEHOLDER}"`)) throw new Error("wrangler.toml no longer has the Hyperdrive placeholder.");
-  // Beside wrangler.toml, so its relative paths mean the same; ignored by Git.
-  writeFileSync("wrangler.production.toml", config.replace(`id = "${PLACEHOLDER}"`, `id = "${hyperdriveId()}"`));
+  // Each beside its own, so its relative paths mean the same; ignored by Git.
+  for (const [from, to] of [["wrangler.toml", "wrangler.production.toml"], ["wrangler.backup.toml", "wrangler.backup.production.toml"]]) {
+    const config = readFileSync(from, "utf8");
+    if (!config.includes(`id = "${PLACEHOLDER}"`)) throw new Error(`${from} no longer has the Hyperdrive placeholder.`);
+    writeFileSync(to, config.replace(`id = "${PLACEHOLDER}"`, `id = "${hyperdriveId()}"`));
+  }
   const run = (command, args, env = process.env) => execFileSync(command, args, { stdio: "inherit", env });
   // The token can read every project's D1 and R2, and a build runs its plugins' code, so the build never has it.
   const { CLOUDFLARE_API_TOKEN: _, ...withoutToken } = process.env;
   run("pnpm", ["exec", "vite", "build", "--logLevel", "warn"], withoutToken);
   run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.usage.toml"]);
   run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.production.toml"]);
+  // Last, since it reaches the app's own objects.
+  run("pnpm", ["exec", "wrangler", "deploy", "--config", "wrangler.backup.production.toml"]);
 }
 
 /** A first deploy's custom domains need a minute or two for DNS and certificates, so the checks try for up to 3 minutes. */

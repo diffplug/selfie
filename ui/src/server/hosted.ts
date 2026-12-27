@@ -81,12 +81,19 @@ export async function statusOfBatch(
   return found === null ? alone : commitStatusOf(comparison, { branch: defaultBranch, comparison: found.comparison });
 }
 
+/** Someone signed in, as far as one project goes. */
+export interface Viewer {
+  /** What a decision of theirs is recorded as. */
+  readonly name: string;
+  readonly mayDecide: boolean;
+}
+
 export function hostedReviewSource(
   project: HostedProject,
   views: BatchViews,
-  { actor, decided }: {
+  { viewer, decided }: {
     /** Who's asking, which only what depends on it asks for, since knowing costs the auth adapter a request, and a page asks for hundreds of images at once. */
-    readonly actor: () => Promise<string | null>;
+    readonly viewer: () => Promise<Viewer | null>;
     readonly decided: (comparison: Comparison) => Promise<void>;
   },
 ): ReviewSource {
@@ -102,15 +109,15 @@ export function hostedReviewSource(
 
   return {
     async batchView(batchId): Promise<BatchView> {
-      // Anyone may look, so the auth adapter failing to say who's asking costs them only the controls that decide.
+      // Anyone may look, so not knowing who's asking, or what they may do, costs them only the controls that decide.
       const [comparison, who] = await Promise.all([
         batches.compareReached(batchId),
-        actor().catch((error: unknown) => {
+        viewer().catch((error: unknown) => {
           console.error(error);
           return null;
         }),
       ]);
-      return views.viewOf(comparison, who);
+      return views.viewOf(comparison, who?.mayDecide ? who.name : null, who === null || who.mayDecide ? null : who.name);
     },
     async batchContext(batchId) {
       const [batch, open] = await Promise.all([batches.getBatch(batchId), project.pullRequests()]);
@@ -126,17 +133,18 @@ export function hostedReviewSource(
     approvedSince: async (batchId) => views.approvedSinceView(await batches.approvedSinceReached(batchId, project.defaultBranch)),
     sinceBase: async (batchId) => views.sinceBaseView(await batches.sinceBaseReached(batchId, project.defaultBranch)),
     async decide(batchId: string, decision: DecisionKind, targets: readonly DecisionTarget[]) {
-      const who = await actor();
+      const who = await viewer();
       if (who === null) throw coded("not-signed-in", "Sign in to approve.");
+      if (!who.mayDecide) throw coded("may-not-approve", "Approving takes write access to the repository on GitHub.");
       const before = await batches.compareReached(batchId);
       const { rows, stale } = exactRows(summarizeBatch(before).inFilter, targets);
       if (stale > 0) throw coded("stale-decision", staleDecisionMessage(stale));
       const { batch } = before;
       const renders = rows.filter((render) => takesDecision(decision, render));
-      await batches.decide({ environment: batch.environment, decision, actor: who, renders, on: { batchId, gitSha: batch.gitSha } });
+      await batches.decide({ environment: batch.environment, decision, actor: who.name, renders, on: { batchId, gitSha: batch.gitSha } });
       const after = await batches.compareReached(batchId);
       await decided(after);
-      return views.viewOf(after, who);
+      return views.viewOf(after, who.name);
     },
     async storiesView(): Promise<StoriesView> {
       const batch = (await batches.newestFinishedWhole(project.defaultBranch)) ?? (await batches.newestFinishedWhole());

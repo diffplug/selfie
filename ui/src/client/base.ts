@@ -16,14 +16,17 @@ export const SCOPE = meta("selfie-scope") ?? BASE;
 /** The folder a local page is on, by name only, or in the cloud the project's name. */
 export const FOLDER = meta("selfie-folder") ?? BASE.slice(1);
 
-/** In the cloud: anyone can look, only the writer can decide, notes stay in the browser, and rendering on a person's own machine. */
+/** In the cloud: whoever may see the project can look, whoever can push to it can decide, notes stay in the browser, and rendering on a person's own machine. */
 export const isHosted = BASE !== "";
 
 /** Where the addon answers, in Storybook, which has no review server: docs/specs/storybook-addon.md. */
 export const ADDON_SERVER = meta("selfie-addon-server");
 
-/** Anyone can on someone's own machine, and in the cloud, only whoever's signed in. */
+/** Anyone can on someone's own machine, and in the cloud, only someone signed in who can push to the repository. */
 export const canDecide = ({ actor }: Pick<BatchView, "actor">) => !isHosted || actor !== null;
+
+/** Why someone signed in can't decide here, or null if signing in is what's missing. */
+export const onlookerSays = ({ onlooker }: Pick<BatchView, "onlooker">) => (onlooker === null ? null : `${onlooker} can’t approve here, which takes write access on GitHub`);
 
 /** Comes back to this page once signed in. */
 export const signInHref = () => `/sign-in?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`;

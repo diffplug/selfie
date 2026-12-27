@@ -66,7 +66,7 @@ Source of truth: `ReviewSource` in `ui/src/shared/api.ts`.
 On someone's own machine, a `LocalReviewSource` also has its project's `scope` ([Kept](#kept)) and its folder's name, which the local server puts in the page it serves ([Routes](#routes)).
 
 - **Must throw an error with a `code` to mean a status.** `ERROR_STATUS` in `ui/src/server/app.ts` maps them, and any other error stays in the server's log, with a generic message to the page.
-- **Must give every error answer its own error code, and log the error under it**, by `errorCodes` in `ui/src/server/http.ts`: eight random characters of Crockford's base 32, as `error.id` in JSON and as a last line, `Error code: <id>`, in plain text. A 5xx's log line has the error that caused it. A code is what lets someone who saw an error find it in the log (rationale).
+- **Must give every error answer its own error code, and log the error under it**, by `errorCodes` in `ui/src/server/http.ts`: eight random characters of Crockford's base 32, as `error.id` in JSON and as a last line, `Error code: <id>`, in plain text. A 5xx's log line has the error that caused it. **Must log of a path only the routes' own words and IDs**, by `loggedPath` there, since the rest can name a private repository, story, or file. A code is what lets someone who saw an error find it in the log (rationale).
 - **Must show an error's code on a line of its own under its message**, `Error code: <id>`, wherever the page shows an error the server answered with. An error the page found itself, such as not reaching the server, has no code.
 
 ## Routes
@@ -96,6 +96,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 |---|---|---|
 | 400 | `bad-batch-id`, `bad-image-hash`, `bad-request` | The request can't mean anything |
 | 401 | `not-signed-in` | A decision in the cloud from someone who isn't signed in (`docs/specs/access.md` → Who can do what) |
+| 403 | `may-not-approve` | A decision in the cloud from someone signed in whom GitHub doesn't let write to the repository |
 | 403 | `bad-host`, `bad-origin`, `bad-request-kind` | `docs/specs/access.md` → Local review server |
 | 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, keeping what a page worked out or captured, and the session and what it keeps |
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |

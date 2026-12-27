@@ -1,6 +1,6 @@
 # Cloud
 
-> Status: built, and deployed at `app.selfie.dev`, for a few repositories, public or private, and one writer.
+> Status: built, and deployed at `app.selfie.dev`, for a few repositories, public or private.
 >
 > - See `docs/specs/glossary.md` for vocabulary.
 > - Owns the Worker: what it hosts, its pages and origins, how a project's data is reached with no Git and no image decoding, and a commit's status. `docs/specs/access.md` owns who may do what, `docs/specs/sync.md` the routes a push uses, and `docs/specs/ui.md` what the screens show.
@@ -28,9 +28,9 @@ Projects can also be rows in Postgres, so adding one needs no release. `OPERATIO
 - **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale).
 - **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
 - **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
-- **Must take what's listed in the Worker's code or `PRIVATE_PROJECTS` over a row with the same ID or name.**
+- **Must take what's listed in the Worker's code or `PRIVATE_PROJECTS` over a row with the same ID or name**, and **never use a row whose ID either holds**, even if that secret can't be read or that project's D1 isn't bound.
 - **Must keep each one's database in a Durable Object named by its repository's numeric ID** (`docs/specs/store.md` → Durable Object adapter), as its R2 prefix is, **and name that object only for a project found here**, since naming one makes it.
-- Takes no upload token, so only the writer's own token uploads to one, until **Scope: github-access**.
+- Has no upload token, so its CI uploads with its job's own (`docs/specs/access.md` → CI uploads).
 
 ## Rewinding a project
 
@@ -38,12 +38,27 @@ Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `
 
 `POST /api/operator/projects/<id>/rewind` takes one registered project's database back to a time in the last 30 days, by its object's own point-in-time recovery, or to the bookmark that undoes an earlier rewind. It touches no other project, and none of its images.
 
-- **Must answer only to `SELFIE_OPERATOR_TOKEN`, a Worker secret, as a bearer token, which opens nothing else** (rationale). To anyone else, the route doesn't exist.
+- **Must answer only to `SELFIE_OPERATOR_TOKEN`, a Worker secret, as a bearer token, which opens nothing else** (rationale). To anyone else, the route doesn't exist. **Must answer it for a project that's hosted but not registered as for one that isn't hosted.**
 - **Must log the bookmark that undoes it before anything changes, and answer with it even if the rest fails**, since without it there's no going back.
-- **Must say how many batches, renders, and decisions it held before and after, and nothing of what's in them.**
+- **Must say how many batches, renders, and decisions it held before and after, and nothing of what's in them.** **Must say what didn't finish in words of its own**, with an error code its log has the error under.
 - **Must say it's rewound only once the object has restarted**, which is when it happens, and which fails whatever else was being asked of it, such as an upload.
 - **Must bring the database to this release's schema before answering**, since every running Worker already holds that it's there.
 - Leaves statuses on GitHub as they were, until each commit's next push or decision.
+
+## Nightly copies
+
+Source of truth: `ui/src/backup/`, `ui/wrangler.backup.toml`, `copy` in `ui/src/worker/project-object.ts`, `ui/scripts/backblaze.mjs`, `ui/scripts/restore-copy.ts`, `.github/workflows/nightly-copies.yml`; tests in `ui/test/copies.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`. `OPERATIONS.md` → Nightly copies says how to set them up and load one.
+
+The Worker `selfie-backup` copies the registry, and every registered project's database, to a Backblaze B2 bucket each night. It holds no image and no built Storybook, and a project with a D1 database of its own isn't copied.
+
+- **Must copy every project every night, changed or not**, since each copy is deleted after 30 days, and a quiet project would be left with none.
+- **Must lock each copy for 30 days when it's kept, in B2's compliance mode, which not even the bucket's owner can undo, and have B2 delete it by itself after.** The bucket's own settings do both, and **must fail a copy that B2 doesn't say is locked**.
+- **Must give the key that adds copies to `selfie-backup` alone**, which serves nothing, and **never give it one that can read or delete a copy.**
+- **Must copy a database as it is at one moment.** It's read a part at a time, so one that's written to meanwhile is copied again from the start, up to 5 times in the night.
+- **Must hold in a copy all it takes to load it: each table's and index's SQL, every row, and how many there are**, so that one that was cut short is refused.
+- **Must name a copy by its project's numeric ID and the UTC day**, and log a failure by that ID alone.
+- **Must go on to the other projects when one fails, and record in Postgres how many did.**
+- **Must answer `GET /api/health/copies` with 503 unless the latest night's copies were done in the last 26 hours and none failed**, and say nothing else, since anyone can ask. A workflow asks each morning, and fails if it isn't 200, so a night that never ran is noticed too.
 
 ## Origins
 
@@ -60,10 +75,10 @@ Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `
 
 | Route | What it is |
 |---|---|
-| `/` | Redirects to the first project they may see of those in the Worker's code or `PRIVATE_PROJECTS`, never a registered one, or to `/sign-in` if there's none |
+| `/` | Redirects to the first project anyone may see, whoever asks, or to `/sign-in` if there's none. **Never to a private one**, since how long finding out took would say how many there are |
 | `/sign-in` | A button that starts signing in through GitHub (`docs/specs/access.md` → Who can do what) |
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
-| `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going for the writer, and anyone else signed out, with a page that sends them on to selfie.dev's beta ask (`docs/specs/access.md` → Who can do what) |
+| `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going |
 | `/sign-out` | Ends the session |
 | `/api/…` | The sync routes (`docs/specs/sync.md` → Routes), and the operator's rewind ([Rewinding a project](#rewinding-a-project)) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
@@ -76,7 +91,7 @@ Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `
 - **Must give a batch's context the open pull request from its branch**, from the same list, and never a fork's, so its pages can send someone on to it once every image has a decision (`docs/specs/ui.md` → Screens).
 - **Must keep a project's open pull requests for a minute, and GitHub's refusal to list them for 15 seconds, and give up on GitHub after 5 seconds**, listing only the default branch then, so looking at the page doesn't ask GitHub each time, and GitHub being down or slow doesn't take the page with it.
 - **Never offer rendering or notes here.** `hostedReviewSource` answers `read-only`, and the client leaves them out, since they belong to a person's own machine (**Scope: remote-notes** in `docs/specs/feedback.md`).
-- **Must show someone signed out of a public project everything but the controls that decide**, in their place a link to sign in.
+- **Must show someone who may see a project but not decide in it everything but the controls that decide**, in their place a link to sign in, or, once they have, what approving takes.
 
 ## Without Git or a decoder
 
@@ -163,6 +178,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 - **Must let whoever has admin access on GitHub delete it**, and answer it as a project that doesn't exist from then on.
 - **Must erase its database, every object under its R2 prefix, and its row in the registry 5 days after it's asked for**, and keep nothing that says it was here. The operator can bring it back until then. What's left then is the nightly copies, the registry's among them, and its object's and Postgres's own point-in-time recovery, none of which goes back more than 30 days ([Recovery](#recovery)), so nothing is left 35 days after it's asked for.
+- **Must stop making its nightly copies once it's asked for**, so the last is gone within the same 35 days.
 - **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled.**
 - **Must begin again with nothing if the repository is added after that.**
 
@@ -170,9 +186,8 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 **Scope: recovery**
 
-- **Must write a copy of each project changed that day, and of the registry, every night, somewhere that nothing holding this service's own credentials can delete**, and that deletes each by itself after 30 days.
 - **Must keep the restore window of the registry's Postgres at 30 days or less**, a setting of its Neon project that `OPERATIONS.md` says and the release's preflight checks.
-- **Must restore a copy on a schedule into an object nobody can reach, and compare its row counts and decisions**, saying so if one fails or a night has none.
+- **Must restore a copy on a schedule into an object nobody can reach, and compare its row counts and decisions**, saying so if one fails.
 - **Never delete an R2 object of a project that's still here in under 35 days from when nothing refers to it**, so a database taken back never refers to what's gone. Deleting a whole project doesn't wait for this, since there's no going back to it after its 5 days.
 
 ### Adding a project

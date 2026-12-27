@@ -16,7 +16,7 @@ import type { DecisionKind } from "selfie-store";
 import { runCli } from "../src/cli.ts";
 import { encodePng } from "../src/png.ts";
 import { approvedSinceOf, openProject, type Project } from "../src/project.ts";
-import { pull, type Remote } from "../src/sync.ts";
+import { jobToken, pull, type Remote } from "../src/sync.ts";
 import { localReviewSource } from "../src/ui.ts";
 import { BLUE, commit, createHarness, fakeRender, git, GREEN, RED, solid, type FakeStory, type Harness, writeTestConfig } from "./support.ts";
 
@@ -428,11 +428,73 @@ describe("pushing", () => {
     expect(JSON.parse(stdout).error).toEqual({ code: "not-allowed", message: "This token can't upload.", id: "7K3MQ9XP" });
   });
 
+  test("from GitHub Actions says what the job lacks, before asking anything", async () => {
+    await record();
+    const push = async (env: NodeJS.ProcessEnv) => {
+      let stdout = "";
+      const code = await runCli(["push"], { cwd: h.repo, env: { SELFIE_HOME: h.home, SELFIE_REMOTE: REMOTE, GITHUB_ACTIONS: "true", ...env }, stdout: (text) => void (stdout += text), stderr: () => undefined, fetch: toCloud });
+      return { code, error: JSON.parse(stdout).error as { code: string; message: string } | undefined };
+    };
+    expect(await push({ GITHUB_EVENT_NAME: "push" })).toMatchObject({ code: 2, error: { code: "no-job-token", message: expect.stringContaining("id-token: write") } });
+    const asks = { ACTIONS_ID_TOKEN_REQUEST_URL: "https://token.test/?v=1", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "x" };
+    expect(await push({ GITHUB_EVENT_NAME: "pull_request", ...asks })).toMatchObject({ code: 2, error: { code: "no-job-token", message: expect.stringContaining("pull_request") } });
+    // One it's given goes ahead of the job's own, whatever started it.
+    expect((await push({ GITHUB_EVENT_NAME: "pull_request", ...asks, SELFIE_TOKEN: "writer" })).code).toBe(0);
+  });
+
   test("someone who can't see it learns nothing", async () => {
     await record();
     const { code, json } = await laptop("stranger", "push");
     expect(code).toBe(2);
     expect(json.error.code).toBe("not-found");
+  });
+});
+
+describe("a GitHub Actions job's token", () => {
+  const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  let clock: number;
+  let asked: { url: string; authorization: string }[];
+  let answers: ({ status: number; body: string } | Error)[];
+  // GitHub's clock is an hour ahead of this machine's.
+  const lasting = (seconds: number, name: string) => ({ status: 200, body: JSON.stringify({ value: `h.${encoded({ iat: 1e9, exp: 1e9 + seconds, name })}.s` }) });
+  const nameIn = (token: string) => (JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()) as { name: string }).name;
+  const asking = () =>
+    jobToken("https://token.test/ask?v=1", "the-request-token", "https://app.test", async (url, authorization) => {
+      asked.push({ url: url.href, authorization });
+      const answer = answers.shift()!;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }, () => clock, async () => undefined);
+  beforeEach(() => {
+    [clock, asked, answers] = [0, [], []];
+  });
+
+  test("is made for the remote alone, asked for once at a time, and replaced before it runs out", async () => {
+    answers = [lasting(300, "first"), lasting(300, "second")];
+    const token = asking();
+    expect((await Promise.all([token(), token(), token()])).map(nameIn)).toEqual(["first", "first", "first"]);
+    expect(asked).toEqual([{ url: `https://token.test/ask?v=1&audience=${encodeURIComponent("https://app.test")}`, authorization: "Bearer the-request-token" }]);
+    clock = 239_000;
+    expect(nameIn(await token())).toBe("first");
+    clock = 240_000;
+    expect(nameIn(await token())).toBe("second");
+  });
+
+  test("is asked for again when GitHub fails, and then says so without saying what came", async () => {
+    answers = [new Error("reset"), { status: 500, body: "" }, lasting(300, "third")];
+    const token = asking();
+    expect(nameIn(await token())).toBe("third");
+    clock = 240_000;
+    answers = [1, 2, 3].map(() => ({ status: 200, body: '{"value":"a-secret"}' }));
+    const failed = await token().catch((error: Error) => error);
+    expect(failed).toMatchObject({ code: "no-job-token" });
+    expect((failed as Error).message).not.toContain("a-secret");
+    answers = [lasting(300, "later")];
+    expect(nameIn(await token())).toBe("later");
+  });
+
+  test("is never asked for but over https", () => {
+    expect(() => jobToken("http://token.test/", "x", "https://app.test")).toThrow("https");
   });
 });
 
@@ -607,7 +669,7 @@ describe("a remote that fails", () => {
   }));
   /** Pulls into a fresh store from a remote that answers as `answer` does, trying again at once. */
   const pullFrom = (answer: (url: string, init?: RequestInit) => Promise<Response>) => {
-    const remote: Remote = { url: REMOTE, token: "reader", retryDelaysMs: [0, 0], fetch: answer as typeof fetch };
+    const remote: Remote = { url: REMOTE, token: async () => "reader", cantPush: null, retryDelaysMs: [0, 0], fetch: answer as typeof fetch };
     return withStore(h.repo, path.join(h.scratch, "fresh-home"), (project) => pull(project, remote, { commit: undefined, native: undefined }));
   };
 

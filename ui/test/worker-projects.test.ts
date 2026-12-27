@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createSyncApi } from "../src/server/sync.ts";
 import { sameSecret } from "../src/worker/auth.ts";
 import { passes } from "../src/worker/passes.ts";
-import { allProjects, projects } from "../src/worker/projects.ts";
+import { allProjects, projects, writtenDown } from "../src/worker/projects.ts";
 import { isStorybookOrigin, storybookOriginOf } from "../src/worker/storybook-origins.ts";
 
 afterEach(() => void vi.restoreAllMocks());
@@ -31,6 +31,15 @@ it("hosts only the public projects when the secret can't be read, and never logs
     expect(allProjects(secret), secret).toEqual(projects.slice(1));
   }
   expect(JSON.stringify(logged.mock.calls)).not.toContain("hidden");
+});
+
+it("uses no registry row for a repository the code or the secret names, even a secret that can't be read", () => {
+  expect(writtenDown(undefined, projects[0]!.id)).toBe(true);
+  for (const secret of ['[{"id":"7000"', '[{"id":7000}]', '[{"id":"7000","owner":"someone","name":"hidden","defaultBranch":"main"}]']) {
+    expect(writtenDown(secret, "7000"), secret).toBe(true);
+    expect(writtenDown(secret, "700"), secret).toBe(false);
+  }
+  expect(writtenDown(undefined, "7000")).toBe(false);
 });
 
 it("takes a pass only for its own subject, purpose, and secret, and only until its time", async () => {

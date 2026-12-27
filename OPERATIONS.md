@@ -10,7 +10,7 @@ Selfie has three deployments, the site and the app in Cloudflare account `0a95e8
 
 `lib.selfie.dev`, `kdoc.selfie.dev`, and `pydoc.selfie.dev` belong to the earlier library ([diffplug/selfie-lib](https://github.com/diffplug/selfie-lib)), on their own Pages projects. Never move them here.
 
-The app keeps its product data in three places:
+The app keeps its product data in three places, and copies some of it to a fourth, Backblaze ([Nightly copies](#nightly-copies)):
 
 - **D1:** one database per project, `selfie-project-<repository id>`, bound in `ui/wrangler.toml`. A project sets up its own schema on first use.
 - **R2:** bucket `selfie-blobs`, one prefix per project (`docs/specs/store.md` → R2 adapter). A project's D1 lists the images it holds, so never delete their bytes without their rows (`docs/specs/store.md` → Storage).
@@ -149,7 +149,7 @@ When a release is stopped, read that domain's issue, fix what it found, close it
 
 `selfie-app` keeps what it logs in Workers Logs (`[observability]` in `ui/wrangler.toml`), for 3 days on the Workers Free plan and 7 on Paid: in the dashboard, **Workers & Pages → selfie-app → Logs**. It doesn't keep a line for every request, only what the code logs, which is mostly errors.
 
-Every error a person sees comes with an error code, such as `Error code: 7K3MQ9XP`, and its log line starts `Error 7K3MQ9XP:`. To find it, search the logs for the code. A server error's line has the error and its stack. To watch live instead, `pnpm --dir ui exec wrangler tail selfie-app`.
+Every error a person sees comes with an error code, such as `Error code: 7K3MQ9XP`, and its log line starts `Error 7K3MQ9XP:`. To find it, search the logs for the code. A server error's line has the error and its stack. A path in a line has `<owner>/<name>` in place of the repository's, and `…` for anything else that isn't one of our routes' words or an ID, since it could be private. To watch live instead, `pnpm --dir ui exec wrangler tail selfie-app`.
 
 ## Dependency updates
 
@@ -214,16 +214,16 @@ The two Cloudflare tokens are kept nowhere else. To rotate one, create a token w
 
 The deploy token holds exactly: Workers Scripts Edit, Account Settings Read, Hyperdrive Read, D1 Read, and Workers R2 Storage Read on the account, and Workers Routes Edit, DNS Edit, and Zone Read on `selfie.dev` and `selfieusercontent.com`. The Pages token holds Pages Edit on the account, and nothing else.
 
-Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put <NAME>`, which `preflight` checks are all there. Cloudflare can't show them again, so keep each in the password manager:
+Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put <NAME>`, which `preflight` checks are all there, along with `selfie-backup`'s two ([Nightly copies](#nightly-copies)). Cloudflare can't show them again, so keep each in the password manager:
 
 | Name | What |
 |---|---|
 | `AUTH_SECRET` | 32 or more random characters, for pgstencil's cookies and keys; changing it signs everyone out, and ends every link to a private built Storybook |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub App's OAuth client, for signing in |
-| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App itself, for commit statuses and checking that a pushed commit is on GitHub |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App itself, for commit statuses, checking that a pushed commit is on GitHub, and asking what someone signed in may do |
 | `SELFIE_UPLOAD_TOKEN_<repository id>` | One for each project: its CI's upload token |
 | `PRIVATE_PROJECTS` | Only if a private repository is hosted: those projects, as below. `preflight` doesn't check for it |
-| `SELFIE_WRITER_TOKEN` | The writer's bearer token, for `SELFIE_TOKEN` in their own `selfie push`, `pull`, and `approve` |
+| `SELFIE_WRITER_TOKEN` | The operator's bearer token, for `SELFIE_TOKEN` in their own `selfie push`, `pull`, and `approve`, in the projects listed with the Worker and none in the registry |
 | `SELFIE_OPERATOR_TOKEN` | What rewinding a project asks for, as below. Never leave it in a shell's environment |
 
 To give a repository its token, or a new one if it leaked, run this from the root of this repository, with that repository's ID and `<owner>/<name>`. It keeps the token in a file named for the repository, which the quickstart skill sets a repository's secret from, and never prints it:
@@ -242,7 +242,7 @@ Between the last two commands, and for any of its Selfie runs already under way,
 
 Never put its name in this repository, in a pull request, or in a workflow's log. `docs/specs/access.md` → Private projects says who can see it.
 
-Only the writer's own, until `docs/specs/security.md` → Known gaps says otherwise.
+Only the operator's own, until `docs/specs/security.md` → Known gaps says otherwise.
 
 1. Install the **Selfie.dev** GitHub App on it.
 2. Create its database: `pnpm --dir ui exec wrangler d1 create selfie-project-<repository id>`, and bind it in `ui/wrangler.toml` as `DB_<repository id>`.
@@ -258,13 +258,13 @@ Only the writer's own, until `docs/specs/security.md` → Known gaps says otherw
 
    The secret replaces the whole list, so keep the file, in the password manager too.
 5. Run **App production release**, for the database's binding.
-6. Signed out, check that `https://app.selfie.dev/<owner>/<name>` is the same 404 as a made-up name, and signed in, that it opens.
+6. Signed out, check that `https://app.selfie.dev/<owner>/<name>` is the same 404 as a made-up name, and signed in as someone GitHub lets read it, that it opens.
 
 It stays private for as long as it's in that file. If its repository goes public, move it to `ui/src/worker/projects.ts` to show it to everyone: take it out of the file, set the secret on both Workers again, and release.
 
 ### Adding a project
 
-A row in the registry hosts a repository within a minute, with no release (`docs/specs/cloud.md` → The registry). Only the writer's own, as above, and only the writer's token uploads to one so far.
+A row in the registry hosts a repository within a minute, with no release (`docs/specs/cloud.md` → The registry). Only the operator's own, as above. Its CI uploads with its job's own token, so its workflow needs `id-token: write`, and no secret (`docs/specs/access.md` → CI uploads).
 
 1. Install the **Selfie.dev** GitHub App on it.
 2. As the migration role, in Neon's SQL editor and never in a workflow, with what `gh api repos/<owner>/<name> --jq '.id, .default_branch, .private'` says:
@@ -297,6 +297,13 @@ To make the token, or a new one if it leaked:
 file="$HOME/.config/selfie-cloud/operator-token"
 (umask 077 && openssl rand -hex 32 | tr -d '\n' > "$file") && pnpm --dir ui exec wrangler secret put SELFIE_OPERATOR_TOKEN < "$file"
 ```
+
+### Nightly copies
+
+At 07:17 UTC, the Worker `selfie-backup` copies the registry and every registered project's database to the private Backblaze bucket `selfie-backups` (`docs/specs/cloud.md` → Nightly copies). The **Nightly copies** workflow fails at 09:43 UTC if they aren't all there. Its log is in **Workers & Pages → selfie-backup → Logs**, by repository ID.
+
+- **To set it up, or give it a new key if one leaked:** the bucket has Object Lock on. From `ui/`, with the Backblaze account's master application key, run `B2_MASTER_KEY_ID=… B2_MASTER_KEY=… node scripts/backblaze.mjs`. It sets how long files are locked and kept, and sets the secrets `B2_KEY_ID` and `B2_KEY` on `selfie-backup`, which nothing else needs. Then delete the old key in Backblaze, and make a new master key, which ends the one you used.
+- **To load a copy:** download `projects/<repository id>/<day>.jsonl.gz` in Backblaze's console, and run `node ui/scripts/restore-copy.ts <file> <new.db>`. It makes a SQLite file with every table, and refuses a copy that isn't whole. Loading one back into a project's Durable Object isn't built yet. To go back less than 30 days, rewind it instead.
 
 ## Setting up from nothing
 
@@ -343,6 +350,6 @@ The hackathon's Worker, `selfie-hackathon`, holds `hackathon.selfie.dev` as a cu
 
 1. In the dashboard, remove `hackathon.selfie.dev` from `selfie-hackathon`'s domains. The old URL is down until the next step finishes.
 2. Run **App production release**. Its smoke checks cover the new origins, the redirect, and starting a sign-in.
-3. Sign in at `https://app.selfie.dev/sign-in`, and check a project page says you can approve.
+3. Sign in at `https://app.selfie.dev/sign-in`, and check a batch's page of a repository you can push to offers Approve.
 4. Push a commit, and check its `selfie` status links to `app.selfie.dev`.
 5. Delete the `selfie-hackathon` Worker, but not its D1 databases, which are `selfie-app`'s now.

@@ -15,7 +15,7 @@ export interface BatchViewPlatform {
 
 export interface BatchViews {
   toRows(compared: Comparison["renders"]): Promise<RenderRow[]>;
-  viewOf(comparison: Comparison, actor: string | null): Promise<BatchView>;
+  viewOf(comparison: Comparison, actor: string | null, onlooker?: string | null): Promise<BatchView>;
   approvedSinceView(approved: ApprovedSince): Promise<ApprovedSinceView>;
   sinceBaseView(since: SinceBase): Promise<SinceBaseView>;
   /** A kept built Storybook's stories, which never change, or nothing if it can't say. */
@@ -78,7 +78,7 @@ export function batchViews(platform: BatchViewPlatform): BatchViews {
   };
 
   /** Everything recomputed from what deciding compares with, which the caller already has. */
-  const viewOf = async (comparison: Comparison, actor: string | null): Promise<BatchView> => {
+  const viewOf = async (comparison: Comparison, actor: string | null, onlooker: string | null = null): Promise<BatchView> => {
     const { batch } = comparison;
     const summary = summarizeBatch(comparison);
     const rows = await toRows(summary.inFilter);
@@ -95,6 +95,7 @@ export function batchViews(platform: BatchViewPlatform): BatchViews {
       storyViewports,
       hunkMergeDistance,
       actor,
+      onlooker,
       blockers: summary.blockers,
       counts: { ...summary.counts, failed: summary.failed.length },
       rows,

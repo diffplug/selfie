@@ -4,12 +4,12 @@ import { createBetterAuthWorker } from "@pgstencil/auth/better-auth-workers";
 import type { ExecutionContext, Hono } from "hono";
 import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
+import { actionsTokens } from "./actions-tokens.ts";
 import { createCloudApp } from "./app.ts";
-import { WRITER, WRITER_GITHUB_ID } from "./auth.ts";
 import { githubApp } from "./github.ts";
 import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
-import { allProjects } from "./projects.ts";
-import { loadProjects, registry } from "./registry.ts";
+import { allProjects, writtenDown } from "./projects.ts";
+import { loadLastCopies, loadProjects, registry } from "./registry.ts";
 import type { RewindableObject } from "./rewind.ts";
 
 export { ProjectObject } from "./project-object.ts";
@@ -81,8 +81,9 @@ export default {
         console.error(`wrangler.toml binds no DB_${project.id}, so that project isn't hosted.`);
         return [];
       }),
-      registry: registry(() => loadProjects(env.HYPERDRIVE.connectionString)),
+      registry: registry(async () => (await loadProjects(env.HYPERDRIVE.connectionString)).filter(({ id }) => !writtenDown(env.PRIVATE_PROJECTS, id))),
       registeredObject: (id) => env.PROJECTS.getByName(id),
+      lastCopies: () => loadLastCopies(env.HYPERDRIVE.connectionString),
       bucket: env.BLOBS,
       reviewOrigin: env.APP_ORIGIN,
       storybookSite: env.STORYBOOK_SITE,
@@ -91,13 +92,11 @@ export default {
         origin: env.APP_ORIGIN,
         // The adapter opens and closes its own database connection on each request.
         auth: async (inner) => auth.fetch(inner, authEnv),
-        writerGithubId: WRITER_GITHUB_ID,
-        writerName: WRITER,
-        signupUrl: "https://selfie.dev/",
         secret: env.AUTH_SECRET,
       }),
       writerToken: env.SELFIE_WRITER_TOKEN,
       operatorToken: env.SELFIE_OPERATOR_TOKEN,
+      actions: actionsTokens(new URL(env.APP_ORIGIN).origin),
       passSecret: env.AUTH_SECRET,
       github: githubApp({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }),
       assets: env.ASSETS,

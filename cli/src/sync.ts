@@ -1,10 +1,11 @@
 // Moving a batch, its images, and decisions between this store and another, through
 // the routes in `selfie-ui/sync`. Every step is safe to send again, so a push or pull that dies is
 // finished by running it again. See `docs/specs/sync.md`.
+import https from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
 import tls from "node:tls";
 import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
-import { SYNC_LIMITS, type BaseAnswer, type BaseRequest, type NeededPairsPage, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
+import { SYNC_LIMITS, UPLOAD_EVENTS, type BaseAnswer, type BaseRequest, type NeededPairsPage, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
 import { SELFIE } from "selfie-ui/command";
 import { resolveRenderSettings } from "./config.ts";
 import { SelfieError } from "./errors.ts";
@@ -22,7 +23,10 @@ export type Fetch = typeof fetch;
 /** Another store, and who to say is asking. */
 export interface Remote {
   readonly url: string;
-  readonly token: string | null;
+  /** Asked for each request, since GitHub Actions' own lasts minutes, and a push can take longer. */
+  readonly token: () => Promise<string | null>;
+  /** Why nothing can be pushed, where that's known without asking. */
+  readonly cantPush: string | null;
   /** For a test that shouldn't wait. */
   readonly retryDelaysMs?: readonly number[];
   readonly fetch: Fetch;
@@ -71,6 +75,71 @@ function postQuantumFetch(): Fetch {
   };
 }
 
+/** How long before a job's token runs out it's replaced, so that one doesn't on its way. */
+const RENEW_MS = 60_000;
+
+/** A GET over the platform's own TLS settings, whatever `postQuantumFetch` set, since GitHub's token service isn't the remote. */
+const getFromGitHub = (url: URL, authorization: string) =>
+  new Promise<{ readonly status: number; readonly body: string }>((resolve, reject) => {
+    const request = https.get(url, { headers: { authorization }, ecdhCurve: "auto", minVersion: "TLSv1.2", signal: AbortSignal.timeout(10_000) }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (text: string) => void (body += text));
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+      response.on("error", reject);
+    });
+    request.on("error", reject);
+  });
+
+/**
+ * The token GitHub gives this job, made for `audience` alone, so that a remote it's sent to can't use it at any other.
+ * Kept until it's nearly run out, by how long GitHub made it last, and not by this machine's clock.
+ */
+export function jobToken(requestUrl: string, requestToken: string, audience: string, get = getFromGitHub, now: () => number = Date.now, wait: (ms: number) => Promise<unknown> = sleep): () => Promise<string> {
+  const url = new URL(requestUrl);
+  if (url.protocol !== "https:") throw new SelfieError("no-job-token", "GitHub's address for this job's token isn't https.");
+  url.searchParams.set("audience", audience);
+  const ask = async () => {
+    for (let tries = 1; ; tries++) {
+      const asked = now();
+      let why: string;
+      try {
+        const { status, body } = await get(url, `Bearer ${requestToken}`);
+        // Never says what came, which could be the token.
+        const token = (jsonOf(new TextEncoder().encode(body)) as { value?: unknown } | undefined)?.value;
+        const claims = typeof token === "string" ? jsonOf(Buffer.from(token.split(".")[1] ?? "", "base64url")) : undefined;
+        const { iat, exp } = (claims ?? {}) as { iat?: unknown; exp?: unknown };
+        if (typeof token === "string" && typeof iat === "number" && typeof exp === "number") return { token, until: asked + (exp - iat) * 1_000 - RENEW_MS };
+        why = `it answered ${status}`;
+      } catch (error) {
+        why = (error as Error).message;
+      }
+      if (tries === 3) throw new SelfieError("no-job-token", `GitHub didn't give this job a token: ${why}.`);
+      await wait(1_000 * tries);
+    }
+  };
+  let held: Awaited<ReturnType<typeof ask>> | null = null;
+  let asking: ReturnType<typeof ask> | null = null;
+  return async () => {
+    if (held !== null && held.until > now()) return held.token;
+    // One asking serves every request that needs it.
+    asking ??= ask().finally(() => (asking = null));
+    held = await asking;
+    return held.token;
+  };
+}
+
+/** Who to say is asking: `SELFIE_TOKEN`, or the GitHub Actions job this runs in. */
+function tokenFrom(env: NodeJS.ProcessEnv, audience: string): Pick<Remote, "token" | "cantPush"> {
+  const { SELFIE_TOKEN: given, GITHUB_EVENT_NAME: event, ACTIONS_ID_TOKEN_REQUEST_URL: url, ACTIONS_ID_TOKEN_REQUEST_TOKEN: request } = env;
+  if (given) return { token: async () => given, cantPush: null };
+  const none = async () => null;
+  if (env.GITHUB_ACTIONS !== "true") return { token: none, cantPush: null };
+  if (!UPLOAD_EVENTS.some((name) => name === event)) return { token: none, cantPush: `A job that ${event} started can't push, since its code may not be the repository's own. Run it on ${UPLOAD_EVENTS.join(", ")}.` };
+  if (!url || !request) return { token: none, cantPush: "This job can't ask GitHub for a token to push with. Give it `permissions:` with `id-token: write`, and with `contents: read` to check out." };
+  return { token: jobToken(url, request, audience), cantPush: null };
+}
+
 /**
  * The remote that's set. Only from a flag or the environment, and never from a checkout's
  * config, which could otherwise send someone's token to any server.
@@ -96,7 +165,7 @@ export function requireRemote(flag: string | undefined, env: NodeJS.ProcessEnv, 
   }
   // One given is its own transport. Plain http reaches only this machine, so it has no key exchange to choose.
   const transport = fetchWith ?? (url.protocol === "https:" ? postQuantumFetch() : fetch);
-  return { url: address, token: env.SELFIE_TOKEN || null, fetch: transport };
+  return { url: address, ...tokenFrom(env, url.origin), fetch: transport };
 }
 
 /** JSON's value, or undefined for what isn't JSON, since a proxy or a captive portal can answer anything at all. */
@@ -121,13 +190,14 @@ function waitAsked(response: Response): number | undefined {
 /** A whole answer's body, read before it's taken as an answer, so one cut off partway is tried again like one that never came. */
 async function ask(remote: Remote, route: string, init: RequestInit = {}): Promise<Uint8Array> {
   const headers = new Headers(init.headers);
-  if (remote.token !== null) headers.set("authorization", `Bearer ${remote.token}`);
   const url = `${remote.url}/api${route}`;
   // How long to wait before each new try of what a server may yet answer. Every step of a push or pull is safe to send again.
   const delays = remote.retryDelaysMs ?? [1_000, 4_000];
   for (let tries = 0; ; tries += 1) {
     // Undefined on the last try, which answers whatever happens.
     const delay = delays[tries];
+    const token = await remote.token();
+    if (token !== null) headers.set("authorization", `Bearer ${token}`);
     let response: Response;
     let bytes: Uint8Array;
     try {
@@ -286,6 +356,7 @@ async function uploadRecords(project: Project, remote: Remote, route: string, ba
 
 /** Sends a batch, by the order in `docs/specs/sync.md` -> Pushing and pulling. */
 export async function push(project: Project, remote: Remote, { batch: given, native }: { readonly batch: string | undefined; readonly native: boolean | undefined }): Promise<PushResult> {
+  if (remote.cantPush !== null) throw new SelfieError("no-job-token", remote.cantPush);
   const { batches, storybooks } = project;
   const { environmentId } = await resolveRenderSettings(project.repo, { native });
   // The newest that can go, since one from a dirty tree would only be refused.

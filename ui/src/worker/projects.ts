@@ -29,6 +29,9 @@ function isListed(value: unknown): value is ListedProject {
   return isText(id) && /^\d+$/.test(id) && isText(owner) && isText(name) && isText(defaultBranch) && (formerNames === undefined || (Array.isArray(formerNames) && formerNames.every(isText)));
 }
 
+/** Whether a secret holds this ID, even one that can't be read. */
+const mentions = (secret: string, id: string) => secret.match(/\d+/g)?.includes(id) ?? false;
+
 /**
  * Every project hosted: those above, then those in the `PRIVATE_PROJECTS` secret, a JSON list of the same shape.
  * One that can't be read hosts none of its projects, even one that's above too, and the others carry on. The log never says what was in it.
@@ -45,10 +48,18 @@ export function allProjects(secret: string | undefined): readonly HostedListing[
   if (!Array.isArray(hidden) || !hidden.every(isListed)) {
     console.error("PRIVATE_PROJECTS isn't a JSON list of projects, each with an id, owner, name, and defaultBranch, so none of them is hosted.");
     // Nor one above that it mentions, which it may have been meant to make private.
-    return projects.filter(({ id }) => !secret.includes(id));
+    return projects.filter(({ id }) => !mentions(secret, id));
   }
   const listed = hidden.map((project) => ({ ...project, listedPrivate: true }));
   return [...projects.filter(({ id }) => !listed.some((project) => project.id === id)), ...listed];
+}
+
+/**
+ * Whether a repository's ID is written down with the Worker: above, or anywhere in the secret, even one that can't be
+ * read. A registry row for one is never used, so it can't host what the secret was meant to make private.
+ */
+export function writtenDown(secret: string | undefined, id: string): boolean {
+  return projects.some((project) => project.id === id) || (secret !== undefined && mentions(secret, id));
 }
 
 export function projectNamed<T extends { owner: string; name: string; formerNames?: readonly string[] }>(

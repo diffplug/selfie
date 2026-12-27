@@ -1,5 +1,5 @@
 // The batch: its facts, what blocks it, what to look at, and bulk decisions on what differs.
-import { canDecide, isHosted, signInHref } from "./base.ts";
+import { canDecide, isHosted, onlookerSays, signInHref } from "./base.ts";
 import {
   Banner,
   Button,
@@ -91,7 +91,7 @@ function Facts({ view }: { view: BatchView }) {
       <Fact term="Recorded">
         <RelativeTime date={new Date(batch.startedAt)} />
       </Fact>
-      <Fact term="Decisions are by">{actor ?? (isHosted ? <Link href={signInHref()}>Sign in to approve</Link> : "Nobody: set git config user.email")}</Fact>
+      <Fact term="Decisions are by">{actor ?? onlookerSays(view) ?? (isHosted ? <Link href={signInHref()}>Sign in to approve</Link> : "Nobody: set git config user.email")}</Fact>
       {batch.storyFilter !== null && (
         <Fact term="Story filter">
           {batch.storyFilter.patterns.length > 3 ? (
