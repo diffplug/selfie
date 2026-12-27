@@ -1,10 +1,10 @@
-// Signing in through GitHub, by pgstencil's Better Auth adapter, for one writer. The Worker drives the
+// Signing in through GitHub, by pgstencil's Better Auth adapter, which grants nothing by itself. The Worker drives the
 // adapter from the server, so the sign-in page needs no script, and only GitHub's callback reaches the
 // adapter from outside. See docs/specs/access.md -> Who can do what.
 
 import { errorId, logError } from "../server/http.ts";
+import type { Held } from "./held.ts";
 import { passes } from "./passes.ts";
-import { sentOnPage } from "./sign-in-page.ts";
 
 /** What a request to the auth adapter gets back. */
 export type AuthFetch = (request: Request) => Promise<Response>;
@@ -14,36 +14,30 @@ export interface Login {
   begin(request: Request, next: string): Promise<Response>;
   /** GitHub's redirect back, which the adapter turns into a session cookie. */
   callback(request: Request): Promise<Response>;
-  /** Where the adapter sends a browser after signing in: on to `next` for the writer, and anyone else signed out, with a page that sends them on to the mailing list. */
-  landed(request: Request): Promise<Response>;
+  /** Where the adapter sends a browser after signing in: on to `next`. */
+  landed(request: Request): Response;
   /** Ends this browser's session. */
   signOut(request: Request): Promise<Response>;
-  /** The writer, if this request's cookie is their session, or else nobody. */
-  writerOf(request: Request): Promise<string | null>;
+  /** Whether this request has a session cookie at all, good or not. */
+  hasSession(request: Request): boolean;
+  /** The numeric ID of the GitHub account whose session this request's cookie is, or null if it's nobody's. */
+  accountOf(request: Request): Promise<string | null>;
   /**
-   * Whether this request's session may view a private project, which for now only the writer's may. Unlike `writerOf`,
-   * its answer lasts up to `VIEW_MS`, in a cookie to set, so that a page's hundreds of images don't each ask the adapter.
+   * Whether this request's session may view a project, as `allowed` says of its account. Its yes lasts as long as that
+   * answer does, in a cookie to set, so that a page's hundreds of images don't each ask the adapter. With no project,
+   * the adapter is asked all the same.
    */
-  mayView(request: Request): Promise<{ readonly may: boolean; readonly setCookie: string | null }>;
+  mayView(request: Request, project: { readonly id: string; allowed(accountId: string): Promise<Held<boolean> | null> } | null): Promise<{ readonly may: boolean; readonly setCookie: string | null }>;
 }
 
 export interface LoginConfig {
   /** `APP_ORIGIN`, which the adapter holds every write to. */
   readonly origin: string;
   readonly auth: AuthFetch;
-  /** The one GitHub account that can sign in, by its numeric user ID, since a login can be renamed and reused. */
-  readonly writerGithubId: string;
-  /** What decisions record as their decider. */
-  readonly writerName: string;
-  /** Where anyone else goes after signing in: selfie.dev's beta ask, at `#join=<email>`. */
-  readonly signupUrl: string;
   /** What signs the cookie that says a session may view. */
   readonly secret: string;
   readonly now?: () => number;
 }
-
-/** How long a session that could view a private project goes without being asked about again. */
-export const VIEW_MS = 5 * 60 * 1000;
 
 export const SUCCESS_PATH = "/signed-in";
 export const ERROR_PATH = "/sign-in?failed=1";
@@ -105,12 +99,14 @@ const sessionOf = (request: Request): string | null => {
 
 const hasSession = (request: Request) => sessionOf(request) !== null;
 
-export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signupUrl, secret, now = Date.now }: LoginConfig): Login {
+export function pgstencilLogin({ origin, auth, secret, now = Date.now }: LoginConfig): Login {
   const https = origin.startsWith("https:");
   const nextCookie = https ? "__Host-selfie-next" : "selfie-next";
-  const viewCookie = https ? "__Host-selfie-view" : "selfie-view";
+  /** One for each project, since what one lets someone see says nothing of another. */
+  const viewCookie = (project: string) => `${https ? "__Host-" : ""}selfie-view-${project}`;
   const secure = https ? "; Secure" : "";
   const views = passes(secret, "view");
+  const viewSubject = (session: string, project: string) => JSON.stringify([session, project]);
 
   /** A write the adapter takes: from this origin, with its CSRF token, as JSON. Both answers set cookies the browser keeps. */
   async function write(request: Request, path: string, body: unknown): Promise<[csrf: Response, response: Response]> {
@@ -130,34 +126,30 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
   /** What ends this browser's session, if it has one. */
   const signOutCookies = async (request: Request): Promise<Response[]> => (hasSession(request) ? write(request, "/sign-out", {}) : []);
 
-  /** The session's verified email, or nothing for an account GitHub gave none, or a session that's gone. */
-  async function emailOf(request: Request): Promise<string | null> {
-    const response = await auth(new Request(`${origin}/api/auth/get-session`, { headers: forwarded(request) }));
-    if (!response.ok) return null;
-    const session = (await response.json()) as { user?: { email?: unknown; emailVerified?: unknown } } | null;
-    const email = session?.user?.email;
-    return session?.user?.emailVerified === true && typeof email === "string" ? email : null;
-  }
-
-  async function writerOf(request: Request): Promise<string | null> {
+  async function accountOf(request: Request): Promise<string | null> {
     // Most people looking have no session, and asking the adapter costs a database connection.
     if (!hasSession(request)) return null;
     const response = await auth(new Request(`${origin}/api/auth/list-accounts`, { headers: forwarded(request) }));
     if (response.status === 401) return null;
     if (!response.ok) throw new Error(`The adapter's account list answered ${response.status}`);
     const accounts = (await response.json()) as readonly { providerId?: unknown; accountId?: unknown }[];
-    return accounts.some(({ providerId, accountId }) => providerId === "github" && String(accountId) === writerGithubId) ? writerName : null;
+    const account = accounts.find(({ providerId }) => providerId === "github");
+    return account === undefined ? null : String(account.accountId);
   }
 
-  async function mayView(request: Request) {
+  async function mayView(request: Request, project: Parameters<Login["mayView"]>[1]) {
     const session = sessionOf(request);
     if (session === null) return { may: false, setCookie: null };
     // For this very session, so it's no use once a sign-out has taken the session's own cookie.
-    const pass = cookieValues(request.headers.get("cookie")).get(viewCookie);
-    if (pass !== undefined && (await views.check(pass, session, now())) === "good") return { may: true, setCookie: null };
-    if ((await writerOf(request)) === null) return { may: false, setCookie: null };
-    const issued = await views.issue(session, now() + VIEW_MS);
-    return { may: true, setCookie: `${viewCookie}=${issued}; Path=/; Max-Age=${VIEW_MS / 1000}; HttpOnly; SameSite=Lax${secure}` };
+    const pass = project === null ? undefined : cookieValues(request.headers.get("cookie")).get(viewCookie(project.id));
+    if (project !== null && pass !== undefined && (await views.check(pass, viewSubject(session, project.id), now())) === "good") return { may: true, setCookie: null };
+    const account = await accountOf(request);
+    const allowed = account === null || project === null ? null : await project.allowed(account);
+    if (project === null || !allowed?.value) return { may: false, setCookie: null };
+    // No longer than GitHub's answer holds, so the two together never let anyone look for longer than either.
+    const issued = await views.issue(viewSubject(session, project.id), allowed.until);
+    const seconds = Math.max(0, Math.floor((allowed.until - now()) / 1000));
+    return { may: true, setCookie: `${viewCookie(project.id)}=${issued}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure}` };
   }
 
   return {
@@ -180,24 +172,17 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
       return redirect(`/sign-in?failed=${id}`, [response]);
     },
 
-    async landed(request) {
+    landed(request) {
       const next = localPath(decoded(cookieValues(request.headers.get("cookie")).get(nextCookie) ?? "/"), origin);
-      const forget = `${nextCookie}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`;
-      if ((await writerOf(request)) !== null) return redirect(next, [], [forget]);
-      // Someone else's GitHub account: their session goes at once, so for now only the writer is ever signed in,
-      // and they're offered the beta instead. Their email rides in the fragment, which no server sees.
-      // A page sends them there, since a redirect off this site would be one more hop of the chain the sign-in
-      // form started, and Chromium holds every hop of it to that page's `form-action`.
-      const email = hasSession(request) ? await emailOf(request) : null;
-      const headers = carrying({ "content-type": "text/html; charset=UTF-8" }, await signOutCookies(request), [forget]);
-      return new Response(String(sentOnPage(`${signupUrl}#join=${encodeURIComponent(email ?? "")}`)), { headers });
+      return redirect(next, [], [`${nextCookie}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`]);
     },
 
     async signOut(request) {
       return redirect("/", await signOutCookies(request));
     },
 
-    writerOf,
+    hasSession,
+    accountOf,
     mayView,
   };
 }

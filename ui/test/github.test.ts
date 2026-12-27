@@ -7,7 +7,7 @@ const SHA = "a".repeat(40);
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
 
 /** GitHub as the App sees it: each installation token it mints, and which of them it still takes. */
-function github(repository: unknown = { id: 42, private: false }, installed = 42) {
+function github(repository: unknown = { id: 42, private: false }, installed = 42, role: unknown = null) {
   const minted: string[] = [];
   const revoked = new Set<string>();
   vi.stubGlobal(
@@ -28,6 +28,9 @@ function github(repository: unknown = { id: 42, private: false }, installed = 42
       if (pathname === `/repos/diffplug/selfie/statuses/${SHA}`) return Response.json({}, { status: 201 });
       if (pathname === "/repos/diffplug/selfie" && repository !== null) return Response.json(repository);
       if (pathname === "/repos/diffplug/selfie/pulls") return Response.json([]);
+      if (pathname === "/user/7") return Response.json({ id: 7, login: "someone" });
+      if (pathname === "/user/8") return new Response(null, { status: 503 });
+      if (pathname === "/repos/diffplug/selfie/collaborators/someone/permission") return role === null ? new Response(null, { status: 404 }) : Response.json(role);
       return new Response(null, { status: 404 });
     }),
   );
@@ -67,11 +70,32 @@ describe("the GitHub App", () => {
     await expect(ask(null)).rejects.toThrow("GitHub wouldn't say whether 42 is public: 404");
   });
 
+  test("says what an account may do only by what GitHub says of its own ID, and counts reading only in a private repository", async () => {
+    const ask = (role: unknown, repository: unknown = { id: 42, private: true }, account = "7") => {
+      github(repository, 42, role);
+      return githubApp({ appId: "1", privateKey }).accessOf(REPOSITORY, account);
+    };
+    const role = (permission: unknown, id: unknown = 7) => ({ permission, user: { id } });
+    const may = (view: boolean, decide: boolean) => ({ login: "someone", view, decide });
+    for (const permission of ["admin", "write"]) expect(await ask(role(permission))).toEqual(may(true, true));
+    expect(await ask(role("read"))).toEqual(may(true, false));
+    // Everyone can read a public one, whatever it's listed here as.
+    for (const repository of [{ id: 42, private: false }, { id: 42 }, { id: 43, private: true }]) expect(await ask(role("read"), repository)).toEqual(may(false, false));
+    for (const permission of ["none", undefined, "owner"]) expect(await ask(role(permission))).toEqual(may(false, false));
+    expect(await ask(null)).toEqual(may(false, false));
+    // Someone else, who took the login.
+    for (const taken of [role("admin", 9), { permission: "admin", user: null }, { permission: "admin" }]) expect(await ask(taken)).toEqual(may(false, false));
+    expect(await ask(role("admin"), undefined, "404")).toBeNull();
+    await expect(ask(role("admin"), undefined, "8")).rejects.toThrow("GitHub wouldn't say what an account is called: 503");
+    await expect(ask(role("read"), null)).rejects.toThrow("GitHub wouldn't say whether 42 is public: 404");
+    await expect(ask(role("admin"), undefined, "7/../8")).rejects.toThrow("isn't a number");
+  });
+
   test("reads and writes nothing of another repository that has since taken the name", async () => {
     const { minted } = github({ id: 43, private: false }, 43);
     const app = githubApp({ appId: "1", privateKey });
     const status = { state: "success", description: "1 story matches what's approved" } as const;
-    for (const asked of [() => app.postStatus(REPOSITORY, SHA, status, "https://review.test/"), () => app.openPullRequests(REPOSITORY), () => app.hasCommit(REPOSITORY, SHA), () => app.isPublic(REPOSITORY)])
+    for (const asked of [() => app.postStatus(REPOSITORY, SHA, status, "https://review.test/"), () => app.openPullRequests(REPOSITORY), () => app.hasCommit(REPOSITORY, SHA), () => app.isPublic(REPOSITORY), () => app.accessOf(REPOSITORY, "7")])
       await expect(asked()).rejects.toThrow("GitHub wouldn't give a token for 42: 422");
     expect(minted).toEqual([]);
   });
@@ -95,7 +119,7 @@ describe("the GitHub App", () => {
       });
     const said: string[] = [];
     for (const refused of [/\/installation$/, /\/access_tokens$/, /\/repos\/acme\/hush-hush(?!\/installation)/]) {
-      for (const asked of [() => app.postStatus(hidden, SHA, { state: "success", description: "" }, ""), () => app.openPullRequests(hidden), () => app.hasCommit(hidden, SHA), () => app.isPublic(hidden)]) {
+      for (const asked of [() => app.postStatus(hidden, SHA, { state: "success", description: "" }, ""), () => app.openPullRequests(hidden), () => app.hasCommit(hidden, SHA), () => app.isPublic(hidden), () => app.accessOf(hidden, "7")]) {
         refusing(refused);
         said.push(await asked().then(() => "nothing", (error: Error) => `${error.message} ${error.cause ?? ""}`));
       }
@@ -121,7 +145,7 @@ describe("the GitHub App", () => {
     };
     for (const answer of [() => Promise.reject(new TypeError("Too many redirects. https://api.github.com/repos/diffplug/selfie")), async () => new Response("diffplug/selfie moved")]) {
       vi.stubGlobal("fetch", vi.fn(answer));
-      for (const work of [() => app().isPublic(REPOSITORY), () => app().hasCommit(REPOSITORY, SHA), () => app().openPullRequests(REPOSITORY), () => app().postStatus(REPOSITORY, SHA, { state: "success", description: "" }, "")]) {
+      for (const work of [() => app().isPublic(REPOSITORY), () => app().accessOf(REPOSITORY, "7"), () => app().hasCommit(REPOSITORY, SHA), () => app().openPullRequests(REPOSITORY), () => app().postStatus(REPOSITORY, SHA, { state: "success", description: "" }, "")]) {
         expect(await said(work())).not.toMatch(/diffplug\/|Too many redirects/);
       }
     }

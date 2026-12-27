@@ -14,19 +14,13 @@
 
 **Why webhooks can't be the only signal.** GitHub says apps do not receive `repository.deleted`, and `repository.transferred` goes only to the new owner's account if the app is installed there. The pages read don't promise delivery. Collaborator and team events also need an organization permission. So access answers expire on their own, and `privatized` and similar events only shorten the wait.
 
-**One writer, through GitHub.** The service holds only one person's repositories, and only they review them. A password did that through the hackathon; GitHub sign-in replaces it so there's no shared secret to type or leak, and so the session, cookie, and CSRF handling are pgstencil's, already audited in Dormouse, rather than this Worker's own. Postgres holds only sign-in, while projects stay in D1, because pgstencil is built on Postgres. **Scope: github-access** is what it takes for more people to sign in.
+**Signing in through pgstencil.** GitHub sign-in means there's no shared secret to type or leak, and the session, cookie, and CSRF handling are pgstencil's, already audited in Dormouse, rather than this Worker's own. GitHub will authorize anyone who presses the button, and the adapter has no allowlist, so a session says only who someone is, and grants nothing until GitHub has been asked about a project.
 
-**Signed straight back out.** GitHub will authorize anyone who presses the button, and the adapter has no allowlist, so the refusal happens on the page the adapter returns everyone to. A refused person's session lives for one redirect, and grants nothing even then, since the writer is looked up on every request.
-
-**A failed sign-out is an error.** The adapter keeps its rate limit in Postgres and checks it before anything else, so with Postgres unreachable, or past the limit, it answers a sign-out with an error and clears no cookie. Sending the browser on as usual would tell the writer on a shared machine they'd signed out with their session still good, and leave a refused person's session in place. An error with a code tells them to try again.
-
-**On to the beta.** Anyone who gets as far as GitHub's consent screen wants Selfie, and doesn't know who its one writer is, so they're offered the beta rather than a refusal. Their address rides in the fragment, where a query string would land in Cloudflare's and Pages' logs; the page no longer uses it, since asking is an email they send themselves.
-
-**By a page, never a redirect.** Chromium holds every redirect that follows a form's submission to the `form-action` of the page the form was on, and the sign-in page lists only this site and GitHub. For someone signed in to GitHub who has authorized the App before, GitHub answers with a redirect and no page, so everything from the form to `/signed-in` is one chain, and a redirect on to selfie.dev is blocked: they'd be signed out and left on the sign-in page with nothing said. A page's refresh starts a navigation of its own, which no form's policy governs, whether the form was this site's or GitHub's. Checked in Chromium 159 with a stand-in for GitHub that redirects straight back.
+**A failed sign-out is an error.** The adapter keeps its rate limit in Postgres and checks it before anything else, so with Postgres unreachable, or past the limit, it answers a sign-out with an error and clears no cookie. Sending the browser on as usual would tell someone on a shared machine they'd signed out with their session still good. An error with a code tells them to try again.
 
 **Asking who it is only where that's used.** Each question is a request to the adapter, which keeps Better Auth's rate limit on, by default 100 requests in 10 seconds from one address. A batch's page asked for a diff and two images for each changed story, 4 at a time, so the 143 stories of PR #108's batch, signed in, asked the adapter over 400 times in a few seconds. Past about 100 it answered 429, those requests failed, and 34 stories were left out of the crosscuts offered (`docs/specs/ui.md` → Screens). Anyone can read an image or a diff anyway, and a decision asks again for itself, so nothing is lost by not asking.
 
-**When the adapter can't say.** A batch's view comes from D1 and R2, and who's asking only decides whether it shows the controls that decide. The adapter needs Postgres for every answer, so failing the view with it would take a public page away from exactly the people with a session cookie, the writer's or a stale one, while anyone signed out still saw it. A decision is refused, so nothing is ever recorded without knowing it's the writer's.
+**When the adapter can't say.** A batch's view comes from D1 and R2, and who's asking only decides whether it shows the controls that decide. The adapter needs Postgres for every answer, so failing the view with it would take a public page away from exactly the people with a session cookie, a good one or a stale one, while anyone signed out still saw it. A decision is refused, so nothing is ever recorded without knowing whose it is, and that they may.
 
 **Why a cloud page keeps no record.** A record decides what's offered as a crosscut, and accepting one approves images nobody opened, on the record's keys (`docs/plans/diffs.md` → Decisions). The review routes take a cookie, and anyone can view a public project, so keeping what any viewer's page sent would let anyone plant one. Uploading takes the same access as approving, so a record arrives the way an image does, from `selfie push`, and a cloud page works out what's missing again in each tab. Letting whoever may decide keep theirs would change only that route's access check, and is agreed for later.
 
@@ -35,6 +29,10 @@
 ## Who can do what → A person's role
 
 **The installation's token asks.** `GET /repos/{owner}/{repo}/collaborators/{username}/permission` answers an installation token that has only `contents: read` and `pull-requests: read`, tried 2026-12 with a GitHub Actions job's own, which is one. GitHub's docs don't say so. It gave `admin` for an admin, `read` for a stranger to a public repository, and 404 for a login nobody has, each with the account's numeric ID. `permission` is `admin`, `write`, `read`, or `none`, with `maintain` as `write` and `triage` as `read`, by the highest of what the repository, teams, and organization give. Not tried yet: a private repository.
+
+**`read` says nothing of a public repository.** GitHub gives it to every account there is, so for a project listed here as private whose repository has gone public, it would let in anyone who signed in. Such a project stays hidden until it's listed otherwise, so reading counts only where GitHub says the repository is private. Writing is never given to everyone.
+
+**A login looked up each time.** Better Auth keeps the login someone had when they first signed in. Asking about that one after a rename would ask about whoever took it, and the check of the ID would then lock out the person who was renamed.
 
 ## CI uploads
 
@@ -61,6 +59,10 @@
 ## Private projects
 
 **A cookie for viewing.** Asking the auth adapter about every image is what passed its rate limit before (Who can do what → Asking who it is only where that's used), and a private project's images can't be served without knowing who's asking. Keeping the answer in a Worker's memory would help only where the next request reaches the same isolate. A signed cookie works in all of them. It's bound to the session's own cookie, so signing out ends it in that browser at once, and a session ended elsewhere can view for up to 5 minutes more.
+
+**Every refusal at the same moment.** Finding out what someone may do takes GitHub up to four requests, and only where there's a project to ask about, so a quick 404 would say there's none. Asking GitHub about a made-up name costs as much and still differs, by which answers are held. Waiting costs nothing but the time of someone who can't see the page anyway, and someone with no session is never asked about, so they needn't wait.
+
+**One cookie for each project.** One for all of them would let whoever may see one project see every other.
 
 **The same headers on a refusal.** A page with `Cross-Origin-Opener-Policy` cuts off the window that opened it, and the opener can tell. With it missing from a refusal, any site a viewer visits could open a guessed name in their browser, and learn from which happened whether they can see a project there.
 

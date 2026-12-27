@@ -6,14 +6,15 @@ import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches,
 import { DurableObjectAdapter } from "selfie-store/adapters/durable-object";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
-import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject } from "../server/hosted.ts";
+import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject, type Viewer } from "../server/hosted.ts";
 import { afterResponse, boundedBody, boundedJson, errorCodes, errorId, failure, logError, loggedPath, noStoreByDefault } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
 import { createSyncApi, type SyncAccess, type SyncProject } from "../server/sync.ts";
 import type { ActionsTokens } from "./actions-tokens.ts";
 import { sameSecret, WRITER } from "./auth.ts";
 import { keptStorybookPath, type OpenPullRequest } from "../shared/api.ts";
-import type { GitHub } from "./github.ts";
+import type { GitHub, PersonAccess } from "./github.ts";
+import { holding, type Held } from "./held.ts";
 import { localPath, type Login } from "./login.ts";
 import { passes } from "./passes.ts";
 import { projectNamed } from "./projects.ts";
@@ -53,9 +54,9 @@ export interface CloudConfig {
   readonly storybookSite: string;
   /** Where this service used to be, each answered with a permanent redirect to `reviewOrigin`, method and all. */
   readonly formerOrigins?: readonly string[];
-  /** Signing in through GitHub, which only the writer can do. */
+  /** Signing in through GitHub, which says who someone is, and never what they may do. */
   readonly login: Login;
-  /** What the writer's own `selfie push` and `selfie approve` sync with, as a bearer token. */
+  /** What the operator's own `selfie push` and `selfie approve` sync with, as a bearer token, in the projects written down with the Worker and no other. */
   readonly writerToken: string;
   /** What the operator takes a project's database back with, as a bearer token, and which does nothing else. */
   readonly operatorToken: string | undefined;
@@ -67,6 +68,8 @@ export interface CloudConfig {
   /** The built client's files. */
   readonly assets: { fetch(request: Request): Promise<Response> };
   readonly now?: () => number;
+  /** `REFUSAL_MS`, but for a test that's refused hundreds of times. */
+  readonly refusalMs?: number;
 }
 
 /** How old the latest night's copies can be, and how long what's said of them is kept, since anyone can ask. */
@@ -80,14 +83,15 @@ const MAX_STATUS_POSTS = 3;
 /** How long a project's open pull requests are kept, and how long GitHub refusing to say is. */
 const PULL_REQUESTS_KEPT_MS = 60 * 1000;
 const PULL_REQUESTS_REFUSED_MS = 15 * 1000;
-/** How long GitHub's word that a project is public or private holds, how old it is when it's asked for again, and how long after GitHub wouldn't say. */
-const VISIBILITY_MS = 5 * 60 * 1000;
-const VISIBILITY_FRESH_MS = 2 * 60 * 1000;
-const VISIBILITY_REFUSED_MS = 15 * 1000;
+/** How many people's access to one project a Worker holds, so that strangers signing in can't fill its memory. */
+const MAX_PEOPLE_HELD = 1000;
 /** A link to a private built Storybook lasts one to two of these, and stays the same within one, so a page that asks again doesn't reload its frames. */
 const STORYBOOK_PASS_MS = 60 * 60 * 1000;
-/** As long as GitHub gets, since a project's own answer mustn't hang where one that doesn't exist wouldn't. */
-const SESSION_TIMEOUT_MS = 5000;
+/**
+ * How long after it's asked whether someone with a session may see a project they're refused, whether or not there is
+ * one, since only one that's here takes asking GitHub. Whoever isn't known by then to be let in is refused.
+ */
+const REFUSAL_MS = 3000;
 /** Says on a request's context whether it was let in because the project is public, and not for who sent it. */
 const SEEN_AS_PUBLIC = "seenAsPublic";
 /** The project a request was let into, on its context, so that nothing past there looks it up again. */
@@ -123,26 +127,18 @@ export function createCloudApp(config: CloudConfig): Hono {
         return null;
       }
     };
-    let visibility: { readonly isPublic: boolean; readonly askAgain: number; readonly until: number } | null = null;
+    const visibility = holding(() => github.isPublic(project), now);
     /** Whether anyone may see it. Not known to be public counts as private, so GitHub being down for long hides everything. */
-    const isPublic = async (): Promise<boolean> => {
-      if (project.listedPrivate) return false;
-      const asked = now();
-      if (visibility !== null && visibility.askAgain > asked) return visibility.isPublic;
-      try {
-        const answer = await github.isPublic(project);
-        // Another request may have asked since, and heard first.
-        if (visibility !== null && visibility.until > asked + VISIBILITY_MS) return visibility.isPublic;
-        visibility = { isPublic: answer, askAgain: asked + VISIBILITY_FRESH_MS, until: asked + VISIBILITY_MS };
-        return answer;
-      } catch (error) {
-        console.error(error);
-        // Read again, since what was held may have run out while GitHub didn't answer.
-        const refused = now();
-        const held = visibility !== null && visibility.until > refused ? visibility : { isPublic: false, until: 0 };
-        visibility = { ...held, askAgain: held.until === 0 ? refused + VISIBILITY_REFUSED_MS : Math.min(refused + VISIBILITY_REFUSED_MS, held.until) };
-        return held.isPublic;
-      }
+    const isPublic = async (): Promise<boolean> => !project.listedPrivate && ((await visibility())?.value ?? false);
+    const people = new Map<string, () => Promise<Held<PersonAccess | null> | null>>();
+    /** What GitHub lets an account do here, or null if that isn't known. */
+    const accessOfPerson = (accountId: string): Promise<Held<PersonAccess | null> | null> => {
+      const known = people.get(accountId);
+      if (known !== undefined) return known();
+      if (people.size >= MAX_PEOPLE_HELD) people.delete(people.keys().next().value!);
+      const ask = holding(() => github.accessOf(project, accountId), now);
+      people.set(accountId, ask);
+      return ask();
     };
     const publicStorybookUrl = async (build: string) => `${await storybookOriginOf(storybookSite, project.id, build)}/${project.id}${keptStorybookPath(build)}`;
     const passedStorybookUrl = async (build: string) => {
@@ -168,6 +164,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     return {
       project,
       isPublic,
+      accessOfPerson,
       hosted,
       /**
        * What its pages read, by why they were let in. A pass goes only to someone who may see it whoever else may, so a
@@ -262,8 +259,10 @@ export function createCloudApp(config: CloudConfig): Hono {
    * and fails the same way, whether or not there is one.
    */
   const jobOf = async (token: string | null) => (token === null ? null : config.actions.repositoryOf(token));
-  const accessOf = async ({ project: { id, uploadToken }, isPublic }: Opened, token: string | null, job: string | null): Promise<SyncAccess> => {
-    if (token !== null && (await sameSecret(token, writerToken))) return { view: true, upload: true, decider: WRITER };
+  const accessOf = async ({ project, isPublic }: Opened, token: string | null, job: string | null): Promise<SyncAccess> => {
+    const { id, uploadToken } = project;
+    // Never in one that was added since, which may be someone else's.
+    if (token !== null && projects.includes(project) && (await sameSecret(token, writerToken))) return { view: true, upload: true, decider: WRITER };
     if (token !== null && uploadToken && (await sameSecret(token, uploadToken))) return { view: true, upload: true, decider: null };
     if (job === id) return { view: true, upload: true, decider: null };
     return { view: await isPublic(), upload: false, decider: null };
@@ -425,28 +424,48 @@ export function createCloudApp(config: CloudConfig): Hono {
    */
   const viewing = async (found: Opened | undefined, request: Request): Promise<{ readonly may: boolean; readonly asPublic: boolean; readonly setCookie: string | null }> => {
     if (await found?.isPublic()) return { may: true, asPublic: true, setCookie: null };
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refused = { may: false, asPublic: false, setCookie: null };
+    if (!login.hasSession(request)) return refused;
+    const project = found === undefined ? null : {
+      id: found.project.id,
+      allowed: async (accountId: string) => {
+        const said = await found.accessOfPerson(accountId);
+        return said === null ? null : { value: said.value?.view ?? false, until: said.until };
+      },
+    };
+    let timer: ReturnType<typeof setTimeout>;
+    const late = new Promise<typeof refused>((resolve) => {
+      timer = setTimeout(() => resolve(refused), config.refusalMs ?? REFUSAL_MS);
+    });
     try {
-      const late = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("The auth adapter took too long to say whose session this is")), SESSION_TIMEOUT_MS);
-      });
-      return { ...(await Promise.race([login.mayView(request), late])), asPublic: false };
-    } catch (error) {
-      // An error would say there's something here to see.
-      console.error(error);
-      return { may: false, asPublic: false, setCookie: null };
+      const asked = login.mayView(request, project).then(
+        (answer) => ({ ...answer, asPublic: false }),
+        (error: unknown) => {
+          // An error would say there's something here to see.
+          console.error(error);
+          return refused;
+        },
+      );
+      const answer = await Promise.race([asked, late]);
+      return answer.may ? answer : await late;
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer!);
     }
   };
 
-  // The first they may see of those written down with the Worker, and never one's name to anyone who can't.
+  /** Who's signed in, and whether GitHub lets them approve here. Throws if that can't be known. */
+  const viewerOf = async (found: Opened, request: Request): Promise<Viewer | null> => {
+    const account = await login.accountOf(request);
+    if (account === null) return null;
+    const access = await found.accessOfPerson(account);
+    if (access === null) throw new Error(`What someone may do in ${found.project.id} isn't known`);
+    return access.value === null ? null : { name: access.value.login, mayDecide: access.value.decide };
+  };
+
+  // The first of those written down with the Worker that anyone may see. Never a private one, even to someone who may
+  // see it, since how long finding out took would say how many there are.
   app.get("/", reviewHeaders, noStoreByDefault, async (context) => {
-    // Asked about once, however many are private, since how many is private too.
-    let may: boolean | undefined;
-    for (const found of opened) {
-      if ((await found.isPublic()) || (may ??= (await viewing(undefined, context.req.raw)).may)) return context.redirect(`/${found.project.owner}/${found.project.name}`);
-    }
+    for (const { project, isPublic } of opened) if (await isPublic()) return context.redirect(`/${project.owner}/${project.name}`);
     return context.redirect("/sign-in");
   });
 
@@ -485,7 +504,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       await found.ready();
       const { hosted, views } = context.get(SEEN_AS_PUBLIC) === false ? found.asPrivate : found.asPublic;
       return hostedReviewSource(hosted, views, {
-        actor: () => login.writerOf(context.req.raw),
+        viewer: () => viewerOf(found, context.req.raw),
         decided: (comparison) => afterResponse(context, publishDecided(found, [comparison.batch.gitSha], comparison.batch.environment, comparison)),
       });
     }),

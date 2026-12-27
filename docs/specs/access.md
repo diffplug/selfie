@@ -1,6 +1,6 @@
 # Access
 
-> Status: partly built — the [local review server](#local-review-server) and [one writer's projects](#who-can-do-what), [public or private](#private-projects), are built; everything under `## Future` is design.
+> Status: partly built — the [local review server](#local-review-server) and [who can do what](#who-can-do-what) in the cloud, for projects [public or private](#private-projects), are built; everything under `## Future` is design.
 >
 > - See `docs/specs/glossary.md` for project, image, and store.
 > - Owns the GitHub App, who can see and change a project, and how images are served. Where account data lives belongs to `docs/specs/system.md` → Cloud data; how bytes are stored belongs to `docs/specs/store.md`.
@@ -24,23 +24,27 @@ There's no login on this server, since anyone who can reach loopback on the mach
 
 ## Who can do what
 
-Source of truth: `ui/src/worker/auth.ts`, `ui/src/worker/login.ts`, `ui/src/worker/sign-in-page.ts`, `accessOf` in `ui/src/worker/app.ts`, `batchView` in `ui/src/server/hosted.ts`, `ui/src/worker/github.ts`, `preflight` in `ui/scripts/production.mjs`; tests in `ui/test/workerd/cloud.workerd.test.ts`. `docs/specs/cloud.md` says what the Worker hosts.
+Source of truth: `accessOf` in `ui/src/worker/github.ts`, `ui/src/worker/login.ts`, `ui/src/worker/auth.ts`, `ui/src/worker/sign-in-page.ts`, `viewerOf`, `accessOfPerson`, and `accessOf` in `ui/src/worker/app.ts`, `batchView` in `ui/src/server/hosted.ts`, `preflight` in `ui/scripts/production.mjs`; tests in `ui/test/github.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`. `docs/specs/cloud.md` says what the Worker hosts.
 
-One person writes, and only they see a private project ([Private projects](#private-projects), rationale).
+GitHub decides what a person may do, and Selfie keeps no member list of its own.
 
 | Who | How they're known | View a public project | View a private project | Upload | Approve, or undo it |
 |---|---|---|---|---|---|
 | Anyone | Nothing | Yes | No | No | No |
 | CI | A token GitHub signed for its Actions job ([CI uploads](#ci-uploads)); or its project's own upload token, the repository secret `SELFIE_UPLOAD_TOKEN` and the Worker secret `SELFIE_UPLOAD_TOKEN_<repository id>`, as a bearer token | Yes | Its own, to fetch what a new image is compared with | Its own project's | No |
-| The writer, `nedtwigg` | Their GitHub account, `2924992`, signed in through `/sign-in` for a session cookie; or `SELFIE_WRITER_TOKEN`, a Worker secret, as a bearer token | Yes | Yes | Yes | Yes |
+| Someone signed in | Their GitHub account's numeric ID, signed in through `/sign-in` for a session cookie | Yes | If GitHub says they can read it | No | If GitHub says they can write to it |
+| The operator, in projects listed with the Worker and never in [the registry](cloud.md#the-registry) | `SELFIE_WRITER_TOKEN`, a Worker secret, as a bearer token, until [the CLI signs in](#signing-in) | Yes | Yes | Yes | Yes, as `nedtwigg` |
 
 - **Must keep the writer token, the operator token, and the upload tokens only in Worker secrets, and compare them by digest**, so how long a comparison takes says nothing of a guess. **Must match nothing with a secret that's missing or empty.**
 - The operator's token, `SELFIE_OPERATOR_TOKEN`, only rewinds a project, and shows nothing of one (`docs/specs/cloud.md` → Rewinding a project).
 - **Must give each project an upload token of its own, and take it in that project alone** (rationale). Another project's token is refused as any wrong token is, and a project whose token is missing or empty takes no upload token at all.
 - **Must sign in only through GitHub, with pgstencil's Better Auth adapter (`@pgstencil/auth`), using the GitHub App's own OAuth client**, its users and sessions in Postgres through an uncached Hyperdrive, and its cookies named `__Host-` (rationale).
-- **Must know the writer by their GitHub account's numeric ID, never their login**, which can be renamed and taken by someone else.
-- **Must sign anyone else straight back out when GitHub returns them**, and never treat their session as the writer's (rationale). **Must then send them to selfie.dev's beta ask, `https://selfie.dev/#join=<email>`, with the verified email GitHub gave, or none**, in the URL's fragment, which a browser never sends to a server or in a `Referer` (rationale). **Must send them there with a page that refreshes to it and links to it, never a redirect, and keep every redirect that follows the sign-in form on this site or GitHub** (rationale). `site/join.js` says the GitHub app is in beta and how to ask for it, and drops the email from the address bar unused.
-- **Must answer a sign-out the adapter failed as an error, never as if the session had ended**, at `/sign-out` and for anyone else GitHub returns (rationale).
+- **Must ask GitHub what a person may do in a project's own repository with that repository's installation token, so no person's GitHub token is ever kept, and by their account's numeric ID** (rationale). It's asked for by login, which can be renamed and taken by someone else, so **must look the login up from the ID each time, and count an answer about any other ID as no access**.
+- **Must let someone approve, or undo an approval, only if GitHub says they have `write` or `admin`, and record it as by their login.**
+- **Must count `read` as letting someone view a project only if GitHub says that very repository is private**, since it says `read` of everyone there is when it's public (rationale).
+- **Must hold what GitHub says of one person in one project for at most 5 minutes**, as [Private projects](#private-projects) holds whether a repository is public, for decisions too. **Must let nobody in, and take no decision, when it isn't known.**
+- **Must let anyone with a GitHub account sign in, and never take a session as saying what they may do.** **Must say who they are and what approving takes, in place of the controls that decide, to someone signed in who may not**, and refuse their decision with `may-not-approve`.
+- **Must answer a sign-out the adapter failed as an error, never as if the session had ended** (rationale).
 - **Must drive the adapter from the Worker, and let nothing outside reach it but GitHub's callback, `GET /api/auth/callback/github`.** Its CSRF token, its sign-in and sign-out writes, and its account list are only ever the Worker's own requests to it, and its email routes are reached by nothing. It's given only its own bindings, and an email sender that sends nothing.
 - **Must ask the adapter who a review request is from only where the answer is used: a batch's view, which says whether they may decide, and a decision.** An image, a diff, and every other read of a public project never reach it (rationale), and a private one's ask it only as [Private projects](#private-projects) says. **Must show a batch's view as to someone signed out when the adapter can't say who's asking, and refuse their decision** (rationale).
 - **Must refuse a sign-in or sign-out from another site, and send a person only to a path on this site after signing in, as a browser resolves it**, held in a 10-minute `__Host-` cookie, since the adapter returns everyone to one fixed path.
@@ -48,7 +52,7 @@ One person writes, and only they see a private project ([Private projects](#priv
 - **Must end a sign-in GitHub or the adapter failed at `/sign-in?failed=<error code>`**, logging what the adapter answered under that code, and show the code only if it's one the Worker could have made (`docs/specs/ui.md` → ReviewSource).
 - **Must keep `sameOriginWrites` and `pageHeaders` on the review routes.** The sync routes answer only to a bearer token, and never read a cookie.
 - **Never keep what a cloud page worked out of a pair**, whoever's signed in: `PUT /api/derived/...` answers `read-only` (`docs/specs/ui.md` → Routes), and a record reaches R2 only as an upload, through the sync routes (rationale). On someone's own machine the page keeps it, as any other change it makes.
-- **Must use one GitHub App with only `statuses: write`, `contents: read`, and `pull requests: read` on repositories, `email addresses: read` on accounts, and no webhook**, to say whether a repository has a commit, to post a commit's status, to list a project's open pull requests (`docs/specs/cloud.md` → Pages), and, through its OAuth client, to sign the writer in. The adapter reads a signed-in account's verified primary email, and fails a sign-in it can't read it for, so the account permission is what signing in needs. **Its private key and client secret stay in Worker secrets.**
+- **Must use one GitHub App with only `statuses: write`, `contents: read`, and `pull requests: read` on repositories, `email addresses: read` on accounts, and no webhook**, to say whether a repository has a commit, to post a commit's status, to list a project's open pull requests (`docs/specs/cloud.md` → Pages), to ask what a person may do, and, through its OAuth client, to sign people in. The adapter reads a signed-in account's verified primary email, and fails a sign-in it can't read it for, so the account permission is what signing in needs. **Its private key and client secret stay in Worker secrets.**
 - **Must refuse a commit GitHub doesn't have**, as `docs/specs/sync.md` → What a store takes says, and treat any other answer from GitHub as an error.
 - **Must forget a repository's installation token when GitHub refuses it with 401, and ask once more with a new one**, so a reinstalled App or a revoked token works on the next request, not once the kept token would have run out.
 - **Must ask for each installation token for one repository alone, by its numeric ID**, so nothing is read from or posted to another repository that has since taken its name.
@@ -71,13 +75,13 @@ A repository's GitHub Actions can upload with the OpenID Connect token GitHub gi
 
 ## Private projects
 
-Source of truth: `isPublic`, `seenBy`, `viewing`, and `visibleProject` in `ui/src/worker/app.ts`, `mayView` in `ui/src/worker/login.ts`, `ui/src/worker/passes.ts`; tests in `ui/test/workerd/cloud.workerd.test.ts` and `ui/test/worker-projects.test.ts`.
+Source of truth: `isPublic`, `seenBy`, `viewing`, and `visibleProject` in `ui/src/worker/app.ts`, `ui/src/worker/held.ts`, `mayView` in `ui/src/worker/login.ts`, `ui/src/worker/passes.ts`; tests in `ui/test/workerd/cloud.workerd.test.ts` and `ui/test/worker-projects.test.ts`.
 
-- **Must treat a project listed in `PRIVATE_PROJECTS` as private, whatever GitHub says and even if it's listed in the Worker's code too, and never ask GitHub whether it is** (`docs/specs/cloud.md` → Projects). One whose repository goes public stays hidden until it's listed in the Worker's code instead. **Must treat one that only the registry lists, as private, the same way** (`docs/specs/cloud.md` → The registry), until its row says otherwise.
+- **Must treat a project listed in `PRIVATE_PROJECTS` as private, whatever GitHub says and even if it's listed in the Worker's code too, and never ask GitHub whether it is, but for someone signed in whom it says can read it** ([Who can do what](#who-can-do-what), `docs/specs/cloud.md` → Projects). One whose repository goes public stays hidden until it's listed in the Worker's code instead. **Must treat one that only the registry lists, as private, the same way** (`docs/specs/cloud.md` → The registry), until its row says otherwise.
 - **Must take whether any other project is public only from GitHub, by the `private` field of the repository with its numeric ID**, asked with an installation token, and apply it to all the project's renders, past ones included, so a repository going public shows its earlier renders, as it does its Git history, and going private hides them all again.
 - **Must fail closed.** A repository not known to be public counts as private, whatever else is known of it. **Must hold GitHub's answer for at most 5 minutes**, by the clock once GitHub has answered or hasn't, asking again once it's 2 minutes old, so GitHub failing for less than about 3 minutes hides nothing.
-- **Must answer 404 to someone who can't see a project, identical to a project that doesn't exist, before anything else is said of the request**, a redirect to the name it's listed under included, and an error in finding out who's asking too, or 5 seconds without an answer, so a response never reveals that a private repository uses Selfie. **Must ask the auth adapter who sent a request just as often when there's no such project**, since it limits how often one address may ask, and anyone can see when theirs has run out. **Must give a refusal and a redirect the headers a page has**, `Cross-Origin-Opener-Policy` and `Cache-Control: no-store` among them (rationale). A page's 404 offers signing in, back to the same path, whether or not there's a project.
-- **Must keep that a session may view for at most 5 minutes, in a signed `__Host-` cookie good only with that session's own cookie**, so a page's images don't each ask the auth adapter (rationale). It never says who may decide, which is asked every time.
+- **Must answer 404 to someone who can't see a project, identical to a project that doesn't exist, before anything else is said of the request**, a redirect to the name it's listed under included, and an error in finding out who's asking or what they may do too, so a response never reveals that a private repository uses Selfie. **Must ask the auth adapter who sent a request just as often when there's no such project**, since it limits how often one address may ask, and anyone can see when theirs has run out. **Must refuse anyone with a session cookie, good or not, exactly 3 seconds after asking who they are, whether or not there's a project, letting in nobody who isn't known by then to be allowed**, since only a project that's here takes asking GitHub about them (rationale). **Must give a refusal and a redirect the headers a page has**, `Cross-Origin-Opener-Policy` and `Cache-Control: no-store` among them (rationale). A page's 404 offers signing in, back to the same path, whether or not there's a project.
+- **Must keep that a session may view a project for only as long as GitHub's answer holds, in a signed `__Host-` cookie good only for that project and with that session's own cookie**, so a page's images don't each ask the auth adapter (rationale). It never says who may decide, which is asked every time.
 - **Must open a private project's built Storybook only by a link with a signed pass in its path, good for that one build of that one project, for 1 to 2 hours**, since no session cookie reaches a Storybook's origin (rationale). Whoever has the link can open it until then. A pass that has run out is 410, and says to reload the review page; any other is 404. **Must give a pass only to someone let in for who they are, never because the project was public**, so one made private in the middle of a request gives them a link that no longer opens.
 - **Must serve each built Storybook, public ones included, from an origin no other build has** (`docs/specs/cloud.md` → Origins), so one's code, which is whatever its branch has, can't read what another stored or the address of its page, whose pass opens it (rationale).
 - **Must refuse a service worker's script on a built Storybook's origin, to every project, public ones included**, since it would go on running after the link that opened it ran out. **Must send every built Storybook's file with `Vary: Service-Worker`**, so a browser asks before it makes one of a script it has cached (rationale). Stories that need one, such as those that use MSW, don't run live here.
@@ -86,7 +90,7 @@ Source of truth: `isPublic`, `seenBy`, `viewing`, and `visibleProject` in `ui/sr
 
 ## Future
 
-**Scope: github-access** replaces the one writer with what follows, for a service with other people on it.
+**Scope: github-access** is what's left for a service with other people on it.
 
 ### GitHub App
 
@@ -99,19 +103,8 @@ Source of truth: `isPublic`, `seenBy`, `viewing`, and `visibleProject` in `ui/sr
 
 ### Who can do what
 
-GitHub decides. Selfie keeps no member list of its own.
-
-| Action | Public repository | Private repository |
-|---|---|---|
-| View images, batches, and reviews | Anyone, with no login | Anyone with read access on GitHub |
-| Approve changes, or undo approvals | Write access | Write access |
-| Upload batches | Write access | Write access |
-
-- **Must decide from what GitHub says of the repository and that person's role in it**, their account named by its numeric ID (rationale). **Must ask with the project's installation token, so no person's GitHub token is ever kept** (rationale), and check that the account GitHub answers about has that ID, since it's asked for by login.
-- **Must give the operator no access that GitHub doesn't**: `SELFIE_WRITER_TOKEN` and the one writer go, and what an operator does to a project, such as pausing it, shows none of its contents.
-- **Never let an anonymous viewer change anything.**
-- **Must hold a person's access as [Private projects](#private-projects) holds a repository's visibility**, failing closed, with the same 404.
-- **May cache an access answer for at most 5 minutes**, and must drop it on any webhook about that repository, so a review page's many images don't each ask GitHub. Webhooks only shorten the window, since they don't cover every change (rationale).
+- **Must give the operator no access that GitHub doesn't**: `SELFIE_WRITER_TOKEN` goes once the CLI signs in, and what an operator does to a project, such as pausing it, shows none of its contents.
+- **Must drop what's held of a repository, and of anyone's access to it, on any webhook about it.** Webhooks only shorten the 5 minutes, since they don't cover every change (rationale).
 
 ### Serving images
 
@@ -127,11 +120,8 @@ GitHub decides. Selfie keeps no member list of its own.
 
 ### Signing in
 
-Browsers already sign in through the GitHub App's web application flow ([Who can do what](#who-can-do-what)).
-
-- **Must let anyone with write access to a project sign in**, in place of signing everyone else back out and offering them the beta, and stop keeping a row for each account that was refused.
-- **Must sign the CLI in through the GitHub App's device flow**, which is an opt-in setting on the app.
-- **Must not need a login to view a public repository.**
+- **Must sign the CLI in through the GitHub App's device flow**, which is an opt-in setting on the app, for what the same person may do in a browser.
+- **Must let someone delete their account**, its email and sessions included.
 
 ### CI uploads
 

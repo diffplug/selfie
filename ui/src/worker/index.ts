@@ -6,7 +6,6 @@ import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { actionsTokens } from "./actions-tokens.ts";
 import { createCloudApp } from "./app.ts";
-import { WRITER, WRITER_GITHUB_ID } from "./auth.ts";
 import { githubApp } from "./github.ts";
 import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
 import { allProjects, writtenDown } from "./projects.ts";
@@ -93,9 +92,6 @@ export default {
         origin: env.APP_ORIGIN,
         // The adapter opens and closes its own database connection on each request.
         auth: async (inner) => auth.fetch(inner, authEnv),
-        writerGithubId: WRITER_GITHUB_ID,
-        writerName: WRITER,
-        signupUrl: "https://selfie.dev/",
         secret: env.AUTH_SECRET,
       }),
       writerToken: env.SELFIE_WRITER_TOKEN,

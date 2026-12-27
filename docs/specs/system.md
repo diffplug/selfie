@@ -1,6 +1,6 @@
 # System
 
-> Status: partly built — rendering environments are built in `docs/specs/render.md`, local approvals in `docs/specs/renders.md`, the local CLI in `docs/specs/cli.md`, the local review UI in `docs/specs/ui.md`, and a Worker for one writer's projects in `docs/specs/cloud.md`; everything under `## Future` is design.
+> Status: partly built — rendering environments are built in `docs/specs/render.md`, local approvals in `docs/specs/renders.md`, the local CLI in `docs/specs/cli.md`, the local review UI in `docs/specs/ui.md`, and a Worker for a few projects in `docs/specs/cloud.md`; everything under `## Future` is design.
 >
 > - See `docs/specs/glossary.md` for vocabulary.
 > - Owns the staged build order and the behavior spanning the local app and the cloud. Image storage belongs to `docs/specs/store.md`.
@@ -183,9 +183,9 @@ An agent skill could help a project test its own setup and find an environment t
 
 **Scope: store** — `docs/specs/store.md`.
 
-**Scope: cloud-deploy** — The same Hono app ([Local review](#local-review)) deployed at `app.selfie.dev`, with per-project D1 and R2, is built for a few repositories, public or private, and one writer (`docs/specs/cloud.md`). Its one writer signs in through GitHub, with accounts in Neon through pgstencil and Hyperdrive ([Cloud data](#cloud-data)). What's left is more people, which waits for `github-access`.
+**Scope: cloud-deploy** — The same Hono app ([Local review](#local-review)) deployed at `app.selfie.dev`, with per-project D1 and R2, is built for a few repositories, public or private (`docs/specs/cloud.md`). People sign in through GitHub, with accounts in Neon through pgstencil and Hyperdrive ([Cloud data](#cloud-data)). What's left is more people, which waits for `github-access`.
 
-**Scope: github-access** — Sign-in through GitHub for anyone with access, rather than one writer, and access checks from what GitHub reports (`docs/specs/access.md` → Future), before the service holds anyone else's images.
+**Scope: github-access** — Sign-in through GitHub, and access checks from what GitHub reports, are built (`docs/specs/access.md` → Who can do what). What's left is in its Future, before the service holds anyone else's images.
 
 **Hosting anyone's repository** — in this order, and nobody else's project is hosted until all of it is built: the rest of `project-registry`, and `recovery` (`docs/specs/cloud.md`) before any project moves, `github-access` with its CI uploads, `project-limits` and `project-deletion`, and `onboarding`.
 

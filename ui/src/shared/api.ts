@@ -117,8 +117,10 @@ export interface BatchView {
   readonly storyNames: readonly { readonly story: string; readonly title: string; readonly name: string }[];
   /** How close a diff's hunks group here, in CSS pixels. */
   readonly hunkMergeDistance: number;
-  /** Who a decision made here is recorded as, or null if Git doesn't say. */
+  /** Who a decision made here is recorded as, or null if Git doesn't say, or in the cloud, if whoever's looking may not make one. */
   readonly actor: string | null;
+  /** In the cloud, someone signed in who may not decide here, or null. */
+  readonly onlooker: string | null;
   readonly blockers: readonly Attention[];
   readonly counts: {
     readonly stories: number;
