@@ -87,8 +87,8 @@ describe("rewinding a project", () => {
     faults.restartsFirst = true;
     expect(await rewind(() => object, then, () => undefined, NO_FAULT, NO_WAIT)).toMatchObject({ after: { decisions: 0 }, problem: null });
     faults.lost = 100;
-    const stuck = await rewind(() => object, then, () => undefined, NO_FAULT, NO_WAIT);
-    expect(stuck).toMatchObject({ after: null, problem: expect.stringContaining("didn't restart") as string });
+    const stuck = await rewind(() => object, then, () => undefined, () => "7K3MQ9XP", NO_WAIT);
+    expect(stuck).toMatchObject({ after: null, problem: "It didn't restart, and rewinds whenever it next does. Error code: 7K3MQ9XP" });
     expect(stuck.undo).not.toBe("");
   });
 

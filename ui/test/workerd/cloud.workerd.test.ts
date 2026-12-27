@@ -1155,8 +1155,10 @@ describe("a registered project", () => {
       };
       const time = new Date(clock - 60_000).toISOString();
       for (const token of [null, "", WRITER_TOKEN, UPLOAD]) expect(await ask(token, "70", { time })).toEqual([404, "No such route."]);
-      expect((await ask(OPERATOR_TOKEN, "71", { time }))[0]).toBe(404);
-      expect((await ask(OPERATOR_TOKEN, "42", { time }))[0]).toBe(409);
+      // One hosted but not registered, private or not, is answered as one that isn't hosted.
+      const none = await ask(OPERATOR_TOKEN, "71", { time });
+      expect(none[0]).toBe(404);
+      for (const id of ["42", "47"]) expect(await ask(OPERATOR_TOKEN, id, { time })).toEqual(none);
       const days = (count: number) => new Date(clock - count * 24 * 60 * 60_000).toISOString();
       for (const body of [null, {}, { time: "yesterday" }, { time: 5 }, { time: days(31) }, { time: days(-1) }, { undo: "" }, { time, undo: "a" }]) expect((await ask(OPERATOR_TOKEN, "70", body))[0]).toBe(400);
       // It opens nothing else.

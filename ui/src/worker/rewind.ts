@@ -58,7 +58,7 @@ export async function rewind(object: () => RewindableObject, to: number | string
       await object().restart().catch(() => undefined);
       const now = await object().run().catch(() => run);
       if (now !== run) break;
-      if (tries === TRIES) return { undo, before, after: null, problem: "It didn't restart, and rewinds whenever it next does." };
+      if (tries === TRIES) return { undo, before, after: null, problem: `It didn't restart, and rewinds whenever it next does. Error code: ${failed(new Error("It didn't restart"))}` };
       await wait(100 * 2 ** tries);
     }
     // Running Workers already hold that its schema is this release's, and it may have been an earlier one's then.

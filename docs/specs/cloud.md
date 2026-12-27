@@ -38,7 +38,7 @@ Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `
 
 `POST /api/operator/projects/<id>/rewind` takes one registered project's database back to a time in the last 30 days, by its object's own point-in-time recovery, or to the bookmark that undoes an earlier rewind. It touches no other project, and none of its images.
 
-- **Must answer only to `SELFIE_OPERATOR_TOKEN`, a Worker secret, as a bearer token, which opens nothing else** (rationale). To anyone else, the route doesn't exist.
+- **Must answer only to `SELFIE_OPERATOR_TOKEN`, a Worker secret, as a bearer token, which opens nothing else** (rationale). To anyone else, the route doesn't exist. **Must answer it for a project that's hosted but not registered as for one that isn't hosted.**
 - **Must log the bookmark that undoes it before anything changes, and answer with it even if the rest fails**, since without it there's no going back.
 - **Must say how many batches, renders, and decisions it held before and after, and nothing of what's in them.** **Must say what didn't finish in words of its own**, with an error code its log has the error under.
 - **Must say it's rewound only once the object has restarted**, which is when it happens, and which fails whatever else was being asked of it, such as an upload.
