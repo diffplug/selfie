@@ -109,7 +109,8 @@ export const RejectsFromUnderIt: Story = {
     await liveLoaded(context);
     const [golden] = within(context.canvasElement).getAllByRole("button", { name: "Reject as it is now" });
     await userEvent.click(golden!);
-    await within(context.canvasElement).findByRole("dialog", { name: `Rejecting ${BUTTON.story}, as it ran` });
+    // Beside a changed story's golden, so it notes the golden rather than rejecting the story.
+    await within(context.canvasElement).findByRole("dialog", { name: `Noting the golden of ${BUTTON.story}` });
     await expect(within(context.canvasElement).getByText(/can't capture it/)).toBeVisible();
   },
 };
