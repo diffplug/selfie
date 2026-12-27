@@ -41,6 +41,8 @@ It works out how your Storybook builds, writes `selfie.config.json`, proves that
 
 You'll need Node 24.7.0 or later, and Docker. Selfie is published on npm as [`selfie.dev`](https://www.npmjs.com/package/selfie.dev). Run it as `npx selfie.dev`, which uses a project's own copy if it has one. Its command is `selfie`, but `npx selfie` runs an unrelated package.
 
+If `npx` stops with `EBADDEVENGINES`, run `npx --force selfie.dev` instead, in every Selfie command, including those Selfie prints. An [npm bug](https://github.com/npm/cli/pull/10302) makes `npx` refuse a project whose `devEngines` names another package manager, or a Node you aren't running. Leave `devEngines` as it is.
+
 ## How it works
 
 **An agent's loop** starts with `npx selfie.dev review --build --compact` in a trusted checkout. Repeated pixel changes share an example. A story with another change stays in full. Inspect every pair with `npx selfie.dev review <batch>` and highlight a story with `npx selfie.dev diff <batch> <story>`. To approve what you saw, use `npx selfie.dev approve <batch> --review <reviewHash> --all` with the hash from that review. If the comparison has changed, Selfie asks you to look again. You can replace `--all` with `--story <pattern>` to approve a subset. That approval changes the review hash, so run `npx selfie.dev review <batch>` again before approving the next subset.
