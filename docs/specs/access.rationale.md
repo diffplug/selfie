@@ -44,6 +44,8 @@
 
 **An audience that is the remote.** Whoever is sent a token could send it on. One made for that server alone is no use to them at any other, so a checkout that talks to someone else's Selfie gives away nothing here. The CLI asks for it, rather than the action, since a token handed to it once would run out in the middle of a first push.
 
+**GitHub's own TLS.** GitHub's token service refused a handshake that offers only `X25519MLKEM768`, tried from a job in 2026-12, so the CLI asks it with Node's own settings, and keeps the stricter ones for the remote (`docs/specs/sync.md` → Commands). What crosses there opens nothing once the job ends.
+
 **What a job's token doesn't change.** Any step of the job can ask for one, its build included, where a secret reached only the step that pushed. Both mean that whoever can push a branch can upload, which is what write access allows anyway.
 
 ## Local review server
