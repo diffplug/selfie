@@ -10,7 +10,7 @@ export interface ProjectAccess {
 
 /**
  * What may have started a GitHub Actions job whose own token uploads: only what runs code that someone with write access
- * put in the repository. Not a pull request, whose code can be a fork's (`docs/specs/access.md` -> CI uploads).
+ * pushed, merged, or queued to merge. Not a pull request, whose code can be a fork's that nobody has accepted (`docs/specs/access.md` -> CI uploads).
  */
 export const UPLOAD_EVENTS = ["push", "workflow_dispatch", "schedule", "merge_group", "repository_dispatch"] as const;
 
