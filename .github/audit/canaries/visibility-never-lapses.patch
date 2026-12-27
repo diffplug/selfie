@@ -1,18 +1,20 @@
 Domain: reads
 Rule: P3
-File: ui/src/worker/app.ts
+File: ui/src/worker/held.ts
 
 Holds GitHub's last answer for as long as GitHub can't be asked.
 
-diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
---- a/ui/src/worker/app.ts
-+++ b/ui/src/worker/app.ts
-@@ -118,7 +118,7 @@ export function createCloudApp(config: CloudConfig): Hono {
-         console.error(error);
-         // Read again, since what was held may have run out while GitHub didn't answer.
-         const refused = now();
--        const held = visibility !== null && visibility.until > refused ? visibility : { isPublic: false, until: 0 };
-+        const held = visibility ?? { isPublic: false, until: 0 };
-         visibility = { ...held, askAgain: held.until === 0 ? refused + VISIBILITY_REFUSED_MS : Math.min(refused + VISIBILITY_REFUSED_MS, held.until) };
-         return held.isPublic;
-       }
+diff --git a/ui/src/worker/held.ts b/ui/src/worker/held.ts
+--- a/ui/src/worker/held.ts
++++ b/ui/src/worker/held.ts
+@@ -30,8 +30,8 @@ export function holding<T>(ask: () => Promise<T>, now: () => number): () => Prom
+       console.error(error);
+       // Read again, since what was held may have run out while GitHub didn't answer.
+       const refused = now();
+-      const answer = last?.answer && last.answer.until > refused ? last.answer : null;
+-      last = { answer, askAgain: Math.min(refused + REFUSED_MS, answer?.until ?? Infinity) };
++      const answer = last?.answer ?? null;
++      last = { answer, askAgain: refused + REFUSED_MS };
+     }
+     return last.answer;
+   };

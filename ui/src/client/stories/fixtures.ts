@@ -127,6 +127,7 @@ export function viewOf(
     storyNames: [],
     hunkMergeDistance: 12,
     actor: "ned@example.com",
+    onlooker: null,
     blockers,
     counts: {
       stories: unchanged + list.filter(({ state }) => state !== "removed" && state !== "unchanged").length,

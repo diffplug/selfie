@@ -7,15 +7,12 @@ Takes the view cookie with any session's own, a stranger's included.
 diff --git a/ui/src/worker/login.ts b/ui/src/worker/login.ts
 --- a/ui/src/worker/login.ts
 +++ b/ui/src/worker/login.ts
-@@ -154,9 +154,9 @@ export function pgstencilLogin({ origin, auth, writerGithubId, writerName, signu
-     if (session === null) return { may: false, setCookie: null };
-     // For this very session, so it's no use once a sign-out has taken the session's own cookie.
-     const pass = cookieValues(request.headers.get("cookie")).get(viewCookie);
--    if (pass !== undefined && (await views.check(pass, session, now())) === "good") return { may: true, setCookie: null };
-+    if (pass !== undefined && (await views.check(pass, "session", now())) === "good") return { may: true, setCookie: null };
-     if ((await writerOf(request)) === null) return { may: false, setCookie: null };
--    const issued = await views.issue(session, now() + VIEW_MS);
-+    const issued = await views.issue("session", now() + VIEW_MS);
-     return { may: true, setCookie: `${viewCookie}=${issued}; Path=/; Max-Age=${VIEW_MS / 1000}; HttpOnly; SameSite=Lax${secure}` };
-   }
+@@ -106,7 +106,7 @@ export function pgstencilLogin({ origin, auth, secret, now = Date.now }: LoginCo
+   const viewCookie = (project: string) => `${https ? "__Host-" : ""}selfie-view-${project}`;
+   const secure = https ? "; Secure" : "";
+   const views = passes(secret, "view");
+-  const viewSubject = (session: string, project: string) => JSON.stringify([session, project]);
++  const viewSubject = (_session: string, project: string) => JSON.stringify([project]);
  
+   /** A write the adapter takes: from this origin, with its CSRF token, as JSON. Both answers set cookies the browser keeps. */
+   async function write(request: Request, path: string, body: unknown): Promise<[csrf: Response, response: Response]> {

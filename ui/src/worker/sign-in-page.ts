@@ -1,5 +1,4 @@
-// The page that signs the writer in through GitHub, the one that sends anyone else on, and the one for a project
-// that isn't there to be seen, with no script.
+// The page that signs someone in through GitHub, and the one for a project that isn't there to be seen, with no script.
 // Their own module, so the sign-in page's stories render it without the rest of the Worker.
 import { html, raw } from "hono/html";
 
@@ -110,23 +109,6 @@ export const noProjectPage = (next: string, code: string) => html`<!doctype html
         <h1>No such project, or you can’t see it</h1>
         <p class="about"><a href="/sign-in?next=${encodeURIComponent(next)}">Sign in</a> if it’s private.</p>
         <p class="about">Error code: ${code}</p>
-      </main>
-    </body>
-  </html>`;
-
-/** What someone who isn't the writer gets after signing in: on to `to` at once, with a link there for a browser that won't refresh. */
-export const sentOnPage = (to: string) => html`<!doctype html>
-  <html lang="en">
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="refresh" content="0; url=${to}" />
-    <title>Selfie</title>
-    ${STYLE}
-    <body>
-      <main>
-        ${MARK}
-        <h1>Selfie's cloud isn't open to everyone yet</h1>
-        <p class="about"><a href="${to}">Join the list at selfie.dev</a></p>
       </main>
     </body>
   </html>`;

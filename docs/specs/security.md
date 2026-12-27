@@ -18,30 +18,31 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 
 | Who | With what |
 |---|---|
-| The writer, `nedtwigg` | Every project's data, as the operator and as the one account that signs in |
+| Whoever GitHub lets read a private repository | That project's data, and decisions in it if they can write to the repository (`docs/specs/access.md` → Who can do what) |
+| The operator, `nedtwigg` | Every project's data, by what they hold on Cloudflare, and by `SELFIE_WRITER_TOKEN` in those listed with the Worker |
 | A project's CI | Its own project's data, by its upload token or its GitHub Actions job's own (`docs/specs/access.md` → CI uploads) |
 | Whoever can merge to `main` here | Everything, since a release deploys `main` |
 | Cloudflare | Everything the Worker stores and logs |
 | Neon | Sign-in's users, emails, and sessions, and each registered project's owner and name, private ones included (`docs/specs/cloud.md` → The registry), and nothing else of any project's |
 | Backblaze | The nightly copies of each registered project's database, private ones included, and of the registry, for up to about 31 days, and no image (`docs/specs/cloud.md` → Nightly copies) |
-| GitHub | Who may see a repository, which repository's job an upload is from, and each commit's status |
+| GitHub | Who may see a repository, and write to it, which repository's job an upload is from, and each commit's status |
 
 ## What isn't defended
 
 - **Someone who may see a project showing it to someone else**, a link to a private built Storybook included, which opens for anyone until it runs out (`docs/specs/access.md` → Private projects).
 - **What a browser already has.** Images and built Storybooks stay in the cache of a browser that was allowed them, after a sign-out too.
-- **The first 5 minutes after a repository goes private**, or after a session ends anywhere but in its own browser (`docs/specs/access.md` → Private projects).
+- **The first 5 minutes after a repository goes private**, after someone loses their access to it, or after a session ends anywhere but in its own browser (`docs/specs/access.md` → Private projects).
 - **That a project listed in the Worker's code is hosted here.** That list is public, so if its repository goes private, its name is known, and requests for it still ask GitHub, where ones for a made-up name don't. Everything else about it is private.
 - **A built Storybook sending its own files away.** It's the project's own code.
 - **A project's own machines.** `selfie pull` puts its images on them (`docs/specs/cli.md` → Commands).
 
 ## Known gaps
 
-Gaps we mean to close, and not accepted risks. The first three must be closed before anyone else's project is hosted.
+Gaps we mean to close, and not accepted risks. The first two must be closed before anyone else's project is hosted.
 
-- **The writer's session and token open every project**, with no way for a project's owner to see or refuse it (`docs/specs/access.md` → Future).
 - **Nothing deletes a project's data**, from D1, R2, or their backups, when its owner leaves.
-- **Someone refused at sign-in leaves a row with their email behind** (`docs/specs/access.md` → Signing in).
+- **Nobody can delete their own account**, whose row holds their email (`docs/specs/access.md` → Signing in).
+- **`SELFIE_WRITER_TOKEN` opens every project listed with the Worker**, whatever GitHub says, until the CLI signs in (`docs/specs/access.md` → Signing in). It opens none in the registry.
 - **Whoever can push a branch can use its project's upload token, or its job's** (`docs/specs/access.md` → Who can do what, CI uploads), so they can read that project's data, upload made-up images for any of its commits, and so turn a `selfie` status green with nothing reviewed. They can't record a decision. A fork's pull request has no token, and its code must never run where one is (`docs/specs/access.md` → Open questions).
 - **Built Storybooks are different origins, but one site**, until `selfieusercontent.com` is on the Public Suffix List, so one's code can set cookies that another's page is sent with, and a browser may run both in one process. The Worker reads no cookie there.
 - **Workers Logs may keep a request's own address beside each line the Worker logs**, its owner and name included, for 3 to 7 days (`OPERATIONS.md` → Logs), though the line itself leaves them out. Only the operator and Cloudflare can read them.

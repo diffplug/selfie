@@ -96,6 +96,7 @@ Source of truth: `ui/src/server/app.ts`; tests in `cli/test/ui-*.test.ts`.
 |---|---|---|
 | 400 | `bad-batch-id`, `bad-image-hash`, `bad-request` | The request can't mean anything |
 | 401 | `not-signed-in` | A decision in the cloud from someone who isn't signed in (`docs/specs/access.md` → Who can do what) |
+| 403 | `may-not-approve` | A decision in the cloud from someone signed in whom GitHub doesn't let write to the repository |
 | 403 | `bad-host`, `bad-origin`, `bad-request-kind` | `docs/specs/access.md` → Local review server |
 | 403 | `read-only` | What only `selfie ui` does, asked of the cloud: rendering, keeping what a page worked out or captured, and the session and what it keeps |
 | 404 | `unknown-batch`, `unknown-image`, `unknown-story`, `not-found` | |

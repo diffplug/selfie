@@ -33,6 +33,7 @@ const ERROR_STATUS: Readonly<Record<string, ContentfulStatusCode>> = {
   "stale-decision": 409,
   "no-actor": 409,
   "not-signed-in": 401,
+  "may-not-approve": 403,
   "read-only": 403,
   "batch-not-finished": 409,
   "derived-too-large": 413,

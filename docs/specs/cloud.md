@@ -1,6 +1,6 @@
 # Cloud
 
-> Status: built, and deployed at `app.selfie.dev`, for a few repositories, public or private, and one writer.
+> Status: built, and deployed at `app.selfie.dev`, for a few repositories, public or private.
 >
 > - See `docs/specs/glossary.md` for vocabulary.
 > - Owns the Worker: what it hosts, its pages and origins, how a project's data is reached with no Git and no image decoding, and a commit's status. `docs/specs/access.md` owns who may do what, `docs/specs/sync.md` the routes a push uses, and `docs/specs/ui.md` what the screens show.
@@ -75,10 +75,10 @@ The Worker `selfie-backup` copies the registry, and every registered project's d
 
 | Route | What it is |
 |---|---|
-| `/` | Redirects to the first project they may see, or to `/sign-in` if there's none |
+| `/` | Redirects to the first project anyone may see, whoever asks, or to `/sign-in` if there's none. **Never to a private one**, since how long finding out took would say how many there are |
 | `/sign-in` | A button that starts signing in through GitHub (`docs/specs/access.md` → Who can do what) |
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
-| `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going for the writer, and anyone else signed out, with a page that sends them on to selfie.dev's beta ask (`docs/specs/access.md` → Who can do what) |
+| `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going |
 | `/sign-out` | Ends the session |
 | `/api/…` | The sync routes (`docs/specs/sync.md` → Routes) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
@@ -91,7 +91,7 @@ The Worker `selfie-backup` copies the registry, and every registered project's d
 - **Must give a batch's context the open pull request from its branch**, from the same list, and never a fork's, so its pages can send someone on to it once every image has a decision (`docs/specs/ui.md` → Screens).
 - **Must keep a project's open pull requests for a minute, and GitHub's refusal to list them for 15 seconds, and give up on GitHub after 5 seconds**, listing only the default branch then, so looking at the page doesn't ask GitHub each time, and GitHub being down or slow doesn't take the page with it.
 - **Never offer rendering or notes here.** `hostedReviewSource` answers `read-only`, and the client leaves them out, since they belong to a person's own machine (**Scope: remote-notes** in `docs/specs/feedback.md`).
-- **Must show someone signed out of a public project everything but the controls that decide**, in their place a link to sign in.
+- **Must show someone who may see a project but not decide in it everything but the controls that decide**, in their place a link to sign in, or, once they have, what approving takes.
 
 ## Without Git or a decoder
 
