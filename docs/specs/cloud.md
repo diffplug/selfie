@@ -30,7 +30,7 @@ Projects can also be rows in Postgres, so adding one needs no release. `OPERATIO
 - **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
 - **Must take what's listed in the Worker's code or `PRIVATE_PROJECTS` over a row with the same ID or name.**
 - **Must keep each one's database in a Durable Object named by its repository's numeric ID** (`docs/specs/store.md` → Durable Object adapter), as its R2 prefix is, **and name that object only for a project found here**, since naming one makes it.
-- Takes no upload token, so only the writer's own token uploads to one, until **Scope: github-access**.
+- Has no upload token, so its CI uploads with its job's own (`docs/specs/access.md` → CI uploads).
 
 ## Rewinding a project
 

@@ -67,7 +67,7 @@ const laptop = async (...argv: string[]) => {
   expect(code).toBe(0);
   return JSON.parse(stdout);
 };
-const remote = (): Remote => ({ url, token: "writer", retryDelaysMs: [0, 0], fetch });
+const remote = (): Remote => ({ url, token: async () => "writer", cantPush: null, retryDelaysMs: [0, 0], fetch });
 
 async function withStore<T>(repo: string, home: string, work: (project: Project) => Promise<T>): Promise<T> {
   const project = await openProject({ cwd: repo, env: { SELFIE_HOME: home } });

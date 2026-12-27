@@ -4,6 +4,7 @@ import { createBetterAuthWorker } from "@pgstencil/auth/better-auth-workers";
 import type { ExecutionContext, Hono } from "hono";
 import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
+import { actionsTokens } from "./actions-tokens.ts";
 import { createCloudApp } from "./app.ts";
 import { WRITER, WRITER_GITHUB_ID } from "./auth.ts";
 import { githubApp } from "./github.ts";
@@ -99,6 +100,7 @@ export default {
       }),
       writerToken: env.SELFIE_WRITER_TOKEN,
       operatorToken: env.SELFIE_OPERATOR_TOKEN,
+      actions: actionsTokens(new URL(env.APP_ORIGIN).origin),
       passSecret: env.AUTH_SECRET,
       github: githubApp({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }),
       assets: env.ASSETS,

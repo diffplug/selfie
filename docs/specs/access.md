@@ -31,7 +31,7 @@ One person writes, and only they see a private project ([Private projects](#priv
 | Who | How they're known | View a public project | View a private project | Upload | Approve, or undo it |
 |---|---|---|---|---|---|
 | Anyone | Nothing | Yes | No | No | No |
-| CI | Its project's own upload token, the repository secret `SELFIE_UPLOAD_TOKEN` and the Worker secret `SELFIE_UPLOAD_TOKEN_<repository id>`, as a bearer token | Yes | Its own, to fetch what a new image is compared with | Its own project's | No |
+| CI | A token GitHub signed for its Actions job ([CI uploads](#ci-uploads)); or its project's own upload token, the repository secret `SELFIE_UPLOAD_TOKEN` and the Worker secret `SELFIE_UPLOAD_TOKEN_<repository id>`, as a bearer token | Yes | Its own, to fetch what a new image is compared with | Its own project's | No |
 | The writer, `nedtwigg` | Their GitHub account, `2924992`, signed in through `/sign-in` for a session cookie; or `SELFIE_WRITER_TOKEN`, a Worker secret, as a bearer token | Yes | Yes | Yes | Yes |
 
 - **Must keep the writer token, the operator token, and the upload tokens only in Worker secrets, and compare them by digest**, so how long a comparison takes says nothing of a guess. **Must match nothing with a secret that's missing or empty.**
@@ -54,6 +54,20 @@ One person writes, and only they see a private project ([Private projects](#priv
 - **Must ask for each installation token for one repository alone, by its numeric ID**, so nothing is read from or posted to another repository that has since taken its name.
 - **Never name a repository in an error but by its ID**, since errors are logged, and a private one's name is private.
 - **Never give an R2 bucket the Worker binds a public URL**, neither its `r2.dev` access nor a custom domain, so every image goes through the Worker. A release fails if one has either.
+
+## CI uploads
+
+Source of truth: `ui/src/worker/actions-tokens.ts`, `jobOf` and `accessOf` in `ui/src/worker/app.ts`, `UPLOAD_EVENTS` in `ui/src/shared/sync-api.ts`, `jobToken` in `cli/src/sync.ts`; tests in `ui/test/actions-tokens.test.ts`, `ui/test/workerd/cloud.workerd.test.ts`, and `cli/test/sync.test.ts`.
+
+A repository's GitHub Actions can upload with the OpenID Connect token GitHub gives a job, so the repository holds no secret of Selfie's. Its upload token, if it has one, works too, until [the last is gone](#future).
+
+- **Must check every such token before taking anything from it:** an RS256 signature by a key GitHub publishes, the issuer `https://token.actions.githubusercontent.com`, a time it's good for, an audience that is this service's own origin and nothing else, and a `repository_id` (rationale). A token for any other audience was meant for another service.
+- **Must take one only for the project whose repository has that numeric ID**, to upload to it, and to view it only as an upload needs, to fetch what a new image is compared with. **Never to approve or undo an approval**, since it says which workflow is asking, and not which person.
+- **Must take one only from a job that `push`, `workflow_dispatch`, `schedule`, `merge_group`, or `repository_dispatch` started**, which run code that someone with write access put there. A pull request's own events don't say whether its code is a fork's (rationale).
+- **Must check it before looking for a project, and fail the same way whether or not there is one** when GitHub's keys can't be read, so neither the answer nor how long it takes says one is here.
+- **Must hold GitHub's keys for at most an hour, and ask for them again at most once a minute for a key that isn't among them**, since anyone can name one.
+- **Must ask GitHub, in the CLI, for a token whose audience is the remote's origin, and again before each runs out**, since one lasts 5 minutes and a push can take longer (rationale). `SELFIE_TOKEN` goes ahead of it.
+- **Must say what a job lacks before it asks the remote anything**, with `no-job-token`: the permission `id-token: write`, or an event that's taken.
 
 ## Private projects
 
@@ -93,7 +107,7 @@ GitHub decides. Selfie keeps no member list of its own.
 | Approve changes, or undo approvals | Write access | Write access |
 | Upload batches | Write access | Write access |
 
-- **Must decide from what GitHub says of the repository and that person's role in it**, their account named by its numeric ID (rationale). Whether that's asked with the project's installation token or the person's own is open, below.
+- **Must decide from what GitHub says of the repository and that person's role in it**, their account named by its numeric ID (rationale). **Must ask with the project's installation token, so no person's GitHub token is ever kept** (rationale), and check that the account GitHub answers about has that ID, since it's asked for by login.
 - **Must give the operator no access that GitHub doesn't**: `SELFIE_WRITER_TOKEN` and the one writer go, and what an operator does to a project, such as pausing it, shows none of its contents.
 - **Never let an anonymous viewer change anything.**
 - **Must hold a person's access as [Private projects](#private-projects) holds a repository's visibility**, failing closed, with the same 404.
@@ -121,9 +135,7 @@ Browsers already sign in through the GitHub App's web application flow ([Who can
 
 ### CI uploads
 
-- **Must authenticate CI uploads with GitHub Actions OIDC, so a repository stores no Selfie secret.**
-- **Must verify every OIDC token before accepting it:** an RS256 signature from GitHub's published keys, the issuer `https://token.actions.githubusercontent.com`, an unexpired token, an audience naming Selfie, and a `repository_id` that is the project being uploaded to (rationale). A token for any other audience was meant for another service.
-- **Must accept an OIDC token only for uploading to its own repository's project**, to view that project only as an upload needs, to fetch what a new image is compared with, and never to approve or undo an approval, since it identifies a workflow and not a person.
+- **Must end upload tokens** once every hosted repository's workflow uses its job's own ([CI uploads](#ci-uploads)): the quickstart skill sets a workflow up with `id-token: write` and no secret, and `SELFIE_UPLOAD_TOKEN` and every `SELFIE_UPLOAD_TOKEN_<repository id>` go.
 
 ### Pull requests from forks
 
@@ -133,8 +145,6 @@ Browsers already sign in through the GitHub App's web application flow ([Who can
 **Later:** a fork's pull request could keep its changed renders somewhere like Actions artifacts until a maintainer accepts them.
 
 ### Open questions
-
-- **Whose token asks for a person's role.** GitHub answers a user's role in a repository, teams and organization included, but its docs don't say whether an installation token may ask. If it may, no user's token is ever kept. If not, each is kept encrypted, on the server alone.
 
 A batch isn't uploaded until GitHub has its commit (`docs/specs/sync.md` → What a store takes), so anonymous viewers see no unpushed work.
 

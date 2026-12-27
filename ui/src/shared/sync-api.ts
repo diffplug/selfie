@@ -1,4 +1,4 @@
-// What crosses between a store's client and the sync routes. Types only, so the CLI can use them
+// What crosses between a store's client and the sync routes. Types and constants only, so the CLI can use them
 // without loading the server. See docs/specs/sync.md.
 import type { ImagePair, PlacedDecision, RecordedRender, RenderBatch } from "selfie-store";
 
@@ -7,6 +7,12 @@ export interface ProjectAccess {
   readonly upload: boolean;
   readonly decide: boolean;
 }
+
+/**
+ * What may have started a GitHub Actions job whose own token uploads: only what runs code that someone with write access
+ * put in the repository. Not a pull request, whose code can be a fork's (`docs/specs/access.md` -> CI uploads).
+ */
+export const UPLOAD_EVENTS = ["push", "workflow_dispatch", "schedule", "merge_group", "repository_dispatch"] as const;
 
 /** A batch's facts, as a sender states them. */
 export type SentBatch = Omit<RenderBatch, "id" | "status" | "finishedAt" | "failedCount">;

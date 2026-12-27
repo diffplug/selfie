@@ -17,6 +17,7 @@ export type SelfieErrorCode =
   | "corrupt-image"
   | "no-actor"
   | "stale-decision"
+  | "no-job-token"
   | "no-remote"
   | "bad-remote"
   | "node-not-post-quantum"

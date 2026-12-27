@@ -176,6 +176,13 @@ beforeAll(() => {
     login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, writerGithubId: "2924992", writerName: "nedtwigg", signupUrl: "https://landing.test/", secret: "the-auth-secret", now: () => clock }),
     writerToken: WRITER_TOKEN,
     operatorToken: OPERATOR_TOKEN,
+    // `actions-tokens.test.ts` checks how a real one is.
+    actions: {
+      repositoryOf: async (token) => {
+        if (token === "job-unchecked") throw new Error("GitHub's keys can't be read");
+        return /^job-of-(\d+)$/.exec(token)?.[1] ?? null;
+      },
+    },
     passSecret: "the-auth-secret",
     now: () => clock,
     github: {
@@ -1089,6 +1096,32 @@ describe("a project whose repository is private", () => {
     }));
 });
 
+describe("a GitHub Actions job's token", () => {
+  const access = async (project: string, token: string | null) => {
+    const response = await projectApi(project)("GET", "", token);
+    return [response.status, (await response.text()).replace(/[0-9A-Z]{8}/g, "")];
+  };
+
+  it("uploads to its own repository's project alone, private or not, and never decides", async () => {
+    for (const project of ["42", "44", "47"]) expect(await access(project, `job-of-${project}`)).toEqual([200, JSON.stringify({ view: true, upload: true, decide: false })]);
+    expect((await api("POST", "/decisions", "job-of-42", { environment: ENV, decisions: [] })).status).toBe(403);
+    expect(await access("42", "job-of-43")).toEqual(await access("42", "wrong"));
+    expect(await access("47", "job-of-42")).toEqual(await access("999", "job-of-42"));
+    expect((await app.request(`${ORIGIN}/api/repositories/diffplug/secret`, { headers: { authorization: "Bearer job-of-47" } })).status).toBe(200);
+    expect((await app.request(`${ORIGIN}/api/repositories/diffplug/secret`, { headers: { authorization: "Bearer job-of-42" } })).status).toBe(404);
+    // A page never takes one.
+    expect((await app.request(`${ORIGIN}/diffplug/secret`, { headers: { authorization: "Bearer job-of-47" } })).status).toBe(404);
+  });
+
+  it("that can't be checked fails the same way whether or not there's such a project", async () => {
+    const failed = await access("47", "job-unchecked");
+    expect(failed[0]).toBe(500);
+    for (const project of ["42", "999"]) expect(await access(project, "job-unchecked")).toEqual(failed);
+    const finding = async (name: string) => (await app.request(`${ORIGIN}/api/repositories/diffplug/${name}`, { headers: { authorization: "Bearer job-unchecked" } })).status;
+    expect([await finding("secret"), await finding("never")]).toEqual([500, 500]);
+  });
+});
+
 describe("a registered project", () => {
   const added: HostedListing = { id: "70", owner: "someone", name: "added", formerNames: ["before"], defaultBranch: "main", listedPrivate: false };
   /** With these rows, a minute later, and then none. */
@@ -1117,7 +1150,9 @@ describe("a registered project", () => {
       expect((await there("POST", `/batches/${FIRST}/finish`, WRITER_TOKEN, { count: 1, finishedAt: 600 })).status).toBe(200);
       const batch = await page(`/someone/added/api/batches/${FIRST}`);
       expect(await batch.json()).toMatchObject({ counts: { added: 1 } });
-      // Nobody's upload token works there yet, another project's least of all.
+      // Its own CI's does, by the token GitHub gives a job, and no other project's.
+      expect((await there("PUT", `/batches/${NEXT}`, "job-of-70", facts(NEXT_SHA))).status).toBe(200);
+      expect((await there("PUT", `/batches/${NEXT}`, "job-of-42", facts(NEXT_SHA))).status).toBe(403);
       expect((await there("PUT", `/batches/${NEXT}`, UPLOAD, facts(NEXT_SHA))).status).toBe(403);
     });
     expect((await page("/someone/added")).status).toBe(404);
@@ -1185,7 +1220,7 @@ describe("a registered project", () => {
     const object = env.PROJECTS.getByName("70") as unknown as RewindableObject & { copy(id: string): Promise<ReadableStream<Uint8Array>> };
     const lines = (await new Response(await object.copy("70")).text()).trimEnd().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(lines[0]).toMatchObject({ format: 1, of: "project 70" });
-    expect(lines.at(-1)).toMatchObject({ rows: { render_batches: 1, renders: 1, images: 1, schema_version: 1 } });
+    expect(lines.at(-1)).toMatchObject({ rows: { render_batches: 2, renders: 1, images: 1, schema_version: 1 } });
     // More than one read's worth, so there's a middle to write in.
     const many = { sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60000) INSERT INTO stories (id) SELECT 'a-story-with-quite-a-long-name-' || i FROM n" };
     await object.execute([many]);

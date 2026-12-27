@@ -10,6 +10,7 @@ import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject } fr
 import { afterResponse, boundedBody, boundedJson, errorCodes, errorId, failure, logError, loggedPath, noStoreByDefault } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
 import { createSyncApi, type SyncAccess, type SyncProject } from "../server/sync.ts";
+import type { ActionsTokens } from "./actions-tokens.ts";
 import { sameSecret, WRITER } from "./auth.ts";
 import { keptStorybookPath, type OpenPullRequest } from "../shared/api.ts";
 import type { GitHub } from "./github.ts";
@@ -33,7 +34,7 @@ export interface CloudProject {
   readonly listedPrivate?: boolean;
   /** Its own database. */
   readonly sql: SqlAdapter;
-  /** What CI uploads to this project with, and to no other, which can't approve anything. With none, nothing uploads here. */
+  /** What CI may upload to this project with, and to no other, besides a GitHub Actions token. It can't approve anything. */
   readonly uploadToken: string | undefined;
 }
 
@@ -58,6 +59,8 @@ export interface CloudConfig {
   readonly writerToken: string;
   /** What the operator takes a project's database back with, as a bearer token, and which does nothing else. */
   readonly operatorToken: string | undefined;
+  /** Whose job a GitHub Actions token is, which uploads to its own repository's project. */
+  readonly actions: ActionsTokens;
   /** What signs the links to a private project's built Storybooks. */
   readonly passSecret: string;
   readonly github: GitHub;
@@ -254,9 +257,15 @@ export function createCloudApp(config: CloudConfig): Hono {
     for (const later of reaching) await publish(found, later.gitSha, environment);
   };
 
-  const accessOf = async ({ project: { uploadToken }, isPublic }: Opened, token: string | null): Promise<SyncAccess> => {
+  /**
+   * Whose job a token is, if it's a GitHub Actions one. Asked before any project is looked for, so that it takes as long,
+   * and fails the same way, whether or not there is one.
+   */
+  const jobOf = async (token: string | null) => (token === null ? null : config.actions.repositoryOf(token));
+  const accessOf = async ({ project: { id, uploadToken }, isPublic }: Opened, token: string | null, job: string | null): Promise<SyncAccess> => {
     if (token !== null && (await sameSecret(token, writerToken))) return { view: true, upload: true, decider: WRITER };
     if (token !== null && uploadToken && (await sameSecret(token, uploadToken))) return { view: true, upload: true, decider: null };
+    if (job === id) return { view: true, upload: true, decider: null };
     return { view: await isPublic(), upload: false, decider: null };
   };
 
@@ -365,9 +374,10 @@ export function createCloudApp(config: CloudConfig): Hono {
     createSyncApi({
       now,
       async open(id, token) {
+        const job = await jobOf(token);
         const found = await byId(id);
         if (found === undefined) return null;
-        const access = await accessOf(found, token);
+        const access = await accessOf(found, token, job);
         // Before its database is touched, so failing there never tells someone it's here.
         if (!access.view) return null;
         await found.ready();
@@ -385,8 +395,9 @@ export function createCloudApp(config: CloudConfig): Hono {
         } satisfies SyncProject;
       },
       async findProject(owner, name, token) {
+        const job = await jobOf(token);
         const found = await byName(owner, name);
-        return found !== undefined && (await accessOf(found, token)).view ? found.project.id : null;
+        return found !== undefined && (await accessOf(found, token, job)).view ? found.project.id : null;
       },
     }),
   );

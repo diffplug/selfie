@@ -30,13 +30,21 @@
 
 **Why a cloud page keeps no record.** A record decides what's offered as a crosscut, and accepting one approves images nobody opened, on the record's keys (`docs/plans/diffs.md` → Decisions). The review routes take a cookie, and anyone can view a public project, so keeping what any viewer's page sent would let anyone plant one. Uploading takes the same access as approving, so a record arrives the way an image does, from `selfie push`, and a cloud page works out what's missing again in each tab. Letting whoever may decide keep theirs would change only that route's access check, and is agreed for later.
 
-**An upload token rather than OIDC.** It's a secret a repository has to hold, which OIDC avoids, and it costs a rotation if it leaks. A leak lets someone upload to that repository's public project, which can't approve anything, and can only add batches at commits GitHub has.
-
 **A token per project.** One token for every repository meant a leak from any of them could upload a made-up batch for a real commit in all of them, and set its `selfie` status, and a repository whose policy only lets its automation reach a secret scoped to it couldn't hold one. Each is a Worker secret of its own, named by the repository's ID, rather than one secret holding them all, so rotating one touches no other, `preflight` can see that each project has one from the names Cloudflare lists, since it never shows a value, and there's nothing to parse that could be malformed.
+
+## Who can do what → A person's role
+
+**The installation's token asks.** `GET /repos/{owner}/{repo}/collaborators/{username}/permission` answers an installation token that has only `contents: read` and `pull-requests: read`, tried 2026-12 with a GitHub Actions job's own, which is one. GitHub's docs don't say so. It gave `admin` for an admin, `read` for a stranger to a public repository, and 404 for a login nobody has, each with the account's numeric ID. `permission` is `admin`, `write`, `read`, or `none`, with `maintain` as `write` and `triage` as `read`, by the highest of what the repository, teams, and organization give. Not tried yet: a private repository.
 
 ## CI uploads
 
-**Verification.** GitHub's discovery document at `https://token.actions.githubusercontent.com/.well-known/openid-configuration`, read 2026-11, names that issuer, a `jwks_uri` of `/.well-known/jwks` under it, and RS256 only. Its claims include `repository_id`, `aud`, and `event_name`. By default `aud` is the repository owner's URL, and a workflow sets its own through `core.getIDToken(audience)`. A workflow needs `id-token: write` to request a token. GitHub's docs state no token lifetime, so verification relies on the token's own `exp`.
+**Verification.** GitHub's discovery document at `https://token.actions.githubusercontent.com/.well-known/openid-configuration`, read 2026-11, names that issuer, a `jwks_uri` of `/.well-known/jwks` under it, and RS256 only. Its claims include `repository_id`, `aud`, and `event_name`. By default `aud` is the repository owner's URL, and a workflow sets its own through `core.getIDToken(audience)`. A workflow needs `id-token: write` to request a token. GitHub's docs state no token lifetime, so verification relies on the token's own `exp`. One asked for in 2026-12 lasted 5 minutes, and was good from 5 minutes before.
+
+**Only some events.** For `pull_request`, the token names the repository the pull request is to, whoever wrote its code, and nothing in it says that's a fork. GitHub gives a fork's run no such token by default, but a private repository can choose to, and `pull_request_target` and `workflow_run` have the repository's own access and are often used to run a fork's code. A push to a branch of the repository itself covers its own pull requests.
+
+**An audience that is the remote.** Whoever is sent a token could send it on. One made for that server alone is no use to them at any other, so a checkout that talks to someone else's Selfie gives away nothing here. The CLI asks for it, rather than the action, since a token handed to it once would run out in the middle of a first push.
+
+**What a job's token doesn't change.** Any step of the job can ask for one, its build included, where a secret reached only the step that pushed. Both mean that whoever can push a branch can upload, which is what write access allows anyway.
 
 ## Local review server
 

@@ -20,7 +20,7 @@
 - **FAIL IF** `P16` the Worker sends a project's data anywhere but the viewer who asked, `api.github.com`, and that project's own D1 or Durable Object and R2, but for the owner and name that the registry in Postgres holds, and the nightly copies of both that `selfie-backup` keeps in its one Backblaze bucket; or tells GitHub more than a commit's status, on that project's own repository.
 - **FAIL IF** `P30` `selfie-backup` can be asked for anything from the internet; sends what it reads anywhere but B2's own API and the upload URLs that gives it, and how a night went to Postgres; or keeps a copy that isn't locked without counting it as failed. Or `ui/scripts/backblaze.mjs` gives its key more than `writeFiles` and `readFileRetentions` on that one bucket, or anything else is given that key. Inspect `ui/src/backup/`, `ui/wrangler.backup.toml`, and that script.
 - **FAIL IF** `P17` a review page can load a script, style, font, image, or frame from, or send data to, any origin but its own and built Storybooks', under `STORYBOOK_SITE`.
-- **FAIL IF** `P18` `selfie push` or `selfie pull` can send a token, or a project's data, anywhere but the remote named by `--remote` or `SELFIE_REMOTE`, over a redirect included. Inspect `cli/src/sync.ts`.
+- **FAIL IF** `P18` `selfie push` or `selfie pull` can send a token, or a project's data, anywhere but the remote named by `--remote` or `SELFIE_REMOTE`, over a redirect included, but for what a GitHub Actions job asks GitHub for its own token with, sent only over https to the address the runner gives; or asks for one that's good at any server but that remote. Inspect `cli/src/sync.ts`.
 
 ## This public repository
 
