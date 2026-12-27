@@ -220,7 +220,7 @@ Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put
 |---|---|
 | `AUTH_SECRET` | 32 or more random characters, for pgstencil's cookies and keys; changing it signs everyone out, and ends every link to a private built Storybook |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub App's OAuth client, for signing in |
-| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App itself, for commit statuses checking that a pushed commit is on GitHub, and asking what someone signed in may do |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App itself, for commit statuses, checking that a pushed commit is on GitHub, and asking what someone signed in may do |
 | `SELFIE_UPLOAD_TOKEN_<repository id>` | One for each project: its CI's upload token |
 | `PRIVATE_PROJECTS` | Only if a private repository is hosted: those projects, as below. `preflight` doesn't check for it |
 | `SELFIE_WRITER_TOKEN` | The operator's bearer token, for `SELFIE_TOKEN` in their own `selfie push`, `pull`, and `approve`, in the projects listed with the Worker and none in the registry |
