@@ -51,6 +51,14 @@ export function allProjects(secret: string | undefined): readonly HostedListing[
   return [...projects.filter(({ id }) => !listed.some((project) => project.id === id)), ...listed];
 }
 
+/**
+ * Whether a repository's ID is written down with the Worker: above, or anywhere in the secret, even one that can't be
+ * read. A registry row for one is never used, so it can't host what the secret was meant to make private.
+ */
+export function writtenDown(secret: string | undefined, id: string): boolean {
+  return projects.some((project) => project.id === id) || (secret?.match(/\d+/g)?.includes(id) ?? false);
+}
+
 export function projectNamed<T extends { owner: string; name: string; formerNames?: readonly string[] }>(
   listed: readonly T[], owner?: string, name?: string,
 ): T | undefined {

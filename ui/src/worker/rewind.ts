@@ -26,20 +26,20 @@ export interface Rewound {
   readonly undo: string;
   /** Null if it couldn't be read, which may be why it's being taken back. */
   readonly before: Held | null;
-  /** Null if it couldn't be read, or brought to this release's schema, for the reason `problem` gives. */
+  /** Null if it couldn't be read, or brought to this release's schema. */
   readonly after: Held | null;
+  /** What didn't finish, in words of our own. The error behind it goes to `failed` alone. */
   readonly problem: string | null;
 }
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * `object` makes a new stub each time, since one that has thrown may be no use again. `begun` is told the bookmark that
- * undoes this before anything changes, so it's never lost with the answer.
+ * undoes this before anything changes, so it's never lost with the answer. `failed` is told the error behind a
+ * `problem`, for the log, and gives the code it's logged under.
  */
-export async function rewind(object: () => RewindableObject, to: number | string, begun: (undo: string) => void, wait: (ms: number) => Promise<void> = pause): Promise<Rewound> {
+export async function rewind(object: () => RewindableObject, to: number | string, begun: (undo: string) => void, failed: (error: unknown) => string, wait: (ms: number) => Promise<void> = pause): Promise<Rewound> {
   const sql = new Sql(new DurableObjectAdapter(object));
   const held = async (): Promise<Held> => {
     const [row] = await sql.run({
@@ -58,13 +58,13 @@ export async function rewind(object: () => RewindableObject, to: number | string
       await object().restart().catch(() => undefined);
       const now = await object().run().catch(() => run);
       if (now !== run) break;
-      if (tries === TRIES) throw new Error("It didn't restart, and rewinds whenever it next does");
+      if (tries === TRIES) return { undo, before, after: null, problem: "It didn't restart, and rewinds whenever it next does." };
       await wait(100 * 2 ** tries);
     }
     // Running Workers already hold that its schema is this release's, and it may have been an earlier one's then.
     await initStoreSchema(sql);
     return { undo, before, after: await held(), problem: null };
   } catch (error) {
-    return { undo, before, after: null, problem: messageOf(error) };
+    return { undo, before, after: null, problem: `It restarted, but its database couldn't be brought to this release's schema and read. Error code: ${failed(error)}` };
   }
 }

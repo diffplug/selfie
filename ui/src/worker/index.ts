@@ -8,7 +8,7 @@ import { createCloudApp } from "./app.ts";
 import { WRITER, WRITER_GITHUB_ID } from "./auth.ts";
 import { githubApp } from "./github.ts";
 import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
-import { allProjects } from "./projects.ts";
+import { allProjects, writtenDown } from "./projects.ts";
 import { loadLastCopies, loadProjects, registry } from "./registry.ts";
 import type { RewindableObject } from "./rewind.ts";
 
@@ -81,7 +81,7 @@ export default {
         console.error(`wrangler.toml binds no DB_${project.id}, so that project isn't hosted.`);
         return [];
       }),
-      registry: registry(() => loadProjects(env.HYPERDRIVE.connectionString)),
+      registry: registry(async () => (await loadProjects(env.HYPERDRIVE.connectionString)).filter(({ id }) => !writtenDown(env.PRIVATE_PROJECTS, id))),
       registeredObject: (id) => env.PROJECTS.getByName(id),
       lastCopies: () => loadLastCopies(env.HYPERDRIVE.connectionString),
       bucket: env.BLOBS,

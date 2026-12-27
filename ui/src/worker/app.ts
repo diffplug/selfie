@@ -357,7 +357,12 @@ export function createCloudApp(config: CloudConfig): Hono {
     const to = time === undefined && typeof undo === "string" && undo !== "" ? undo : undo === undefined && at <= now() && at > now() - REWIND_MS ? at : null;
     if (to === null) return context.json(failure("bad-request", "Say when, as { time } in UTC within the last 30 days, or as { undo }, which an earlier rewind gave."), 400);
     const begun = (undone: string) => console.log(`Rewinding project ${id} to ${typeof to === "string" ? `the bookmark ${to}` : new Date(to).toISOString()}. Undo it with ${undone}`);
-    return context.json(await rewind(() => config.registeredObject(id), to, begun));
+    const failed = (error: unknown) => {
+      const code = errorId();
+      logError(code, `Project ${id} didn't finish rewinding`, error);
+      return code;
+    };
+    return context.json(await rewind(() => config.registeredObject(id), to, begun, failed));
   });
 
   app.route(
