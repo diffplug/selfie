@@ -63,12 +63,16 @@ export function logError(id: string, what: string, cause?: unknown): void {
 /**
  * A path as a log may keep it: without the pass in a link to a private built Storybook, which would still open it.
  * Decoded as the routes decode it, and more than once, since a pass spelled with escapes opens it too, and with no
- * control characters, which could make a line of its own.
+ * control characters, which could make a line of its own. And without the owner and name of the repository it's about,
+ * since a private one's are private, and nothing here can tell which are: any path is taken to begin with them but
+ * this server's own, which are its assets, its API, and a built Storybook's by its project's ID.
  */
 export function loggedPath(pathname: string): string {
   let path = pathname;
   for (let times = 0; times < 5; times++) path = tryDecodeURIComponent(path);
-  return path.replace(/\d+-[0-9a-f]{64}/gi, "<pass>").replace(/\p{C}/gu, "?");
+  path = path.replace(/\d+-[0-9a-f]{64}/gi, "<pass>").replace(/\p{C}/gu, "?");
+  if (/^\/(assets|api\/(?!\/*repositories\/)|\d+\/(<pass>|built-storybooks)\/)/.test(path)) return path;
+  return path.replace(/^(\/+api\/+repositories)?\/+[^/]+\/+[^/]+/, "$1/<owner>/<name>");
 }
 
 /**

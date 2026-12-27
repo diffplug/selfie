@@ -418,7 +418,7 @@ describe("the cloud service", () => {
       const { error } = (await refused.json()) as { error: { code: string; id: string } };
       expect(error.code).toBe("not-signed-in");
       expect(error.id).toMatch(/^[0-9A-Z]{8}$/);
-      expect(lineOf(error.id)?.[0]).toBe(`Error ${error.id}: 401 for POST /diffplug/selfie/api/batches/${FIRST}/decisions, not-signed-in: Sign in to approve.`);
+      expect(lineOf(error.id)?.[0]).toBe(`Error ${error.id}: 401 for POST /<owner>/<name>/api/batches/${FIRST}/decisions, not-signed-in: Sign in to approve.`);
 
       const broken = await review("POST", `/batches/${FIRST}/decisions`, { session: "__Host-pgstencil.session_token=broken", body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } });
       expect(broken.status).toBe(500);
@@ -429,7 +429,9 @@ describe("the cloud service", () => {
 
       const missing = await app.request(`${ORIGIN}/someone/else`);
       const missingId = /Error code: ([0-9A-Z]{8})/.exec(await missing.text())![1]!;
-      expect(lineOf(missingId)?.[0]).toBe(`Error ${missingId}: 404 for GET /someone/else, no such project, or not for them to see`);
+      expect(lineOf(missingId)?.[0]).toBe(`Error ${missingId}: 404 for GET /<owner>/<name>, no such project, or not for them to see`);
+      for (const path of ["/someone/else/tree", "/someone/else/api/stories", "/someone%2Felse/api/stories", "//someone//else", "/api/repositories/someone/else", "/%61pi/repositories/someone/else"]) await app.request(`${ORIGIN}${path}`);
+      expect(JSON.stringify(logged.mock.calls)).not.toMatch(/someone|else/);
 
       for (const how of ["refused", "crash"]) {
         const back = await app.request(`${ORIGIN}/api/auth/callback/github?code=${how}&state=s`);
