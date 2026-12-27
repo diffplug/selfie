@@ -35,6 +35,8 @@ Paste this into your coding agent, in your project:
 Set up Selfie in this repository. Run this, and follow what it prints:
 
 npx selfie.dev skill quickstart
+
+If npx stops with EBADDEVENGINES, use npx --force selfie.dev in every command.
 ```
 
 It works out how your Storybook builds, writes `selfie.config.json`, proves that a story really renders, warns you about anything in your way, such as uncommitted changes, and offers to set up commit statuses on GitHub. It won't commit anything without asking. You'll get a URL to open, and what to do next.
