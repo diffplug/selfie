@@ -149,7 +149,7 @@ When a release is stopped, read that domain's issue, fix what it found, close it
 
 `selfie-app` keeps what it logs in Workers Logs (`[observability]` in `ui/wrangler.toml`), for 3 days on the Workers Free plan and 7 on Paid: in the dashboard, **Workers & Pages → selfie-app → Logs**. It doesn't keep a line for every request, only what the code logs, which is mostly errors.
 
-Every error a person sees comes with an error code, such as `Error code: 7K3MQ9XP`, and its log line starts `Error 7K3MQ9XP:`. To find it, search the logs for the code. A server error's line has the error and its stack. A path in a line has `<owner>/<name>` in place of the repository's, since a private one's are private. To watch live instead, `pnpm --dir ui exec wrangler tail selfie-app`.
+Every error a person sees comes with an error code, such as `Error code: 7K3MQ9XP`, and its log line starts `Error 7K3MQ9XP:`. To find it, search the logs for the code. A server error's line has the error and its stack. A path in a line has `<owner>/<name>` in place of the repository's, and `…` for anything else that isn't one of our routes' words or an ID, since it could be private. To watch live instead, `pnpm --dir ui exec wrangler tail selfie-app`.
 
 ## Dependency updates
 

@@ -430,7 +430,7 @@ describe("the cloud service", () => {
       const missing = await app.request(`${ORIGIN}/someone/else`);
       const missingId = /Error code: ([0-9A-Z]{8})/.exec(await missing.text())![1]!;
       expect(lineOf(missingId)?.[0]).toBe(`Error ${missingId}: 404 for GET /<owner>/<name>, no such project, or not for them to see`);
-      for (const path of ["/someone/else/tree", "/someone/else/api/stories", "/someone%2Felse/api/stories", "//someone//else", "/api/repositories/someone/else", "/%61pi/repositories/someone/else"]) await app.request(`${ORIGIN}${path}`);
+      for (const path of ["/someone/else/tree", "/someone/else/api/stories", "/someone%2Felse/api/stories", "//someone//else", "/api/repositories/someone/else", "/%61pi/repositories/someone/else", "/someone", "/api/repositories/someone", "/api/api/repositories/someone/else", "/api/someone/else", "/assets/someone/else", "/assets-someone/else", "/x/someone/else"]) await app.request(`${ORIGIN}${path}`);
       expect(JSON.stringify(logged.mock.calls)).not.toMatch(/someone|else/);
 
       for (const how of ["refused", "crash"]) {
@@ -1010,7 +1010,7 @@ describe("a project whose repository is private", () => {
       expect(origin).not.toBe(otherOrigin);
       // A log keeps no link that still opens it.
       expect((await app.request(`${url}missing.js`)).status).toBe(404);
-      expect(logged.mock.calls.at(-1)?.[0]).toContain(`/42/<pass>/built-storybooks/${BUILD}/missing.js`);
+      expect(logged.mock.calls.at(-1)?.[0]).toContain(`/42/<pass>/built-storybooks/${BUILD}/…`);
       // Spelled with an escape, it opens it just the same.
       const escaped = url.replace(/(\/\d+)-/, "$1%2D");
       expect((await app.request(escaped)).status).toBe(200);
