@@ -11,6 +11,8 @@ Never commit, stash, delete, or install a Storybook without asking. Those are th
 
 Run Selfie as `npx selfie.dev`, as every command below does, and write it that way in every command you give the person. It runs this repository's own copy if it has one, and downloads Selfie if not. Never run `npx selfie`, which is an unrelated package.
 
+If `npx` stops with `EBADDEVENGINES`, use `npx --force selfie.dev` in place of `npx selfie.dev` in every command: those below, those Selfie prints, and those you give the person, and tell them why. It's an [npm bug](https://github.com/npm/cli/pull/10302): `npx` refuses a repository whose `devEngines` names another package manager, or a Node that isn't the one running. Never change `devEngines` to get past it, and never add `--force` without that error, or to an install.
+
 ## 1. Check what it needs
 
 - **Node 24.7.0 or later**, for `selfie` itself.

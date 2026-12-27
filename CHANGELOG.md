@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `selfie skill quickstart` says to use `npx --force selfie.dev` where `npx` stops with `EBADDEVENGINES`, an npm bug in projects whose `devEngines` names another package manager or Node.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added
