@@ -13,7 +13,7 @@ A `RenderEnvironment` is a typed object:
 
 | Field | Default |
 |---|---|
-| `runner` | `{ kind: "container", image: "mcr.microsoft.com/playwright@sha256:a0f4…7bd5717", platform: "linux/arm64" }`, or `{ kind: "native", os, osRelease, arch }` |
+| `runner` | `{ kind: "container", image: "mcr.microsoft.com/playwright@sha256:741f…a2d1fc7", platform: "linux/arm64" }`, or `{ kind: "native", os, osRelease, arch }` |
 | `browserFlags` | `--disable-lcd-text`, `--font-render-hinting=none`, `--disable-partial-raster` (rationale) |
 | `viewport` | 1200×900, for a story that declares no viewport of its own |
 | `scale` | 1 |

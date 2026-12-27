@@ -3,7 +3,7 @@ import os from "node:os";
 import { DEFAULT_RECIPE, PLAYWRIGHT_VERSION, type RecipeOverrides, type RenderRecipe } from "./worker/protocol.ts";
 
 const DEFAULT_IMAGE =
-  "mcr.microsoft.com/playwright@sha256:a0f4498920a5dbac63196d9140ed738ef00470f27e2e74029abd8850b7bd5717";
+  "mcr.microsoft.com/playwright@sha256:741f0fb6d90c109928b4b38fa577acc2e2205993c6c4ed2a297ce0d14b2d1fc7";
 const DEFAULT_PLATFORM = "linux/arm64";
 const DEFAULT_BROWSER_FLAGS: readonly string[] = [
   "--disable-lcd-text",

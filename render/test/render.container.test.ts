@@ -77,7 +77,7 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
     test("runs on the image it was told to, and records it", () => {
       expect(manifest.environmentId).toBe(environmentId(defineEnvironment()));
       expect(manifest.environment).toEqual(defineEnvironment());
-      expect(manifest.runtime).toMatchObject({ platform: "linux", arch: "arm64", playwright: "1.63.0" });
+      expect(manifest.runtime).toMatchObject({ platform: "linux", arch: "arm64", playwright: "1.66.1" });
       expect(manifest.settleMs).toBeGreaterThanOrEqual(0);
     });
 

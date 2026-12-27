@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- Stories render with Playwright 1.66.1 (Chromium 161), in its container image, where they used 1.63.0. That changes the default environment's ID, so every project's stories render again under the new ID, and some may look different.
+
 ### Fixed
 
 - `selfie skill quickstart` says to use `npx --force selfie.dev` where `npx` stops with `EBADDEVENGINES`, an npm bug in projects whose `devEngines` names another package manager or Node.

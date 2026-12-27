@@ -11,7 +11,7 @@ import {
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const OTHER_DIGEST = `sha256:${"b".repeat(64)}`;
 const DEFAULT_IMAGE =
-  "mcr.microsoft.com/playwright@sha256:a0f4498920a5dbac63196d9140ed738ef00470f27e2e74029abd8850b7bd5717";
+  "mcr.microsoft.com/playwright@sha256:741f0fb6d90c109928b4b38fa577acc2e2205993c6c4ed2a297ce0d14b2d1fc7";
 const container = (image: string, platform = "linux/arm64") =>
   defineEnvironment({ runner: { kind: "container", image, platform } });
 
@@ -78,7 +78,7 @@ describe("environmentId", () => {
   test("is pinned for the default environment", () => {
     // Changing this literal restarts every project's goldens. Upgrading Playwright or editing
     // DEFAULT_RECIPE are the expected reasons, since the ID includes both.
-    expect(environmentId(defineEnvironment())).toBe("container-linux-arm64-ea45f9652bd46061");
+    expect(environmentId(defineEnvironment())).toBe("container-linux-arm64-bb2775dcd4b907d9");
   });
 
   test("is deterministic and safe in a render name", () => {
@@ -163,8 +163,8 @@ test("launchArgs adds the keychain flags to the environment's, without changing 
 describe("validation", () => {
   test.each([
     "mcr.microsoft.com/playwright",
-    "mcr.microsoft.com/playwright:v1.63.0-noble",
-    `mcr.microsoft.com/playwright:v1.63.0-noble@${DIGEST}`,
+    "mcr.microsoft.com/playwright:v1.66.1-noble",
+    `mcr.microsoft.com/playwright:v1.66.1-noble@${DIGEST}`,
     "playwright:latest",
     "playwright@sha256:abc",
     `playwright@sha512:${"a".repeat(64)}`,
