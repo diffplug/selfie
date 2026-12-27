@@ -246,7 +246,7 @@ export function LiveStories({
                   {!noting.ready
                     ? "Capturing it as it is…"
                     : noting.shot?.asked
-                      ? "Held as it was once your browser let it be captured, which may have ended a hover. To capture it again, cancel and press R. Drag on it to point to a region."
+                      ? "Held as it was once your browser let it be captured, which may have ended a hover. To capture it again, cancel and press r. Drag on it to point to a region."
                       : noting.shot !== null
                         ? "Held as it was, for your notes. Drag on it to point to a region."
                         : isHosted

@@ -4,12 +4,10 @@ import { createRoot } from "react-dom/client";
 import { ADDON_SERVER } from "../base.ts";
 import { startKeeping } from "../kept.ts";
 import { drawIn } from "../pageRoot.ts";
+import { NAVIGATED } from "../router.tsx";
 import { Shell } from "../Shell.tsx";
 import { Addon } from "./Addon.tsx";
 import "./addon.css";
-
-/** What `navigate` says in `ui/src/client/router.tsx`, which Storybook's own router hears only as the browser going back would be. */
-const NAVIGATED = "selfie:navigate";
 
 function draw(): void {
   const host = document.createElement("div");
@@ -26,6 +24,7 @@ function draw(): void {
   shadow.append(styles, page);
   // Typing a note is no shortcut of Storybook's.
   for (const type of ["keydown", "keypress", "keyup"]) host.addEventListener(type, (event) => event.stopPropagation());
+  // Storybook's own router hears a Selfie navigation only as the browser going back would be.
   window.addEventListener(NAVIGATED, () => window.dispatchEvent(new PopStateEvent("popstate")));
   drawIn(shadow, page);
   registerPortalRoot(page);

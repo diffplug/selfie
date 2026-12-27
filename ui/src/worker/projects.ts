@@ -8,9 +8,9 @@ export interface ListedProject {
   readonly formerNames?: readonly string[];
 }
 
-/** A listed project, and which list it came from. */
+/** A listed project, and whether it's listed as private. */
 export type HostedListing = ListedProject & {
-  /** It's in the secret, so it's private whatever GitHub says, and GitHub is never asked. */
+  /** It's in the secret, or the registry lists it as private, so it's private whatever GitHub says, and GitHub is never asked. */
   readonly listedPrivate?: boolean;
 };
 

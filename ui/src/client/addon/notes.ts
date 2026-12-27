@@ -1,8 +1,6 @@
 // The notes written in Storybook, kept in this browser, and the text an agent's given.
 import { useMemo, useState } from "react";
-import { isImageHash } from "selfie-store";
 import { ADDON_CAPTURES, ADDON_TOKEN_HEADER, type StorybookNote } from "../../shared/addon.ts";
-import { SELFIE } from "../../shared/command.ts";
 import { describeBox } from "../../shared/hunks.ts";
 import { describeLiveReport } from "../../shared/live-story.ts";
 import { adding, nextId, removing } from "../../shared/notes.ts";
@@ -10,7 +8,7 @@ import { plural } from "../../shared/plural.ts";
 import type { RequestError } from "../api.ts";
 import { ADDON_SERVER, FOLDER, SCOPE } from "../base.ts";
 import { kept, useKept, useUnkept } from "../kept.ts";
-import { boxOnCapture, cropOf, type ShelfNotes } from "../keptNotes.ts";
+import { captureCommand, type ShelfNotes } from "../keptNotes.ts";
 
 // By project and folder, since two worktrees' Storybooks can take turns on one port, and so on one origin.
 const KEY = `selfie:storybook-notes:${SCOPE}:${FOLDER}`;
@@ -25,8 +23,8 @@ function notesOf(text: string | null): readonly StorybookNote[] {
 }
 
 function noteForAgent({ id, story, text, live }: StorybookNote): string {
-  const { viewport, box, capture, report, args, globals } = live;
-  const shot = capture === null || !isImageHash(capture.hash) ? null : `${SELFIE} image ${capture.hash}${cropOf(boxOnCapture(live, capture))}`;
+  const { viewport, box, report, args, globals } = live;
+  const shot = captureCommand(live);
   return [
     `Note ${id}, on ${story} at ${viewport.width}×${viewport.height}${box === null ? "" : `, in the box ${describeBox(box)} of it`}:`,
     text,

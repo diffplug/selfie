@@ -9,13 +9,12 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkImageFile } from "selfie-store";
-import { ADDON_CAPTURES, ADDON_TOKEN_HEADER } from "selfie-ui/addon";
+import { ADDON_CAPTURES, ADDON_TOKEN_HEADER, MAX_CAPTURE_BYTES } from "selfie-ui/addon";
 import { openRepo } from "../git.ts";
 import { projectSlug } from "../paths.ts";
 import { openProject } from "../project.ts";
 
 const LOOPBACK = "127.0.0.1";
-const MAX_CAPTURE_BYTES = 16 * 1024 * 1024;
 const CLIENT = fileURLToPath(new URL("../../../ui/dist-addon/", import.meta.url));
 const FILES: Readonly<Record<string, string>> = { "/addon.js": "text/javascript; charset=utf-8", "/addon.css": "text/css; charset=utf-8" };
 

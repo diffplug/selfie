@@ -60,12 +60,12 @@ Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `
 
 | Route | What it is |
 |---|---|
-| `/` | Redirects to the first project they may see, or to `/sign-in` if there's none |
+| `/` | Redirects to the first project they may see of those in the Worker's code or `PRIVATE_PROJECTS`, never a registered one, or to `/sign-in` if there's none |
 | `/sign-in` | A button that starts signing in through GitHub (`docs/specs/access.md` → Who can do what) |
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
 | `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going for the writer, and anyone else signed out, with a page that sends them on to selfie.dev's beta ask (`docs/specs/access.md` → Who can do what) |
 | `/sign-out` | Ends the session |
-| `/api/…` | The sync routes (`docs/specs/sync.md` → Routes) |
+| `/api/…` | The sync routes (`docs/specs/sync.md` → Routes), and the operator's rewind ([Rewinding a project](#rewinding-a-project)) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
 | `/:owner/:repo`, `/:owner/:repo/…` | The client's one document, with `<meta name="selfie-base">` saying which project it's in |
 

@@ -6,6 +6,7 @@ import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { checkImageFile, ImageDecodeError, isDerivedTag, isImageHash, type ImagePair } from "selfie-store";
 import { boundedBody, boundedJson, coded, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
+import { MAX_CAPTURE_BYTES } from "../shared/addon.ts";
 import { SYNC_LIMITS } from "../shared/sync-api.ts";
 import { isKeptKey, MAX_DERIVED_PAIRS, MAX_KEPT_CHARACTERS, REQUEST_HEADER, REQUEST_HEADER_VALUE, type DecisionTarget, type DerivedReadAnswer, type ReviewSource } from "../shared/api.ts";
 
@@ -14,9 +15,6 @@ export { REQUEST_HEADER_VALUE };
 
 /** Far beyond any batch measured, at about 110 bytes a story. */
 const MAX_DECISION_TARGETS = 100_000;
-
-/** Far more than a capture of a story the size of a screen, at any density. */
-const MAX_CAPTURE_BYTES = 16 * 1024 * 1024;
 
 /**
  * The errors a request can cause, and their statuses. An error with any other code is ours, so its
