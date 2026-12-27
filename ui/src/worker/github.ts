@@ -38,12 +38,29 @@ interface GitHubPull {
 // They last an hour, so there's room for a request that started just before this ran out.
 const TOKEN_KEPT_MS = 50 * 60 * 1000;
 
+/**
+ * Its result, or an error that says only what kind it was. The runtime's own can quote the address asked for, or what
+ * was answered, either of which can name a private repository, and every error is logged.
+ */
+async function quietly<T>(what: string, work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    throw new Error(`${what}: ${error instanceof Error ? error.name : "unknown"}`);
+  }
+}
+
+const jsonOf = <T>(response: Response) => quietly("GitHub's answer couldn't be read", response.json() as Promise<T>);
+
 export function githubApp({ appId, privateKey }: { readonly appId: string; readonly privateKey: string }): GitHub {
   const ask = (path: string, token: string, init: RequestInit = {}) =>
-    fetch(`https://api.github.com${path}`, {
-      ...init,
-      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "selfie", "x-github-api-version": "2022-11-28" },
-    });
+    quietly(
+      "GitHub couldn't be asked",
+      fetch(`https://api.github.com${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "selfie", "x-github-api-version": "2022-11-28" },
+      }),
+    );
 
   // No error names a repository but by its ID, since each is logged, and a private one's name is private.
   // So that a status needn't sign anything twice in the hour. By ID, as each token is for one repository, whatever it's called.
@@ -56,11 +73,11 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
     const jwt = await sign({ iat: now - 30, exp: now + 300, iss: appId }, privateKey, "RS256");
     const installation = await ask(`/repos/${owner}/${name}/installation`, jwt, { signal });
     if (!installation.ok) throw new Error(`The GitHub App isn't installed on ${repositoryId}: ${installation.status}`);
-    const { id } = (await installation.json()) as { id: number };
+    const { id } = await jsonOf<{ id: number }>(installation);
     // For that one repository, by its ID, so if another has since taken the name, this can neither read it nor write to it.
     const created = await ask(`/app/installations/${id}/access_tokens`, jwt, { method: "POST", body: JSON.stringify({ repository_ids: [Number(repositoryId)] }), signal });
     if (!created.ok) throw new Error(`GitHub wouldn't give a token for ${repositoryId}: ${created.status}`);
-    const { token } = (await created.json()) as { token: string };
+    const { token } = await jsonOf<{ token: string }>(created);
     tokens.set(repositoryId, { token, until: Date.now() + TOKEN_KEPT_MS });
     return token;
   };
@@ -79,7 +96,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
     async isPublic(repository) {
       const response = await askAbout(repository, "", { signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
       if (!response.ok) throw new Error(`GitHub wouldn't say whether ${repository.id} is public: ${response.status}`);
-      const { id, private: isPrivate } = (await response.json()) as { id?: unknown; private?: unknown };
+      const { id, private: isPrivate } = await jsonOf<{ id?: unknown; private?: unknown }>(response);
       // Another repository that has since taken the name says nothing of this one.
       return String(id) === repository.id && isPrivate === false;
     },
@@ -105,7 +122,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
       const response = await askAbout(repository, `/pulls?state=open&sort=updated&direction=desc&per_page=${MAX_PULL_REQUESTS}`, { signal });
       if (!response.ok) throw new Error(`GitHub wouldn't list ${repository.id}'s pull requests: ${response.status}`);
       const own = `${owner}/${name}`.toLowerCase();
-      return ((await response.json()) as readonly GitHubPull[]).map(({ number, title, html_url, draft, head }) => ({
+      return (await jsonOf<readonly GitHubPull[]>(response)).map(({ number, title, html_url, draft, head }) => ({
         number,
         title,
         url: html_url,

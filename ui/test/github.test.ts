@@ -111,4 +111,19 @@ describe("the GitHub App", () => {
     await expect(app.hasCommit(REPOSITORY, SHA)).rejects.toThrow(`GitHub couldn't say whether it has ${SHA}: 401`);
     expect(minted).toEqual(["token-1", "token-2"]);
   });
+
+  test("never says a repository's name in an error, though the runtime's own does, since each is logged", async () => {
+    const app = () => githubApp({ appId: "1", privateKey });
+    const said = async (work: Promise<unknown>) => {
+      const error = await work.then(() => null, (thrown: unknown) => thrown as Error);
+      expect(error).toBeInstanceOf(Error);
+      return `${error!.stack} ${String(error!.cause)}`;
+    };
+    for (const answer of [() => Promise.reject(new TypeError("Too many redirects. https://api.github.com/repos/diffplug/selfie")), async () => new Response("diffplug/selfie moved")]) {
+      vi.stubGlobal("fetch", vi.fn(answer));
+      for (const work of [() => app().isPublic(REPOSITORY), () => app().hasCommit(REPOSITORY, SHA), () => app().openPullRequests(REPOSITORY), () => app().postStatus(REPOSITORY, SHA, { state: "success", description: "" }, "")]) {
+        expect(await said(work())).not.toMatch(/diffplug\/|Too many redirects/);
+      }
+    }
+  });
 });
