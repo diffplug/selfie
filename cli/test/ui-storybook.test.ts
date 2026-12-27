@@ -289,10 +289,20 @@ describe("the hosted Storybook", () => {
 
     test("carries a decision on the image, which can go with it into a clean batch", async () => {
       await withStories("a");
-      const batchId = await recorded();
-      expect((await rendersOf()).a).toMatchObject({ decision: null });
-      await h.cli("approve", batchId, "--all");
-      expect((await rendersOf()).a).toMatchObject({ decision: { decision: "approved" } });
+      await writeFile(path.join(h.repo, "file.txt"), "uncommitted\n");
+      const dirty = await recorded();
+      expect((await rendersOf()).a).toMatchObject({ batchId: dirty, dirty: true, decision: null });
+      await h.cli("approve", dirty, "--all");
+      const { imageHash } = (await rendersOf()).a!;
+      expect((await rendersOf()).a).toMatchObject({ batchId: dirty, decision: { decision: "approved" } });
+
+      // The same image, rendered again with nothing uncommitted, is still approved.
+      git(h.repo, "checkout", "--", "file.txt");
+      // Rebuilt since the checkout, as a clean render needs.
+      await withStories("a");
+      const clean = await recorded();
+      expect(clean).not.toBe(dirty);
+      expect((await rendersOf()).a).toMatchObject({ batchId: clean, dirty: false, imageHash, decision: { decision: "approved" } });
     });
 
     test("with no build, lists what's been rendered, and says there's no build", async () => {
