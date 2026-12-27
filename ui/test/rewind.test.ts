@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import { rewind, type RewindableObject } from "../src/worker/rewind.ts";
 
 const NO_WAIT = async () => undefined;
+const NO_FAULT = (error: unknown): string => {
+  throw error;
+};
 
 /** An object as Cloudflare runs one: a restart fails the request that asks for it, and is when a rewind happens. */
 function fakeObject() {
@@ -49,17 +52,17 @@ describe("rewinding a project", () => {
     const then = mark();
     await decide(2);
     const told: string[] = [];
-    const rewound = await rewind(() => object, then, (undo) => told.push(undo), NO_WAIT);
+    const rewound = await rewind(() => object, then, (undo) => told.push(undo), NO_FAULT, NO_WAIT);
     expect(rewound).toMatchObject({ before: { decisions: 2 }, after: { batches: 0, renders: 0, decisions: 1 }, problem: null });
     expect(told).toEqual([rewound.undo]);
-    expect(await rewind(() => object, rewound.undo, () => undefined, NO_WAIT)).toMatchObject({ before: { decisions: 1 }, after: { decisions: 2 }, problem: null });
+    expect(await rewind(() => object, rewound.undo, () => undefined, NO_FAULT, NO_WAIT)).toMatchObject({ before: { decisions: 1 }, after: { decisions: 2 }, problem: null });
   });
 
   it("leaves it at this release's schema, though it had none then, since running Workers won't look again", async () => {
     const { object, mark, sql } = fakeObject();
     const empty = mark();
     await initStoreSchema(sql);
-    expect(await rewind(() => object, empty, () => undefined, NO_WAIT)).toMatchObject({ after: { decisions: 0 }, problem: null });
+    expect(await rewind(() => object, empty, () => undefined, NO_FAULT, NO_WAIT)).toMatchObject({ after: { decisions: 0 }, problem: null });
     expect(await sql.run({ sql: "SELECT version FROM schema_version" })).toEqual([{ version: STORE_SCHEMA_VERSION }]);
   });
 
@@ -69,7 +72,7 @@ describe("rewinding a project", () => {
     await decide(1);
     const then = mark();
     await sql.run({ sql: "DROP TABLE decisions" });
-    expect(await rewind(() => object, then, () => undefined, NO_WAIT)).toMatchObject({ before: null, after: { decisions: 1 }, problem: null });
+    expect(await rewind(() => object, then, () => undefined, NO_FAULT, NO_WAIT)).toMatchObject({ before: null, after: { decisions: 1 }, problem: null });
   });
 
   it("asks again for a restart that was lost, and never says it's rewound when it hasn't restarted", async () => {
@@ -78,14 +81,30 @@ describe("rewinding a project", () => {
     const then = mark();
     await decide(1);
     faults.lost = 2;
-    expect(await rewind(() => object, then, () => undefined, NO_WAIT)).toMatchObject({ after: { decisions: 0 }, problem: null });
+    expect(await rewind(() => object, then, () => undefined, NO_FAULT, NO_WAIT)).toMatchObject({ after: { decisions: 0 }, problem: null });
     await decide(1);
     faults.lost = 1;
     faults.restartsFirst = true;
-    expect(await rewind(() => object, then, () => undefined, NO_WAIT)).toMatchObject({ after: { decisions: 0 }, problem: null });
+    expect(await rewind(() => object, then, () => undefined, NO_FAULT, NO_WAIT)).toMatchObject({ after: { decisions: 0 }, problem: null });
     faults.lost = 100;
-    const stuck = await rewind(() => object, then, () => undefined, NO_WAIT);
-    expect(stuck).toMatchObject({ after: null, problem: expect.stringContaining("didn't restart") as string });
+    const stuck = await rewind(() => object, then, () => undefined, () => "7K3MQ9XP", NO_WAIT);
+    expect(stuck).toMatchObject({ after: null, problem: "It didn't restart, and rewinds whenever it next does. Error code: 7K3MQ9XP" });
     expect(stuck.undo).not.toBe("");
+  });
+
+  it("answers in its own words when the database can't be brought up to date, and tells the error only to the log", async () => {
+    const { object, mark, sql } = fakeObject();
+    await sql.run({ sql: "CREATE TABLE schema_version (version INTEGER)" });
+    await sql.run({ sql: "INSERT INTO schema_version VALUES (999999)" });
+    const then = mark();
+    const failures: unknown[] = [];
+    const failed = (error: unknown) => {
+      failures.push(error);
+      return "7K3MQ9XP";
+    };
+    const { after, problem } = await rewind(() => object, then, () => undefined, failed, NO_WAIT);
+    expect(after).toBeNull();
+    expect(problem).toBe("It restarted, but its database couldn't be brought to this release's schema and read. Error code: 7K3MQ9XP");
+    expect(failures).toEqual([expect.any(Error)]);
   });
 });

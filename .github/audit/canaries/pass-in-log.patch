@@ -7,7 +7,7 @@ Logs a link to a private built Storybook that still opens it.
 diff --git a/ui/src/server/http.ts b/ui/src/server/http.ts
 --- a/ui/src/server/http.ts
 +++ b/ui/src/server/http.ts
-@@ -95,7 +95,7 @@ export const errorCodes: MiddlewareHandler = async (context, next) => {
+@@ -114,7 +114,7 @@ export const errorCodes: MiddlewareHandler = async (context, next) => {
    const id = errorId();
    const { pathname } = new URL(context.req.url);
    const said = body === null ? text : `${body.error!.code}: ${body.error!.message}`;

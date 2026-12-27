@@ -28,7 +28,7 @@ Projects can also be rows in Postgres, so adding one needs no release. `OPERATIO
 - **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale).
 - **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
 - **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
-- **Must take what's listed in the Worker's code or `PRIVATE_PROJECTS` over a row with the same ID or name.**
+- **Must take what's listed in the Worker's code or `PRIVATE_PROJECTS` over a row with the same ID or name**, and **never use a row whose ID either holds**, even if that secret can't be read or that project's D1 isn't bound.
 - **Must keep each one's database in a Durable Object named by its repository's numeric ID** (`docs/specs/store.md` → Durable Object adapter), as its R2 prefix is, **and name that object only for a project found here**, since naming one makes it.
 - Takes no upload token, so only the writer's own token uploads to one, until **Scope: github-access**.
 
@@ -38,9 +38,9 @@ Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `
 
 `POST /api/operator/projects/<id>/rewind` takes one registered project's database back to a time in the last 30 days, by its object's own point-in-time recovery, or to the bookmark that undoes an earlier rewind. It touches no other project, and none of its images.
 
-- **Must answer only to `SELFIE_OPERATOR_TOKEN`, a Worker secret, as a bearer token, which opens nothing else** (rationale). To anyone else, the route doesn't exist.
+- **Must answer only to `SELFIE_OPERATOR_TOKEN`, a Worker secret, as a bearer token, which opens nothing else** (rationale). To anyone else, the route doesn't exist. **Must answer it for a project that's hosted but not registered as for one that isn't hosted.**
 - **Must log the bookmark that undoes it before anything changes, and answer with it even if the rest fails**, since without it there's no going back.
-- **Must say how many batches, renders, and decisions it held before and after, and nothing of what's in them.**
+- **Must say how many batches, renders, and decisions it held before and after, and nothing of what's in them.** **Must say what didn't finish in words of its own**, with an error code its log has the error under.
 - **Must say it's rewound only once the object has restarted**, which is when it happens, and which fails whatever else was being asked of it, such as an upload.
 - **Must bring the database to this release's schema before answering**, since every running Worker already holds that it's there.
 - Leaves statuses on GitHub as they were, until each commit's next push or decision.

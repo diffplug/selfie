@@ -348,16 +348,23 @@ export function createCloudApp(config: CloudConfig): Hono {
     const token = context.req.header("authorization")?.match(/^Bearer +(.+)$/i)?.[1] ?? "";
     if (!(await sameSecret(token, config.operatorToken))) return next();
     const found = await byId(context.req.param("project"));
-    if (found === undefined) return context.json(failure("not-found", "The registry has no such project."), 404);
+    // The same for one listed anywhere but the registry, since this token shows nothing else of a project.
+    if (found === undefined || projects.some(({ id }) => id === found.project.id)) {
+      return context.json(failure("not-found", "The registry has no such project. One with a D1 database of its own is taken back with `wrangler d1 time-travel`."), 404);
+    }
     const { id } = found.project;
-    if (projects.some((project) => project.id === id)) return context.json(failure("not-registered", "That project's database is a D1 database, which `wrangler d1 time-travel` takes back."), 409);
     const body = await boundedJson(context, 4 * 1024, () => new HTTPException(413, { message: "A rewind is never this large." }));
     const { time, undo } = (body ?? {}) as { time?: unknown; undo?: unknown };
     const at = typeof time === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(time) ? Date.parse(time) : NaN;
     const to = time === undefined && typeof undo === "string" && undo !== "" ? undo : undo === undefined && at <= now() && at > now() - REWIND_MS ? at : null;
     if (to === null) return context.json(failure("bad-request", "Say when, as { time } in UTC within the last 30 days, or as { undo }, which an earlier rewind gave."), 400);
     const begun = (undone: string) => console.log(`Rewinding project ${id} to ${typeof to === "string" ? `the bookmark ${to}` : new Date(to).toISOString()}. Undo it with ${undone}`);
-    return context.json(await rewind(() => config.registeredObject(id), to, begun));
+    const failed = (error: unknown) => {
+      const code = errorId();
+      logError(code, `Project ${id} didn't finish rewinding`, error);
+      return code;
+    };
+    return context.json(await rewind(() => config.registeredObject(id), to, begun, failed));
   });
 
   app.route(
