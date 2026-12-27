@@ -7,7 +7,7 @@ packages:
 catalog:
   "@types/node": ^26.6.6
   typescript: ^7.0.2
-  vitest: ^5.0.5
+  vitest: ^5.1.2
 strictPeerDependencies: true
 overrides:
   # GHSA-qxr8-q827-836c has no fix on glob 13, and glob 13 requires minimatch 10, which has

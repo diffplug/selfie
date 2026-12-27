@@ -11,7 +11,7 @@
     "deploy": "vite build && wrangler pages deploy"
   },
   "devDependencies": {
-    "vite": "8.3.7",
+    "vite": "8.4.6",
     "wrangler": "^4.173.1"
   }
 }
