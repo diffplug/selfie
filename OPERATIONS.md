@@ -264,7 +264,7 @@ It stays private for as long as it's in that file. If its repository goes public
 
 ### Adding a project
 
-A row in the registry hosts a repository within a minute, with no release (`docs/specs/cloud.md` → The registry). Only the writer's own, as above, and only the writer's token uploads to one so far.
+A row in the registry hosts a repository within a minute, with no release (`docs/specs/cloud.md` → The registry). Only the writer's own, as above. Its CI uploads with its job's own token, so its workflow needs `id-token: write`, and no secret (`docs/specs/access.md` → CI uploads).
 
 1. Install the **Selfie.dev** GitHub App on it.
 2. As the migration role, in Neon's SQL editor and never in a workflow, with what `gh api repos/<owner>/<name> --jq '.id, .default_branch, .private'` says:

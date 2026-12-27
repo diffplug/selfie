@@ -2,8 +2,8 @@ name: Selfie
 description: Builds this repository's Storybook, renders every story in the pinned environment, and pushes the batch, which sets the commit's `selfie` status.
 inputs:
   upload-token:
-    description: What the Selfie service knows CI by. It can upload, and can't approve anything.
-    required: true
+    description: This repository's upload token, if it has one. Without it, the job needs permission to write `id-token`, and the service knows it by the token GitHub signs for it. Neither can approve anything.
+    default: ""
   remote:
     description: The Selfie service.
     default: https://app.selfie.dev
