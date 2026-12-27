@@ -1155,8 +1155,11 @@ describe("a project whose repository is private", () => {
       expect(visibilityAsked).toBe(asked + 1);
       clock += 2 * 60_000;
       expect(await status()).toBe(404);
+      // Asked again soon, since until it answers a public project reads as missing.
       privateIds = [];
-      clock += 16_000;
+      clock += 1000;
+      expect(await status()).toBe(404);
+      clock += 1000;
       expect(await status()).toBe(200);
       // And when its last answer runs out while GitHub is still being asked.
       privateIds = new Error("GitHub is down");

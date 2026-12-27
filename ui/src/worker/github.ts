@@ -38,7 +38,7 @@ export const MAX_PULL_REQUESTS = 30;
 /** A page waits on this, so GitHub being slow mustn't make it hang. */
 const PAGE_TIMEOUT_MS = 5000;
 /** Less, since everyone refused is made to wait longer than these take (`REFUSAL_MS` in `app.ts`), and an answer held from before is used only once these run out. */
-const VISIBILITY_TIMEOUT_MS = 1500;
+const VISIBILITY_TIMEOUT_MS = 2500;
 const PERSON_TIMEOUT_MS = 2500;
 
 /** What `GET /repos/{owner}/{repo}/pulls` answers, as far as this reads it. `head.repo` is null once a fork is deleted. */

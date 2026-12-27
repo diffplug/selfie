@@ -92,7 +92,7 @@ const STORYBOOK_PASS_MS = 60 * 60 * 1000;
  * how long that took says nothing. Whoever isn't known by then to be let in is refused. Longer for someone with a
  * session, since the auth adapter and GitHub are asked about them too.
  */
-const REFUSAL_MS = { anyone: 2000, session: 5000 } as const;
+const REFUSAL_MS = { anyone: 3000, session: 6000 } as const;
 /** Says on a request's context whether it was let in because the project is public, and not for who sent it. */
 const SEEN_AS_PUBLIC = "seenAsPublic";
 /** The project a request was let into, on its context, so that nothing past there looks it up again. */
