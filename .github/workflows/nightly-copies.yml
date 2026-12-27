@@ -1,0 +1,13 @@
+# Fails, which emails whoever last changed this schedule, unless last night's copies of every project are all kept: docs/specs/cloud.md -> Nightly copies.
+name: Nightly copies
+on:
+  schedule:
+    - cron: "43 9 * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors --retry-delay 20 https://app.selfie.dev/api/health/copies

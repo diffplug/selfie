@@ -10,7 +10,7 @@ Selfie has three deployments, the site and the app in Cloudflare account `0a95e8
 
 `lib.selfie.dev`, `kdoc.selfie.dev`, and `pydoc.selfie.dev` belong to the earlier library ([diffplug/selfie-lib](https://github.com/diffplug/selfie-lib)), on their own Pages projects. Never move them here.
 
-The app keeps its product data in three places:
+The app keeps its product data in three places, and copies some of it to a fourth, Backblaze ([Nightly copies](#nightly-copies)):
 
 - **D1:** one database per project, `selfie-project-<repository id>`, bound in `ui/wrangler.toml`. A project sets up its own schema on first use.
 - **R2:** bucket `selfie-blobs`, one prefix per project (`docs/specs/store.md` → R2 adapter). A project's D1 lists the images it holds, so never delete their bytes without their rows (`docs/specs/store.md` → Storage).
@@ -214,7 +214,7 @@ The two Cloudflare tokens are kept nowhere else. To rotate one, create a token w
 
 The deploy token holds exactly: Workers Scripts Edit, Account Settings Read, Hyperdrive Read, D1 Read, and Workers R2 Storage Read on the account, and Workers Routes Edit, DNS Edit, and Zone Read on `selfie.dev` and `selfieusercontent.com`. The Pages token holds Pages Edit on the account, and nothing else.
 
-Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put <NAME>`, which `preflight` checks are all there. Cloudflare can't show them again, so keep each in the password manager:
+Worker secrets on `selfie-app`, set with `pnpm --dir ui exec wrangler secret put <NAME>`, which `preflight` checks are all there, along with `selfie-backup`'s two ([Nightly copies](#nightly-copies)). Cloudflare can't show them again, so keep each in the password manager:
 
 | Name | What |
 |---|---|
@@ -297,6 +297,13 @@ To make the token, or a new one if it leaked:
 file="$HOME/.config/selfie-cloud/operator-token"
 (umask 077 && openssl rand -hex 32 | tr -d '\n' > "$file") && pnpm --dir ui exec wrangler secret put SELFIE_OPERATOR_TOKEN < "$file"
 ```
+
+### Nightly copies
+
+At 07:17 UTC, the Worker `selfie-backup` copies the registry and every registered project's database to the private Backblaze bucket `selfie-backups` (`docs/specs/cloud.md` → Nightly copies). The **Nightly copies** workflow fails at 09:43 UTC if they aren't all there. Its log is in **Workers & Pages → selfie-backup → Logs**, by repository ID.
+
+- **To set it up, or give it a new key if one leaked:** the bucket has Object Lock on. From `ui/`, with the Backblaze account's master application key, run `B2_MASTER_KEY_ID=… B2_MASTER_KEY=… node scripts/backblaze.mjs`. It sets how long files are locked and kept, and sets the secrets `B2_KEY_ID` and `B2_KEY` on `selfie-backup`, which nothing else needs. Then delete the old key in Backblaze, and make a new master key, which ends the one you used.
+- **To load a copy:** download `projects/<repository id>/<day>.jsonl.gz` in Backblaze's console, and run `node ui/scripts/restore-copy.ts <file> <new.db>`. It makes a SQLite file with every table, and refuses a copy that isn't whole. Loading one back into a project's Durable Object isn't built yet. To go back less than 30 days, rewind it instead.
 
 ## Setting up from nothing
 

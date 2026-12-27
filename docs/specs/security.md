@@ -23,6 +23,7 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 | Whoever can merge to `main` here | Everything, since a release deploys `main` |
 | Cloudflare | Everything the Worker stores and logs |
 | Neon | Sign-in's users, emails, and sessions, and each registered project's owner and name, private ones included (`docs/specs/cloud.md` → The registry), and nothing else of any project's |
+| Backblaze | The nightly copies of each registered project's database, private ones included, and of the registry, for up to about 31 days, and no image (`docs/specs/cloud.md` → Nightly copies) |
 | GitHub | Who may see a repository, and each commit's status |
 
 ## What isn't defended

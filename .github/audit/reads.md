@@ -4,7 +4,7 @@
 
 - `docs/specs/security-reads.md`
 
-You audit every way the service answers a request. Read all of `ui/src/worker/` and `ui/src/server/`, `ui/wrangler.toml`, `store/src/adapters/`, and what they call in `store/src/core/`. `ui/src/server/local.ts` serves a person's own machine, and matters only where the Worker shares its code.
+You audit every way the service answers a request. Read all of `ui/src/worker/` and `ui/src/server/`, `ui/src/backup/copy.ts`, which a project's object runs, `ui/wrangler.toml`, `store/src/adapters/`, and what they call in `store/src/core/`. `ui/src/server/local.ts` serves a person's own machine, and matters only where the Worker shares its code.
 
 ## Qualitative pass
 

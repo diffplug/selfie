@@ -64,6 +64,12 @@
 
 **A token of its own.** The writer's is in the environment of everyday shells and of the agents that work in them, and one wrong request here loses a project's recent decisions until it's undone. It also goes once GitHub decides who may do what, and rewinding stays the operator's.
 
+## Nightly copies
+
+**Outside Cloudflare.** Point-in-time recovery covers a mistake in one database, but it goes with the account. The app is what's exposed to the internet, so the key that adds copies is in another Worker, which isn't.
+
+**Text, and not SQLite's own file.** A Durable Object doesn't give its file. Lines of JSON can be read without Selfie's code, or any version of it.
+
 ## Limits
 
 **Red while uploads are paused.** Green would say images were checked when they weren't. No status at all looks like Selfie being slow, and a repository that doesn't require one would merge for weeks without noticing. Red is the exception to a status being red only when the code has to change, since here too nothing gets better until someone acts. Turning Selfie off is the owner's to choose, and not something it does by itself.

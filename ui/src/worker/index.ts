@@ -9,7 +9,7 @@ import { WRITER, WRITER_GITHUB_ID } from "./auth.ts";
 import { githubApp } from "./github.ts";
 import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
 import { allProjects } from "./projects.ts";
-import { loadProjects, registry } from "./registry.ts";
+import { loadLastCopies, loadProjects, registry } from "./registry.ts";
 import type { RewindableObject } from "./rewind.ts";
 
 export { ProjectObject } from "./project-object.ts";
@@ -83,6 +83,7 @@ export default {
       }),
       registry: registry(() => loadProjects(env.HYPERDRIVE.connectionString)),
       registeredObject: (id) => env.PROJECTS.getByName(id),
+      lastCopies: () => loadLastCopies(env.HYPERDRIVE.connectionString),
       bucket: env.BLOBS,
       reviewOrigin: env.APP_ORIGIN,
       storybookSite: env.STORYBOOK_SITE,

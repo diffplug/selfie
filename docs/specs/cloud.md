@@ -45,6 +45,21 @@ Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `
 - **Must bring the database to this release's schema before answering**, since every running Worker already holds that it's there.
 - Leaves statuses on GitHub as they were, until each commit's next push or decision.
 
+## Nightly copies
+
+Source of truth: `ui/src/backup/`, `ui/wrangler.backup.toml`, `copy` in `ui/src/worker/project-object.ts`, `ui/scripts/backblaze.mjs`, `ui/scripts/restore-copy.ts`, `.github/workflows/nightly-copies.yml`; tests in `ui/test/copies.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`. `OPERATIONS.md` → Nightly copies says how to set them up and load one.
+
+The Worker `selfie-backup` copies the registry, and every registered project's database, to a Backblaze B2 bucket each night. It holds no image and no built Storybook, and a project with a D1 database of its own isn't copied.
+
+- **Must copy every project every night, changed or not**, since each copy is deleted after 30 days, and a quiet project would be left with none.
+- **Must lock each copy for 30 days when it's kept, in B2's compliance mode, which not even the bucket's owner can undo, and have B2 delete it by itself after.** The bucket's own settings do both, and **must fail a copy that B2 doesn't say is locked**.
+- **Must give the key that adds copies to `selfie-backup` alone**, which serves nothing, and **never give it one that can read or delete a copy.**
+- **Must copy a database as it is at one moment.** It's read a part at a time, so one that's written to meanwhile is copied again from the start, up to 5 times in the night.
+- **Must hold in a copy all it takes to load it: each table's and index's SQL, every row, and how many there are**, so that one that was cut short is refused.
+- **Must name a copy by its project's numeric ID and the UTC day**, and log a failure by that ID alone.
+- **Must go on to the other projects when one fails, and record in Postgres how many did.**
+- **Must answer `GET /api/health/copies` with 503 unless the latest night's copies were done in the last 26 hours and none failed**, and say nothing else, since anyone can ask. A workflow asks each morning, and fails if it isn't 200, so a night that never ran is noticed too.
+
 ## Origins
 
 - **Must match each complete origin, its scheme included: serve the review page, its routes, the sync routes, and sign-in from `APP_ORIGIN`, `https://app.selfie.dev`, and kept built Storybooks only from subdomains of `STORYBOOK_SITE`, `https://selfieusercontent.com`, a different site**, since a built Storybook is the code of whatever branch was built, and on the app's site it could approve its own images (rationale).
@@ -163,6 +178,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 - **Must let whoever has admin access on GitHub delete it**, and answer it as a project that doesn't exist from then on.
 - **Must erase its database, every object under its R2 prefix, and its row in the registry 5 days after it's asked for**, and keep nothing that says it was here. The operator can bring it back until then. What's left then is the nightly copies, the registry's among them, and its object's and Postgres's own point-in-time recovery, none of which goes back more than 30 days ([Recovery](#recovery)), so nothing is left 35 days after it's asked for.
+- **Must stop making its nightly copies once it's asked for**, so the last is gone within the same 35 days.
 - **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled.**
 - **Must begin again with nothing if the repository is added after that.**
 
@@ -170,9 +186,8 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 **Scope: recovery**
 
-- **Must write a copy of each project changed that day, and of the registry, every night, somewhere that nothing holding this service's own credentials can delete**, and that deletes each by itself after 30 days.
 - **Must keep the restore window of the registry's Postgres at 30 days or less**, a setting of its Neon project that `OPERATIONS.md` says and the release's preflight checks.
-- **Must restore a copy on a schedule into an object nobody can reach, and compare its row counts and decisions**, saying so if one fails or a night has none.
+- **Must restore a copy on a schedule into an object nobody can reach, and compare its row counts and decisions**, saying so if one fails.
 - **Never delete an R2 object of a project that's still here in under 35 days from when nothing refers to it**, so a database taken back never refers to what's gone. Deleting a whole project doesn't wait for this, since there's no going back to it after its 5 days.
 
 ### Adding a project

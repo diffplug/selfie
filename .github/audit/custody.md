@@ -5,7 +5,7 @@
 - `docs/specs/security-custody.md`
 - `docs/specs/security-audit.md`
 
-You audit where private data and the secrets that reach it go, other than to someone who asked. Read `ui/src/worker/`, `ui/src/server/http.ts`, `ui/scripts/`, `ui/wrangler*.toml`, `cli/src/sync.ts`, everything in `.github/` and `.config/`, `scripts/`, and `OPERATIONS.md`. `gh api` reads this public repository's settings with the token you have.
+You audit where private data and the secrets that reach it go, other than to someone who asked. Read `ui/src/worker/`, `ui/src/backup/`, `ui/src/server/http.ts`, `ui/scripts/`, `ui/wrangler*.toml`, `cli/src/sync.ts`, everything in `.github/` and `.config/`, `scripts/`, and `OPERATIONS.md`. `gh api` reads this public repository's settings with the token you have.
 
 `OPERATIONS.md` describes settings in Cloudflare, Neon, and npm that you can't see. Those are `INFO` if something about them worries you, and never `UNVERIFIABLE`.
 
