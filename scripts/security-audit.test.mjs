@@ -140,7 +140,9 @@ test("lets a workflow a stranger can start reach no secret but the bot's own", (
       // One not read by its name, as `secrets: inherit` or `toJSON(secrets)`, could be any of them.
       ...[...yaml.matchAll(/\bsecrets\b(?:\.(\w+))?/g)].map(([whole, secret]) => secret ?? whole).filter((secret) => !ALLOWED.includes(secret)),
       ...[...yaml.matchAll(/^ *environment:(?:\s*name:)? *(.*)$/gm)].map(([, environment]) => environment).filter((environment) => environment !== "tend"),
-      ...(yaml.match(/id-token: *write|write-all/g) ?? []),
+      ...(yaml.match(/\bid-token\b["']?\s*:\s*["']?write|write-all/g) ?? []),
+      // A workflow it calls enters environments of its own, whose secrets this one never names.
+      ...(yaml.match(/\buses\b["']?\s*:.*\.github\/workflows\/.*/g) ?? []),
     ];
   };
   const checked = readdirSync(join(ROOT, ".github/workflows")).map((name) => [name, breaks(name, text(`.github/workflows/${name}`))]).filter(([, found]) => found !== null);
@@ -150,7 +152,7 @@ test("lets a workflow a stranger can start reach no secret but the bot's own", (
   const started = (on, job) => breaks("a.yml", `on:${on}\njobs:\n  a:\n${job}\n`);
   for (const on of [" issue_comment", " [push, pull_request_target]", "\n  push:\n  issues:\n    types: [opened]"]) {
     assert.deepEqual(started(on, "    env: { A: '${{ secrets.TEND_BOT_TOKEN }}' }"), [], on);
-    for (const leak of ["    env: { A: '${{ secrets.SELFIE_WRITER_TOKEN }}' }", "    secrets: inherit", "    env: { A: '${{ toJSON(secrets) }}' }", "    env: { A: \"${{ secrets['X'] }}\" }", "    environment: app-production", "    environment:\n      name: app-production", "    permissions:\n      id-token: write"]) {
+    for (const leak of ["    env: { A: '${{ secrets.SELFIE_WRITER_TOKEN }}' }", "    secrets: inherit", "    env: { A: '${{ toJSON(secrets) }}' }", "    env: { A: \"${{ secrets['X'] }}\" }", "    environment: app-production", "    environment:\n      name: app-production", "    permissions:\n      id-token: write", "    permissions:\n      id-token: 'write'", "    uses: ./.github/workflows/security-audit.yaml", "    uses: 'someone/else/.github/workflows/a.yml@v1'"]) {
       assert.equal(started(on, leak).length, 1, `${on} ${leak}`);
     }
   }
