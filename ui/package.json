@@ -38,7 +38,7 @@
     "db:status": "pgstencil status --require-database-url"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.2.0",
     "@pgstencil/auth": "0.5.4",
     "hono": "4.13.28",
     "kysely": "^0.29.8",
