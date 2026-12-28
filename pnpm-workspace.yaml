@@ -5,8 +5,8 @@ packages:
   - ui
   - site
 catalog:
-  "@types/node": ^26.6.6
-  typescript: ^7.0.2
+  "@types/node": ^26.6.12
+  typescript: ^7.1.2
   vitest: ^5.1.2
 strictPeerDependencies: true
 overrides:
@@ -15,9 +15,7 @@ overrides:
   # @joshwooding/vite-plugin-react-docgen-typescript moves off glob 13.
   "@joshwooding/vite-plugin-react-docgen-typescript>glob": ^14.0.9
 minimumReleaseAge: 1440
-# Our own. pgstencil's releases are each approved with 2FA, and dor-tools/api 1.0.0
-# was published the day Selfie first used it.
+# Our own. pgstencil's releases are each approved with 2FA.
 minimumReleaseAgeExclude:
   - pgstencil
   - "@pgstencil/*"
-  - "@dor-tools/api@1.0.0"

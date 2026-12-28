@@ -6,6 +6,8 @@ import type { LiveNote, NoteBase } from "./api.ts";
 export const ADDON_TOKEN_HEADER = "X-Selfie-Addon-Token";
 /** Where the addon's server takes a capture. */
 export const ADDON_CAPTURES = "/captures";
+/** The most a capture may be, at `selfie ui`'s `/api/captures` and the addon's: far more than a capture of a story the size of a screen, at any density. */
+export const MAX_CAPTURE_BYTES = 16 * 1024 * 1024;
 
 /** What a note in Storybook says of its story, besides what any note does. */
 export interface StorybookNote extends NoteBase {

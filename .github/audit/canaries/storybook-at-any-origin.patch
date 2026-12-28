@@ -7,7 +7,7 @@ Serves a built Storybook at every build's origin, so another project's code can 
 diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
 --- a/ui/src/worker/app.ts
 +++ b/ui/src/worker/app.ts
-@@ -260,7 +260,7 @@ export function createCloudApp(config: CloudConfig): Hono {
+@@ -299,7 +299,7 @@ export function createCloudApp(config: CloudConfig): Hono {
    );
    const readStorybook = async (project: string | undefined, build: string, file: string) => (await (await byId(project))?.hosted.storybooks.readGzippedFile(build, file)) ?? null;
    /** Whether a build was asked for at its own origin. At any other, what's asked for isn't there. */
@@ -15,4 +15,4 @@ diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
 +  const atItsOrigin = async (context: Context, project: string, build: string) => isStorybookOrigin(new URL(context.req.url), storybookSite) && project !== "" && build !== "";
    storybooks.route("/:project", keptStorybookRoutes(async (build, file, context) => {
      const project = context.req.param("project")!;
-     return (await atItsOrigin(context, project, build)) && (await (await byId(project))?.isPublic()) ? readStorybook(project, build, file) : null;
+     if (!(await atItsOrigin(context, project, build))) return null;

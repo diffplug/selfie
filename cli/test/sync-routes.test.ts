@@ -215,10 +215,20 @@ describe("a body that doesn't say its length", () => {
 
 describe("images", () => {
   test("says which it lacks, and takes them under their own hash", async () => {
-    const hash = UNKNOWN_HASH;
-    expect(await (await send("POST", "/images/missing", "ci", { hashes: [hash] })).json()).toEqual({ missing: [hash] });
-    const { response } = await putImage(RED, "ci");
-    expect(response.status).toBe(200);
+    // The image is hashed by the sender's own store, so only the PUT can put it in the cloud's.
+    const sender = await openProject({ cwd: h.repo, env: { SELFIE_HOME: h.home } });
+    try {
+      const { hash } = await sender.store.putImage(await png(RED));
+      const bytes = (await sender.store.getImage(hash))!;
+      expect(await (await send("POST", "/images/missing", "ci", { hashes: [hash, UNKNOWN_HASH] })).json()).toEqual({ missing: [hash, UNKNOWN_HASH] });
+      const response = await send("PUT", `/images/${hash}`, "ci", bytes);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ hash });
+      expect(await (await send("POST", "/images/missing", "ci", { hashes: [hash, UNKNOWN_HASH] })).json()).toEqual({ missing: [UNKNOWN_HASH] });
+      expect(await cloud.store.getImage(hash)).toEqual(bytes);
+    } finally {
+      sender.close();
+    }
   });
 
   test("takes bytes under the hash they're sent with, unread, and the first ones stay", async () => {

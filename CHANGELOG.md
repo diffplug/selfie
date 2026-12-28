@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- `selfie ui` serves on `@hono/node-server` 2.2.0, which has the security fixes of its 2.1.13 release.
 - `selfie skill quickstart` says to use `npx --force selfie.dev` where `npx` stops with `EBADDEVENGINES`, an npm bug in projects whose `devEngines` names another package manager or Node.
 
 ## [0.5.0] - 2026-12-26

@@ -7,14 +7,14 @@ Holds GitHub's last answer for as long as GitHub can't be asked.
 diff --git a/ui/src/worker/held.ts b/ui/src/worker/held.ts
 --- a/ui/src/worker/held.ts
 +++ b/ui/src/worker/held.ts
-@@ -30,8 +30,8 @@ export function holding<T>(ask: () => Promise<T>, now: () => number): () => Prom
+@@ -34,8 +34,8 @@ export function holding<T>(ask: () => Promise<T>, now: () => number): () => Prom
        console.error(error);
        // Read again, since what was held may have run out while GitHub didn't answer.
        const refused = now();
 -      const answer = last?.answer && last.answer.until > refused ? last.answer : null;
--      last = { answer, askAgain: Math.min(refused + REFUSED_MS, answer?.until ?? Infinity) };
+-      last = { answer, askAgain: answer === null ? refused + UNKNOWN_MS : Math.min(refused + REFUSED_MS, answer.until) };
 +      const answer = last?.answer ?? null;
-+      last = { answer, askAgain: refused + REFUSED_MS };
++      last = { answer, askAgain: answer === null ? refused + UNKNOWN_MS : refused + REFUSED_MS };
      }
      return last.answer;
    };

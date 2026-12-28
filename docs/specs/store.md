@@ -143,7 +143,7 @@ It reaches the SQLite of a Durable Object, which is one project's database, made
 - **Must run one request's statements as one transaction**, as D1 does, so `transact` is `execute`.
 - **Must run the SQL contract, `docs/specs/renders.md`'s, and its migrations' against it inside workerd**, as part of `pnpm test`, and check there that it enforces foreign keys.
 - **Must resend, once and through a new stub, only a failure Cloudflare marks `retryable`, and only if every statement is marked idempotent**, since a release may restart the object, and a request may have run with only its answer lost.
-- **Must say the rows each request read and wrote, and the database's size**, as Cloudflare bills them.
+- **Must say the rows each request read and wrote, and the database's size**, as Cloudflare bills them, to its `used` option. Reserved: nothing in the Worker passes `used` yet; it's for `docs/specs/cloud.md` → The rest of the registry, a registered project's usage counted as its own.
 - **Must state the storage's shape itself**, so nothing in `store/src` imports a Cloudflare type.
 
 ## D1 REST adapter
