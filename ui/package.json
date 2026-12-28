@@ -48,9 +48,9 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",
     "@cloudflare/workers-types": "^5.20261208.1",
-    "@primer/octicons-react": "19.42.0",
-    "@primer/primitives": "11.10.0",
-    "@primer/react": "38.43.0",
+    "@primer/octicons-react": "19.44.0",
+    "@primer/primitives": "11.10.1",
+    "@primer/react": "38.50.0",
     "@storybook/icons": "2.2.0",
     "@storybook/react-vite": "10.6.5",
     "@types/node": "catalog:",
