@@ -127,6 +127,38 @@ test("publishes nothing an agent wrote, and gives it nothing worth taking", () =
   assert.deepEqual(env, { GITHUB_STEP_SUMMARY: "/dev/null", GITHUB_ENV: "/dev/null", GITHUB_PATH: "/dev/null", GITHUB_OUTPUT: "/dev/null" });
 });
 
+test("lets a workflow a stranger can start reach no secret but the bot's own", () => {
+  const ALLOWED = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GITHUB_TOKEN", "TEND_BOT_TOKEN"];
+  // Only someone who can write here starts these. Any other event, a new one included, may be a stranger's.
+  const OURS = ["push", "schedule", "workflow_call", "workflow_dispatch"];
+  const breaks = (name, workflow) => {
+    const yaml = workflow.replace(/^\s*#.*$/gm, "");
+    const on = /^on:(.*)\n((?:[ \t].*\n|\n)*)/m.exec(yaml);
+    const events = on === null ? ["unreadable"] : [...on[1].matchAll(/\w+/g), ...on[2].matchAll(/^  (\w+):?/gm)].map((found) => found[1] ?? found[0]);
+    if (!name.startsWith("tend-") && events.length > 0 && events.every((event) => OURS.includes(event))) return null;
+    return [
+      // One not read by its name, as `secrets: inherit` or `toJSON(secrets)`, could be any of them.
+      ...[...yaml.matchAll(/\bsecrets\b(?:\.(\w+))?/g)].map(([whole, secret]) => secret ?? whole).filter((secret) => !ALLOWED.includes(secret)),
+      ...[...yaml.matchAll(/^ *environment:(?:\s*name:)? *(.*)$/gm)].map(([, environment]) => environment).filter((environment) => environment !== "tend"),
+      ...(yaml.match(/\bid-token\b["']?\s*:\s*["']?write|write-all/g) ?? []),
+      // A workflow it calls enters environments of its own, whose secrets this one never names.
+      ...(yaml.match(/\buses\b["']?\s*:.*\.github\/workflows\/.*/g) ?? []),
+    ];
+  };
+  const checked = readdirSync(join(ROOT, ".github/workflows")).map((name) => [name, breaks(name, text(`.github/workflows/${name}`))]).filter(([, found]) => found !== null);
+  assert.ok(checked.some(([name]) => name === "tend-review.yaml") && checked.some(([name]) => name === "tend-mention-relay.yaml"));
+  for (const [name, found] of checked) assert.deepEqual(found, [], name);
+
+  const started = (on, job) => breaks("a.yml", `on:${on}\njobs:\n  a:\n${job}\n`);
+  for (const on of [" issue_comment", " [push, pull_request_target]", "\n  push:\n  issues:\n    types: [opened]"]) {
+    assert.deepEqual(started(on, "    env: { A: '${{ secrets.TEND_BOT_TOKEN }}' }"), [], on);
+    for (const leak of ["    env: { A: '${{ secrets.SELFIE_WRITER_TOKEN }}' }", "    secrets: inherit", "    env: { A: '${{ toJSON(secrets) }}' }", "    env: { A: \"${{ secrets['X'] }}\" }", "    environment: app-production", "    environment:\n      name: app-production", "    permissions:\n      id-token: write", "    permissions:\n      id-token: 'write'", "    uses: ./.github/workflows/security-audit.yaml", "    uses: 'someone/else/.github/workflows/a.yml@v1'"]) {
+      assert.equal(started(on, leak).length, 1, `${on} ${leak}`);
+    }
+  }
+  assert.equal(started(" [push, workflow_dispatch]", "    secrets: inherit"), null);
+});
+
 test("has no bot answer a failed audit in public", () => {
   const watched = [/watched_workflows: (\[.*\])/.exec(text(".config/tend.yaml"))[1], /^    workflows: (\[.*\])/m.exec(text(".github/workflows/tend-ci-failures.yaml"))[1]].map((list) => JSON.parse(list));
   // Every workflow that runs the audit, itself or by calling it.
