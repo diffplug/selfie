@@ -183,7 +183,7 @@ beforeAll(() => {
     formerOrigins: [FORMER],
     login: pgstencilLogin({ origin: ORIGIN, auth: fakeAuth, secret: "the-auth-secret", now: () => clock }),
     writerToken: WRITER_TOKEN,
-    refusalMs: REFUSAL_MS,
+    refusalMs: { anyone: REFUSAL_MS, session: REFUSAL_MS },
     operatorToken: OPERATOR_TOKEN,
     // `actions-tokens.test.ts` checks how a real one is.
     actions: {
@@ -896,7 +896,7 @@ describe("a project whose repository is private", () => {
         const find = async (name: string) => saidBy(await app.request(`${ORIGIN}/api/repositories/diffplug/${name}`, { headers: token === null ? {} : { authorization: `Bearer ${token}` } }), name);
         expect(await find("selfie")).toEqual(await find("nothing"));
       }
-    }));
+    }), 30_000);
 
   it("asks the auth adapter as often for a project that doesn't exist, whose limit anyone can run out and see", () =>
     quietly(async () => {
@@ -975,6 +975,28 @@ describe("a project whose repository is private", () => {
     const found = await app.request(`${ORIGIN}/api/repositories/diffplug/selfie`, { headers: { authorization: `Bearer ${UPLOAD}` } });
     expect(await found.json()).toEqual({ project: "42" });
   });
+
+  it("refuses anyone no sooner and no later than for a project that doesn't exist, however long GitHub takes, wherever they ask", () =>
+    quietly(async () => {
+      const pages = (name: string) => [`${ORIGIN}/diffplug/${name}/api/stories`, `${ORIGIN}/diffplug/${name}`, `${ORIGIN}/api/repositories/diffplug/${name}`];
+      const asks = [...pages("selfie"), ...pages("nothing"), `${ORIGIN}/api/projects/42`, `${ORIGIN}/api/projects/999`, await storybookAt("42", BUILD), await storybookAt("999", BUILD)];
+      try {
+        for (const slow of [false, true]) {
+          for (const url of asks) {
+            clock += 6 * 60_000;
+            if (slow) holdVisibility = new Promise((resolve) => setTimeout(resolve, REFUSAL_MS * 20));
+            const start = performance.now();
+            expect((await app.request(url)).status, url).toBe(404);
+            const took = performance.now() - start;
+            expect(took, url).toBeGreaterThanOrEqual(REFUSAL_MS - 2);
+            expect(took, url).toBeLessThan(REFUSAL_MS * 10);
+          }
+        }
+      } finally {
+        holdVisibility = null;
+        clock += 6 * 60_000;
+      }
+    }));
 
   it("refuses someone signed in no sooner and no later than for a project that doesn't exist, however long GitHub takes", () =>
     quietly(async () => {
@@ -1133,8 +1155,11 @@ describe("a project whose repository is private", () => {
       expect(visibilityAsked).toBe(asked + 1);
       clock += 2 * 60_000;
       expect(await status()).toBe(404);
+      // Asked again soon, since until it answers a public project reads as missing.
       privateIds = [];
-      clock += 16_000;
+      clock += 1000;
+      expect(await status()).toBe(404);
+      clock += 1000;
       expect(await status()).toBe(200);
       // And when its last answer runs out while GitHub is still being asked.
       privateIds = new Error("GitHub is down");
