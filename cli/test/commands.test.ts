@@ -2,7 +2,7 @@
 import { access, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
+import { ANOTHER_KIND, decodeImage, TEST_CONFIG, writeTestConfig } from "./support.ts";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DIFF_TAG, readRecord } from "selfie-ui/derived";
 import { encodePng } from "../src/png.ts";
@@ -235,10 +235,11 @@ describe("comparing with what's approved", () => {
     expect(some.json.blockers).toEqual([{ story: null, reason: "pattern-unmatched", detail: "nope--*" }]);
   });
 
-  test("approvals don't cross environments", async () => {
+  test("approvals cross environments of one kind, and no others", async () => {
     await writeConfig({ environment: { viewport: { width: 640, height: 480 } } });
-    const elsewhere = await review();
-    expect(elsewhere.json.counts).toMatchObject({ added: 3, unchanged: 0 });
+    expect((await review()).json.counts).toMatchObject({ added: 0, unchanged: 3 });
+    await writeConfig(ANOTHER_KIND);
+    expect((await review()).json.counts).toMatchObject({ added: 3, unchanged: 0 });
 
     await writeTestConfig(h.repo);
     expect((await review()).json.counts).toMatchObject({ added: 0, unchanged: 3 });

@@ -76,7 +76,7 @@ describe("a project's recipe", () => {
 
 describe("environmentId", () => {
   test("is pinned for the default environment", () => {
-    // Changing this literal restarts every project's goldens. Upgrading Playwright or editing
+    // Changing this literal renders every project's stories again. Upgrading Playwright or editing
     // DEFAULT_RECIPE are the expected reasons, since the ID includes both.
     expect(environmentId(defineEnvironment())).toBe("container-linux-arm64-ea45f9652bd46061");
   });

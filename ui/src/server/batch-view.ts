@@ -63,7 +63,10 @@ export function batchViews(platform: BatchViewPlatform): BatchViews {
     const references = new Map(
       await Promise.all(
         [...new Set(compared.flatMap(({ goldenBatchId }) => goldenBatchId ?? []))].map(
-          async (id) => [id, { url: await platform.keptStorybookUrl(id), viewports: await batches.storyViewportsOf(id) }] as const,
+          async (id) => {
+            const [url, viewports, batch] = await Promise.all([platform.keptStorybookUrl(id), batches.storyViewportsOf(id), batches.getBatch(id)]);
+            return [id, { url, viewports, viewport: batch?.viewport ?? null }] as const;
+          },
         ),
       ),
     );
@@ -72,7 +75,7 @@ export function batchViews(platform: BatchViewPlatform): BatchViews {
       return {
         ...render,
         goldenStorybookUrl: reference?.url ?? null,
-        goldenViewport: reference?.viewports[render.story] ?? null,
+        goldenViewport: reference?.viewports[render.story] ?? reference?.viewport ?? null,
       };
     });
   };

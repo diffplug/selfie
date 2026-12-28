@@ -103,7 +103,7 @@ describe("the sync routes, in a Worker", () => {
     expect((await send("POST", "/decisions", "writer", decisions("approved", 800))).status).toBe(200);
     expect((await send("POST", "/decisions", "writer", decisions("undone", 750))).status).toBe(200);
     const reached = (await sendJson("POST", "/decisions/reached", "writer", { environment: ENV, commits: [SHA] })) as { decisions: unknown[] };
-    expect(reached.decisions).toEqual([{ story: "a", imageHash: hash, decision: "approved", actor: "writer-login", at: 800, gitSha: SHA, batchId: FIRST }]);
+    expect(reached.decisions).toEqual([{ environment: ENV, story: "a", imageHash: hash, decision: "approved", actor: "writer-login", at: 800, gitSha: SHA, batchId: FIRST }]);
   });
 
   it("takes a batch from CI, and a removal from a person, on D1's own engine", async () => {
@@ -118,8 +118,8 @@ describe("the sync routes, in a Worker", () => {
   it("says what a commit reaches, each decision with its own commit, to whoever can view", async () => {
     const { decisions } = (await sendJson("POST", "/decisions/reached", "writer", { environment: ENV, commits: [NEXT_SHA, SHA] })) as { decisions: unknown[] };
     expect(decisions).toHaveLength(2);
-    expect(decisions).toContainEqual({ story: "a", imageHash: hash, decision: "approved", actor: "writer-login", at: 800, batchId: FIRST, gitSha: SHA });
-    expect(decisions).toContainEqual({ story: "gone", imageHash: null, decision: "approved", actor: "writer-login", at: 950, batchId: SECOND, gitSha: NEXT_SHA });
+    expect(decisions).toContainEqual({ environment: ENV, story: "a", imageHash: hash, decision: "approved", actor: "writer-login", at: 800, batchId: FIRST, gitSha: SHA });
+    expect(decisions).toContainEqual({ environment: ENV, story: "gone", imageHash: null, decision: "approved", actor: "writer-login", at: 950, batchId: SECOND, gitSha: NEXT_SHA });
     expect(await sendJson("POST", "/decisions/reached", "writer", { environment: ENV, commits: [SHA] })).toMatchObject({ decisions: [{ story: "a" }] });
     expect((await send("POST", "/decisions/reached", "ci", { environment: ENV, commits: [SHA] })).status).toBe(403);
   });

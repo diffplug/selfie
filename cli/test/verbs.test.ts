@@ -3,7 +3,7 @@
 import { access, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { BLUE, commit, createHarness, GREEN, type Harness, TEST_CONFIG, writeTestConfig } from "./support.ts";
+import { ANOTHER_KIND, BLUE, commit, createHarness, GREEN, type Harness, TEST_CONFIG, writeTestConfig } from "./support.ts";
 
 let h: Harness;
 let build: string;
@@ -281,9 +281,9 @@ describe("selfie review --baseline", () => {
     expect(refused.json.error.code).toBe("unknown-baseline");
   });
 
-  test("exits 2 for a batch in another environment", async () => {
+  test("exits 2 for a batch in another kind of environment", async () => {
     const one = await record();
-    await writeTestConfig(h.repo, { environment: { scale: 2 } });
+    await writeTestConfig(h.repo, ANOTHER_KIND);
     const two = await record("--no-build");
     const refused = await h.cli("review", two.json.batchId, "--baseline", one.json.batchId);
     expect(refused.code).toBe(2);

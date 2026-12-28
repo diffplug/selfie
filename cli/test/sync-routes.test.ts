@@ -408,7 +408,7 @@ describe("decisions", () => {
   test("takes a removal, by whoever is pushing, and the latest wins", async () => {
     const removal = { story: "gone", imageHash: null, decision: "approved", at: 700, gitSha: SHA, batchId: BATCH };
     expect((await send("POST", "/decisions", "writer", { environment: ENV, decisions: [{ ...removal, actor: "someone-else" }] })).status).toBe(200);
-    expect(await cloud.batches.decisionsAt(ENV, [SHA])).toEqual([{ ...removal, actor: "writer-login" }]);
+    expect(await cloud.batches.decisionsAt(ENV, [SHA])).toEqual([{ ...removal, actor: "writer-login", environment: ENV }]);
     await send("POST", "/decisions", "writer", { environment: ENV, decisions: [{ ...removal, decision: "undone", at: 800 }] });
     await send("POST", "/decisions", "writer", { environment: ENV, decisions: [{ ...removal, at: 750 }] });
     expect(await cloud.batches.decisionsAt(ENV, [SHA])).toMatchObject([{ imageHash: null, decision: "undone", at: 800 }]);
@@ -438,7 +438,7 @@ describe("what a commit reaches", () => {
     await approve(hash);
     const response = await app.request("/projects/42/decisions/reached", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ environment: ENV, commits: [OTHER_SHA, SHA] }) });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ decisions: [{ story: "a", imageHash: hash, decision: "approved", actor: "writer-login", at: 700, batchId: BATCH, gitSha: SHA }] });
+    expect(await response.json()).toEqual({ decisions: [{ environment: ENV, story: "a", imageHash: hash, decision: "approved", actor: "writer-login", at: 700, batchId: BATCH, gitSha: SHA }] });
   });
 
   test("leaves out what can't change how a story reads, for each story", async () => {
@@ -469,7 +469,7 @@ describe("what a commit reaches", () => {
   test("hands back a removal, as none of any image", async () => {
     await decide("gone", null, 700, SHA);
     const { decisions } = (await (await reached({ environment: ENV, commits: [SHA] })).json()) as any;
-    expect(decisions).toEqual([{ story: "gone", imageHash: null, decision: "approved", actor: "writer-login", at: 700, batchId: BATCH, gitSha: SHA }]);
+    expect(decisions).toEqual([{ environment: ENV, story: "gone", imageHash: null, decision: "approved", actor: "writer-login", at: 700, batchId: BATCH, gitSha: SHA }]);
   });
 
   test("takes as many commits as the limit, each as long as a SHA-256 repository's, and refuses more", async () => {

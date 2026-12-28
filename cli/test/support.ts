@@ -175,6 +175,9 @@ export const git = (cwd: string, ...args: string[]): string =>
 export const TEST_CONFIG = { storybookDir: "storybook-static", buildCommand: "true" };
 
 /** Byte for byte what's committed, with no overrides. */
+/** Config for an environment whose images are never compared with those of a test's own. */
+export const ANOTHER_KIND = { environment: { runner: { kind: "container", image: `playwright@sha256:${"a".repeat(64)}`, platform: "linux/amd64" } } };
+
 export const writeTestConfig = (repo: string, overrides: object = {}) =>
   writeFile(path.join(repo, "selfie.config.json"), `${JSON.stringify({ ...TEST_CONFIG, ...overrides }, null, 2)}\n`);
 

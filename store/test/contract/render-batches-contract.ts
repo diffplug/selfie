@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  environmentKind,
   imageInsertStatement,
   initStoreSchema,
   RenderBatches,
@@ -168,7 +169,7 @@ export function describeBatchContract(
       expect(await sql.run({
         sql: "SELECT typeof(batch_uuid) AS kind, hex(batch_uuid) AS bytes FROM decisions WHERE environment_key = (SELECT key FROM environments WHERE id = 'binary-uuid')",
       })).toEqual([{ kind: "blob", bytes: "00112233445566778899AABBCCDDEEFF" }]);
-      expect(await batches.decisionsAt("binary-uuid", [ON.gitSha])).toEqual([placed]);
+      expect(await batches.decisionsAt("binary-uuid", [ON.gitSha])).toEqual([{ ...placed, environment: "binary-uuid" }]);
     });
 
     it("gives each difference its state, and counts what is unchanged", async () => {
@@ -231,7 +232,78 @@ export function describeBatchContract(
       expect(again.renders[1]).toMatchObject({ imageHash: hashOf(7), decision: null });
     });
 
-    it("never compares across environments", async () => {
+    it("compares across environments of one kind, so an upgrade reads as what it changed", async () => {
+      const [before, after] = ["upgrade-linux-arm64-00000000000000aa", "upgrade-linux-arm64-00000000000000bb"];
+      const [base, tip, later] = ["7a".repeat(20), "7b".repeat(20), "7c".repeat(20)];
+      const recorded = async (environment: string, gitSha: string, branch: string, items: RecordedRender[]) => {
+        const batch = await batches.beginBatch({ gitSha, environment, scale: 1, viewport: { width: 1200, height: 900 }, dirty: false, branch });
+        await batches.recordRenders(batch.id, items);
+        return batches.finishBatch(batch.id, items.length);
+      };
+      await batches.recordCommits([{ sha: tip, parents: [base] }, { sha: later, parents: [tip] }]);
+      const old = await recorded(before, base, "upgrade-main", [rendered("same", 1), rendered("moved", 2), rendered("gone", 3)]);
+      const approve = (batch: typeof old, renders: { story: string; imageHash: string | null }[]) =>
+        batches.decide({ environment: batch.environment, decision: "approved", actor: "ned", renders, on: { batchId: batch.id, gitSha: batch.gitSha } });
+      await approve(old, [["same", 1], ["moved", 2], ["gone", 3]].map(([story, image]) => ({ story: story as string, imageHash: hashOf(image as number) })));
+
+      const upgraded = await recorded(after, tip, "upgrade", [rendered("same", 1), rendered("moved", 4)]);
+      const expected = { same: "unchanged", moved: "changed", gone: "removed" };
+      const reached = await batches.compareReached(upgraded.id, { includeUnchanged: true });
+      expect(statesOf(reached.renders)).toEqual(expected);
+      expect(reached.renders.find(({ story }) => story === "same")!.decision).toMatchObject({ decision: "approved", actor: "ned" });
+      const history = await batches.decisionsAt(after, [base, tip]);
+      expect(history.map(({ environment }) => environment)).toEqual([before, before, before]);
+      expect(await batches.compareFromHistory(upgraded.id, history, { includeUnchanged: true })).toEqual(reached);
+      const withBatch = await batches.compareWithBatch(upgraded.id, old.id, { includeUnchanged: true });
+      expect(statesOf(withBatch.renders)).toEqual(expected);
+      expect(withBatch.renders.find(({ story }) => story === "same")!.decision).toMatchObject({ decision: "approved" });
+
+      // Its base is the old environment's too, however it's found.
+      expect((await batches.compareWithBaseReached(upgraded.id, "upgrade-main"))?.base.id).toBe(old.id);
+      expect((await batches.baseAmong("upgrade-main", upgraded, [base, tip]))?.id).toBe(old.id);
+      expect(statesOf((await batches.sinceBaseReached(upgraded.id, "upgrade-main")).renders)).toEqual({ moved: "changed", gone: "removed" });
+      expect((await batches.batchesReaching(base, before, 5)).map(({ id }) => id)).toEqual([upgraded.id]);
+      expect(await batches.commitsOfBranch("upgrade", before, 0, Number.MAX_SAFE_INTEGER)).toEqual([tip]);
+
+      // Approved once in the new one, what changed is the reference, and the rest still needs nothing.
+      await approve(upgraded, [{ story: "moved", imageHash: hashOf(4) }, { story: "gone", imageHash: null }]);
+      const next = await recorded(after, later, "upgrade", [rendered("same", 1), rendered("moved", 4)]);
+      expect(await batches.compareReached(next.id)).toMatchObject({ renders: [], unchangedCount: 2 });
+      // A commit that doesn't reach the upgrade still reads as it did.
+      const onBase = await recorded(before, base, "elsewhere", [rendered("same", 1), rendered("moved", 2), rendered("gone", 3)]);
+      expect(await batches.compareReached(onBase.id)).toMatchObject({ renders: [], unchangedCount: 3 });
+      // A batch is still listed only for its own environment, which is what a commit's newest render is found by.
+      expect(await batches.batchesAt(tip, before)).toEqual([]);
+      expect((await batches.batchesOfKindAt(tip, before)).map(({ id }) => id)).toEqual([upgraded.id]);
+    });
+
+    it("holds one approval in two environments of a kind once, and merges into only the one it's given", async () => {
+      const [first, second] = ["twice-linux-arm64-00000000000000aa", "twice-linux-arm64-00000000000000bb"];
+      const placed = { ...ON, story: "a", imageHash: hashOf(1), decision: "approved" as const, actor: "jo", at: 1 };
+      await batches.mergeDecisions(first, [placed]);
+      expect(await batches.commitsChangedBy(first, [placed])).toEqual([]);
+      expect(await batches.commitsChangedBy(second, [placed])).toEqual([ON.gitSha]);
+      await batches.mergeDecisions(second, [placed]);
+      const begun = await batches.beginBatch({ gitSha: ON.gitSha, environment: second, scale: 1, viewport: { width: 1200, height: 900 }, dirty: false });
+      await batches.recordRenders(begun.id, [rendered("a", 1)]);
+      await batches.finishBatch(begun.id, 1);
+      const compared = await batches.compareWithBatch(begun.id, begun.id, { includeUnchanged: true });
+      expect(compared.renders).toMatchObject([{ story: "a", state: "unchanged", decision: { actor: "jo" } }]);
+    });
+
+    it("tells an environment's kind the same way in SQL as in code", async () => {
+      const ids = [
+        "kind-linux-arm64-00000000000000aa", "kind-linux-arm64-ffffffffffffffff", "kind-linux-arm64-FFFFFFFFFFFFFFFF", "kind-linux-arm64-0", "kind-linux-arm64-", "kind-linux-arm64",
+        "kind-linux-arm-00000000000000aa", "kind-linux-arm64-v8-00000000000000aa", "kind-linux-amd64-00000000000000aa", "00000000000000aa",
+      ];
+      for (const [at, id] of ids.entries()) await batches.mergeDecisions(id, [{ ...ON, story: `kind-${at}`, imageHash: null, decision: "approved", actor: "jo", at: 1 }]);
+      for (const asked of [...ids, "kind-linux-arm64-1234567812345678"]) {
+        const found = (await batches.decisionsAt(asked, [ON.gitSha])).map(({ environment }) => environment);
+        expect(found.sort(), asked).toEqual(ids.filter((id) => environmentKind(id) === environmentKind(asked)).sort());
+      }
+    });
+
+    it("never compares across kinds of environment", async () => {
       const other = await batches.beginBatch({ gitSha: SHA_1, environment: "other", scale: 1, viewport: { width: 1200, height: 900 }, dirty: false, });
       await batches.recordRenders(other.id, [rendered("a", 1)]);
       await batches.finishBatch(other.id, 1);
@@ -684,8 +756,8 @@ export function describeBatchContract(
 
         const decisions = await batches.decisionsAt(environment, [ON.gitSha]);
         expect(decisions).toHaveLength(2);
-        expect(decisions).toContainEqual(removal);
-        expect(decisions).toContainEqual(approval);
+        expect(decisions).toContainEqual({ ...removal, environment });
+        expect(decisions).toContainEqual({ ...approval, environment });
 
         // On the batch it was made on, a is removed, and that's approved.
         const { renders } = await batches.compareFromHistory(onThis.id, decisions);
@@ -706,7 +778,7 @@ export function describeBatchContract(
         const [older, newer] = [removal("approved", "ned", 1_000), removal("undone", "bob", 2_000)];
         for (const [environment, order] of [["removal-forward", [older, newer]], ["removal-backward", [newer, older]]] as const) {
           for (const decision of order) await batches.mergeDecisions(environment, [decision]);
-          expect(await batches.decisionsAt(environment, [ON.gitSha])).toEqual([newer]);
+          expect(await batches.decisionsAt(environment, [ON.gitSha])).toEqual([{ ...newer, environment }]);
         }
       });
     });

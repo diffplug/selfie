@@ -59,7 +59,7 @@ export type { Attention, BlockerReason } from "selfie-store";
 export interface RenderRow extends ComparedRender {
   /** The kept built Storybook of the batch whose image this is compared with, or null if there's none. */
   readonly goldenStorybookUrl: string | null;
-  /** The size of its own that story declared in that batch, or null if it declared none. */
+  /** The size it laid out at in that batch, which may be in another environment, or null if that batch isn't here. */
   readonly goldenViewport: Viewport | null;
 }
 

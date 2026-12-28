@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- Changing the rendering environment, such as by taking a Selfie with a newer browser, compares each story with what was approved in the old one, where it used to list every story as added. Only what the change made look different needs approving. Environments are compared if they share a runner, operating system, and architecture, so `--native` renders are still never compared with a container's.
+
 ### Fixed
 
 - `selfie ui` serves on `@hono/node-server` 2.2.0, which has the security fixes of its 2.1.13 release.

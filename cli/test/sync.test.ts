@@ -859,6 +859,48 @@ describe("another machine", () => {
     });
   });
 
+  test("an upgraded environment is compared with what was approved in the last, and each decision stays under its own", async () => {
+    const first = await approved();
+    await laptop("writer", "push");
+    const before = (await cloud.batches.getBatch(first))!.environment;
+
+    // A new recipe is a new environment. One story looks different in it.
+    git(desktopRepo, "checkout", "--quiet", "-b", "upgrade");
+    await writeTestConfig(desktopRepo, { environment: { viewport: { width: 1000, height: 900 } } });
+    git(desktopRepo, "commit", "--quiet", "-am", "upgrade");
+    stories = [{ id: "a", color: RED }, { id: "b", color: BLUE }];
+    const pulled = await desktop("reader", "pull");
+    const after = pulled.json.environment;
+    expect(after).not.toBe(before);
+    expect(pulled.json).toMatchObject({ decisions: 2, base: { batchId: first } });
+    const batchId = await record(desktop);
+    const reviewed = await desktop(null, "review", batchId);
+    expect(reviewed.json.counts).toMatchObject({ unchanged: 1, changed: 1, added: 0 });
+    expect((await desktop(null, "review", batchId, "--baseline", first)).json.counts).toMatchObject({ unchanged: 1, changed: 1, added: 0 });
+
+    await desktop(null, "approve", batchId, "--all");
+    expect((await desktop("writer", "push")).code).toBe(0);
+    const shas = git(desktopRepo, "rev-list", "HEAD").split("\n");
+    const placed = (await cloud.batches.decisionsAt(after, shas)).map(({ environment, story, batchId: on }) => [environment, story, on]);
+    expect(placed.sort()).toEqual([[before, "a", first], [before, "b", first], [after, "b", batchId]].sort());
+    expect((await cloud.batches.compareWithBatch(batchId, first)).unchangedCount).toBe(1);
+  });
+
+  test("a remote from before decisions said their environment is taken to mean the one asked about, and another kind's is refused", async () => {
+    await approved();
+    await laptop("writer", "push");
+    const answering = (change: (decision: Record<string, unknown>) => unknown) => machine(desktopRepo, desktopHome, () => (async (url: string, init?: RequestInit) => {
+      const response = await toCloud(url, init);
+      if (!new URL(url).pathname.endsWith("/decisions/reached")) return response;
+      return Response.json({ decisions: ((await response.json()) as { decisions: Record<string, unknown>[] }).decisions.map(change) });
+    }) as typeof fetch);
+    const refused = await answering((decision) => ({ ...decision, environment: "native-macos-arm64-0123456789abcdef" }))("reader", "pull");
+    expect(refused).toMatchObject({ code: 2, json: { error: { code: "remote-failed" } } });
+    const { code, json } = await answering(({ environment: _, ...decision }) => decision)("reader", "pull");
+    expect(code).toBe(0);
+    expect(await withStore(desktopRepo, desktopHome, ({ batches }) => batches.decisionsAt(json.environment, [headOf()]))).toMatchObject([{ environment: json.environment }, { environment: json.environment }]);
+  });
+
   test("an image named in a hosted note needs only its hash, with no batch or decisions", async () => {
     const batchId = await record();
     const [hash] = await imagesOf(batchId);

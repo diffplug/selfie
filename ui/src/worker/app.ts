@@ -237,7 +237,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     try {
       let posted: string | null = null;
       for (let posts = 0; posts < MAX_STATUS_POSTS; posts++) {
-        const atCommit = await hosted.batches.batchesAt(gitSha, environment);
+        const atCommit = await hosted.batches.batchesOfKindAt(gitSha, environment);
         // One of every story first, since a filtered batch says nothing of the stories it left out.
         const finished = atCommit.filter(({ status }) => status !== "recording");
         const newest = finished.find(({ storyFilter }) => storyFilter === null) ?? finished[0];

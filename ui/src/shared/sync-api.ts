@@ -55,6 +55,11 @@ export interface BaseRequest {
   readonly commits: readonly string[];
 }
 
+/** What some commits reach, each with the environment it was made in, which a server older than that leaves out. */
+export interface ReachedAnswer {
+  readonly decisions: readonly (PlacedDecision & { readonly environment?: string })[];
+}
+
 export interface BaseAnswer {
   /** The finished batch, or null if those commits reach none. */
   readonly batch: RenderBatch | null;

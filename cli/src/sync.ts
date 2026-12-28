@@ -4,8 +4,8 @@
 import https from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
 import tls from "node:tls";
-import { chunks, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type PlacedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
-import { SYNC_LIMITS, UPLOAD_EVENTS, type BaseAnswer, type BaseRequest, type NeededPairsPage, type ProjectAccess, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
+import { chunks, environmentKind, ImageDecodeError, ImageHashMismatchError, decisionsThatCount, isBatchId, mapConcurrently, type ImagePair, type ReachedDecision, type RecordedRender, type RenderBatch, type RenderBatches } from "selfie-store";
+import { SYNC_LIMITS, UPLOAD_EVENTS, type BaseAnswer, type BaseRequest, type NeededPairsPage, type ProjectAccess, type ReachedAnswer, type RendersPage, type SentDecision, type SentBatch, type SyncError } from "selfie-ui/sync-api";
 import { SELFIE } from "selfie-ui/command";
 import { resolveRenderSettings } from "./config.ts";
 import { SelfieError } from "./errors.ts";
@@ -417,9 +417,10 @@ export async function push(project: Project, remote: Remote, { batch: given, nat
     // Only on what the remote now holds: this batch's images, and a story being gone.
     const images = new Set(hashes);
     const reached = await batches.decisionsForSync(batch.environment, await ancestorsOf(project.repo, batch.gitSha));
-    const decided = reached.filter(({ imageHash }) => imageHash === null || images.has(imageHash)).map(({ actor: _, ...decision }): SentDecision => decision);
-    for (const group of chunks(decided, SYNC_LIMITS.decisions)) {
-      await askJson(remote, `${route}/decisions`, "POST", { environment: batch.environment, decisions: group });
+    const decided = reached.filter(({ imageHash }) => imageHash === null || images.has(imageHash));
+    for (const [environment, made] of byEnvironment(decided)) {
+      const decisions = made.map(({ actor: _, environment: __, ...decision }): SentDecision => decision);
+      for (const group of chunks(decisions, SYNC_LIMITS.decisions)) await askJson(remote, `${route}/decisions`, "POST", { environment, decisions: group });
     }
     decisions = decided.length;
   }
@@ -481,20 +482,30 @@ export async function pullBatch(project: Project, remote: Remote, batchId: strin
   return { batch: taken, ...(await pullAt(project, remote, route, { sha: batch.gitSha, environment: batch.environment })) };
 }
 
+const sameKind = (a: string, b: string) => environmentKind(a) === environmentKind(b);
+
+/** Decisions by the environment each was made in, which is what a store holds it under. */
+const byEnvironment = (decisions: readonly ReachedDecision[]) => Map.groupBy(decisions, ({ environment }) => environment);
+
 async function pullAt(project: Project, remote: Remote, route: string, { sha, environment }: { readonly sha: string; readonly environment: string }): Promise<PullResult> {
   const { batches, store, repo } = project;
   const commits = await ancestorsOf(repo, sha);
   // A page can discard everything after a story's second approval. Reduce across pages too,
   // before asking for any images, since Git's traversal order says nothing about decision time.
-  let decisions: readonly PlacedDecision[] = [];
+  let decisions: readonly ReachedDecision[] = [];
   for (const page of chunks(commits, SYNC_LIMITS.shas)) {
-    const answer = await askJson<{ decisions: readonly PlacedDecision[] }>(remote, `${route}/decisions/reached`, "POST", { environment, commits: page });
-    decisions = decisionsThatCount([...decisions, ...answer.decisions]);
+    const answer = await askJson<ReachedAnswer>(remote, `${route}/decisions/reached`, "POST", { environment, commits: page });
+    // A remote older than this CLI answers only from the environment asked about, and doesn't say so.
+    const reached = answer.decisions.map((decision): ReachedDecision => ({ ...decision, environment: decision.environment ?? environment }));
+    if (!reached.every((decision) => sameKind(decision.environment, environment))) {
+      throw new RemoteError("remote-failed", `${remote.url} answered with decisions from an environment that can't be compared with the one asked about.`);
+    }
+    decisions = decisionsThatCount([...decisions, ...reached]);
   }
   const hashes = hashesIn(decisions);
   const missing = await store.missingImages(hashes);
   await mapConcurrently(missing, IMAGES_AT_ONCE, (hash) => fetchImage(project, remote, route, hash));
-  await batches.mergeDecisions(environment, decisions);
+  for (const [made, group] of byEnvironment(decisions)) await batches.mergeDecisions(made, group);
   const base = await pullBase(project, remote, route, { environment, sha, commits });
   return { sha, environment, images: { received: missing.length, alreadyHere: hashes.length - missing.length }, decisions: decisions.length, base };
 }
@@ -511,7 +522,7 @@ async function pullBase(project: Project, remote: Remote, route: string, { envir
     const { batch }: BaseAnswer = await askJson<BaseAnswer>(remote, `${route}/batches/base`, "POST", { environment, branch: defaultBranch, gitSha: sha, commits: page } satisfies BaseRequest);
     if (batch === null) continue;
     const { id, gitSha, finishedAt } = batch;
-    if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.storyFilter !== null || batch.branch !== defaultBranch || batch.environment !== environment || gitSha === sha || !page.includes(gitSha)) {
+    if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.storyFilter !== null || batch.branch !== defaultBranch || !sameKind(batch.environment, environment) || gitSha === sha || !page.includes(gitSha)) {
       throw new RemoteError("remote-failed", `${remote.url} answered with a batch that isn't the base asked for.`);
     }
     // Same order as newestOfBranchWhere, including a tie at the page boundary.
