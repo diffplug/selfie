@@ -60,6 +60,7 @@ Leave `hyperframes` alone unless an alert needs it.
 - **Lockfile only, where a range already admits the release**: `pnpm update -r --lockfile-only --no-save --depth Infinity <pkgs>`, then `pnpm install`. Edit exact pins in `package.json`, and `catalog:` in `pnpm-workspace.yaml`, first. Keep an exact pin exact, and one version of a package across workspaces. Never edit `pnpm-lock.yaml` by hand.
 - **Release age**: pnpm enforces only the one-day floor, and npm in the two film directories enforces none, so check dates with `npm view <pkg> time --json`. Never pass a flag that skips the cooldown, or add to `minimumReleaseAgeExclude`.
 - Read the lockfile diff before committing: every changed package must be one you meant to move, or a dependency of one.
+- **Merging `main` into a dependency PR**: resolve `package.json` and `pnpm-workspace.yaml` by hand, take `main`'s `pnpm-lock.yaml`, then run the PR's update again for every package its body lists, as above. Re-resolving `main`'s lockfile alone leaves a lockfile-only bump at the old version wherever the range still admits it, and CI stays green. Before pushing, check the lockfile diff against `main` moves each listed package to its listed version.
 - Run `pnpm test`, and `pnpm build:ui && pnpm npm-package 0.0.0-ci <dir>` when the npm package's dependencies moved.
 - **Selfie's own status**: if stories changed, say so in the PR and which package did it. Approving them is a maintainer's.
 
