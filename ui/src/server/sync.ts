@@ -352,9 +352,9 @@ export function createSyncApi(host: SyncHost): Hono {
 
   // A commit's base, for a store that doesn't render the default branch. By the commits it's sent, as `decisions/reached` is.
   api.post("/projects/:project/batches/base", needing("view", async (context, { batches }) => {
-    const { environment, branch, gitSha, commits } = await bodyOf(context, SYNC_LIMITS.hashesBytes);
+    const { environment, branch, gitSha, anyOfKind, commits } = await bodyOf(context, SYNC_LIMITS.hashesBytes);
     const shas = listOf(commits, SYNC_LIMITS.shas, "commits").map((sha) => readSha(sha, "A commit"));
-    const batch = await batches.baseAmong(readText(branch, "branch"), { environment: readText(environment, "environment"), gitSha: readSha(gitSha, "gitSha") }, shas);
+    const batch = await batches.baseAmong(readText(branch, "branch"), { environment: readText(environment, "environment"), gitSha: readSha(gitSha, "gitSha") }, shas, { exactly: anyOfKind !== true });
     return context.json({ batch } satisfies BaseAnswer);
   }));
 

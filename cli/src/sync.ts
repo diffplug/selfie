@@ -519,7 +519,7 @@ async function pullBase(project: Project, remote: Remote, route: string, { envir
   if (defaultBranch === null) return null;
   let newest: RenderBatch | null = null;
   for (const page of chunks(commits, SYNC_LIMITS.shas)) {
-    const { batch }: BaseAnswer = await askJson<BaseAnswer>(remote, `${route}/batches/base`, "POST", { environment, branch: defaultBranch, gitSha: sha, commits: page } satisfies BaseRequest);
+    const { batch }: BaseAnswer = await askJson<BaseAnswer>(remote, `${route}/batches/base`, "POST", { environment, branch: defaultBranch, gitSha: sha, anyOfKind: true, commits: page } satisfies BaseRequest);
     if (batch === null) continue;
     const { id, gitSha, finishedAt } = batch;
     if (!isBatchId(id) || finishedAt === null || batch.dirty || batch.storyFilter !== null || batch.branch !== defaultBranch || !sameKind(batch.environment, environment) || gitSha === sha || !page.includes(gitSha)) {

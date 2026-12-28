@@ -278,15 +278,15 @@ const decisionsReached = (batchId: string, after?: SqlRow): SqlStatement => ({
  * Only one from a clean tree that rendered every story, since a base's images stand for all that its commit shows.
  * The newest in each environment first, which its index ends at, rather than sorting every batch the branch has.
  */
-const newestOfBranchWhere = (branch: string, environment: string, commit: string, commits: string, columns = BATCH_COLUMNS) => `SELECT ${columns} FROM render_batches
+const newestOfBranchWhere = (branch: string, environmentKeys: string, commit: string, commits: string, columns = BATCH_COLUMNS) => `SELECT ${columns} FROM render_batches
 WHERE key IN (SELECT (SELECT b.key FROM render_batches b
     WHERE b.branch = ${branch} AND b.finished_at IS NOT NULL AND b.dirty = 0 AND b.story_filter IS NULL AND b.environment_key = kind.key AND b.commit_key != ${commit} AND b.commit_key IN (${commits})
     ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
-  FROM (${kindKeys(environment)}) kind)
+  FROM (${environmentKeys}) kind)
 ORDER BY started_at DESC, id DESC LIMIT 1`;
 
 const baseReached = (columns?: string) =>
-  newestOfBranchWhere("?2", BATCH_ENVIRONMENT, BATCH_COMMIT_KEY, "SELECT key FROM reach", columns);
+  newestOfBranchWhere("?2", BATCH_KIND_KEYS, BATCH_COMMIT_KEY, "SELECT key FROM reach", columns);
 
 const BASE_REACHED = `${REACH_OF_BATCH}
 ${baseReached()}`;
@@ -299,7 +299,10 @@ const AGAINST_BASE_REACHED = Object.fromEntries(
 ) as ReturnType<typeof againstBatch>;
 
 // A commit this store has never heard of has no batch to leave out, and no key, which no commit is given as 0.
-const BASE_AMONG = newestOfBranchWhere("?1", "?2", `COALESCE(${commitKey("?3")}, 0)`, "SELECT c.key FROM json_each(?4) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)");
+const baseAmongIn = (environmentKeys: string) => newestOfBranchWhere("?1", environmentKeys, `COALESCE(${commitKey("?3")}, 0)`, "SELECT c.key FROM json_each(?4) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)");
+
+const BASE_AMONG = baseAmongIn(kindKeys("?2"));
+const BASE_AMONG_EXACTLY = baseAmongIn("SELECT key FROM environments WHERE id = ?2");
 
 // ?2 names the baseline: a batch for `AGAINST_BATCH`, and the default branch for `AGAINST_BASE_REACHED`.
 const comparedPage = (against: ReturnType<typeof againstBatch>, batchId: string, baseline: string, after: string, includeUnchanged: boolean): SqlStatement => ({
@@ -863,9 +866,10 @@ ORDER BY started_at DESC, id DESC`,
   /**
    * The newest batch of a branch at any of these commits, other than a batch's own, for a store told what's reachable.
    * That commit may be one this store has never heard of, as a remote is asked for the base of a commit not yet pushed.
+   * `exactly` takes only one in the very environment, for a caller that would refuse another of its kind.
    */
-  async baseAmong(branch: string, { environment, gitSha }: Pick<RenderBatch, "environment" | "gitSha">, commits: readonly string[]): Promise<RenderBatch | null> {
-    const [row] = await this.#sql.run({ sql: BASE_AMONG, params: [branch, environment, gitSha, JSON.stringify(commits)], idempotent: true });
+  async baseAmong(branch: string, { environment, gitSha }: Pick<RenderBatch, "environment" | "gitSha">, commits: readonly string[], { exactly = false }: { readonly exactly?: boolean } = {}): Promise<RenderBatch | null> {
+    const [row] = await this.#sql.run({ sql: exactly ? BASE_AMONG_EXACTLY : BASE_AMONG, params: [branch, environment, gitSha, JSON.stringify(commits)], idempotent: true });
     return row === undefined ? null : toBatch(row);
   }
 

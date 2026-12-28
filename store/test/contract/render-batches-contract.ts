@@ -261,6 +261,8 @@ export function describeBatchContract(
       // Its base is the old environment's too, however it's found.
       expect((await batches.compareWithBaseReached(upgraded.id, "upgrade-main"))?.base.id).toBe(old.id);
       expect((await batches.baseAmong("upgrade-main", upgraded, [base, tip]))?.id).toBe(old.id);
+      expect(await batches.baseAmong("upgrade-main", upgraded, [base, tip], { exactly: true })).toBeNull();
+      expect((await batches.baseAmong("upgrade-main", { environment: before, gitSha: tip }, [base, tip], { exactly: true }))?.id).toBe(old.id);
       expect(statesOf((await batches.sinceBaseReached(upgraded.id, "upgrade-main")).renders)).toEqual({ moved: "changed", gone: "removed" });
       expect((await batches.batchesReaching(base, before, 5)).map(({ id }) => id)).toEqual([upgraded.id]);
       expect(await batches.commitsOfBranch("upgrade", before, 0, Number.MAX_SAFE_INTEGER)).toEqual([tip]);

@@ -819,6 +819,8 @@ describe("RenderBatches", () => {
       const clean = await recordBatch(SHA_C, [rendered("a", 3)], ENV, model);
       await model.batchesAt(SHA_A, ENV);
       await model.batchesOfKindAt(SHA_A, ENV);
+      await model.baseAmong("main", clean, [SHA_A, SHA_B]);
+      await model.baseAmong("main", clean, [SHA_A, SHA_B], { exactly: true });
       await model.getBatch(head.id);
       await model.finishBatch(head.id, 2);
       await model.finishBatch(head.id, 99).catch(() => {});

@@ -873,6 +873,11 @@ describe("another machine", () => {
     const after = pulled.json.environment;
     expect(after).not.toBe(before);
     expect(pulled.json).toMatchObject({ decisions: 2, base: { batchId: first } });
+    // A CLI from before 0.6.0 refuses a base from another environment, so one that doesn't say it takes it gets none.
+    const asked = { environment: after, branch: "main", gitSha: git(desktopRepo, "rev-parse", "HEAD"), commits: [headOf()] };
+    const baseFor = async (body: object) => (await toCloud(`${REMOTE}/api/projects/42/batches/base`, { method: "POST", headers: { authorization: "Bearer reader" }, body: JSON.stringify(body) })).json();
+    expect(await baseFor(asked)).toEqual({ batch: null });
+    expect(await baseFor({ ...asked, anyOfKind: true })).toMatchObject({ batch: { id: first } });
     const batchId = await record(desktop);
     const reviewed = await desktop(null, "review", batchId);
     expect(reviewed.json.counts).toMatchObject({ unchanged: 1, changed: 1, added: 0 });
