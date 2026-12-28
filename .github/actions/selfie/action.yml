@@ -20,7 +20,7 @@ runs:
         selfie_root="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
         echo "SELFIE_ROOT=$selfie_root" >> "$GITHUB_ENV"
         # Not installed globally, since a repository may pin another pnpm for its own build.
-        (cd "$selfie_root" && npx --yes pnpm@10.30.1 install --frozen-lockfile --filter "selfie-cli..." --ignore-scripts)
+        (cd "$selfie_root" && npx --yes pnpm@10.34.10 install --frozen-lockfile --filter "selfie-cli..." --ignore-scripts)
     - name: Build the Storybook and render every story
       id: render
       shell: bash
