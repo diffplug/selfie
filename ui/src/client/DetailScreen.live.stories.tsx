@@ -109,7 +109,26 @@ export const RejectsFromUnderIt: Story = {
     await liveLoaded(context);
     const [golden] = within(context.canvasElement).getAllByRole("button", { name: "Reject as it is now" });
     await userEvent.click(golden!);
-    await within(context.canvasElement).findByRole("dialog", { name: `Rejecting ${BUTTON.story}, as it ran` });
+    // Beside a changed story's golden, so it notes the golden rather than rejecting the story.
+    await within(context.canvasElement).findByRole("dialog", { name: `Noting the golden of ${BUTTON.story}` });
     await expect(within(context.canvasElement).getByText(/can't capture it/)).toBeVisible();
+  },
+};
+/** A note beside a changed story's golden is for the agent and rejects nothing, but shows in the window it was written in. */
+export const NotesTheGolden: Story = {
+  args: { row: kept(BUTTON), view: liveView(kept(BUTTON)) },
+  beforeEach: noCapture,
+  play: async (context) => {
+    const { canvasElement } = context;
+    await liveLoaded(context);
+    const [golden] = canvasElement.querySelectorAll<HTMLElement>(".selfie-live-frame");
+    await userEvent.hover(golden!);
+    await press("r")();
+    const window = await within(canvasElement).findByRole("dialog", { name: `Noting the golden of ${BUTTON.story}` });
+    await expect(within(window).getByText(/doesn't reject the story/)).toBeVisible();
+    writeIn(window, "The golden's label was already clipped");
+    await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
+    await expect(await within(window).findByText("The golden's label was already clipped")).toBeVisible();
+    await expect(within(window).getByRole("button", { name: /^Done/ })).toBeEnabled();
   },
 };

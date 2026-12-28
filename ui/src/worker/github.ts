@@ -37,7 +37,8 @@ export interface GitHub {
 export const MAX_PULL_REQUESTS = 30;
 /** A page waits on this, so GitHub being slow mustn't make it hang. */
 const PAGE_TIMEOUT_MS = 5000;
-/** Less, since everyone refused is made to wait as long as this and a session take (`REFUSAL_MS` in `app.ts`). */
+/** Less, since everyone refused is made to wait longer than these take (`REFUSAL_MS` in `app.ts`), and an answer held from before is used only once these run out. */
+const VISIBILITY_TIMEOUT_MS = 2500;
 const PERSON_TIMEOUT_MS = 2500;
 
 /** What `GET /repos/{owner}/{repo}/pulls` answers, as far as this reads it. `head.repo` is null once a fork is deleted. */
@@ -116,7 +117,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
 
   return {
     async isPublic(repository) {
-      return (await isPrivate(repository, AbortSignal.timeout(PAGE_TIMEOUT_MS))) === false;
+      return (await isPrivate(repository, AbortSignal.timeout(VISIBILITY_TIMEOUT_MS))) === false;
     },
     async accessOf(repository, accountId) {
       // One bound for all of it. No error says whose account it was, since each is logged.

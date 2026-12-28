@@ -350,7 +350,10 @@ describe("pushing", () => {
   });
 
   test("the default is the newest from a clean tree, and skips a dirty one", async () => {
+    const older = await record();
+    stories = [{ id: "a", color: BLUE }, { id: "b", color: BLUE }];
     const clean = await record();
+    expect(clean).not.toBe(older);
     await writeFile(path.join(h.repo, "file.txt"), "uncommitted\n");
     stories = [{ id: "a", color: GREEN }, { id: "b", color: GREEN }];
     await record();
@@ -1180,6 +1183,18 @@ describe("another machine", () => {
       // Approved on the remote, so it's what the remote reads it as, and each image is on disk to open.
       const reviewed = await desktop(null, "review", batchId);
       expect(reviewed.json.batchId).toBe(batchId);
+      expect(reviewed.code).toBe(0);
+      expect(reviewed.json.blockers).toEqual([]);
+      const remote = (await cloud.batches.compareReached(batchId)).renders;
+      const asRead = (rows: readonly { story: string; state: string; decision: { decision: string } | null }[]) =>
+        rows.map(({ story, state, decision }) => [story, state, decision?.decision ?? null]).sort();
+      expect(remote).toHaveLength(2);
+      expect(asRead(reviewed.json.differences)).toEqual(asRead(remote));
+      expect(asRead(reviewed.json.differences).map(([, , decision]) => decision)).toEqual(["approved", "approved"]);
+      for (const { current, imageHash } of reviewed.json.differences) {
+        expect(hashes).toContain(imageHash);
+        expect(await readFile(current)).not.toHaveLength(0);
+      }
       expect((await desktop("reader", "pull", batchId)).json.batch.images).toEqual({ received: 0, alreadyHere: 2 });
     });
 
