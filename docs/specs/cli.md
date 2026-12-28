@@ -106,7 +106,7 @@ A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, alw
 
 - **Must take `blockers`, `counts`, and the exit code from what this review compared with**, so a `--baseline` answers its own question, and says nothing about what history has approved.
 - **Must refuse a named batch with any flag for making a batch**, since it's already recorded.
-- **Must take `--baseline` as a batch ID, or else anything Git resolves to a commit, whose ancestors' approvals it means**, and fail with exit 2 if there's no such finished batch in this environment or no such commit.
+- **Must take `--baseline` as a batch ID, or else anything Git resolves to a commit, whose ancestors' approvals it means**, and fail with exit 2 if there's no such finished batch in an environment of this one's kind (`docs/specs/renders.md` → Environment kinds) or no such commit.
 - **Must refuse a `--baseline` that names no batch and no commit, and a config any step refuses, before step 1**, so a typo builds, renders, and records nothing.
 - **Must keep `--baseline` to this one review.** It changes nothing about the batch: `selfie approve` still compares with what history has approved, and its exports go under `batches/<batch id>/against/<baseline>/`. It exits 1 if anything differs, even when every image is approved, since the question was what differs (rationale).
 - **Must do diff work only on a `changed` render.** An `added` or `removed` one exports its one image, and an unchanged one nothing. A failed one exports the image it left, if it rendered that far.

@@ -105,7 +105,7 @@ export function hostedReviewSource(
 
   /** A batch, and what its commit's status says, given every batch at its commit, which are found if not given. */
   const reviewed = async (batch: RenderBatch | null, atCommit?: readonly RenderBatch[]): Promise<ReviewedBatch> =>
-    batch === null ? null : { id: batch.id, gitSha: batch.gitSha, status: await statusOfBatch(project, batch, atCommit ?? (await batches.batchesAt(batch.gitSha, batch.environment))) };
+    batch === null ? null : { id: batch.id, gitSha: batch.gitSha, status: await statusOfBatch(project, batch, atCommit ?? (await batches.batchesOfKindAt(batch.gitSha, batch.environment))) };
 
   return {
     async batchView(batchId): Promise<BatchView> {

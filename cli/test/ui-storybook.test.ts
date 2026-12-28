@@ -686,7 +686,18 @@ describe("the hosted Storybook", () => {
         expect((await hosted().batchView(next)).storyViewports).toEqual({ a: PHONE });
         // A fake render's images don't change with the size, so these are the unchanged ones, which is where a size alone would be lost.
         const rows = await hosted().unchanged(next);
-        expect(Object.fromEntries(rows.map(({ story, goldenViewport }) => [story, goldenViewport]))).toEqual({ a: null, b: PHONE });
+        expect(Object.fromEntries(rows.map(({ story, goldenViewport }) => [story, goldenViewport]))).toEqual({ a: { width: 1200, height: 900 }, b: PHONE });
+      });
+
+      test("lays out a reference at the size of the environment it was rendered in", async () => {
+        await built();
+        h.stories = [{ id: "a" }];
+        const first = await reviewedBuild();
+        expect((await h.cli("approve", first, "--all")).code).toBe(0);
+        await writeTestConfig(h.repo, { environment: { viewport: { width: 1000, height: 700 } } });
+        const next = await reviewedBuild("--no-build");
+        expect((await hosted().batchView(next)).batch.viewport).toEqual({ width: 1000, height: 700 });
+        expect(await hosted().unchanged(next)).toMatchObject([{ story: "a", goldenViewport: { width: 1200, height: 900 } }]);
       });
     });
 

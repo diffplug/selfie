@@ -146,13 +146,13 @@ const review = (method: string, route: string, { body, signedIn = false, session
 const facts = (gitSha: string, branch = "main") => ({ gitSha, environment: ENV, startedAt: 500, dirty: false, storyFilter: null, reusedFromBatch: null, scale: 1, viewport: { width: 1200, height: 900 }, branch });
 
 /** A push from CI: a batch of these stories' images on a branch, the writer's decisions synced, and then its status. */
-async function pushBatch(id: string, sha: string, { images = { a: hash } as Record<string, string>, branch = "main", approve = [] as string[], storyFilter = null as { patterns: string[]; unmatched: string[] } | null } = {}) {
+async function pushBatch(id: string, sha: string, { images = { a: hash } as Record<string, string>, branch = "main", approve = [] as string[], storyFilter = null as { patterns: string[]; unmatched: string[] } | null, environment = ENV } = {}) {
   const renders = Object.entries(images).map(([story, imageHash]) => ({ story, imageHash }));
-  expect((await api("PUT", `/batches/${id}`, UPLOAD, { ...facts(sha, branch), storyFilter })).status).toBe(200);
+  expect((await api("PUT", `/batches/${id}`, UPLOAD, { ...facts(sha, branch), storyFilter, environment })).status).toBe(200);
   expect((await api("POST", `/batches/${id}/renders`, UPLOAD, { renders })).status).toBe(200);
   expect((await api("POST", `/batches/${id}/finish`, UPLOAD, { count: renders.length, finishedAt: 600 })).status).toBe(200);
   const decisions = approve.map((story) => ({ story, imageHash: images[story], decision: "approved", at: 900, gitSha: sha, batchId: id }));
-  if (decisions.length > 0) expect((await api("POST", "/decisions", WRITER_TOKEN, { environment: ENV, decisions })).status).toBe(200);
+  if (decisions.length > 0) expect((await api("POST", "/decisions", WRITER_TOKEN, { environment, decisions })).status).toBe(200);
   expect((await api("POST", `/batches/${id}/status`, UPLOAD, {})).status).toBe(200);
 }
 
@@ -678,12 +678,12 @@ describe("the cloud service", () => {
     expect(pullsAsked).toBe(asked + 2);
   });
 
-  it("turns every later commit in a stack green when one low in it is approved", async () => {
+  it("turns every later commit in a stack green when one low in it is approved, across an upgraded environment", async () => {
     const [low, high] = ["e".repeat(40), "f".repeat(40)];
     const [onLow, onHigh] = ["66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"];
     expect((await api("POST", "/commits", UPLOAD, { commits: [{ sha: high, parents: [low] }, { sha: low, parents: [] }] })).status).toBe(200);
     await pushBatch(onLow, low, { images: { stacked: hash } });
-    await pushBatch(onHigh, high, { images: { stacked: hash } });
+    await pushBatch(onHigh, high, { images: { stacked: hash }, environment: `${ENV.slice(0, -16)}fedcba9876543210` });
     const newestOf = (sha: string) => statuses.findLast((posted) => posted.sha === sha)?.status.state;
     expect([newestOf(low), newestOf(high)]).toEqual(["pending", "pending"]);
 

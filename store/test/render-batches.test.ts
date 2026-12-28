@@ -661,7 +661,7 @@ describe("RenderBatches", () => {
         const commits = [SHA_A, ON.gitSha, SHA_B, ON.gitSha];
         const rows = await model.decisionsAt(ENV, commits);
         expect(sent).toHaveLength(2);
-        expect(sent[1]![0]!.params?.[3]).toBe("-1");
+        expect(sent[1]![0]!.params?.[4]).toBe("-1");
         expect(rows).toHaveLength(5_003);
         expect(rows.slice(-4).map((d) => d.imageHash)).toEqual([collision, null, large, large]);
         expect(await model.decisionsForSync(ENV, commits)).toEqual(decisionsThatCount(rows));
@@ -669,6 +669,19 @@ describe("RenderBatches", () => {
         expect(await model.commitsChangedBy(ENV, rows)).toEqual([]);
         expect(await model.commitsChangedBy(ENV, [rows[0]!, { ...last, at: last.at + 1 }])).toEqual([SHA_A]);
       }
+    });
+
+    it("pages through a commit's decisions in two environments of a kind without losing or repeating any", async () => {
+      const other = `${ENV.slice(0, -16)}fedcba9876543210`;
+      const renders = (count: number) => Array.from({ length: count }, (_, i) => ({ story: pad(i), imageHash: null }));
+      // The first page ends within the second environment, and the next commit starts after it.
+      for (const [environment, gitSha, count] of [[ENV, SHA_A, 3_000], [other, SHA_A, 3_000], [ENV, SHA_B, 2]] as const) {
+        await batches.decide({ environment, decision: "approved", actor: "ned", on: { ...ON, gitSha }, renders: renders(count) });
+      }
+      const rows = await batches.decisionsAt(ENV, [SHA_A, SHA_B]);
+      expect(rows).toHaveLength(6_002);
+      expect(new Set(rows.map(({ environment, gitSha, story }) => `${environment} ${gitSha} ${story}`)).size).toBe(6_002);
+      expect(await batches.decisionsForSync(ENV, [SHA_A, SHA_B])).toEqual(decisionsThatCount(rows));
     });
 
     it("keeps the same comparisons when the base and tip both reach multiple pages of decisions", async () => {
@@ -805,6 +818,9 @@ describe("RenderBatches", () => {
       await model.newestFinishedWhole("topic");
       const clean = await recordBatch(SHA_C, [rendered("a", 3)], ENV, model);
       await model.batchesAt(SHA_A, ENV);
+      await model.batchesOfKindAt(SHA_A, ENV);
+      await model.baseAmong("main", clean, [SHA_A, SHA_B]);
+      await model.baseAmong("main", clean, [SHA_A, SHA_B], { exactly: true });
       await model.getBatch(head.id);
       await model.finishBatch(head.id, 2);
       await model.finishBatch(head.id, 99).catch(() => {});
@@ -835,11 +851,11 @@ describe("RenderBatches", () => {
           const plan = db.prepare(`EXPLAIN QUERY PLAN ${text}`).all(...params);
           return plan
             .map(({ detail }) => String(detail))
-            // Reading a statement's own VALUES or JSON list, a one-row aggregate or subquery, or the commits a walk has reached, is no table scan.
+            // Reading a statement's own VALUES or JSON list, a one-row aggregate or subquery, the environment asked about, or the commits a walk has reached, is no table scan.
             // The primary key by environment alone is every decision there, which the plan doesn't call a scan.
             // So is a walk reading its own rows, each found by a key. An automatic index is built by reading the whole table.
             // A partial index of finished batches holds only rows that match, in order, so with no other filter its newest is its last entry.
-            .filter((detail) => (/\bSCAN\b/.test(detail) && !/\bSCAN (v|c|j|json_each|reach|descendants|\(subquery-\d+\)|\d+ CONSTANT ROWS?|CONSTANT ROW)(\s|$)/.test(detail) && !(/^SCAN render_batches USING INDEX finished_(whole_)?batches$/.test(detail) && !/\bbranch = /.test(text))) || /USING PRIMARY KEY \(environment_key=\?\)/.test(detail) || /\bAUTOMATIC\b/.test(detail))
+            .filter((detail) => (/\bSCAN\b/.test(detail) && !/\bSCAN (v|c|j|asked|json_each|reach|descendants|\(subquery-\d+\)|\d+ CONSTANT ROWS?|CONSTANT ROW)(\s|$)/.test(detail) && !(/^SCAN render_batches USING INDEX finished_(whole_)?batches$/.test(detail) && !/\bbranch = /.test(text))) || /USING PRIMARY KEY \(environment_key=\?\)/.test(detail) || /\bAUTOMATIC\b/.test(detail))
             .map((detail) => `${detail} in ${text}`);
         });
         expect(seen.size).toBeGreaterThan(10);
