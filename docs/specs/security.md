@@ -27,6 +27,8 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 | Backblaze | The nightly copies of each registered project's database, private ones included, and of the registry, for up to about 31 days, and no image (`docs/specs/cloud.md` → Nightly copies) |
 | GitHub | Who may see a repository, and write to it, which repository's job an upload is from, and each commit's status |
 
+**Never give `selfie-bot` access to anything private**, `diffplug/selfie-embargo` and any private repository hosted here included, or a place in the organization or a team that has it. Its token is in workflows a stranger can start, with an agent that reads what they wrote, so whatever it can read, they may be able to. Nothing checks this: it's a setting on GitHub that the audit can't see.
+
 ## What isn't defended
 
 - **Someone who may see a project showing it to someone else**, a link to a private built Storybook included, which opens for anyone until it runs out (`docs/specs/access.md` → Private projects).
