@@ -118,6 +118,12 @@ export function StoryFrame({
 
 type LiveSide = LiveNote["side"];
 
+/** The window's words for a note beside a changed story's golden, which is for the agent and rejects nothing. */
+const GOLDEN_WORDS = {
+  title: "Noting the golden of",
+  hint: "Tell your agent what's wrong with the golden. This doesn't reject the story. You can point to a region by dragging on the live story.",
+};
+
 /** What the page asks of its live stories as someone rejects. */
 export interface LiveControl {
   /** Begins a note on the live story the pointer is over, as it is now, or stops any being written and gives false. */
@@ -211,6 +217,9 @@ export function LiveStories({
     clearDrawn();
   };
 
+  // Whether the note being written is on the story's own image, so rejects it, as one beside a changed story's golden isn't.
+  const rejects = side === "current" || row.imageHash === null || row.imageHash === row.goldenHash;
+
   if (current === null && golden === null) return null;
   const sideOf = (on: LiveSide, url: string | null, missing: string) => (
     <div className="selfie-live-side">
@@ -287,13 +296,14 @@ export function LiveStories({
         <RejectionWindow
           story={story}
           live
-          notes={(feedback?.notes ?? []).filter((note) => isOnImageOf(note, row))}
-          movesOn={movesOn ?? false}
+          words={rejects ? undefined : GOLDEN_WORDS}
+          notes={(feedback?.notes ?? []).filter((note) => (rejects ? isOnImageOf(note, row) : note.story === story && note.imageHash === row.goldenHash))}
+          movesOn={rejects && (movesOn ?? false)}
           writing={writing}
           onSave={save}
           onNext={() => {
             stop();
-            onRejected?.();
+            if (rejects) onRejected?.();
           }}
           onCancel={stop}
         />
