@@ -4,7 +4,7 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { assertViewport, ImageDecodeError, InputError, isDerivedTag, isGitSha, isImageHash, isBatchId, BatchError, type PlacedDecision, type ReceivedBatch, type BuiltStorybooks, type DerivedBlobs, type ReceivingStore, type RecordedRender, type RenderBatches, type StoryFilter, type Viewport } from "selfie-store";
-import { SYNC_LIMITS, type BaseAnswer, type NeededPairsPage, type ProjectAccess, type RendersPage } from "../shared/sync-api.ts";
+import { SYNC_LIMITS, type BaseAnswer, type NeededPairsPage, type ProjectAccess, type ReachedAnswer, type RendersPage } from "../shared/sync-api.ts";
 import { afterResponse, boundedBody, boundedJson, failure, imageResponse, INTERNAL_ERROR, noStoreByDefault } from "./http.ts";
 import { sha256OfGzipped, TooLargeError } from "./gzipped-hash.ts";
 
@@ -347,14 +347,14 @@ export function createSyncApi(host: SyncHost): Hono {
   api.post("/projects/:project/decisions/reached", needing("view", async (context, { batches }) => {
     const { environment, commits } = await bodyOf(context, SYNC_LIMITS.hashesBytes);
     const shas = listOf(commits, SYNC_LIMITS.shas, "commits").map((sha) => readSha(sha, "A commit"));
-    return context.json({ decisions: await batches.decisionsForSync(readText(environment, "environment"), shas) });
+    return context.json({ decisions: await batches.decisionsForSync(readText(environment, "environment"), shas) } satisfies ReachedAnswer);
   }));
 
   // A commit's base, for a store that doesn't render the default branch. By the commits it's sent, as `decisions/reached` is.
   api.post("/projects/:project/batches/base", needing("view", async (context, { batches }) => {
-    const { environment, branch, gitSha, commits } = await bodyOf(context, SYNC_LIMITS.hashesBytes);
+    const { environment, branch, gitSha, anyOfKind, commits } = await bodyOf(context, SYNC_LIMITS.hashesBytes);
     const shas = listOf(commits, SYNC_LIMITS.shas, "commits").map((sha) => readSha(sha, "A commit"));
-    const batch = await batches.baseAmong(readText(branch, "branch"), { environment: readText(environment, "environment"), gitSha: readSha(gitSha, "gitSha") }, shas);
+    const batch = await batches.baseAmong(readText(branch, "branch"), { environment: readText(environment, "environment"), gitSha: readSha(gitSha, "gitSha") }, shas, { exactly: anyOfKind !== true });
     return context.json({ batch } satisfies BaseAnswer);
   }));
 

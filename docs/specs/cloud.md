@@ -24,7 +24,7 @@ Projects can also be rows in Postgres, so adding one needs no release. `OPERATIO
 
 - **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it**, though it writes sign-in's tables.
 - **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, and which GitHub account added it, by numeric ID**, and no render metadata.
-- **Must treat one listed as private as `docs/specs/access.md` → Private projects treats one in `PRIVATE_PROJECTS`**, and take whether any other is public from GitHub. **Must list a private repository as private**, since asking GitHub about it takes time that a made-up name doesn't.
+- **Must treat one listed as private as `docs/specs/access.md` → Private projects treats one in `PRIVATE_PROJECTS`**, and take whether any other is public from GitHub. **Must list a private repository as private**, so nothing GitHub says shows it.
 - **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale).
 - **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
 - **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
@@ -80,7 +80,7 @@ The Worker `selfie-backup` copies the registry, and every registered project's d
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
 | `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going |
 | `/sign-out` | Ends the session |
-| `/api/…` | The sync routes (`docs/specs/sync.md` → Routes) |
+| `/api/…` | The sync routes (`docs/specs/sync.md` → Routes), and the operator's rewind ([Rewinding a project](#rewinding-a-project)) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
 | `/:owner/:repo`, `/:owner/:repo/…` | The client's one document, with `<meta name="selfie-base">` saying which project it's in |
 
@@ -114,11 +114,11 @@ Source of truth: `commitStatusOf` in `ui/src/shared/commit-status.ts`, `publish`
 | `success`, green | An unfiltered batch rendered at least one story and every story matches what its history approved | "145 stories match what's approved" |
 
 - **Must post one status per commit, in the context `selfie`, linking to its batch's page.**
-- **Must post it from the newest finished batch at that commit, as [Pages](#pages) takes it, at the end of a push and on every decision made here, after answering**, so nobody waits on GitHub to see their decision.
+- **Must post it from the newest finished batch at that commit in any environment of the kind, as [Pages](#pages) takes it, at the end of a push and on every decision made here, after answering**, so nobody waits on GitHub to see their decision.
 - **Must read a commit again after posting its status, and post again if it reads differently, up to three posts in all**, so the status GitHub ends on is what the commit reads as, whichever post reached it last (rationale).
 - **Must tell apart, in a yellow status waiting for approval, what a commit's branch changed from what it inherited**, unless the commit has a batch of the default branch or its batch has no base (`docs/specs/renders.md` → Approved since a base), when it counts each state alone (rationale). A story waiting for approval is inherited when the base has the very same image, or, for a removal, lacks it too, and the branch's own otherwise. The state and what blocks never depend on it.
 - **Must keep a description within GitHub's 140 characters**, naming the default branch as "the default branch" if its own name would go past them.
-- **Must, on a decision made here, after its own commit's, post it again for each later commit whose history reaches that commit, by `commit_parents`, and has a finished batch in the same environment**, so a stack of pull requests turns green when one low in it is approved (rationale). It follows all recorded descendants and posts at most 50 of these, newest batch first. **May post a state a commit already has.** A later commit beyond those keeps its status until its next push, or a decision on it.
+- **Must, on a decision made here, after its own commit's, post it again for each later commit whose history reaches that commit, by `commit_parents`, and has a finished batch in an environment of the same kind (`docs/specs/renders.md` → Environment kinds)**, so a stack of pull requests turns green when one low in it is approved (rationale). It follows all recorded descendants and posts at most 50 of these, newest batch first. **May post a state a commit already has.** A later commit beyond those keeps its status until its next push, or a decision on it.
 - **Must refresh statuses after a sync changes decisions**, using the same walk from all the changed commits together, including those commits themselves. Refresh at most 50 commits per `POST /decisions` request, once per commit, newest batch first. A replay or a losing decision alone triggers no refresh. An explicit end-of-push status is independent of this refresh.
 - **Must keep a decision if GitHub can't take its status**, and log why, and go on to the next commit. The next decision or push says it again.
 - **Must leave a repository's own tools alone in that action**, installing Selfie's dependencies with its own pnpm, since a repository may pin another for its build.

@@ -32,7 +32,7 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 - **Someone who may see a project showing it to someone else**, a link to a private built Storybook included, which opens for anyone until it runs out (`docs/specs/access.md` → Private projects).
 - **What a browser already has.** Images and built Storybooks stay in the cache of a browser that was allowed them, after a sign-out too.
 - **The first 5 minutes after a repository goes private**, after someone loses their access to it, or after a session ends anywhere but in its own browser (`docs/specs/access.md` → Private projects).
-- **That a project listed in the Worker's code is hosted here.** That list is public, so if its repository goes private, its name is known, and requests for it still ask GitHub, where ones for a made-up name don't. Everything else about it is private.
+- **That a project listed in the Worker's code is hosted here.** That list is public, so if its repository goes private, its name is known. Everything else about it is private.
 - **A built Storybook sending its own files away.** It's the project's own code.
 - **A project's own machines.** `selfie pull` puts its images on them (`docs/specs/cli.md` → Commands).
 

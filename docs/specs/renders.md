@@ -11,10 +11,20 @@ Source of truth: `store/src/core/render-batches.ts`; tests in `store/test/render
 
 A name is two strings: `story` and `environment`.
 
-- **Must treat both as opaque, compared exactly.** They come from the renderer. A render variant that isn't part of the environment goes in the story ID, in one canonical form its caller owns (rationale).
+- **Must treat both as opaque, compared exactly, but for an [environment's kind](#environment-kinds).** They come from the renderer. A render variant that isn't part of the environment goes in the story ID, in one canonical form its caller owns (rationale).
 - **Must refuse either being empty or holding NUL.**
 - **Must take the environment from the batch, for every render it holds.** Rows hold only the story, so a batch can't mix environments.
-- **Never compare a batch with a reference, or apply a decision, from another environment.** Every such query takes its environment from the batch.
+
+### Environment kinds
+
+Source of truth: `environmentKind` in `store/src/core/render-batches.ts`, and `kindOf` there, which is the same rule in SQL.
+
+An environment's kind is its ID without the 16 hex digits after its last `-`, so `container-linux-arm64-` for `container-linux-arm64-ea45f9652bd46061` (`docs/specs/render.md` → Environment). An ID not so made is a kind of its own.
+
+- **Must compare a batch with references, bases, and decisions from any environment of its environment's kind, and never from another kind**, so an upgraded browser or an edited recipe reads as what it changed, and an image it left alone needs no new approval (rationale). Every such query takes its environment from the batch, or is told it.
+- **Must record a decision under the environment of the batch it's on, and keep it there in every store**, so a read says which environment each was made in, and a merge or `commitsChangedBy` looks only at the one it's given.
+- **Must take a kind from an ID the store may never have seen**, since a pull asks about a new environment before anything is pushed from it.
+- **Must find a commit's batches (`batchesAt`), and an earlier batch whose pixels can be reused, only by the exact environment.** A commit's status is the exception, read from its batches of the kind (`batchesOfKindAt`), since a commit has only one (`docs/specs/cloud.md` → Commit status).
 
 ## Render batches
 
@@ -29,7 +39,7 @@ A batch is one recording of a set of renders against one full Git SHA in one env
 | `complete` | Finished, and every story rendered | Yes | [Decidable rows](#compare) |
 
 - **Must be told when it begins whether the working tree was dirty, and which branch HEAD was on, or null if detached**, and may be told any story filter, as `patterns` and the `unmatched` among them, and which batch really rendered its images, as `reusedFromBatch` (`docs/specs/cli.md` → Recording only if necessary). A batch keeps these for good, so nothing about it depends on a file outside the store.
-- **Must be told its environment's scale when it begins**, as image pixels per CSS pixel, a positive number that need not be whole. The environment's ID is a hash, and the batch's images hold only pixels, so this is the only place the store or a viewer can read it. It changes no state, comparison, or acceptance, since the ID already separates scales. **Must keep one image at its real pixels, and never a copy at another size**: a viewer calculates every size from the image and this.
+- **Must be told its environment's scale when it begins**, as image pixels per CSS pixel, a positive number that need not be whole. The environment's ID is a hash, and the batch's images hold only pixels, so this is the only place the store or a viewer can read it. It changes no state, comparison, or acceptance, and one of another scale in the [same kind](#environment-kinds) is compared as it is, so every story in it reads as changed. **Must keep one image at its real pixels, and never a copy at another size**: a viewer calculates every size from the image and this.
 - **Must treat `reusedFromBatch` as a fact about where the pixels came from, and nothing more.** It changes no state, comparison, or acceptance, and it's an ID, not a reference, since sync may move a batch without the one it names.
 - **Must record a story that failed to render as a row with its failure message**, never leave it absent, so only a `recording` batch can lack a story. A message is cut to 2,000 characters.
 - **Must record a story that rendered and then failed, such as by its play function throwing, with both its image and its failure**, so what it looked like is there to work out why. It's `failed` like any other, and `failure` is what says a story failed (`docs/specs/cli.md` → What blocks).
@@ -69,7 +79,7 @@ Source of truth: `compareWithApprovals` and `RenderBatches.compareFromHistory`, 
 | `removed` | Nothing | An image |
 
 - **Must list only what isn't `unchanged`, by default, with a count of every `unchanged` render.** `includeUnchanged` lists them all (rationale).
-- **`compareWithBatch` must compare with a finished batch in the batch's environment**, whose images stand in for the reference, and refuse any other with `no-baseline-batch`. A story that batch left out by a filter reads as `added`. 
+- **`compareWithBatch` must compare with a finished batch in an environment of the batch's [kind](#environment-kinds)**, whose images stand in for the reference, and refuse any other with `no-baseline-batch`. A story that batch left out by a filter reads as `added`. 
 - **Must return the decision on exactly the batch's image for that name, or on the story being gone**, whatever the state, so `selfie review` can show what is already approved. `compareFromHistory` takes the decisions from `decisionsAt`, and returns one only if it's no older than the reference's approval ([Approvals](#approvals)).
 
 ## Decisions
@@ -110,7 +120,7 @@ Source of truth: `approvedSinceBase`, `RenderBatches.approvedSinceReached`, `com
 
 Once it's approved, a change is what later batches compare with, so they read it as unchanged. This is how they can still show it.
 
-- **Must take a batch's base to be the newest finished batch of the default branch, in its environment, from a clean tree and of every story, at a commit it reaches other than its own**, newest as [Render batches](#render-batches) says (rationale). A batch that reaches none has no base, and every approval it reaches counts. With no default branch to go by, there's nothing to say. `baseAmong` may be asked for a commit the store has never heard of, which has no batch to leave out, as a remote is when a pull asks for the base of a commit not yet pushed (`docs/specs/sync.md` → Pushing and pulling).
+- **Must take a batch's base to be the newest finished batch of the default branch, in an environment of its [kind](#environment-kinds), from a clean tree and of every story, at a commit it reaches other than its own**, newest as [Render batches](#render-batches) says (rationale). A batch that reaches none has no base, and every approval it reaches counts. With no default branch to go by, there's nothing to say. `baseAmong` may be asked for a commit the store has never heard of, which has no batch to leave out, as a remote is when a pull asks for the base of a commit not yet pushed (`docs/specs/sync.md` → Pushing and pulling).
 - **Must list each story that doesn't differ now and would by the base's approvals, as those compare it**, so `goldenHash` is what it replaced, with the newest approval's `decision` and the batch it was made on as `approvedIn`. That takes in what's been added, and a removal that's been approved.
 - **Must leave out what the batch still lists**, which is for it to decide on, including what was approved on this batch, which stays there as [Approvals](#approvals) says.
 - **Must compare a batch with its base's images as `compareWithBatch` does, against the same base**, which `docs/specs/cloud.md` → Commit status uses to tell what a branch changed from what it inherited.

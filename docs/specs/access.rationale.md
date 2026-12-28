@@ -28,7 +28,7 @@
 
 ## Who can do what → A person's role
 
-**The installation's token asks.** `GET /repos/{owner}/{repo}/collaborators/{username}/permission` answers an installation token that has only `contents: read` and `pull-requests: read`, tried 2026-12 with a GitHub Actions job's own, which is one. GitHub's docs don't say so. It gave `admin` for an admin, `read` for a stranger to a public repository, and 404 for a login nobody has, each with the account's numeric ID. `permission` is `admin`, `write`, `read`, or `none`, with `maintain` as `write` and `triage` as `read`, by the highest of what the repository, teams, and organization give. Not tried yet: a private repository.
+**The installation's token asks.** `GET /repos/{owner}/{repo}/collaborators/{username}/permission` answers an installation token that has only `contents: read` and `pull-requests: read`, tried 2026-12 with a GitHub Actions job's own, which is one. GitHub's docs don't say so. It gave `admin` for an admin, `read` for a stranger to a public repository, and 404 for a login nobody has, each with the account's numeric ID. `permission` is `admin`, `write`, `read`, or `none`, with `maintain` as `write` and `triage` as `read`, by the highest of what the repository, teams, and organization give. A private one, tried the same way, gave `admin` for an admin, and `none` for a stranger.
 
 **`read` says nothing of a public repository.** GitHub gives it to every account there is, so for a project listed here as private whose repository has gone public, it would let in anyone who signed in. Such a project stays hidden until it's listed otherwise, so reading counts only where GitHub says the repository is private. Writing is never given to everyone.
 
@@ -60,7 +60,7 @@
 
 **A cookie for viewing.** Asking the auth adapter about every image is what passed its rate limit before (Who can do what → Asking who it is only where that's used), and a private project's images can't be served without knowing who's asking. Keeping the answer in a Worker's memory would help only where the next request reaches the same isolate. A signed cookie works in all of them. It's bound to the session's own cookie, so signing out ends it in that browser at once, and a session ended elsewhere can view for up to 5 minutes more.
 
-**Every refusal at the same moment.** Finding out what someone may do takes GitHub up to four requests, and only where there's a project to ask about, so a quick 404 would say there's none. Asking GitHub about a made-up name costs as much and still differs, by which answers are held. Waiting costs nothing but the time of someone who can't see the page anyway, and someone with no session is never asked about, so they needn't wait.
+**Every refusal at the same moment.** Finding out whether a repository is public, and what someone may do in it, takes requests to GitHub, and only where there's a project to ask about, so how long a 404 took would say which. Asking GitHub about a made-up name costs as much and still differs, by which answers are held. Waiting costs only the time of someone who can't see the page anyway, or who has yet to sign in. Someone with a session takes more asking, so they wait longer, which says nothing but that they have one.
 
 **One cookie for each project.** One for all of them would let whoever may see one project see every other.
 

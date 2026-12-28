@@ -113,6 +113,13 @@ describe("what another store needs of a history", () => {
     expect(ats(decisionsThatCount(history))).toEqual([["s", 6], ["s", 5], ["s", 4], ["s", 3]]);
   });
 
+  it("counts one approval held in two environments once, so the batch it was made on still finds its reference", () => {
+    const newest = approved("s", B, 2, THIS);
+    const history = [approved("s", A, 1), newest, { ...newest }];
+    expect(ats(decisionsThatCount(history))).toEqual([["s", 2], ["s", 2], ["s", 1]]);
+    expect(states([render("s", B)], decisionsThatCount(history))).toEqual([["s", "changed", A, "approved"]]);
+  });
+
   it("does it for each story on its own, whatever order they're given in", () => {
     const history = [approved("t", A, 3), approved("s", C, 3), approved("s", A, 1), approved("t", B, 9), approved("s", B, 2), approved("t", C, 1)];
     const counted = decisionsThatCount(history);

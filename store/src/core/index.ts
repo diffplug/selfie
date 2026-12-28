@@ -23,6 +23,7 @@ export {
   approvedSinceBase,
   changedSinceBase,
   decisionsThatCount,
+  environmentKind,
   newestRenders,
   RenderBatches,
   BatchError,
@@ -44,6 +45,7 @@ export {
   type RenderBatchesPlumbing,
   type RenderState,
   type PlacedDecision,
+  type ReachedDecision,
   type StoryRender,
   type StoryFilter,
 } from "./render-batches.ts";

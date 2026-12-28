@@ -289,10 +289,20 @@ describe("the hosted Storybook", () => {
 
     test("carries a decision on the image, which can go with it into a clean batch", async () => {
       await withStories("a");
-      const batchId = await recorded();
-      expect((await rendersOf()).a).toMatchObject({ decision: null });
-      await h.cli("approve", batchId, "--all");
-      expect((await rendersOf()).a).toMatchObject({ decision: { decision: "approved" } });
+      await writeFile(path.join(h.repo, "file.txt"), "uncommitted\n");
+      const dirty = await recorded();
+      expect((await rendersOf()).a).toMatchObject({ batchId: dirty, dirty: true, decision: null });
+      await h.cli("approve", dirty, "--all");
+      const { imageHash } = (await rendersOf()).a!;
+      expect((await rendersOf()).a).toMatchObject({ batchId: dirty, decision: { decision: "approved" } });
+
+      // The same image, rendered again with nothing uncommitted, is still approved.
+      git(h.repo, "checkout", "--", "file.txt");
+      // Rebuilt since the checkout, as a clean render needs.
+      await withStories("a");
+      const clean = await recorded();
+      expect(clean).not.toBe(dirty);
+      expect((await rendersOf()).a).toMatchObject({ batchId: clean, dirty: false, imageHash, decision: { decision: "approved" } });
     });
 
     test("with no build, lists what's been rendered, and says there's no build", async () => {
@@ -676,7 +686,18 @@ describe("the hosted Storybook", () => {
         expect((await hosted().batchView(next)).storyViewports).toEqual({ a: PHONE });
         // A fake render's images don't change with the size, so these are the unchanged ones, which is where a size alone would be lost.
         const rows = await hosted().unchanged(next);
-        expect(Object.fromEntries(rows.map(({ story, goldenViewport }) => [story, goldenViewport]))).toEqual({ a: null, b: PHONE });
+        expect(Object.fromEntries(rows.map(({ story, goldenViewport }) => [story, goldenViewport]))).toEqual({ a: { width: 1200, height: 900 }, b: PHONE });
+      });
+
+      test("lays out a reference at the size of the environment it was rendered in", async () => {
+        await built();
+        h.stories = [{ id: "a" }];
+        const first = await reviewedBuild();
+        expect((await h.cli("approve", first, "--all")).code).toBe(0);
+        await writeTestConfig(h.repo, { environment: { viewport: { width: 1000, height: 700 } } });
+        const next = await reviewedBuild("--no-build");
+        expect((await hosted().batchView(next)).batch.viewport).toEqual({ width: 1000, height: 700 });
+        expect(await hosted().unchanged(next)).toMatchObject([{ story: "a", goldenViewport: { width: 1200, height: 900 } }]);
       });
     });
 

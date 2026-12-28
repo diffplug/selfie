@@ -11,7 +11,7 @@ import { keptIn } from "../src/kept.ts";
 import { localStorageFile, oldKeptFile } from "../src/paths.ts";
 import { openProject, type Project } from "../src/project.ts";
 import { localReviewSource, moveOldKept } from "../src/ui.ts";
-import { git } from "./support.ts";
+import { BLUE, commit, git, GREEN } from "./support.ts";
 import { app, clientDir, get, h, HOST, PAGE_HEADERS, project, put, review, PORT } from "./ui-support.ts";
 
 interface Session {
@@ -55,8 +55,19 @@ describe("a page's session", () => {
   test("names only the newest batch recorded on its branch, and what pages keep", async () => {
     expect(await session()).toEqual({ latestBatchId: null, version: 0, kept: {} });
     h.stories = [{ id: "a" }];
-    const { json } = await review();
-    expect((await session()).latestBatchId).toBe(json.batchId);
+    const older = (await review()).json.batchId;
+    await commit(h.repo, "newer on main");
+    h.stories = [{ id: "a", color: GREEN }];
+    const newest = (await review()).json.batchId;
+    // Newer still, but on another branch.
+    git(h.repo, "checkout", "--quiet", "-b", "feature/other");
+    await commit(h.repo, "on the other branch");
+    h.stories = [{ id: "a", color: BLUE }];
+    const elsewhere = (await review()).json.batchId;
+    git(h.repo, "checkout", "--quiet", "main");
+    expect(new Set([older, newest, elsewhere]).size).toBe(3);
+    expect((await keep("selfie:a", "1")).status).toBe(200);
+    expect(await session()).toMatchObject({ latestBatchId: newest, kept: { "selfie:a": "1" } });
   });
 
   test("keeps a value until it's forgotten, and past a restart of the server", async () => {

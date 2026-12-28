@@ -20,7 +20,7 @@ A `RenderEnvironment` is a typed object:
 
 - **Must refuse a container image that isn't exactly `name@sha256:<digest>`**, including one that also has a tag.
 - **Must refuse a container platform that isn't exactly `os/arch`**, such as `linux/arm64/v8`, since the runner check compares only those two ([Render](#render)).
-- **Must keep one ID format:** `container-<os>-<arch>-<hash>` or `native-<os>-<arch>-<hash>`, where the hash is 16 hex digits and the prefix is only for reading. `environmentId()` is what a render's name carries (`docs/specs/renders.md` → Render names).
+- **Must keep one ID format:** `container-<os>-<arch>-<hash>` or `native-<os>-<arch>-<hash>`, where the hash is 16 hex digits and the prefix is the environment's kind (`docs/specs/renders.md` → Environment kinds). `environmentId()` is what a render's name carries (`docs/specs/renders.md` → Render names).
 - **Must hash the image digest and platform, or the native OS, OS release, and architecture; the browser flags; viewport; scale; `recipe`; and the Playwright version.**
 - **Never hash an image's registry, the order of flags, or the order of properties**, since they can't change pixels.
 - **Never hash `settleMs` or `initScript`.** They are project input like story code, so changing them reports changed stories rather than starting over. The manifest records both (rationale).
@@ -39,7 +39,7 @@ A `RenderEnvironment` is a typed object:
 | `loadImages` | `true` |
 | `screenshot` | `{ animations: "disabled", caret: "hide", scale: "device", fullPage: true }` |
 
-- **Must let a project set any of those, and start over by changing one**, since they're hashed like the rest (rationale).
+- **Must let a project set any of those, and get a new environment by changing one**, since they're hashed like the rest (rationale).
 - **Must refuse overrides holding a setting the environment doesn't have, at any depth, anything but an object where settings go, or a value it can't use**, so a typo can't quietly render the default.
 - **Must refuse a locale not in its canonical spelling**, like `DE-de` or `de_DE` for `de-DE`, so one locale can't be two environments.
 - **Never let a project set `waitSequence`, `headless`, or `serviceWorkers`.** The first says what the worker does, a container has no display, and a service worker could answer requests that the worker has to (rationale).
@@ -152,11 +152,11 @@ Source of truth: `render/src/identity.ts`; tests in `render/test/identity.test.t
 
 Source of truth: `render/src/index.ts`.
 
-`selfie-render` is a library, and `docs/specs/cli.md` is its CLI. It exports `render(options)`, `renderIdentity(options)`, `defineEnvironment(overrides)`, `environmentId(environment)`, `checkTimings({ settleMs, storyTimeoutMs })`, `filterStories(stories, patterns)`, which keeps whatever it is given that has an `id`, `unmatchedPatternWarning(pattern)`, `failureOf(story)`, `storyPathName(id)`, `MANIFEST_FILE`, `RenderError`, `EnvironmentError`, and the types above, with `RenderProgressEvent` for `onProgress`. `selfie-render/testing` exports what a stand-in for `render` needs in another package's tests, so that it can't drift from what `render` writes. A native runner is `defineEnvironment({ runner: { kind: "native" } })`. `render` writes human progress to its `log` option, which defaults to stderr.
+`selfie-render` is a library, and `docs/specs/cli.md` is its CLI. It exports `render(options)`, `renderIdentity(options)`, `defineEnvironment(overrides)`, `environmentId(environment)`, `checkTimings({ settleMs, storyTimeoutMs })`, `filterStories(stories, patterns)`, which keeps whatever it is given that has an `id`, `unmatchedPatternWarning(pattern)`, `failureOf(story)`, `storyPathName(id)`, `storybookHash(storybookDir, onFile?)` ([Render identity](#render-identity)), `readStoryIndex(storybookDir)`, the stories in a build's `index.json` sorted by ID, `readStoriesInOrder(storybookDir)`, the same in the order the build lists them, `MANIFEST_FILE`, `RenderError`, `EnvironmentError`, and the types above, with `RenderProgressEvent` for `onProgress`. `selfie-render/testing` exports what a stand-in for `render` needs in another package's tests, so that it can't drift from what `render` writes. A native runner is `defineEnvironment({ runner: { kind: "native" } })`. `render` writes human progress to its `log` option, which defaults to stderr.
 
 ## Future
 
 ### Possible later work
 
-- **Named environments.** A project holds one environment, so one review can't render both `desktop` at 1200×900 1× and `phone` at 390×844 2×, which a phone layout would want, past what a story's own viewport does at the project's one scale. Each story would then be rendered and approved once per environment. Batches and render names already carry the environment, so this adds to the config and to `selfie review`, and leaves the store alone.
+- **Named environments.** A project holds one environment, so one review can't render both `desktop` at 1200×900 1× and `phone` at 390×844 2×, which a phone layout would want, past what a story's own viewport does at the project's one scale. Each story would then be rendered and approved once per environment. Batches and render names already carry the environment, so this adds to the config and to `selfie review`. The store compares every environment of one kind (`docs/specs/renders.md` → Environment kinds), so it would also need a way to keep two named ones apart.
 - **Other images.** Only arm64 has a default. An x86-64 project today names its own digest and platform, and gets a different ID.

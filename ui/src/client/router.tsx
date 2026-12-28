@@ -38,14 +38,15 @@ export function parseRoute(fullPathname: string): Route {
   }
 }
 
-const CHANGED = "selfie:navigate";
+/** What `navigate` dispatches on `window`, which the Storybook addon passes on to Storybook's own router. */
+export const NAVIGATED = "selfie:navigate";
 
 const subscribe = (listener: () => void) => {
   window.addEventListener("popstate", listener);
-  window.addEventListener(CHANGED, listener);
+  window.addEventListener(NAVIGATED, listener);
   return () => {
     window.removeEventListener("popstate", listener);
-    window.removeEventListener(CHANGED, listener);
+    window.removeEventListener(NAVIGATED, listener);
   };
 };
 
@@ -61,7 +62,7 @@ export function useLocation(): { readonly pathname: string; readonly search: str
 export function navigate(href: string, { replace = false }: { readonly replace?: boolean } = {}): void {
   if (replace) window.history.replaceState(null, "", href);
   else window.history.pushState(null, "", href);
-  window.dispatchEvent(new Event(CHANGED));
+  window.dispatchEvent(new Event(NAVIGATED));
 }
 
 /** Follows a plain click without reloading, and leaves a modified one to the browser. */

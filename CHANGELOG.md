@@ -10,8 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - Stories render with Playwright 1.66.1 (Chromium 161), in its container image, where they used 1.63.0. That changes the default environment's ID, so every project's stories render again under the new ID, and some may look different.
 
+## [0.6.0] - 2026-12-28
+
+### Added
+
+- `selfie push` in GitHub Actions needs no `SELFIE_TOKEN`: a job with `permissions: id-token: write` pushes with the token GitHub signs for it. It must be started by `push`, `workflow_dispatch`, `schedule`, `merge_group`, or `repository_dispatch`. With no `SELFIE_TOKEN`, any other job, such as a `pull_request` one, stops with `no-job-token` before it sends anything.
+
+### Changed
+
+- Changing the rendering environment, such as by taking a Selfie with a newer browser, compares each story with what was approved in the old one, where it used to list every story as added. Only what the change made look different needs approving. Environments are compared if they share a runner, operating system, and architecture, so `--native` renders are still never compared with a container's.
+
 ### Fixed
 
+- A note written on the golden side of a changed story's live view is listed in the window it was written in.
+- `selfie ui` serves on `@hono/node-server` 2.2.0, which has the security fixes of its 2.1.13 release.
 - `selfie skill quickstart` says to use `npx --force selfie.dev` where `npx` stops with `EBADDEVENGINES`, an npm bug in projects whose `devEngines` names another package manager or Node.
 
 ## [0.5.0] - 2026-12-26

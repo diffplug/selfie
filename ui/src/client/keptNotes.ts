@@ -42,6 +42,12 @@ export function boxOnCapture({ box, viewport }: Pick<LiveNote, "box" | "viewport
   return boxBetween({ x: box.x * across, y: box.y * down }, { x: (box.x + box.width) * across, y: (box.y + box.height) * down }, capture);
 }
 
+/** The command that opens a live note's capture at its box, or null with no capture. */
+export function captureCommand(live: Pick<LiveNote, "box" | "viewport" | "capture">): string | null {
+  const { capture } = live;
+  return capture === null || !isImageHash(capture.hash) ? null : `${SELFIE} image ${capture.hash}${cropOf(boxOnCapture(live, capture))}`;
+}
+
 /** An image may be unchanged, or the reference may have changed since the note was written.
  * Give the agent the exact image independently of what a fresh comparison would export. */
 function noteForAgent(note: Note, remote: string | null): string {
@@ -51,8 +57,7 @@ function noteForAgent(note: Note, remote: string | null): string {
   const image = imageHash === null || !isImageHash(imageHash) ? null : `${SELFIE} image ${imageHash}${cropOf(box)}${from}`;
   if (live === undefined) return image === null ? text : `${text}\nOpen the image with \`${image}\`.`;
   // A capture is only ever kept on the machine it was written on, so it's never pulled from anywhere.
-  const { capture } = live;
-  const shot = capture === null || !isImageHash(capture.hash) ? null : `${SELFIE} image ${capture.hash}${cropOf(boxOnCapture(live, capture))}`;
+  const shot = captureCommand(live);
   const opens = [image === null ? null : `the image it's beside with \`${image}\``, shot === null ? null : `what they saw live with \`${shot}\``].filter((open) => open !== null);
   return [
     text,

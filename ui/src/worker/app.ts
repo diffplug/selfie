@@ -69,7 +69,7 @@ export interface CloudConfig {
   readonly assets: { fetch(request: Request): Promise<Response> };
   readonly now?: () => number;
   /** `REFUSAL_MS`, but for a test that's refused hundreds of times. */
-  readonly refusalMs?: number;
+  readonly refusalMs?: { readonly anyone: number; readonly session: number };
 }
 
 /** How old the latest night's copies can be, and how long what's said of them is kept, since anyone can ask. */
@@ -88,10 +88,11 @@ const MAX_PEOPLE_HELD = 1000;
 /** A link to a private built Storybook lasts one to two of these, and stays the same within one, so a page that asks again doesn't reload its frames. */
 const STORYBOOK_PASS_MS = 60 * 60 * 1000;
 /**
- * How long after it's asked whether someone with a session may see a project they're refused, whether or not there is
- * one, since only one that's here takes asking GitHub. Whoever isn't known by then to be let in is refused.
+ * How long after it's asked whether someone may see a project they're refused, whether or not there is one, so that
+ * how long that took says nothing. Whoever isn't known by then to be let in is refused. Longer for someone with a
+ * session, since the auth adapter and GitHub are asked about them too.
  */
-const REFUSAL_MS = 3000;
+const REFUSAL_MS = { anyone: 3000, session: 6000 } as const;
 /** Says on a request's context whether it was let in because the project is public, and not for who sent it. */
 const SEEN_AS_PUBLIC = "seenAsPublic";
 /** The project a request was let into, on its context, so that nothing past there looks it up again. */
@@ -106,6 +107,19 @@ export function createCloudApp(config: CloudConfig): Hono {
   /** What a pass opens: one built Storybook of one project. */
   const storybookSubject = (project: string | undefined, build: string | undefined) => `${project}/${build}`;
   const now = config.now ?? Date.now;
+  const refusalMs = config.refusalMs ?? REFUSAL_MS;
+  /** What `asked` answers, at once if it lets someone in, or null exactly `ms` from now if it doesn't, or can't say by then. */
+  const orRefused = async <T>(ms: number, asked: Promise<T | null>): Promise<T | null> => {
+    let timer: ReturnType<typeof setTimeout>;
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), ms);
+    });
+    try {
+      return (await Promise.race([asked, late])) ?? (await late);
+    } finally {
+      clearTimeout(timer!);
+    }
+  };
 
   /** Each project's store, kept for a Worker's life, along with what it holds on to of kept built Storybooks. */
   const open = (project: CloudProject) => {
@@ -223,7 +237,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     try {
       let posted: string | null = null;
       for (let posts = 0; posts < MAX_STATUS_POSTS; posts++) {
-        const atCommit = await hosted.batches.batchesAt(gitSha, environment);
+        const atCommit = await hosted.batches.batchesOfKindAt(gitSha, environment);
         // One of every story first, since a filtered batch says nothing of the stories it left out.
         const finished = atCommit.filter(({ status }) => status !== "recording");
         const newest = finished.find(({ storyFilter }) => storyFilter === null) ?? finished[0];
@@ -268,6 +282,13 @@ export function createCloudApp(config: CloudConfig): Hono {
     return { view: await isPublic(), upload: false, decider: null };
   };
 
+  /** What a token may do in a project, if it may see it. */
+  const seenWith = (found: Opened | undefined, token: string | null, job: string | null) =>
+    orRefused(refusalMs.anyone, (async () => {
+      const access = found === undefined ? null : await accessOf(found, token, job);
+      return found !== undefined && access?.view ? { found, access } : null;
+    })());
+
   // A built Storybook is the code of whatever branch was built, so it never shares an origin with what can approve,
   // nor with any other build, whose link and storage its code could then read.
   const storybooks = new Hono();
@@ -281,7 +302,10 @@ export function createCloudApp(config: CloudConfig): Hono {
   const atItsOrigin = async (context: Context, project: string, build: string) => new URL(context.req.url).origin === (await storybookOriginOf(storybookSite, project, build));
   storybooks.route("/:project", keptStorybookRoutes(async (build, file, context) => {
     const project = context.req.param("project")!;
-    return (await atItsOrigin(context, project, build)) && (await (await byId(project))?.isPublic()) ? readStorybook(project, build, file) : null;
+    if (!(await atItsOrigin(context, project, build))) return null;
+    const found = await byId(project);
+    const seen = await orRefused(refusalMs.anyone, (async () => ((await found?.isPublic()) ? true : null))());
+    return seen ? readStorybook(project, build, file) : null;
   }));
   // A private project's, whose link carries a pass, since no session cookie reaches this origin. In the path, so that
   // every file the Storybook loads, all by relative URLs, carries it too.
@@ -381,11 +405,10 @@ export function createCloudApp(config: CloudConfig): Hono {
       now,
       async open(id, token) {
         const job = await jobOf(token);
-        const found = await byId(id);
-        if (found === undefined) return null;
-        const access = await accessOf(found, token, job);
         // Before its database is touched, so failing there never tells someone it's here.
-        if (!access.view) return null;
+        const seen = await seenWith(await byId(id), token, job);
+        if (seen === null) return null;
+        const { found, access } = seen;
         await found.ready();
         const { batches, store, storybooks: kept, derived } = found.hosted;
         return {
@@ -402,8 +425,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       },
       async findProject(owner, name, token) {
         const job = await jobOf(token);
-        const found = await byName(owner, name);
-        return found !== undefined && (await accessOf(found, token, job)).view ? found.project.id : null;
+        return (await seenWith(await byName(owner, name), token, job))?.found.project.id ?? null;
       },
     }),
   );
@@ -423,9 +445,6 @@ export function createCloudApp(config: CloudConfig): Hono {
    * and running out sooner for a guessed name would say there's a project there.
    */
   const viewing = async (found: Opened | undefined, request: Request): Promise<{ readonly may: boolean; readonly asPublic: boolean; readonly setCookie: string | null }> => {
-    if (await found?.isPublic()) return { may: true, asPublic: true, setCookie: null };
-    const refused = { may: false, asPublic: false, setCookie: null };
-    if (!login.hasSession(request)) return refused;
     const project = found === undefined ? null : {
       id: found.project.id,
       allowed: async (accountId: string) => {
@@ -433,24 +452,18 @@ export function createCloudApp(config: CloudConfig): Hono {
         return said === null ? null : { value: said.value?.view ?? false, until: said.until };
       },
     };
-    let timer: ReturnType<typeof setTimeout>;
-    const late = new Promise<typeof refused>((resolve) => {
-      timer = setTimeout(() => resolve(refused), config.refusalMs ?? REFUSAL_MS);
-    });
-    try {
-      const asked = login.mayView(request, project).then(
-        (answer) => ({ ...answer, asPublic: false }),
-        (error: unknown) => {
-          // An error would say there's something here to see.
-          console.error(error);
-          return refused;
-        },
-      );
-      const answer = await Promise.race([asked, late]);
-      return answer.may ? answer : await late;
-    } finally {
-      clearTimeout(timer!);
-    }
+    const asked = async () => {
+      if (await found?.isPublic()) return { may: true, asPublic: true, setCookie: null };
+      try {
+        const answer = await login.mayView(request, project);
+        return answer.may ? { ...answer, asPublic: false } : null;
+      } catch (error) {
+        // An error would say there's something here to see.
+        console.error(error);
+        return null;
+      }
+    };
+    return (await orRefused(login.hasSession(request) ? refusalMs.session : refusalMs.anyone, asked())) ?? { may: false, asPublic: false, setCookie: null };
   };
 
   /** Who's signed in, and whether GitHub lets them approve here. Throws if that can't be known. */

@@ -62,7 +62,7 @@
 
 ## Rewinding a project
 
-**A token of its own.** The writer's is in the environment of everyday shells and of the agents that work in them, and one wrong request here loses a project's recent decisions until it's undone. It also goes once GitHub decides who may do what, and rewinding stays the operator's.
+**A token of its own.** The writer's is in the environment of everyday shells and of the agents that work in them, and one wrong request here loses a project's recent decisions until it's undone. It also goes once the CLI signs in, and rewinding stays the operator's.
 
 ## Nightly copies
 

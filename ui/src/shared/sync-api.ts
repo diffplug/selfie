@@ -51,8 +51,15 @@ export interface BaseRequest {
   readonly branch: string;
   /** The commit whose base it is, which is never its own. */
   readonly gitSha: string;
+  /** Whether it takes a base from another environment of the kind. A CLI from before 0.6.0 leaves this out, and refuses one. */
+  readonly anyOfKind?: boolean;
   /** Its history, at most `SYNC_LIMITS.shas`. */
   readonly commits: readonly string[];
+}
+
+/** What some commits reach, each with the environment it was made in, which a server older than that leaves out. */
+export interface ReachedAnswer {
+  readonly decisions: readonly (PlacedDecision & { readonly environment?: string })[];
 }
 
 export interface BaseAnswer {

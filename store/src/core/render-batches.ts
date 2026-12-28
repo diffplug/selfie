@@ -108,26 +108,38 @@ const BATCH_BY_ID = `render_batches WHERE id = ${uuidBytes("?1")}`;
 const SELECT_BATCH = `SELECT ${BATCH_COLUMNS} FROM ${BATCH_BY_ID}`;
 
 const BATCH_KEY = `(SELECT key FROM ${BATCH_BY_ID})`;
-const BATCH_ENVIRONMENT_KEY = `(SELECT environment_key FROM ${BATCH_BY_ID})`;
+const BATCH_ENVIRONMENT = `(SELECT id FROM environments WHERE key = (SELECT environment_key FROM ${BATCH_BY_ID}))`;
 const BATCH_COMMIT_KEY = `(SELECT commit_key FROM ${BATCH_BY_ID})`;
 const commitKey = (sha: string) => `(SELECT key FROM commits WHERE sha_bytes = unhex(${sha}))`;
 const environmentKey = (id: string) => `(SELECT key FROM environments WHERE id = ${id})`;
 
-// The key of a finished batch named by ?2, only ever in the batch's own environment.
+/**
+ * What an environment's ID says besides its hash, `container-linux-arm64-` of `container-linux-arm64-<16 hex digits>`,
+ * or all of an ID that isn't so made. Images are compared only within one kind: `docs/specs/renders.md` -> Environment kinds.
+ */
+export const environmentKind = (id: string): string => (/-[0-9a-f]{16}$/.test(id) ? id.slice(0, -16) : id);
+// The same rule in SQL, with a short pattern since D1 refuses one over 50 bytes.
+const kindOf = (id: string) => `CASE WHEN substr(${id}, -17, 1) = '-' AND substr(${id}, -16) NOT GLOB '*[^0-9a-f]*' THEN substr(${id}, 1, length(${id}) - 16) ELSE ${id} END`;
+/** The keys of every environment of this one's kind, which this store may hold though it's never seen this one. The range is for the index, as no hex digit sorts after `f`. */
+const kindKeys = (id: string) => `SELECT kin.key FROM (SELECT ${kindOf("asked.id")} AS kind FROM (SELECT ${id} AS id) asked) own
+  CROSS JOIN environments kin ON kin.id >= own.kind AND kin.id < own.kind || 'g' AND ${kindOf("kin.id")} = own.kind`;
+const BATCH_KIND_KEYS = kindKeys(BATCH_ENVIRONMENT);
+
+// The key of a finished batch named by ?2, only ever in an environment of the batch's own kind.
 const NAMED_BATCH_KEY = `(SELECT b.key FROM render_batches b
   WHERE b.id = ${uuidBytes("?2")} AND b.finished_at IS NOT NULL
-    AND b.environment_key = ${BATCH_ENVIRONMENT_KEY})`;
+    AND b.environment_key IN (${BATCH_KIND_KEYS}))`;
 
 // A story and image can have a decision per commit. What reads one without history in hand wants the
-// newest, as `newestFirst` orders them. A batch is at one commit, so the commit's key only settles rows no store tells apart.
+// newest, as `newestFirst` orders them. A batch is at one commit, so the commit's and environment's keys only settle rows no store tells apart.
 // The index is named since SQLite, without statistics, picks the primary key, and so reads every decision
 // in the environment for every render: `docs/specs/renders.rationale.md` -> Finding a decision by its image.
 // A story being gone is decided at an image key of 0.
-const newestDecisionOn = (environment: string, story: string, image: string) => `LEFT JOIN decisions d INDEXED BY decisions_by_image ON d.environment_key = ${environment} AND d.story_key = ${story}
-  AND d.image_key = ${image}
-  AND NOT EXISTS (SELECT 1 FROM decisions n INDEXED BY decisions_by_image
-    WHERE n.environment_key = d.environment_key AND n.story_key = d.story_key AND n.image_key = d.image_key
-      AND (n.decided_at, n.undone, n.batch_uuid, n.commit_key) > (d.decided_at, d.undone, d.batch_uuid, d.commit_key))
+const newestDecisionOn = (story: string, image: string) => `LEFT JOIN decisions d ON (d.environment_key, d.commit_key) = (
+    SELECT n.environment_key, n.commit_key FROM decisions n INDEXED BY decisions_by_image
+    WHERE n.environment_key IN (${BATCH_KIND_KEYS}) AND n.story_key = ${story} AND n.image_key = ${image}
+    ORDER BY n.decided_at DESC, n.undone DESC, n.batch_uuid DESC, n.commit_key DESC, n.environment_key DESC LIMIT 1)
+  AND d.story_key = ${story} AND d.image_key = ${image}
 LEFT JOIN actors a ON a.key = d.actor_key`;
 
 const DECISION_WORD = "CASE d.undone WHEN 1 THEN 'undone' WHEN 0 THEN 'approved' END";
@@ -142,7 +154,7 @@ CROSS JOIN renders rs ON rs.batch_key = r.key
 LEFT JOIN renders gs ON gs.batch_key = ${baselineKey} AND gs.story_key = rs.story_key
 LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN images gi ON gi.key = gs.image_key
-${newestDecisionOn("r.environment_key", "rs.story_key", "rs.image_key")}
+${newestDecisionOn("rs.story_key", "rs.image_key")}
 LEFT JOIN stories s ON s.key = rs.story_key
 WHERE r.id = ${uuidBytes("?1")}${and} AND rs.story_key > CAST(?3 AS INTEGER)
   AND (CAST(?5 AS INTEGER) = 1 OR rs.failure IS NOT NULL
@@ -153,7 +165,7 @@ LIMIT CAST(?4 AS INTEGER)`,
 FROM renders gs
 JOIN images gi ON gi.key = gs.image_key
 JOIN stories s ON s.key = gs.story_key
-${newestDecisionOn(BATCH_ENVIRONMENT_KEY, "gs.story_key", "0")}
+${newestDecisionOn("gs.story_key", "0")}
 WHERE gs.batch_key = ${baselineKey}${and} AND gs.story_key > CAST(?3 AS INTEGER)
   AND NOT EXISTS (SELECT 1 FROM renders rs
     WHERE rs.batch_key = ${BATCH_KEY} AND rs.story_key = gs.story_key)
@@ -199,27 +211,28 @@ LEFT JOIN images i ON i.key = rs.image_key
 LEFT JOIN stories s ON s.key = rs.story_key
 ${BATCH_PAGE_TAIL}`;
 
-// Read one range of the primary key per commit. A page can end among decisions on the same
+// Read one range of the primary key per commit and environment of the kind. A page can end among decisions on the same
 // story at one commit, including removals (key 0) and collisions (negative image keys).
-const decisionPage = (environment: string, commits: string) => `SELECT d.commit_key, d.story_key, d.image_key,
-  s.id AS story, ${hexOrNull("i.hash")} AS image_hash, ${DECISION_WORD} AS decision,
+const decisionPage = (environment: string, commits: string) => `SELECT d.commit_key, d.environment_key, d.story_key, d.image_key,
+  e.id AS environment, s.id AS story, ${hexOrNull("i.hash")} AS image_hash, ${DECISION_WORD} AS decision,
   a.name AS actor, d.decided_at, lower(hex(d.batch_uuid)) AS batch_hex, lower(hex(c.sha_bytes)) AS git_sha
-FROM decisions d
-CROSS JOIN commits c ON c.key = d.commit_key
+FROM commits c
+CROSS JOIN environments e
+CROSS JOIN decisions d ON d.environment_key = e.key AND d.commit_key = c.key
 CROSS JOIN actors a ON a.key = d.actor_key
 CROSS JOIN stories s ON s.key = d.story_key
 LEFT JOIN images i ON i.key = d.image_key
-WHERE d.environment_key = ${environment} AND d.commit_key IN (${commits})
-  AND (d.commit_key, d.story_key, d.image_key) > (CAST(?2 AS INTEGER), CAST(?3 AS INTEGER), CAST(?4 AS INTEGER))
-ORDER BY d.commit_key, d.story_key, d.image_key
-LIMIT CAST(?5 AS INTEGER)`;
+WHERE c.key IN (${commits}) AND e.key IN (${kindKeys(environment)})
+  AND (d.commit_key, d.environment_key, d.story_key, d.image_key) > (CAST(?2 AS INTEGER), CAST(?3 AS INTEGER), CAST(?4 AS INTEGER), CAST(?5 AS INTEGER))
+ORDER BY c.key, e.key, d.story_key, d.image_key
+LIMIT CAST(?6 AS INTEGER)`;
 
 const decisionCursor = (after?: SqlRow) =>
-  after === undefined ? [0, 0, 0, ROWS_PER_PAGE] : [String(after.commit_key), String(after.story_key), String(after.image_key), ROWS_PER_PAGE];
+  after === undefined ? [0, 0, 0, 0, ROWS_PER_PAGE] : [String(after.commit_key), String(after.environment_key), String(after.story_key), String(after.image_key), ROWS_PER_PAGE];
 
 const DECISIONS_AT = decisionPage(
-  environmentKey("?1"),
-  "SELECT c.key FROM json_each(?6) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value) WHERE c.key >= CAST(?2 AS INTEGER)",
+  "?1",
+  "SELECT c.key FROM json_each(?7) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value) WHERE c.key >= CAST(?2 AS INTEGER)",
 );
 
 const decisionsAtPage = (environment: string, commits: readonly string[]) => {
@@ -244,7 +257,7 @@ const BATCHES_REACHING = `WITH RECURSIVE descendants(key) AS (
 SELECT ${BATCH_COLUMNS} FROM render_batches
 WHERE key IN (
   SELECT (SELECT b.key FROM render_batches b
-    WHERE b.commit_key = descendants.key AND b.environment_key = ${environmentKey("?2")} AND b.finished_at IS NOT NULL
+    WHERE b.commit_key = descendants.key AND b.environment_key IN (${kindKeys("?2")}) AND b.finished_at IS NOT NULL
     ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
   FROM descendants WHERE descendants.key IS NOT ${commitKey("?4")}
 )
@@ -252,7 +265,7 @@ ORDER BY started_at DESC, id DESC
 LIMIT CAST(?3 AS INTEGER)`;
 
 const DECISIONS_REACHED = `${REACH_OF_BATCH}
-${decisionPage(BATCH_ENVIRONMENT_KEY, "SELECT key FROM reach WHERE key >= CAST(?2 AS INTEGER)")}`;
+${decisionPage(BATCH_ENVIRONMENT, "SELECT key FROM reach WHERE key >= CAST(?2 AS INTEGER)")}`;
 
 const decisionsReached = (batchId: string, after?: SqlRow): SqlStatement => ({
   sql: DECISIONS_REACHED,
@@ -261,15 +274,19 @@ const decisionsReached = (batchId: string, after?: SqlRow): SqlStatement => ({
 });
 
 /**
- * The newest finished batch of a branch among these commits, as `batchesAt` orders them, in another's environment, and never at that one's own commit.
+ * The newest finished batch of a branch among these commits, as `batchesAt` orders them, in an environment of another's kind, and never at that one's own commit.
  * Only one from a clean tree that rendered every story, since a base's images stand for all that its commit shows.
+ * The newest in each environment first, which its index ends at, rather than sorting every batch the branch has.
  */
-const newestOfBranchWhere = (branch: string, environment: string, commit: string, commits: string, columns = BATCH_COLUMNS) => `SELECT ${columns} FROM render_batches
-WHERE branch = ${branch} AND finished_at IS NOT NULL AND dirty = 0 AND story_filter IS NULL AND environment_key = ${environment} AND commit_key != ${commit} AND commit_key IN (${commits})
+const newestOfBranchWhere = (branch: string, environmentKeys: string, commit: string, commits: string, columns = BATCH_COLUMNS) => `SELECT ${columns} FROM render_batches
+WHERE key IN (SELECT (SELECT b.key FROM render_batches b
+    WHERE b.branch = ${branch} AND b.finished_at IS NOT NULL AND b.dirty = 0 AND b.story_filter IS NULL AND b.environment_key = kind.key AND b.commit_key != ${commit} AND b.commit_key IN (${commits})
+    ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
+  FROM (${environmentKeys}) kind)
 ORDER BY started_at DESC, id DESC LIMIT 1`;
 
 const baseReached = (columns?: string) =>
-  newestOfBranchWhere("?2", BATCH_ENVIRONMENT_KEY, BATCH_COMMIT_KEY, "SELECT key FROM reach", columns);
+  newestOfBranchWhere("?2", BATCH_KIND_KEYS, BATCH_COMMIT_KEY, "SELECT key FROM reach", columns);
 
 const BASE_REACHED = `${REACH_OF_BATCH}
 ${baseReached()}`;
@@ -282,7 +299,10 @@ const AGAINST_BASE_REACHED = Object.fromEntries(
 ) as ReturnType<typeof againstBatch>;
 
 // A commit this store has never heard of has no batch to leave out, and no key, which no commit is given as 0.
-const BASE_AMONG = newestOfBranchWhere("?1", environmentKey("?2"), `COALESCE(${commitKey("?3")}, 0)`, "SELECT c.key FROM json_each(?4) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)");
+const baseAmongIn = (environmentKeys: string) => newestOfBranchWhere("?1", environmentKeys, `COALESCE(${commitKey("?3")}, 0)`, "SELECT c.key FROM json_each(?4) j CROSS JOIN commits c ON c.sha_bytes = unhex(j.value)");
+
+const BASE_AMONG = baseAmongIn(kindKeys("?2"));
+const BASE_AMONG_EXACTLY = baseAmongIn("SELECT key FROM environments WHERE id = ?2");
 
 // ?2 names the baseline: a batch for `AGAINST_BATCH`, and the default branch for `AGAINST_BASE_REACHED`.
 const comparedPage = (against: ReturnType<typeof againstBatch>, batchId: string, baseline: string, after: string, includeUnchanged: boolean): SqlStatement => ({
@@ -306,7 +326,7 @@ const withRenders = (batchId: string, alongside: readonly SqlStatement[] = []): 
 ];
 
 const COMMITS_OF_BRANCH = `SELECT DISTINCT lower(hex(c.sha_bytes)) AS git_sha FROM render_batches r JOIN commits c ON c.key = r.commit_key
-WHERE r.branch = ?1 AND r.environment_key = ${environmentKey("?2")} AND r.started_at BETWEEN CAST(?3 AS INTEGER) AND CAST(?4 AS INTEGER)`;
+WHERE r.branch = ?1 AND r.environment_key IN (${kindKeys("?2")}) AND r.started_at BETWEEN CAST(?3 AS INTEGER) AND CAST(?4 AS INTEGER)`;
 
 const COUNT_RENDERS = `SELECT COUNT(*) AS total FROM renders
 WHERE batch_key = ${BATCH_KEY}`;
@@ -534,6 +554,11 @@ export interface PlacedDecision extends Decision {
   readonly gitSha: string;
 }
 
+/** A decision history reaches, with the environment it was made in, which may be another of the kind asked about. */
+export interface ReachedDecision extends PlacedDecision {
+  readonly environment: string;
+}
+
 /** A batch as another store holds it, which keeps its identity and its times here. */
 export type ReceivedBatch = Omit<RenderBatch, "status" | "finishedAt" | "failedCount" | "branch"> & { readonly branch?: string | null };
 
@@ -707,10 +732,19 @@ WHERE r.id = ${uuidBytes("?1")} AND rs.viewport_width IS NOT NULL`,
 
   /** Every batch of this SHA in this environment, newest first, reruns and crashed ones included. */
   async batchesAt(gitSha: string, environment: string): Promise<RenderBatch[]> {
+    return this.#batchesAt(gitSha, environment, environmentKey("?2"));
+  }
+
+  /** As `batchesAt`, in any environment of this one's kind, which is what a commit's one status is read from. */
+  async batchesOfKindAt(gitSha: string, environment: string): Promise<RenderBatch[]> {
+    return this.#batchesAt(gitSha, environment, kindKeys("?2"));
+  }
+
+  async #batchesAt(gitSha: string, environment: string, environmentKeys: string): Promise<RenderBatch[]> {
     assertGitSha(gitSha);
     const rows = await this.#sql.run({
       sql: `SELECT ${BATCH_COLUMNS} FROM render_batches
-WHERE commit_key = ${commitKey("?1")} AND environment_key = ${environmentKey("?2")}
+WHERE commit_key = ${commitKey("?1")} AND environment_key IN (${environmentKeys})
 ORDER BY started_at DESC, id DESC`,
       params: [gitSha, environment],
       idempotent: true,
@@ -720,7 +754,7 @@ ORDER BY started_at DESC, id DESC`,
 
   /**
    * Gives a finished batch's renders their states, from image hashes alone, against the images of another
-   * finished batch in this environment. Lists only what a reviewer needs unless told otherwise: see `Comparison`.
+   * finished batch in an environment of this one's kind. Lists only what a reviewer needs unless told otherwise: see `Comparison`.
    */
   async compareWithBatch(batchId: string, baselineBatchId: string, { includeUnchanged = false }: CompareOptions = {}): Promise<Comparison> {
     // One request, which is all a comparison shorter than a page needs.
@@ -735,7 +769,7 @@ ORDER BY started_at DESC, id DESC`,
 
     const batch = finishedBatch(batchRows, batchId);
     if (baselineRows[0]!.batch_key === null) {
-      throw new BatchError("no-baseline-batch", `${baselineBatchId} isn't a finished batch in environment ${batch.environment}`);
+      throw new BatchError("no-baseline-batch", `${baselineBatchId} isn't a finished batch in an environment that can be compared with ${batch.environment}`);
     }
     return this.#againstBatch(batch, baselineBatchId, unchangedRows, firstCompared, firstRemoved, includeUnchanged);
   }
@@ -832,9 +866,10 @@ ORDER BY started_at DESC, id DESC`,
   /**
    * The newest batch of a branch at any of these commits, other than a batch's own, for a store told what's reachable.
    * That commit may be one this store has never heard of, as a remote is asked for the base of a commit not yet pushed.
+   * `exactly` takes only one in the very environment, for a caller that would refuse another of its kind.
    */
-  async baseAmong(branch: string, { environment, gitSha }: Pick<RenderBatch, "environment" | "gitSha">, commits: readonly string[]): Promise<RenderBatch | null> {
-    const [row] = await this.#sql.run({ sql: BASE_AMONG, params: [branch, environment, gitSha, JSON.stringify(commits)], idempotent: true });
+  async baseAmong(branch: string, { environment, gitSha }: Pick<RenderBatch, "environment" | "gitSha">, commits: readonly string[], { exactly = false }: { readonly exactly?: boolean } = {}): Promise<RenderBatch | null> {
+    const [row] = await this.#sql.run({ sql: exactly ? BASE_AMONG_EXACTLY : BASE_AMONG, params: [branch, environment, gitSha, JSON.stringify(commits)], idempotent: true });
     return row === undefined ? null : toBatch(row);
   }
 
@@ -865,7 +900,7 @@ ORDER BY started_at DESC, id DESC`,
   async *#decisionPages(read: (after?: SqlRow) => SqlStatement, first?: readonly SqlRow[]) {
     let page = first ?? (await this.#sql.run(read()));
     while (page.length > 0) {
-      yield page.map(toPlacedDecision);
+      yield page.map(toReachedDecision);
       if (page.length < ROWS_PER_PAGE) return;
       page = await this.#sql.run(read(page.at(-1)!));
     }
@@ -892,16 +927,16 @@ ORDER BY started_at DESC, id DESC`,
     return [...new Set([...references.values(), ...current.values()])];
   }
 
-  /** Every decision made at these commits. The whole commit list is one parameter per page. */
-  async decisionsAt(environment: string, commits: readonly string[]): Promise<readonly PlacedDecision[]> {
-    const decisions: PlacedDecision[] = [];
+  /** Every decision made at these commits, in any environment of this one's kind. The whole commit list is one parameter per page. */
+  async decisionsAt(environment: string, commits: readonly string[]): Promise<readonly ReachedDecision[]> {
+    const decisions: ReachedDecision[] = [];
     for await (const page of this.#decisionPages(decisionsAtPage(environment, commits))) decisions.push(...page);
     return decisions;
   }
 
   /** Same as decisionsThatCount(await decisionsAt(...)), without holding discarded history. */
-  async decisionsForSync(environment: string, commits: readonly string[]): Promise<readonly PlacedDecision[]> {
-    const kept = new Map<string, PlacedDecision[]>();
+  async decisionsForSync(environment: string, commits: readonly string[]): Promise<readonly ReachedDecision[]> {
+    const kept = new Map<string, ReachedDecision[]>();
     for await (const page of this.#decisionPages(decisionsAtPage(environment, commits))) {
       for (const [story, rows] of decisionsByStory(page)) {
         const previous = kept.get(story);
@@ -931,7 +966,7 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
   }
 
   /**
-   * The newest finished batch in this environment at each commit whose history reaches this one, by
+   * The newest finished batch in an environment of this one's kind at each commit whose history reaches this one, by
    * `recordCommits`, up to `limit` of them, newest first. Never one at this commit itself.
    */
   async batchesReaching(gitSha: string, environment: string, limit: number): Promise<RenderBatch[]> {
@@ -1057,7 +1092,8 @@ WHERE true ON CONFLICT(commit_key, parent_key) DO NOTHING`,
     for await (const page of this.#decisionPages(decisionsAtPage(environment, commits))) {
       for (const row of page) {
         const id = key(row);
-        if (wanted.has(id)) held.set(id, row);
+        // A merge writes to this environment alone.
+        if (row.environment === environment && wanted.has(id)) held.set(id, row);
       }
     }
     const changed = new Set<string>();
@@ -1132,7 +1168,8 @@ function uuidFromHex(hex: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const toPlacedDecision = (row: SqlRow): PlacedDecision => ({
+const toReachedDecision = (row: SqlRow): ReachedDecision => ({
+  environment: row.environment as string,
   story: row.story as string,
   imageHash: row.image_hash as string | null,
   decision: row.decision as DecisionKind,
@@ -1152,19 +1189,20 @@ const newestFirst = (a: PlacedDecision, b: PlacedDecision) =>
  * through its second-newest approval. The second, since an approval made on a batch isn't what that batch
  * is compared with. Anything older can't change what a story reads as, so its images needn't be fetched.
  */
-export function decisionsThatCount(decisions: readonly PlacedDecision[]): readonly PlacedDecision[] {
+export function decisionsThatCount<T extends PlacedDecision>(decisions: readonly T[]): readonly T[] {
   return [...decisionsByStory(decisions).values()].flatMap(throughSecondApproval);
 }
 
-function throughSecondApproval(list: PlacedDecision[]): PlacedDecision[] {
-  let approvals = 0;
-  const end = list.findIndex(({ decision }) => decision === "approved" && ++approvals === 2);
+/** One approval held under two environments of a kind counts once, as a store that merges by the environment asked for may hold it. */
+function throughSecondApproval<T extends PlacedDecision>(list: T[]): T[] {
+  const newest = list.find(({ decision }) => decision === "approved");
+  const end = list.findIndex(({ decision, batchId, imageHash }) => decision === "approved" && (batchId !== newest!.batchId || imageHash !== newest!.imageHash));
   return end === -1 ? list : list.slice(0, end + 1);
 }
 
 /** Each story's decisions, newest first. */
-function decisionsByStory(decisions: readonly PlacedDecision[]): Map<string, PlacedDecision[]> {
-  const byStory = new Map<string, PlacedDecision[]>();
+function decisionsByStory<T extends PlacedDecision>(decisions: readonly T[]): Map<string, T[]> {
+  const byStory = new Map<string, T[]>();
   for (const decision of decisions) {
     const list = byStory.get(decision.story);
     if (list === undefined) byStory.set(decision.story, [decision]);
