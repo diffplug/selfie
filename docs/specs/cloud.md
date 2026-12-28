@@ -80,7 +80,7 @@ The Worker `selfie-backup` copies the registry, and every registered project's d
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
 | `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going |
 | `/sign-out` | Ends the session |
-| `/api/…` | The sync routes (`docs/specs/sync.md` → Routes) |
+| `/api/…` | The sync routes (`docs/specs/sync.md` → Routes), and the operator's rewind ([Rewinding a project](#rewinding-a-project)) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
 | `/:owner/:repo`, `/:owner/:repo/…` | The client's one document, with `<meta name="selfie-base">` saying which project it's in |
 
