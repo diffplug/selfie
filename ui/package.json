@@ -54,7 +54,7 @@
     "@storybook/icons": "2.2.0",
     "@storybook/react-vite": "10.6.11",
     "@types/node": "catalog:",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@types/react-is": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
