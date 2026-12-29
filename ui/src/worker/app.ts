@@ -3,22 +3,24 @@
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
-import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, type Comparison, type SqlAdapter } from "selfie-store";
+import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, Usage, type Comparison, type SqlAdapter } from "selfie-store";
 import { DurableObjectAdapter } from "selfie-store/adapters/durable-object";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
 import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject, type Viewer } from "../server/hosted.ts";
 import { afterResponse, boundedBody, boundedJson, errorCodes, errorId, failure, logError, loggedPath, noStoreByDefault } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
-import { createSyncApi, type SyncAccess, type SyncProject } from "../server/sync.ts";
+import { createSyncApi, type SyncAccess, type SyncProject, type UploadLimits } from "../server/sync.ts";
 import type { ActionsTokens } from "./actions-tokens.ts";
 import { sameSecret, WRITER } from "./auth.ts";
 import { keptStorybookPath, type OpenPullRequest } from "../shared/api.ts";
 import type { GitHub, PersonAccess } from "./github.ts";
 import { holding, type Held } from "./held.ts";
+import { initRegisteredSchema, LIMITS, whyFull, whyPaused, type Limits } from "./limits.ts";
+import { limitsPage } from "./limits-page.ts";
 import { localPath, type Login } from "./login.ts";
 import { passes } from "./passes.ts";
-import { newestNamed, projectNamed } from "./projects.ts";
+import { newestNamed, projectNamed, type HostedListing } from "./projects.ts";
 import type { LastCopies, Registry } from "./registry.ts";
 import { rewind, REWIND_MS, type RewindableObject } from "./rewind.ts";
 import { arrivingPage, noProjectPage, signInPage } from "./sign-in-page.ts";
@@ -40,6 +42,9 @@ export interface CloudProject {
   readonly sql: SqlAdapter;
   /** What CI may upload to this project with, and to no other, besides a GitHub Actions token. It can't approve anything. */
   readonly uploadToken: string | undefined;
+  /** What it may record and store. Left out for one written down with the Worker, which is the operator's own and has none. */
+  readonly limits?: Limits;
+  readonly uploadsPaused?: boolean;
 }
 
 export interface CloudConfig {
@@ -132,6 +137,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   const open = (project: CloudProject) => {
     const sql = new Sql(project.sql);
     const blob = new Blobs(new R2BlobStorage({ bucket, project: project.id }));
+    const usage = project.limits === undefined ? undefined : new Usage({ sql, now });
     // Kept for a while, so each look at the page doesn't ask GitHub. Only an answer is, and never the asking, since a
     // request waiting on another's would wait forever if that one were canceled. Whoever looks meanwhile asks too.
     let pulls: { readonly open: readonly OpenPullRequest[] | null; readonly until: number } | null = null;
@@ -167,9 +173,9 @@ export function createCloudApp(config: CloudConfig): Hono {
       return `${await storybookOriginOf(storybookSite, project.id, build)}/${project.id}/${await storybookPasses.issue(storybookSubject(project.id, build), until)}${keptStorybookPath(build)}`;
     };
     const hosted: Omit<HostedProject, "storybookUrl"> = {
-      batches: new RenderBatches({ sql }),
-      storybooks: new BuiltStorybooks({ sql, blob }),
-      store: new ReceivingStore({ sql, blob }),
+      batches: new RenderBatches({ sql, usage }),
+      storybooks: new BuiltStorybooks({ sql, blob, usage }),
+      store: new ReceivingStore({ sql, blob, usage }),
       derived: new DerivedBlobs(blob),
       name: project.name,
       defaultBranch: project.defaultBranch,
@@ -187,6 +193,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       isPublic,
       accessOfPerson,
       hosted,
+      usage,
       /**
        * What its pages read, by why they were let in. A pass goes only to someone who may see it whoever else may, so a
        * project made private in the middle of a stranger's request gives them a link that no longer opens.
@@ -196,7 +203,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       /** Sets up its database until that's worked once. */
       ready: async () => {
         if (schemaReady) return;
-        await initStoreSchema(sql);
+        await (usage === undefined ? initStoreSchema(sql) : initRegisteredSchema(sql));
         schemaReady = true;
       },
     };
@@ -205,6 +212,12 @@ export function createCloudApp(config: CloudConfig): Hono {
   const opened = projects.map(open);
   /** Each registered project's store, with what the registry said of it when it was opened. */
   let registered: ReadonlyMap<string, { readonly listed: string; readonly found: Opened }> = new Map();
+  const limitsOf = ({ limits: own }: HostedListing): Limits => ({
+    rendersPerMonth: own?.rendersPerMonth ?? LIMITS.rendersPerMonth,
+    filesPerMonth: own?.filesPerMonth ?? LIMITS.filesPerMonth,
+    storedBytes: own?.storedBytes ?? LIMITS.storedBytes,
+    fileBytes: own?.fileBytes ?? LIMITS.fileBytes,
+  });
   const openRegistered = async (since?: number): Promise<readonly Opened[]> => {
     const next = new Map<string, { readonly listed: string; readonly found: Opened }>();
     for (const listing of await config.registry.list(since)) {
@@ -213,7 +226,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       const listed = JSON.stringify(listing);
       const before = registered.get(listing.id);
       // Opened again only if it's changed, such as by a rename, since it holds on to what GitHub said of it.
-      next.set(listing.id, before?.listed === listed ? before : { listed, found: open({ ...listing, sql: new DurableObjectAdapter(() => config.registeredObject(listing.id)), uploadToken: undefined }) });
+      next.set(listing.id, before?.listed === listed ? before : { listed, found: open({ ...listing, limits: limitsOf(listing), sql: new DurableObjectAdapter(() => config.registeredObject(listing.id)), uploadToken: undefined }) });
     }
     registered = next;
     return [...next.values()].map(({ found }) => found);
@@ -274,6 +287,20 @@ export function createCloudApp(config: CloudConfig): Hono {
       return [];
     });
     for (const later of reaching) await publish(found, later.gitSha, environment);
+  };
+
+  /** What a project may still upload, or undefined if it has no limits. */
+  const uploadLimitsOf = ({ project, usage }: Opened): UploadLimits | undefined => {
+    const { limits, uploadsPaused = false } = project;
+    if (limits === undefined || usage === undefined) return undefined;
+    return {
+      fileBytes: limits.fileBytes,
+      whyPaused: async () => whyPaused(await usage.read(), limits, uploadsPaused, now()),
+      whyFull: async () => whyFull(await usage.read(), limits, now()),
+      addFile: (bytes) => usage.addFile(bytes),
+      // Red, and never nothing. The push that was refused fails too, so its job is red even if GitHub doesn't take this.
+      refused: (gitSha, why) => github.postStatus(project, gitSha, { state: "error", description: why }, `${reviewOrigin}/${project.owner}/${project.name}/limits`).catch((error: unknown) => console.error(error)),
+    };
   };
 
   /**
@@ -501,6 +528,7 @@ export function createCloudApp(config: CloudConfig): Hono {
           store,
           storybooks: kept,
           derived,
+          limits: uploadLimitsOf(found),
           hasCommit: (sha) => github.hasCommit(found.project, sha),
           commitChanged: (gitSha, environment) => publish(found, gitSha, environment),
           decisionsChanged: (commits, environment) => publishDecided(found, commits, environment),
@@ -615,6 +643,13 @@ export function createCloudApp(config: CloudConfig): Hono {
     return context.html((await page.text()).replace("<head>", `<head><meta name="selfie-base" content="/${owner}/${repo}">`));
   };
   app.get("/:owner/:repo", visibleToPage, servePage);
+  app.get("/:owner/:repo/limits", visibleToPage, async (context: Context, next: () => Promise<void>) => {
+    const found = context.get(FOUND) as Opened;
+    const { project, usage } = found;
+    if (project.limits === undefined || usage === undefined) return next();
+    await found.ready();
+    return context.html(limitsPage({ owner: project.owner, name: project.name, used: await usage.read(), limits: project.limits, pausedByOperator: project.uploadsPaused ?? false, now: now() }));
+  }, servePage);
   app.get("/:owner/:repo/*", visibleToPage, servePage);
 
   app.all("*", (context) => context.text("Not found.", 404));

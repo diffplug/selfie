@@ -279,6 +279,18 @@ Whoever administers a public repository adds it at `https://app.selfie.dev/new`,
 
 Deleting the row stops hosting it, and leaves its database and its R2 objects behind.
 
+### Pausing a project's uploads
+
+What a registered project may upload is in `docs/specs/cloud.md` → Limits, and what one has used is at `https://app.selfie.dev/<owner>/<name>/limits`. As the migration role, in Neon's SQL editor, and good within a minute:
+
+```sql
+UPDATE projects SET uploads_paused = true WHERE id = <repository id>;
+```
+
+New commits then get a red status that says so, and what's already there stays. A batch that had begun still finishes. `false` resumes them, and rerunning a commit's job replaces its red status.
+
+To give one project limits of its own, set any of `renders_per_month`, `files_per_month`, `stored_bytes`, and `file_bytes` the same way. `NULL` goes back to everyone's.
+
 ### Inviting someone
 
 Someone signed in who isn't invited can ask to be, at `https://app.selfie.dev/new`. As the migration role, in Neon's SQL editor:

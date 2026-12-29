@@ -16,6 +16,20 @@ export interface SyncAccess {
   readonly decider: string | null;
 }
 
+/** What a project may still upload. Each says why not in words for whoever pushed, or null if it may. */
+export interface UploadLimits {
+  /** The largest file it takes, as it's sent. */
+  readonly fileBytes: number;
+  /** Why it takes no new batch. */
+  whyPaused(): Promise<string | null>;
+  /** Why it takes nothing more at all, not even the rest of a batch it has begun. */
+  whyFull(): Promise<string | null>;
+  /** Told that a commit's batch was refused, so it can say so where people look. */
+  refused(gitSha: string, why: string): Promise<void>;
+  /** Counts a file the store keeps no row of. */
+  addFile(bytes: number): Promise<void>;
+}
+
 /** One project, as this token sees it. */
 export interface SyncProject {
   readonly access: SyncAccess;
@@ -25,6 +39,8 @@ export interface SyncProject {
   readonly store: ReceivingStore;
   readonly storybooks: BuiltStorybooks;
   readonly derived: DerivedBlobs;
+  /** Left out for one with no limits. */
+  readonly limits?: UploadLimits | undefined;
   /** Whether the project's repository has this commit where anyone may see it. */
   hasCommit(gitSha: string): Promise<boolean>;
   /** Told when what a commit's batch reads as may have changed, so it can say so where people look. */
@@ -141,6 +157,15 @@ export function createSyncApi(host: SyncHost): Hono {
       return route(context, project);
     };
 
+  const uploadsPaused = (why: string) => new Refusal(403, "uploads-paused", `${why}.`);
+  /** A route that stores what it's sent, which a project that's full takes none of, unread. */
+  const storing = (route: (context: Context, project: SyncProject) => Promise<Response>) =>
+    needing("upload", async (context, project) => {
+      const why = (await project.limits?.whyFull()) ?? null;
+      if (why !== null) throw uploadsPaused(why);
+      return route(context, project);
+    });
+
   const tooLarge = (kind: keyof typeof NOUNS, most: number, as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${NOUNS[kind]} of at most ${most} bytes${as}.`);
   const readLimited = (context: Context, kind: keyof typeof NOUNS = "file", most = maxImageBytes) => boundedBody(context, most, () => tooLarge(kind, most));
   const bodyOf = async (context: Context, most: number) => asRecord(await boundedJson(context, most, () => tooLarge("body", most)));
@@ -170,9 +195,9 @@ export function createSyncApi(host: SyncHost): Hono {
     return context.json({ missing: await store.missingImages(hashes) });
   }));
 
-  api.put("/projects/:project/images/:hash", needing("upload", async (context, { store }) => {
+  api.put("/projects/:project/images/:hash", storing(async (context, { store, limits }) => {
     const hash = readHash(context.req.param("hash"));
-    const bytes = await readLimited(context, "image");
+    const bytes = await readLimited(context, "image", Math.min(maxImageBytes, limits?.fileBytes ?? Infinity));
     try {
       await store.receiveImage(bytes, hash);
     } catch (error) {
@@ -216,12 +241,18 @@ export function createSyncApi(host: SyncHost): Hono {
     if (existing?.gitSha !== received.gitSha && !(await project.hasCommit(received.gitSha))) {
       throw new Refusal(409, "commit-not-pushed", `The repository doesn't have ${received.gitSha}. Push your commit, then this batch.`);
     }
+    // Before anything of it is here, and never once it's begun, so a batch isn't left half recorded.
+    const why = existing === null ? ((await project.limits?.whyPaused()) ?? null) : null;
+    if (why !== null) {
+      await afterResponse(context, project.limits!.refused(received.gitSha, why));
+      throw uploadsPaused(why);
+    }
     // A resend keeps the time it was first given, which its clock may since have passed.
     const { status } = await batches.receiveBatch(existing === null ? received : { ...received, startedAt: existing.startedAt });
     return context.json({ status });
   }));
 
-  api.post("/projects/:project/batches/:id/renders", needing("upload", async (context, { batches }) => {
+  api.post("/projects/:project/batches/:id/renders", storing(async (context, { batches }) => {
     const items = listOf((await bodyOf(context, SYNC_LIMITS.jsonBytes)).renders, SYNC_LIMITS.renders, "renders").map((value): RecordedRender => {
       const { story, imageHash, failure, viewport } = asRecord(value);
       const named = { story: readText(story, "story"), viewport: orNull(viewport, readViewport) ?? undefined };
@@ -263,7 +294,7 @@ export function createSyncApi(host: SyncHost): Hono {
     return context.json({ merged: received.length });
   }));
 
-  api.post("/projects/:project/commits", needing("upload", async (context, { batches }) => {
+  api.post("/projects/:project/commits", storing(async (context, { batches }) => {
     const commits = listOf((await bodyOf(context, SYNC_LIMITS.jsonBytes)).commits, SYNC_LIMITS.commits, "commits").map((value) => {
       const { sha, parents } = asRecord(value);
       return { sha: readSha(sha, "sha"), parents: listOf(parents, 64, "parents").map((parent) => readSha(parent, "A parent")) };
@@ -277,10 +308,10 @@ export function createSyncApi(host: SyncHost): Hono {
     return context.json({ missing: await storybooks.missingFiles(hashes) });
   }));
 
-  api.put("/projects/:project/storybooks/files/:hash", needing("upload", async (context, { storybooks }) => {
+  api.put("/projects/:project/storybooks/files/:hash", storing(async (context, { storybooks, limits }) => {
     const hash = readHash(context.req.param("hash"));
     if (context.req.header("content-encoding")?.trim().toLowerCase() !== "gzip") throw badRequest("A built Storybook's file is sent gzipped, with Content-Encoding: gzip.");
-    const gzipped = await readLimited(context);
+    const gzipped = await readLimited(context, "file", Math.min(maxImageBytes, limits?.fileBytes ?? Infinity));
     // Sent again, it's already checked, so there's nothing to decompress.
     if ((await storybooks.missingFiles([hash])).length === 0) return context.json({ hash });
     // Whatever a built Storybook is, a file's name is its bytes' hash, so one file can't stand in for another.
@@ -293,7 +324,7 @@ export function createSyncApi(host: SyncHost): Hono {
 
   api.get("/projects/:project/storybooks/:build", needing("upload", async (context, { storybooks }) => context.json({ kept: await storybooks.has(readHash(context.req.param("build"))) })));
 
-  api.put("/projects/:project/storybooks/:build", needing("upload", async (context, { storybooks }) => {
+  api.put("/projects/:project/storybooks/:build", storing(async (context, { storybooks }) => {
     const build = readHash(context.req.param("build"));
     const files = listOf((await bodyOf(context, SYNC_LIMITS.jsonBytes)).files, 100_000, "files").map((value) => {
       const { path, fileHash } = asRecord(value);
@@ -336,10 +367,13 @@ export function createSyncApi(host: SyncHost): Hono {
   }));
 
   // Kept as it's sent, and never read here: whoever reads it checks it, and works it out again if it can't use it.
-  api.put("/projects/:project/derived/:current/:golden/:tag", needing("upload", async (context, { derived }) => {
+  api.put("/projects/:project/derived/:current/:golden/:tag", storing(async (context, { derived, limits }) => {
     const { current, golden, tag } = context.req.param();
     const pair = { current: readHash(current), golden: readHash(golden) };
-    await derived.put(pair, readTag(tag), await readLimited(context, "derived", SYNC_LIMITS.derivedBytes));
+    const bytes = await readLimited(context, "derived", SYNC_LIMITS.derivedBytes);
+    // First, so none is ever kept uncounted.
+    if (limits !== undefined && !(await derived.has(pair, readTag(tag)))) await limits.addFile(bytes.length);
+    await derived.put(pair, readTag(tag), bytes);
     return context.json({ stored: true });
   }));
 

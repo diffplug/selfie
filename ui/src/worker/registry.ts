@@ -1,6 +1,7 @@
 // The projects hosted that aren't written down in `projects.ts` or its secret: rows in the Postgres that signing in
 // uses. See docs/specs/cloud.md -> The registry.
 import { queryDatabase } from "pgstencil/postgres";
+import type { Limits } from "./limits.ts";
 import type { HostedListing } from "./projects.ts";
 
 /** How long the list is used before it's read again, and how long it's still used while Postgres can't say. */
@@ -20,9 +21,10 @@ export interface Registry {
 
 /** All of it at once, so what a request is for makes no difference to what's asked, or to how long that takes. */
 export const loadProjects = (url: string): Promise<HostedListing[]> =>
-  queryDatabase<{ id: string; owner: string; name: string; formerNames: string[]; defaultBranch: string; listedPrivate: boolean }>(
+  queryDatabase<{ id: string; owner: string; name: string; formerNames: string[]; defaultBranch: string; listedPrivate: boolean; uploadsPaused: boolean; limits: { [limit in keyof Limits]: number | null } }>(
     url,
-    `SELECT id::text, owner, name, former_names AS "formerNames", default_branch AS "defaultBranch", listed_private AS "listedPrivate" FROM projects ORDER BY added_at, id`,
+    `SELECT id::text, owner, name, former_names AS "formerNames", default_branch AS "defaultBranch", listed_private AS "listedPrivate", uploads_paused AS "uploadsPaused",
+      json_build_object('rendersPerMonth', renders_per_month, 'filesPerMonth', files_per_month, 'storedBytes', stored_bytes, 'fileBytes', file_bytes) AS limits FROM projects ORDER BY added_at, id`,
   );
 
 /** When the latest night's copies were done, and how many projects' weren't, or null if there's been no night. */

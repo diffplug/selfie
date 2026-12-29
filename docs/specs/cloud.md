@@ -23,7 +23,7 @@ Source of truth: `ui/src/worker/registry.ts`, `find` in `ui/src/worker/app.ts`, 
 Projects can also be rows in Postgres, so adding one needs no release. Whoever administers a repository adds it ([Adding a project](#adding-a-project)), or the operator does by hand (`OPERATIONS.md` → Adding a project).
 
 - **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it and add to it, and never change or delete a row**, though it writes sign-in's tables.
-- **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, and which GitHub account added it, by numeric ID**, and no render metadata.
+- **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, which GitHub account added it, by numeric ID, and whether its uploads are paused and any [limits](#limits) of its own**, and no render metadata.
 - **Must treat one listed as private as `docs/specs/access.md` → Private projects treats one in `PRIVATE_PROJECTS`**, and take whether any other is public from GitHub. **Must list a private repository as private**, so nothing GitHub says shows it.
 - **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale). For 2 minutes after someone adds a project, **must read it again for any request from that browser if it's from before then**, by a signed cookie that says only when, since each running Worker holds a list of its own.
 - **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
@@ -46,6 +46,23 @@ A person adds their own public repository at `/new`: they sign in, install the G
 - **Must refuse a private repository, for now.** One that's here already only opens.
 - **Must add a repository whatever other project has or had its name**, and it answers to that name from then on ([The registry](#the-registry)). One whose name belongs to another project in the Worker's code is refused like one that isn't there.
 - **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
+
+## Limits
+
+Source of truth: `ui/src/worker/limits.ts`, `ui/src/worker/limits-page.ts`, `uploadLimitsOf` in `ui/src/worker/app.ts`, `UploadLimits` in `ui/src/server/sync.ts`, `store/src/core/usage.ts`, `ui/migrations/005_limits.sql`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
+
+A registered project may record 2,000,000 renders and store 1,000,000 new files in a month of UTC, and hold 100 GB, in files of at most 10 MB. A file is an image, a pair's record, a built Storybook's file, or its list of them. Those listed in the Worker's code, or in `PRIVATE_PROJECTS`, have no limits.
+
+- **Must count a project's renders, new files, and stored bytes in its own object**, a render and a file that has a row in the same transaction as that row, so sending one again counts nothing twice. A pair's record has no row, so it's counted just before it's kept.
+- **Must refuse a file larger than the project's limit before reading it whole**, by its size as sent.
+- **Must refuse a new batch once a project has reached a limit or is paused, before anything of it is sent**, and take the rest of one already begun, up to 50,000 renders, 50,000 files, and 5 GB past its limits, so no batch is left half recorded for passing a line in the middle. **Must refuse everything that stores something past that.**
+- **Must post a red `selfie` status on the commit of a batch it refuses for this**, saying that uploads are paused and why, and linking to the project's limits (rationale). It's `error`, GitHub's other red state, and not a failed story's `failure`. A commit GitHub doesn't have is refused for that first.
+- **Must refuse with the code `uploads-paused`**, on which `selfie push` says why and fails, and so does the action, so its job is red even if the status can't be posted, or if it's the rest of a batch that's refused.
+- **Must replace the red status when that job is rerun once uploads resume**, as any push does.
+- **Never post green or yellow for a commit that wasn't checked for this, and never go quiet.** A repository that would rather go on without Selfie stops requiring the status, or takes its workflow out.
+- **Must keep showing what a project already has, and keep taking decisions**, whatever its limits.
+- **Must let the operator pause a project's uploads, or change its limits, by its row in the registry**, within a minute and without a release (`OPERATIONS.md` → Pausing a project's uploads).
+- **Must show a project's limits, and what it's used of them, at `/:owner/:repo/limits`, to whoever may see the project.**
 
 ## Rewinding a project
 
@@ -98,6 +115,7 @@ The Worker `selfie-backup` copies the registry, and every registered project's d
 | `/sign-out` | Ends the session |
 | `/api/…` | The sync routes (`docs/specs/sync.md` → Routes), and the operator's rewind ([Rewinding a project](#rewinding-a-project)) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
+| `/:owner/:repo/limits` | What a registered project has used of its [limits](#limits) |
 | `/:owner/:repo`, `/:owner/:repo/…` | The client's one document, with `<meta name="selfie-base">` saying which project it's in |
 
 - **Must keep every client path and request under that base**, through `BASE` in `ui/src/client/base.ts`, which is empty for a local server, whose paths don't change.
@@ -165,7 +183,6 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 **Scope: project-registry** — [The registry](#the-registry) is built.
 
 - **Must follow a rename or a transfer by the repository's ID.**
-- **Must hold each project's state and its limits** ([Limits](#limits)).
 - **Must count a registered project's usage as its own**, which is shared for now, since the Tail Worker doesn't read the registry ([Hosting usage](#hosting-usage)).
 - `PRIVATE_PROJECTS` and the list in the Worker's code go once their projects are here.
 
@@ -174,19 +191,10 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 - **Must move one project at a time**, with its uploads and decisions refused meanwhile, then compare every table's row count, and every decision, before its row in the registry names the object.
 - **Must keep its D1 database unchanged for 30 days after**, and then delete it. Its R2 objects don't move.
 
-### Limits
+### More limits
 
-**Scope: project-limits**
-
-- **Must count a project's renders, new files, and stored bytes in its own object, in the same transaction as what they count**, so two uploads at once can't both pass the last of a limit.
-- **Must refuse a file larger than the project's limit before reading it whole.**
-- **Must refuse a new batch once a project is over a limit or is paused, and take the rest of one already begun**, up to a fixed amount more, so no batch is left half recorded for passing a line in the middle.
-- **Must post a red `selfie` status on the commit of a batch it refuses for this**, saying that uploads are paused and why, and linking to where the project's limits are shown (rationale). It's `error`, GitHub's other red state, and not a failed story's `failure`.
-- **Must refuse it with a code of its own, on which `selfie push` says the same and fails, and so does the action**, so it's red even if the status can't be posted.
-- **Must let a rerun of that job replace the red status once uploads resume.**
-- **Never post green or yellow for a commit that wasn't checked for this, and never go quiet.** A repository that would rather go on without Selfie stops requiring the status, or takes its workflow out.
-- **Must keep showing what a project already has, and keep taking decisions**, whatever its limits.
-- **Must let the operator pause a project's uploads without a release.**
+- **Must count what a project's database holds, its commits and batches among it**, which only the files and renders beside them bound now.
+- **Must limit what one account's projects use together**, once anyone can add them without an invitation.
 
 ### Deleting a project
 
@@ -212,7 +220,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 - **Must take a private one too**, listed as private.
 - **Must show someone signed in the projects they've added.**
-- **Must show whoever has admin access the project's limits, what it's used of them, and how to delete it.**
+- **Must link to the project's [limits](#limits) from its page, and show whoever has admin access how to delete it.**
 
 ### Smaller things
 
