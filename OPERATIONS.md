@@ -244,7 +244,7 @@ Never put its name in this repository, in a pull request, or in a workflow's log
 
 Only the operator's own, until `docs/specs/security.md` → Known gaps says otherwise.
 
-1. Install the **Selfie.dev** GitHub App on it.
+1. Install the **Selfie Snapshot Testing** GitHub App on it.
 2. Create its database: `pnpm --dir ui exec wrangler d1 create selfie-project-<repository id>`, and bind it in `ui/wrangler.toml` as `DB_<repository id>`.
 3. Give it an upload token, as above.
 4. List every private project in a file outside this repository, and set it on both Workers, the second so that its usage isn't counted as shared:
@@ -266,7 +266,7 @@ It stays private for as long as it's in that file. If its repository goes public
 
 Whoever administers a public repository adds it at `https://app.selfie.dev/new`, once they're [invited](#inviting-someone). By hand, a row in the registry hosts a repository within a minute, with no release (`docs/specs/cloud.md` → The registry). Only the operator's own, for now (`docs/specs/system.md` → Build order). Its CI uploads with its job's own token, so its workflow needs `id-token: write`, and no secret (`docs/specs/access.md` → CI uploads).
 
-1. Install the **Selfie.dev** GitHub App on it.
+1. Install the **Selfie Snapshot Testing** GitHub App on it.
 2. As the migration role, in Neon's SQL editor and never in a workflow, with what `gh api repos/<owner>/<name> --jq '.id, .default_branch, .private'` says:
 
    ```sql
@@ -329,13 +329,13 @@ Done once, in this order.
 ### 1. GitHub
 
 1. Rename `diffplug/selfie-hackathon` to `diffplug/selfie`. GitHub then redirects the old name, and the Worker answers it too (`docs/specs/cloud.md` → Projects). Update local checkouts with `git remote set-url origin https://github.com/diffplug/selfie`, and point other repositories' workflows at `diffplug/selfie/.github/actions/selfie@main`.
-2. In the GitHub App's settings (**Selfie.dev**, `github.com/apps/selfie-dev`, App ID `5607634`; "Selfie" alone is reserved by GitHub), then under **Identifying and authorizing users**:
+2. In the GitHub App's settings (**Selfie Snapshot Testing**, `github.com/apps/selfie-snapshot-testing`, App ID `5607634`; "Selfie" alone is reserved by GitHub), then under **Identifying and authorizing users**:
    - set the **Callback URL** to exactly `https://app.selfie.dev/api/auth/callback/github`
    - leave **Request user authorization (OAuth) during installation** off
    - under **Post installation**, set the **Setup URL** to `https://app.selfie.dev/new`, and turn on **Redirect on update**, so whoever installs it lands where they add a repository (`docs/specs/cloud.md` → Adding a project)
    - generate a **client secret**; it and the app's **Client ID** are `GITHUB_CLIENT_SECRET` and `GITHUB_CLIENT_ID`
 
-   Its permissions are `statuses: write`, `contents: read`, and **Pull requests: Read-only** on repositories, **Email addresses: Read-only** on accounts, and no webhook. A permission added later takes effect only once each installation's owner accepts it, under the organization's **Settings → GitHub Apps → Selfie.dev**; until then, a project's page lists no pull requests. Without the email permission, GitHub refuses pgstencil's read of `/user/emails`, and every sign-in fails with a 500.
+   Its permissions are `statuses: write`, `contents: read`, and **Pull requests: Read-only** on repositories, **Email addresses: Read-only** on accounts, and no webhook. A permission added later takes effect only once each installation's owner accepts it, under the organization's **Settings → GitHub Apps → Selfie Snapshot Testing**; until then, a project's page lists no pull requests. Without the email permission, GitHub refuses pgstencil's read of `/user/emails`, and every sign-in fails with a 500.
 3. Create the `app-production` and `site-production` environments, each limited to `main`, and set the secrets and variables above.
 
 ### 2. Neon
