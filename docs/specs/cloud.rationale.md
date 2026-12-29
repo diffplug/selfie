@@ -58,6 +58,8 @@
 
 **The whole list.** It's small, so reading all of it costs about what reading one row does. Looked up by name, every made-up one would reach Postgres, or need remembering, and one that's there would answer at another speed.
 
+**The newest row has a name.** GitHub gives a name to one repository at a time, and says who has it when a project is added, so an older project listed under it was renamed or deleted since. Refusing the new one would leave its owner stuck until the operator cleaned up, over a project that isn't theirs. The Worker's own code still comes first, since its projects are found without asking Postgres.
+
 **Private names in Neon.** It does mean that Neon holds the names of private repositories, which it didn't.
 
 ## Adding a project

@@ -8,7 +8,7 @@ export interface SignUps {
   standingOf(accountId: string): Promise<"invited" | "asked" | "stranger">;
   /** Records that they'd like to be invited, once. */
   ask(accountId: string): Promise<void>;
-  /** Adds a project to the registry, unless one with its ID or its name is there. */
+  /** Adds a project to the registry, unless one with its ID is there. */
   add(repository: Addable, accountId: string): Promise<void>;
 }
 
@@ -31,7 +31,7 @@ export function signUps(url: string): SignUps {
       await query("INSERT INTO invitations (account_id) VALUES ($1) ON CONFLICT DO NOTHING", [accountId]);
     },
     async add({ id, owner, name, defaultBranch, isPrivate }, accountId) {
-      await query("INSERT INTO projects (id, owner, name, default_branch, listed_private, added_by) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING", [id, owner, name, defaultBranch, isPrivate, accountId]);
+      await query("INSERT INTO projects (id, owner, name, default_branch, listed_private, added_by) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING", [id, owner, name, defaultBranch, isPrivate, accountId]);
     },
   };
 }

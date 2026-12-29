@@ -32,13 +32,12 @@ const ADDING_STYLE = raw(`<style>
 </style>`);
 
 /** Why a repository wasn't added. The first says no more than it can to someone who may not administer it. */
-export type AddingProblem = "not-yours" | "not-a-name" | "private" | "name-taken" | "none-there";
+export type AddingProblem = "not-yours" | "not-a-name" | "private" | "none-there";
 
 const PROBLEMS: Record<AddingProblem, string> = {
   "not-yours": "Selfie can’t add that repository. Check its name, that the GitHub App is installed on it, and that you’re an admin of it.",
   "not-a-name": "Give a repository’s owner and name, as in octocat/hello-world.",
   private: "Selfie takes only public repositories for now. Private ones are coming.",
-  "name-taken": "Another project here still has that name, from before a rename. Open an issue at diffplug/selfie, and we’ll sort it out.",
   "none-there": "GitHub named no repository there that you’re an admin of. If you know there’s one, give its name below.",
 };
 

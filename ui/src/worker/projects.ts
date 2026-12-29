@@ -55,6 +55,13 @@ export function allProjects(secret: string | undefined): readonly HostedListing[
 }
 
 /**
+ * The project last added under a name, as its name now. GitHub gives a name to one repository at a time, and said that
+ * this one had it when it was added, so any other listed under it has been renamed or deleted since.
+ */
+export const newestNamed = <T extends { owner: string; name: string }>(oldestFirst: readonly T[], owner: string | undefined, name: string | undefined): T | undefined =>
+  oldestFirst.findLast((project) => project.owner.toLowerCase() === owner?.toLowerCase() && project.name.toLowerCase() === name?.toLowerCase());
+
+/**
  * Whether a repository's ID is written down with the Worker: above, or anywhere in the secret, even one that can't be
  * read. A registry row for one is never used, so it can't host what the secret was meant to make private.
  */

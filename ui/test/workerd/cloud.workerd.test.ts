@@ -183,7 +183,7 @@ beforeAll(() => {
       add: async ({ id, owner, name, defaultBranch, isPrivate }) => {
         if (rows instanceof Error) throw rows;
         // As the table's two unique indexes do.
-        if (!rows.some((row) => row.id === id || (row.owner === owner && row.name === name))) rows = [...rows, { id, owner, name, defaultBranch, formerNames: [], listedPrivate: isPrivate }];
+        if (!rows.some((row) => row.id === id)) rows = [...rows, { id, owner, name, defaultBranch, formerNames: [], listedPrivate: isPrivate }];
       },
     },
     registeredObject: (id) => env.PROJECTS.getByName(id) as unknown as RewindableObject,
@@ -1482,7 +1482,7 @@ describe("adding a repository", () => {
       expect(await readsAgain("/Someone/mine")).toBe(0);
     }));
 
-  it("refuses alike whatever isn't theirs to add, and never takes a private one or a name that's in use", () =>
+  it("refuses alike whatever isn't theirs to add, and never takes a private one or a name the Worker's code holds", () =>
     withInstalled([repository("80", "theirs", { admin: "1" }), repository("81", "hidden", { isPrivate: true }), { ...repository("82", "x"), owner: "diffplug", name: "selfie-hackathon" }, { ...repository("42", "x"), owner: "diffplug", name: "selfie" }], async () => {
       const said = async (name: string) => {
         const response = await post({ repository: name });
@@ -1491,11 +1491,24 @@ describe("adding a repository", () => {
       expect(await said("someone/theirs")).toEqual(await said("someone/never"));
       expect((await said("someone/theirs"))[0]).toBe(422);
       expect((await said("someone/hidden"))[1]).toContain("only public repositories");
-      expect((await said("diffplug/selfie-hackathon"))[1]).toContain("still has that name");
+      expect(await said("diffplug/selfie-hackathon")).toEqual(await said("diffplug/never"));
       for (const name of ["", "someone", "someone/..", "someone/a/b", "https://evil.test/someone/mine", "<b>/x"]) expect((await said(name))[1], name).toContain("owner and name");
       // One that's here already, whoever listed it, only opens.
       expect((await post({ repository: "diffplug/selfie" })).headers.get("location")).toBe("/diffplug/selfie");
       expect(rows).toEqual([]);
+    }));
+
+  it("gives a name to the repository that has it now, whatever had it before", () =>
+    withInstalled(["secret", "secret-before", "stale", "stale-before", "free"].map((name, i) => ({ ...repository(String(90 + i), name), owner: "diffplug" })), async () => {
+      rows = [{ id: "89", owner: "diffplug", name: "Stale", formerNames: ["stale-before"], defaultBranch: "main", listedPrivate: true }];
+      for (const [i, name] of ["secret", "secret-before", "stale", "stale-before", "free"].entries()) {
+        const added = await post({ repository: `diffplug/${name}` });
+        expect([added.status, added.headers.get("location"), await added.text()], name).toEqual([303, `/diffplug/${name}`, ""]);
+        expect((await get(`/diffplug/${name}`, null)).status, name).toBe(200);
+        // Under its own ID, so the one before keeps everything it holds.
+        expect((await projectApi(String(90 + i))("PUT", `/images/${hash}`, `job-of-${90 + i}`, png)).status, name).toBe(200);
+      }
+      expect(rows).toHaveLength(6);
     }));
 
   it("says the same when GitHub won't say, and adds nothing", async () => {
