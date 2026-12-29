@@ -96,7 +96,6 @@ export const signInPage = (next: string, failed: boolean, code: string | null) =
     </body>
   </html>`;
 
-/** For a project that doesn't exist and one that can't be seen alike, so it never says which. `next` is what was asked for. */
 /** Opens the same address again from here, so the next request comes from this site, and not from whichever sent them. */
 export const arrivingPage = (path: string) => html`<!doctype html>
   <html lang="en">
@@ -112,6 +111,7 @@ export const arrivingPage = (path: string) => html`<!doctype html>
     </body>
   </html>`;
 
+/** For a project that doesn't exist and one that can't be seen alike, so it never says which. `next` is what was asked for. */
 export const noProjectPage = (next: string, code: string) => html`<!doctype html>
   <html lang="en">
     <meta charset="utf-8" />
