@@ -69,6 +69,17 @@ async function pull(runner: ContainerRunner, signal?: AbortSignal, log?: (line: 
   }
 }
 
+/** Throws unless the image is here, on the declared platform. Never pulls. */
+export async function checkImage(runner: ContainerRunner, signal?: AbortSignal): Promise<void> {
+  // Not `image inspect --platform`: Docker 28 has no such flag, and where it exists it exits 0
+  // for a platform with no content. Without it, a multi-platform digest answers for the host.
+  const format = "{{.Os}}/{{.Architecture}}";
+  const found = (
+    await docker(["image", "inspect", "--format", format, runner.image], DOCKER_QUERY_TIMEOUT_MS, signal)
+  ).trim();
+  if (found !== runner.platform) throw new Error(`The image is for ${found}. Use the digest for ${runner.platform}.`);
+}
+
 /**
  * Checks a runner can run here, before anything else depends on it. A native environment
  * must have been recorded on this machine. A container needs Docker, and the image on the
@@ -95,15 +106,7 @@ export async function prepareRunner(
   await docker(["version", "--format", "{{.Server.Version}}"], DOCKER_QUERY_TIMEOUT_MS, signal).catch((error: Error) => {
     throw new RenderError(`Docker is unavailable: ${error.message}`);
   });
-  // Not `image inspect --platform`: Docker 28 has no such flag, and where it exists it exits 0
-  // for a platform with no content. Without it, a multi-platform digest answers for the host.
-  const inspect = async () => {
-    const format = "{{.Os}}/{{.Architecture}}";
-    const found = (
-      await docker(["image", "inspect", "--format", format, runner.image], DOCKER_QUERY_TIMEOUT_MS, signal)
-    ).trim();
-    if (found !== runner.platform) throw new Error(`The image is for ${found}. Use the digest for ${runner.platform}.`);
-  };
+  const inspect = () => checkImage(runner, signal);
   await inspect()
     .catch(async () => {
       await pull(runner, signal, log);

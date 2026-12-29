@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { defineEnvironment, type ContainerRunner } from "../src/environment.ts";
 import { MANIFEST_FILE } from "../src/manifest.ts";
 import { render } from "../src/render.ts";
-import { prepareRunner } from "../src/runners.ts";
+import { checkImage, prepareRunner } from "../src/runners.ts";
 import { RenderError } from "../src/storybook.ts";
 import type { WorkerJob } from "../src/worker/protocol.ts";
 
@@ -99,6 +99,20 @@ describe("prepareRunner with a container", () => {
   test("uses an image on the declared platform without pulling", async () => {
     await fake({ local: runner.platform });
     await prepareRunner(runner);
+    expect(await pulls()).toEqual([]);
+  });
+
+  test("checkImage finds an image on the declared platform, on a Docker with no `image inspect --platform`", async () => {
+    await fake({ local: runner.platform });
+    await checkImage(runner);
+    expect(await pulls()).toEqual([]);
+  });
+
+  test("checkImage refuses an absent image, or one for another platform, without pulling", async () => {
+    await fake({ local: "", pulled: runner.platform });
+    await expect(checkImage(runner)).rejects.toThrow("No such image");
+    await fake({ local: "linux/amd64" });
+    await expect(checkImage(runner)).rejects.toThrow("The image is for linux/amd64.");
     expect(await pulls()).toEqual([]);
   });
 
