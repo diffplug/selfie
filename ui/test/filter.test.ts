@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { targetsOf, applyFilter, decidableIn, filterQuery, matchingStories, navigationThrough, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
+import { targetsOf, applyFilter, undecidedIn, filterQuery, matchingStories, navigationThrough, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
 import { RequestError } from "../src/client/api.ts";
 import { textForAgent } from "../src/client/keptNotes.ts";
 import { batchLists, namesOf } from "../src/client/storyTree.ts";
@@ -70,8 +70,9 @@ test("the text matches a story's title and name too, so Differences shows what t
   }
 });
 
-test("a bulk decision targets only what can take a decision, which a removal can", () => {
-  expect(stories(decidableIn(rows))).toEqual(["button--large", "button--small", "card--new", "gone"]);
+test("a bulk approval targets only what still waits on a decision, which a removal can, and never what's already approved", () => {
+  expect(stories(undecidedIn(rows))).toEqual(["button--large", "card--new", "gone"]);
+  expect(undecidedIn(rows.map((each) => ({ ...each, decision: approved })))).toEqual([]);
 });
 
 test("neighbors skip what's filtered out, and survive the current story leaving the filter", () => {
@@ -249,7 +250,7 @@ describe("rejections", () => {
     const rejected = new Set(["button--large"]);
     expect(stories(applyFilter(rows, { text: "", show: "undecided" }, { rejected }))).toEqual(["card--new", "gone"]);
     expect(stories(applyFilter(rows, { text: "", show: "rejected" }, { rejected }))).toEqual(["button--large"]);
-    expect(stories(decidableIn(rows, rejected))).toEqual(["button--small", "card--new", "gone"]);
+    expect(stories(undecidedIn(rows, rejected))).toEqual(["card--new", "gone"]);
   });
 
   test("the cloud's text names each batch to pull, and each image by its hash, never a link to an image", () => {

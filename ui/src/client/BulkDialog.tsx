@@ -3,7 +3,6 @@ import { ConfirmationDialog, Stack, Text } from "@primer/react";
 import { ScrollableRegion } from "@primer/react/experimental";
 import type { ReactNode } from "react";
 import type { RenderRow } from "../shared/api.ts";
-import { isApproved } from "selfie-store";
 import { plural } from "../shared/plural.ts";
 
 export function BulkDialog({
@@ -11,7 +10,7 @@ export function BulkDialog({
   why,
   onClose,
 }: {
-  /** Each decidable, as they were when the dialog opened, which is exactly what gets sent. */
+  /** Each undecided, as they were when the dialog opened, which is exactly what gets sent. */
   rows: readonly RenderRow[];
   /** What's being approved, and how it came to be these. */
   why: ReactNode;
@@ -21,7 +20,6 @@ export function BulkDialog({
   const facts = [
     [count(({ state }) => state === "changed"), "changed"],
     [count(({ state }) => state === "added"), "added"],
-    [count(isApproved), "already approved"],
   ] as const;
   return (
     <ConfirmationDialog

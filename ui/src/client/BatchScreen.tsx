@@ -21,7 +21,7 @@ import { BulkDialog } from "./BulkDialog.tsx";
 import { CrosscutOffers } from "./CrosscutOffers.tsx";
 import type { CrosscutState } from "./crosscuts.ts";
 import { useRejected } from "./rejected.ts";
-import { applyFilter, decidableIn, diffOfFor, NO_ROWS, filterQuery, inheritedFrom, NO_FILTER, parseFilter, readErrorFor, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
+import { applyFilter, undecidedIn, diffOfFor, NO_ROWS, filterQuery, inheritedFrom, NO_FILTER, parseFilter, readErrorFor, rowsFor, showQuery, SHOW_OPTIONS, targetsOf, type RowFilter, type Show } from "./filter.ts";
 import { useStoryFocusKeys, useTitle, type BatchState } from "./hooks.ts";
 import { useRowDiffs } from "./records.ts";
 import { Keys } from "./Keys.tsx";
@@ -229,7 +229,7 @@ function BulkButton({
 }) {
   const count = rows.length.toLocaleString();
   return (
-    <Button disabled={busy || rows.length === 0} onClick={() => onPick({ rows, scope })}>
+    <Button disabled={busy} onClick={() => onPick({ rows, scope })}>
       {scope === "all" ? `Approve all (${count})` : `Approve ${count} shown`}
     </Button>
   );
@@ -261,8 +261,8 @@ function Differences({
   const rejected = useRejected();
   const names = useMemo(() => namesOf(view.storyNames), [view.storyNames]);
   const shown = useMemo(() => applyFilter(source ?? NO_ROWS, filter, { diffOf, rejected, names }), [source, filter, diffOf, rejected, names]);
-  const allDecidable = useMemo(() => decidableIn(view.rows, rejected), [view.rows, rejected]);
-  const shownDecidable = useMemo(() => decidableIn(shown, rejected), [shown, rejected]);
+  const allUndecided = useMemo(() => undecidedIn(view.rows, rejected), [view.rows, rejected]);
+  const shownUndecided = useMemo(() => undecidedIn(shown, rejected), [shown, rejected]);
   const isFiltered = filter.text !== "" || filter.show !== "all";
 
   return (
@@ -284,10 +284,10 @@ function Differences({
             ))}
           </Select>
         </FormControl>
-        {canDecide(view) && (
+        {canDecide(view) && allUndecided.length > 0 && (
           <Stack direction="horizontal" wrap="wrap" gap="condensed" className="selfie-bulk" role="group" aria-label="Approve many images">
-            {isFiltered && source === view.rows && <BulkButton scope="shown" rows={shownDecidable} busy={state.busy} onPick={setPending} />}
-            <BulkButton scope="all" rows={allDecidable} busy={state.busy} onPick={setPending} />
+            {isFiltered && source === view.rows && shownUndecided.length > 0 && <BulkButton scope="shown" rows={shownUndecided} busy={state.busy} onPick={setPending} />}
+            <BulkButton scope="all" rows={allUndecided} busy={state.busy} onPick={setPending} />
           </Stack>
         )}
       </Stack>
