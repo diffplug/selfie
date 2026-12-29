@@ -33,8 +33,9 @@ vi.mock(import("node:child_process"), async (importOriginal) => {
 });
 
 // A stand-in for the Docker CLI: `local` is the platform of the image on disk (empty if absent), and
-// `pulled` is what a pull leaves there, unless there's a `stuck`, and then a pull doesn't end. Like
-// Docker 28, it has no `image inspect --platform`. A worker it runs keeps its job and never answers.
+// `pulled` is what a pull leaves there, unless there's a `stuck`, and then a pull doesn't end. A
+// `stall-once` makes only the next pull hang, an `error` fails only the next pull with its text, and
+// an `again` fails every pull with its text. Like Docker 28, it has no `image inspect --platform`. A worker it runs keeps its job and never answers.
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE_DIR/calls"
 LOCAL=$(cat "$FAKE_DIR/local")
