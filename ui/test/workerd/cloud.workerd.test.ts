@@ -1389,6 +1389,8 @@ describe("a registered project's limits", () => {
   const own = (limits: Partial<NonNullable<HostedListing["limits"]>>) => ({ rendersPerMonth: null, filesPerMonth: null, storedBytes: null, fileBytes: null, ...limits });
   const there = projectApi("80");
   const TOKEN = "job-of-80";
+  /** On GitHub, with no batch here. */
+  const UNCHECKED = "9".repeat(40);
   const idOf = (n: number) => `80000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   /** With this row, a minute later, and then none. */
   const withRow = async (row: Partial<HostedListing>, work: () => Promise<void>) => {
@@ -1442,8 +1444,11 @@ describe("a registered project's limits", () => {
     await withRow({ limits: own({ rendersPerMonth: 160 }) }, async () => {
       statuses.length = 0;
       const why = "Uploads are paused until February 1: this project has used its 160 renders for the month";
+      // One already checked keeps the status it has.
       expect(await refusal(await there("PUT", `/batches/${idOf(3)}`, TOKEN, facts(FIRST_SHA)))).toEqual([403, { code: "uploads-paused", message: `${why}.` }]);
-      expect(statuses).toEqual([{ sha: FIRST_SHA, status: { state: "error", description: why }, url: `${ORIGIN}/someone/limited/limits` }]);
+      expect(statuses).toEqual([]);
+      expect((await refusal(await there("PUT", `/batches/${idOf(3)}`, TOKEN, facts(UNCHECKED))))[0]).toBe(403);
+      expect(statuses).toEqual([{ sha: UNCHECKED, status: { state: "error", description: why }, url: `${ORIGIN}/someone/limited/limits` }]);
       expect(await (await app.request(`${ORIGIN}/someone/limited/limits`)).text()).toContain(why);
       // The one already begun, and what's already there.
       expect((await there("PUT", `/batches/${idOf(2)}`, TOKEN, facts(NEXT_SHA))).status).toBe(200);
@@ -1485,11 +1490,14 @@ describe("a registered project's limits", () => {
   });
 
   it("refuse a file that's too large, and any new batch while the operator has paused it", async () => {
-    await withRow({ limits: own({ fileBytes: png.length - 1 }) }, async () =>
-      expect(await refusal(await there("PUT", `/images/${hash}`, TOKEN, png))).toEqual([413, { code: "image-too-large", message: `This server takes images of at most ${png.length - 1} bytes.` }]));
+    await withRow({ limits: own({ fileBytes: png.length - 1 }) }, async () => {
+      expect(await refusal(await there("PUT", `/images/${hash}`, TOKEN, png))).toEqual([413, { code: "image-too-large", message: `This server takes images of at most ${png.length - 1} bytes.` }]);
+      // With the code on which a push goes on without its built Storybook.
+      expect(await refusal(await there("PUT", `/storybooks/${hash}`, TOKEN, { files: [{ path: "index.html", fileHash: hash }] }))).toMatchObject([413, { code: "file-too-large" }]);
+    });
     await withRow({ uploadsPaused: true }, async () => {
       statuses.length = 0;
-      expect((await refusal(await there("PUT", `/batches/${idOf(5)}`, TOKEN, facts(FIRST_SHA))))[0]).toBe(403);
+      expect((await refusal(await there("PUT", `/batches/${idOf(5)}`, TOKEN, facts(UNCHECKED))))[0]).toBe(403);
       expect(statuses).toMatchObject([{ status: { state: "error", description: "Uploads are paused: Selfie's operator has paused them for this project" } }]);
       // One that's not on GitHub yet is refused for that, with no status to say it on.
       expect((await refusal(await there("PUT", `/batches/${idOf(6)}`, TOKEN, facts(UNPUSHED))))[1]).toMatchObject({ code: "commit-not-pushed" });

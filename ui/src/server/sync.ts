@@ -25,7 +25,7 @@ export interface UploadLimits {
   /** Why it takes nothing more at all, not even the rest of a batch it has begun. */
   whyFull(): Promise<string | null>;
   /** Told that a commit's batch was refused, so it can say so where people look. */
-  refused(gitSha: string, why: string): Promise<void>;
+  refused(gitSha: string, environment: string, why: string): Promise<void>;
   /** Counts a file the store keeps no row of. */
   addFile(bytes: number): Promise<void>;
 }
@@ -244,7 +244,7 @@ export function createSyncApi(host: SyncHost): Hono {
     // Before anything of it is here, and never once it's begun, so a batch isn't left half recorded.
     const why = existing === null ? ((await project.limits?.whyPaused()) ?? null) : null;
     if (why !== null) {
-      await afterResponse(context, project.limits!.refused(received.gitSha, why));
+      await afterResponse(context, project.limits!.refused(received.gitSha, received.environment, why));
       throw uploadsPaused(why);
     }
     // A resend keeps the time it was first given, which its clock may since have passed.
@@ -324,9 +324,12 @@ export function createSyncApi(host: SyncHost): Hono {
 
   api.get("/projects/:project/storybooks/:build", needing("upload", async (context, { storybooks }) => context.json({ kept: await storybooks.has(readHash(context.req.param("build"))) })));
 
-  api.put("/projects/:project/storybooks/:build", storing(async (context, { storybooks }) => {
+  api.put("/projects/:project/storybooks/:build", storing(async (context, { storybooks, limits }) => {
     const build = readHash(context.req.param("build"));
-    const files = listOf((await bodyOf(context, SYNC_LIMITS.jsonBytes)).files, 100_000, "files").map((value) => {
+    // The list is kept as a file, so it's held to a project's limit on one.
+    const most = Math.min(SYNC_LIMITS.jsonBytes, limits?.fileBytes ?? Infinity);
+    const list = asRecord(await boundedJson(context, most, () => tooLarge(limits === undefined ? "body" : "file", most)));
+    const files = listOf(list.files, 100_000, "files").map((value) => {
       const { path, fileHash } = asRecord(value);
       return { path: readText(path, "path"), fileHash: readHash(fileHash) };
     });

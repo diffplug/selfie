@@ -290,7 +290,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   };
 
   /** What a project may still upload, or undefined if it has no limits. */
-  const uploadLimitsOf = ({ project, usage }: Opened): UploadLimits | undefined => {
+  const uploadLimitsOf = ({ project, usage, hosted }: Opened): UploadLimits | undefined => {
     const { limits, uploadsPaused = false } = project;
     if (limits === undefined || usage === undefined) return undefined;
     return {
@@ -299,7 +299,15 @@ export function createCloudApp(config: CloudConfig): Hono {
       whyFull: async () => whyFull(await usage.read(), limits, now()),
       addFile: (bytes) => usage.addFile(bytes),
       // Red, and never nothing. The push that was refused fails too, so its job is red even if GitHub doesn't take this.
-      refused: (gitSha, why) => github.postStatus(project, gitSha, { state: "error", description: why }, `${reviewOrigin}/${project.owner}/${project.name}/limits`).catch((error: unknown) => console.error(error)),
+      refused: async (gitSha, environment, why) => {
+        try {
+          // One that every story of was checked keeps what that said, as when its job is run again.
+          if ((await hosted.batches.batchesOfKindAt(gitSha, environment)).some(({ status, storyFilter }) => status !== "recording" && storyFilter === null)) return;
+          await github.postStatus(project, gitSha, { state: "error", description: why }, `${reviewOrigin}/${project.owner}/${project.name}/limits`);
+        } catch (error) {
+          console.error(error);
+        }
+      },
     };
   };
 
