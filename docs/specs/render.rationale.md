@@ -20,7 +20,7 @@ With the flag, 7 full batches of all 541 stories, across the settle times, quiet
 
 **Housekeeping flags.** `--use-mock-keychain --password-store=basic` stop macOS keychain prompts. The container's PNGs were byte-identical with them and without them on 30 of 30 sample stories, so they don't belong in the ID.
 
-**Settle time outside the ID.** With a project's timers frozen, settle times from 0 to 500 ms gave identical PNGs on all 541 stories, so tuning it shouldn't start approvals over. A story that does depend on it reports as changed, like any other project input.
+**Settle time outside the ID.** With a project's timers frozen, settle times from 0 to 500 ms gave identical PNGs on all 541 stories, so tuning it shouldn't need a new environment, which would render every story again. A story that does depend on it reports as changed, like any other project input.
 
 **A declared viewport outside the ID.** It's in a story, as its code is, so it reaches the image the same way: that story reads as changed, a person looks, and every other story keeps its approvals. The order of the waits didn't change either, since a loaded story always comes before the render phase, so `waitSequence` stayed where it was.
 
@@ -28,7 +28,7 @@ With the flag, 7 full batches of all 541 stories, across the settle times, quiet
 
 **What didn't work.** Rendering with `--disable-checker-imaging`, with and without `--num-raster-threads=1`, didn't stop images differing. Forcing a repaint after decoding, by hiding the root for a frame, made it much worse, with 14 of 23 stories differing rather than 3.
 
-**Configurable, starting over.** A project may really want dark mode, its own locale, or its own origin. These are hashed, so changing one starts approvals over for that project alone, rather than reading as every story changing.
+**Configurable, a new environment.** A project may really want dark mode, its own locale, or its own origin. These are hashed, so changing one gives that project a new environment of the same kind. It's compared with what was approved in the old one (`docs/specs/renders.md` → Environment kinds), so each story reads as what the setting changed.
 
 **What stays fixed.** A setting that would stop the worker answering every request, or that couldn't work in a container, isn't a choice a project can usefully make.
 

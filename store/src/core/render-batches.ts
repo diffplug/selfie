@@ -1186,8 +1186,9 @@ const newestFirst = (a: PlacedDecision, b: PlacedDecision) =>
 
 /**
  * What another store needs of these decisions to compare the same way: each story's, newest first, back
- * through its second-newest approval. The second, since an approval made on a batch isn't what that batch
- * is compared with. Anything older can't change what a story reads as, so its images needn't be fetched.
+ * through its newest approval of another batch or image than its newest approval's. That one, since an
+ * approval made on a batch isn't what that batch is compared with. Anything older can't change what a
+ * story reads as, so its images needn't be fetched.
  */
 export function decisionsThatCount<T extends PlacedDecision>(decisions: readonly T[]): readonly T[] {
   return [...decisionsByStory(decisions).values()].flatMap(throughSecondApproval);
