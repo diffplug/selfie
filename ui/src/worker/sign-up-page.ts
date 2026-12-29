@@ -4,7 +4,7 @@ import { html, raw } from "hono/html";
 import { MARK, STYLE } from "./sign-in-page.ts";
 
 /** Where GitHub asks which repositories the App may see, and then sends whoever chose back to `/new`. */
-const INSTALL = "https://github.com/apps/selfie-dev/installations/new";
+const INSTALL = "https://github.com/apps/selfie-snapshot-testing/installations/new";
 
 const ADDING_STYLE = raw(`<style>
   main.adding { width: min(480px, 100%); }
