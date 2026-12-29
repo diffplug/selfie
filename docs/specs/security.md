@@ -42,10 +42,10 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 
 ## Known gaps
 
-Gaps we mean to close, and not accepted risks. The first two must be closed before anyone else's project is hosted.
+Gaps we mean to close, and not accepted risks. The first must be closed before anyone else's project is hosted.
 
-- **Nothing deletes a project's data**, from D1, R2, or their backups, when its owner leaves.
 - **Nobody can delete their own account**, whose row holds their email (`docs/specs/access.md` → Signing in).
+- **Uninstalling the GitHub App erases nothing**, so someone who does that without deleting their project leaves its data here (`docs/specs/cloud.md` → Projects whose App is gone).
 - **`SELFIE_WRITER_TOKEN` opens every project listed with the Worker**, whatever GitHub says, until the CLI signs in (`docs/specs/access.md` → Signing in). It opens none in the registry.
 - **Whoever can push a branch, or whose package a workflow's build runs, can use its project's upload token, or its job's** (`docs/specs/access.md` → Who can do what, CI uploads), so they can read that project's data, upload made-up images for any of its commits, and so turn a `selfie` status green with nothing reviewed. They can't record a decision. A fork's pull request has no token, and its code must never run where one is (`docs/specs/access.md` → Open questions).
 - **Built Storybooks are different origins, but one site**, until `selfieusercontent.com` is on the Public Suffix List, so one's code can set cookies that another's page is sent with, and a browser may run both in one process. The Worker reads no cookie there.

@@ -277,7 +277,17 @@ Whoever administers a public repository adds it at `https://app.selfie.dev/new`,
    `listed_private` must be `true` for a private repository. Its database is made on first use.
 3. Check it as the last step of hosting a private repository does. A public one opens signed out too.
 
-Deleting the row stops hosting it, and leaves its database and its R2 objects behind.
+Whoever administers it deletes it at `https://app.selfie.dev/<owner>/<name>/delete` (`docs/specs/cloud.md` → Deleting a project). To do it for them, as the migration role: `INSERT INTO deletions (project, asked_by) VALUES (<repository id>, 2924992);`. Never delete its row in `projects` by hand, which leaves its database and its R2 objects behind.
+
+### Bringing back a deleted project
+
+For 5 days after it was asked for, as the migration role, in Neon's SQL editor:
+
+```sql
+DELETE FROM deletions WHERE project = <repository id> AND asked_at > now() - interval '5 days';
+```
+
+It's back within a minute, with everything it had. If that deletes no row, it's too late: the Worker may have begun to erase it. `SELECT * FROM deletions ORDER BY asked_at;` says which are waiting. If the **Nightly copies** workflow says that one is late, `selfie-app`'s log says why, by repository ID.
 
 ### Pausing a project's uploads
 
@@ -356,7 +366,7 @@ Done once, in this order.
 
 1. Create a project `selfie` on PostgreSQL 18, with a database `selfie`, and turn on point-in-time restore. Keep it apart from Dormouse's.
 2. Its owner role is the migration role: put its direct URL in `DATABASE_URL`, then apply the schema once: `DATABASE_URL=… pnpm --dir ui db:migrate`, and `db:validate`.
-3. Create the runtime role, `selfie_app`, with only the DML sign-in's tables need, and only reading and adding to the registry and the invitations, by `ui/scripts/runtime-role.mjs` as the owner. It runs SQL over the encrypted connection, since Neon's console would give the role `neon_superuser`. It takes both values from the environment, and running it again sets a new password:
+3. Create the runtime role, `selfie_app`, with only the DML sign-in's tables need, and only reading and adding to the registry, the invitations, and the deletions, by `ui/scripts/runtime-role.mjs` as the owner. It runs SQL over the encrypted connection, since Neon's console would give the role `neon_superuser`. It takes both values from the environment, and running it again sets a new password:
 
    ```sh
    DATABASE_URL=… SELFIE_APP_PASSWORD="$(openssl rand -hex 24)" node ui/scripts/runtime-role.mjs

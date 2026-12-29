@@ -1,7 +1,7 @@
 // Who may add a repository, and adding one, in the Postgres that signing in uses. Its role there can record that someone
 // asked, but not invite them, and add a project, but not change one. See docs/specs/cloud.md -> Adding a project.
-import { queryDatabase } from "pgstencil/postgres";
 import type { Addable } from "./github.ts";
+import { quietQuery } from "./quiet-query.ts";
 
 export interface SignUps {
   /** Whether the operator has invited the GitHub account with this numeric ID, or it has only asked. */
@@ -13,15 +13,7 @@ export interface SignUps {
 }
 
 export function signUps(url: string): SignUps {
-  /** With only Postgres's own code for what went wrong, since its message can quote the row, and every error is logged. */
-  const query = async <T extends object>(text: string, values: unknown[]): Promise<T[]> => {
-    try {
-      return await queryDatabase<T>(url, text, values);
-    } catch (error) {
-      const { code } = (error ?? {}) as { code?: unknown };
-      throw new Error(`Postgres couldn't be asked about signing up: ${typeof code === "string" && /^\w{1,20}$/.test(code) ? code : "unknown"}`);
-    }
-  };
+  const query = quietQuery(url, "signing up");
   return {
     async standingOf(accountId) {
       const [row] = await query<{ invited: boolean }>("SELECT invited_at IS NOT NULL AS invited FROM invitations WHERE account_id = $1", [accountId]);

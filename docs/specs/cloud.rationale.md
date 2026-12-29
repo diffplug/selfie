@@ -68,6 +68,12 @@
 
 **Inviting is beyond the Worker.** It answers the internet, so if it could write an invitation, one bug would open the service to everyone.
 
+## Deleting a project
+
+**Postgres holds the 5 days.** The Worker answers the internet, so a bug in it could ask for any project to be deleted. It would be hidden, and could be brought back for 5 days, since the Worker can neither backdate the asking nor drop the row.
+
+**An hourly run of the app's own Worker.** It already holds the bucket and the objects, which another would have to be given too.
+
 ## Rewinding a project
 
 **A token of its own.** The writer's is in the environment of everyday shells and of the agents that work in them, and one wrong request here loses a project's recent decisions until it's undone. It also goes once the CLI signs in, and rewinding stays the operator's.

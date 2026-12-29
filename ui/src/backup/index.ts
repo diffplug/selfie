@@ -3,6 +3,7 @@
 import { queryDatabase } from "pgstencil/postgres";
 import { b2 } from "./b2.ts";
 import { copyEverything } from "./night.ts";
+import { HOSTED } from "../worker/registry.ts";
 
 interface Env {
   /** `selfie-app`'s own objects. */
@@ -19,7 +20,7 @@ export default {
     const url = env.HYPERDRIVE.connectionString;
     const kept = b2({ keyId: env.B2_KEY_ID, key: env.B2_KEY, bucketId: env.B2_BUCKET_ID });
     await copyEverything({
-      registry: () => queryDatabase<{ id: string }>(url, "SELECT projects.*, id::text, added_by::text FROM projects ORDER BY projects.id"),
+      registry: () => queryDatabase<{ id: string }>(url, `SELECT projects.*, id::text, added_by::text FROM projects WHERE ${HOSTED} ORDER BY projects.id`),
       project: (id) => env.PROJECTS.getByName(id).copy(id),
       keep: kept.put,
       done: async ({ day, projects, failed }) => {

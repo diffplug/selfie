@@ -7,12 +7,12 @@ Takes GitHub's answer about whoever has the login now, whatever their ID.
 diff --git a/ui/src/worker/github.ts b/ui/src/worker/github.ts
 --- a/ui/src/worker/github.ts
 +++ b/ui/src/worker/github.ts
-@@ -132,7 +132,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
+@@ -175,7 +175,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
        if (!response.ok) throw new Error(`GitHub wouldn't say what an account may do in ${repository.id}: ${response.status}`);
        const { permission, user } = await jsonOf<{ permission?: unknown; user?: { id?: unknown } | null }>(response);
        // It's asked for by login, which someone else may have taken since a moment ago.
--      if (String(user?.id) !== accountId) return { login, view: false, decide: false };
-+      if (user === undefined || user === null) return { login, view: false, decide: false };
+-      if (String(user?.id) !== accountId) return nothing;
++      if (user === undefined || user === null) return nothing;
        // `maintain` is said as `write`, and `triage` as `read`.
        const writes = permission === "admin" || permission === "write";
-       if (!writes && permission !== "read") return { login, view: false, decide: false };
+       if (!writes && permission !== "read") return nothing;

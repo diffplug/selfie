@@ -11,6 +11,12 @@ export interface R2BucketLike {
   head(key: string): Promise<unknown>;
 }
 
+/** What erasing a project uses besides, of the same binding. */
+export interface ErasableBucketLike {
+  list(options: { readonly prefix: string }): Promise<{ readonly objects: readonly { readonly key: string }[] }>;
+  delete(keys: string[]): Promise<void>;
+}
+
 export interface R2BlobStorageConfig {
   readonly bucket: R2BucketLike;
   /**
@@ -20,6 +26,31 @@ export interface R2BlobStorageConfig {
   readonly project: string;
   /** Defaults to `setTimeout`. Tests inject one to observe the backoff without waiting. */
   readonly sleep?: (ms: number) => Promise<void>;
+}
+
+/** Where a project's objects are, all of them and nobody else's. */
+function prefixOf(project: string): string {
+  // Checked as a string first: a regex test would accept `undefined` as "undefined".
+  // One segment has no `/`, so no project's prefix can sit inside another's.
+  if (typeof project !== "string" || !isBlobKeySegment(project)) {
+    throw new RangeError(`Invalid project: ${JSON.stringify(project)}`);
+  }
+  return `projects/${project}/`;
+}
+
+/**
+ * Deletes every object a project has, for as long as `goOn` says to, and says whether none is left. Nothing may be
+ * storing any meanwhile.
+ */
+export async function eraseProject(bucket: ErasableBucketLike, project: string, goOn: () => boolean): Promise<boolean> {
+  const prefix = prefixOf(project);
+  while (goOn()) {
+    // From the start each time, since those before are gone. At most 1,000, which is as many as one call deletes.
+    const { objects } = await bucket.list({ prefix });
+    if (objects.length === 0) return true;
+    await bucket.delete(objects.map(({ key }) => key));
+  }
+  return false;
 }
 
 /**
@@ -32,14 +63,8 @@ export class R2BlobStorage implements BlobStorage {
   readonly #sleep: (ms: number) => Promise<void>;
 
   constructor(config: R2BlobStorageConfig) {
-    const { project } = config;
-    // Checked as a string first: a regex test would accept `undefined` as "undefined".
-    // One segment has no `/`, so no project's prefix can sit inside another's.
-    if (typeof project !== "string" || !isBlobKeySegment(project)) {
-      throw new RangeError(`Invalid project: ${JSON.stringify(project)}`);
-    }
     this.#bucket = config.bucket;
-    this.#prefix = `projects/${project}/`;
+    this.#prefix = prefixOf(config.project);
     this.#sleep = config.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 

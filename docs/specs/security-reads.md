@@ -43,7 +43,7 @@
 |---|---|
 | **Only an administrator of a repository, whom the operator has invited, can add it**, and adding one tells nobody else that it's there. | `ui/test/github.test.ts`, `ui/test/workerd/cloud.workerd.test.ts` |
 
-- **FAIL IF** `P33` a project is added, or `/new` says anything of a repository but what the request itself said, for anyone but an account that `invitations` in Postgres says is invited, and that GitHub says has `admin` in that very repository, by the numeric ID the adapter gives their session; a private repository is added as public; the refusals for one that isn't there, isn't theirs, or doesn't have the App differ, or come sooner for one than another; or the Worker's role can invite an account, or change or delete a project's row. Inspect the `/new` routes in `ui/src/worker/app.ts`, `administered` in `ui/src/worker/github.ts`, `ui/src/worker/sign-ups.ts`, `ui/migrations/`, and `ui/scripts/runtime-role.mjs`.
+- **FAIL IF** `P33` a project is added, or `/new` says anything of a repository but what the request itself said, for anyone but an account that `invitations` in Postgres says is invited, and that GitHub says has `admin` in that very repository, by the numeric ID the adapter gives their session; a private repository is added as public; the refusals for one that isn't there, isn't theirs, or doesn't have the App differ, or come sooner for one than another; or the Worker's role can invite an account, change a project's row, or delete one but by `forget_project`, 5 days after its deletion was asked for. Inspect the `/new` routes in `ui/src/worker/app.ts`, `administered` in `ui/src/worker/github.ts`, `ui/src/worker/sign-ups.ts`, `ui/migrations/`, and `ui/scripts/runtime-role.mjs`.
 
 ## Browsers and caches
 
