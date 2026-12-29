@@ -10,7 +10,7 @@ import { createCloudApp } from "../../src/worker/app.ts";
 import type { HostedListing } from "../../src/worker/projects.ts";
 import { registry, type LastCopies } from "../../src/worker/registry.ts";
 import type { RewindableObject } from "../../src/worker/rewind.ts";
-import type { PersonAccess } from "../../src/worker/github.ts";
+import type { Addable, PersonAccess } from "../../src/worker/github.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
 import { storybookOriginOf } from "../../src/worker/storybook-origins.ts";
 import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
@@ -65,6 +65,11 @@ let personTakes = 0;
 /** What Postgres says is registered, or that it won't say. */
 let rows: readonly HostedListing[] | Error = [];
 let registryAsked = 0;
+/** Who has asked to join, and whom the operator has invited, by account. */
+const standings: Record<string, "invited" | "asked"> = { "2924992": "invited" };
+/** What the App is installed on, by who administers it, or that GitHub won't say. */
+let installed: readonly (Addable & { readonly admin: string; readonly installation: string })[] | Error = [];
+let addableAsked = 0;
 /** What Postgres says of the latest night's copies, or that it won't say. */
 let copies: LastCopies | null | Error = null;
 /** The service's clock, which only the pull requests' test moves. */
@@ -172,6 +177,15 @@ beforeAll(() => {
       if (rows instanceof Error) throw rows;
       return rows;
     }, () => clock),
+    signUps: {
+      standingOf: async (account) => standings[account] ?? "stranger",
+      ask: async (account) => void (standings[account] ??= "asked"),
+      add: async ({ id, owner, name, defaultBranch, isPrivate }) => {
+        if (rows instanceof Error) throw rows;
+        // As the table's two unique indexes do.
+        if (!rows.some((row) => row.id === id || (row.owner === owner && row.name === name))) rows = [...rows, { id, owner, name, defaultBranch, formerNames: [], listedPrivate: isPrivate }];
+      },
+    },
     registeredObject: (id) => env.PROJECTS.getByName(id) as unknown as RewindableObject,
     lastCopies: async () => {
       if (copies instanceof Error) throw copies;
@@ -211,6 +225,13 @@ beforeAll(() => {
         const says = people[accountId] ?? null;
         if (says instanceof Error) throw says;
         return says;
+      },
+      administered: async (where, account) => {
+        addableAsked++;
+        if (installed instanceof Error) throw installed;
+        return installed
+          .filter(({ admin, installation, owner, name }) => admin === account && ("installation" in where ? installation === where.installation : owner.toLowerCase() === where.owner.toLowerCase() && name.toLowerCase() === where.name.toLowerCase()))
+          .map(({ id, owner, name, defaultBranch, isPrivate }) => ({ id, owner, name, defaultBranch, isPrivate }));
       },
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
       postStatus: async (_repository, sha, status, url) => {
@@ -1359,6 +1380,134 @@ describe("a registered project", () => {
     } finally {
       rows = [];
       clock += 60_000;
+      logged.mockRestore();
+    }
+  });
+});
+
+describe("adding a repository", () => {
+  const WRITER = "2924992";
+  const as = (session: string | null): Record<string, string> => (session === null ? {} : { cookie: `__Host-pgstencil.session_token=${session}` });
+  const get = (path: string, session: string | null = "writer", more = "") => app.request(`${ORIGIN}${path}`, { headers: session === null ? {} : { cookie: as(session).cookie + more } });
+  const post = (fields: Record<string, string>, session: string | null = "writer", origin = ORIGIN) =>
+    app.request(`${ORIGIN}/new`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded", ...as(session) }, body: new URLSearchParams(fields).toString() });
+  const repository = (id: string, name: string, more: { admin?: string; isPrivate?: boolean; installation?: string } = {}) => ({ id, owner: "Someone", name, defaultBranch: "main", isPrivate: false, admin: WRITER, installation: "9", ...more });
+  const withInstalled = async (there: typeof installed, work: () => Promise<void>) => {
+    installed = there;
+    clock += 60_000;
+    try {
+      await work();
+    } finally {
+      installed = [];
+      rows = [];
+      clock += 60_000;
+    }
+  };
+
+  it("sends someone signed out to sign in, and back", async () => {
+    expect((await get("/new?installation_id=9&setup_action=install", null)).headers.get("location")).toBe("/sign-in?next=%2Fnew%3Finstallation_id%3D9%26setup_action%3Dinstall");
+    expect((await post({ repository: "someone/mine" }, null)).headers.get("location")).toBe("/sign-in?next=/new");
+    expect((await post({ repository: "someone/mine" }, "writer", "https://evil.test")).status).toBe(403);
+  });
+
+  it("lets in nobody the operator hasn't invited, and takes their asking", () =>
+    withInstalled([repository("80", "mine", { admin: "1" })], async () => {
+      const before = addableAsked;
+      expect(await (await get("/new?installation_id=9", "stranger")).text()).toContain("Ask to join");
+      expect((await post({ repository: "someone/mine" }, "stranger")).headers.get("location")).toBe("/new");
+      expect(standings["1"]).toBeUndefined();
+      await post({ ask: "1", repository: "someone/mine" }, "stranger");
+      expect(standings["1"]).toBe("asked");
+      expect(await (await get("/new", "stranger")).text()).toContain("You’ve asked to join");
+      await post({ repository: "someone/mine" }, "stranger");
+      expect(rows).toEqual([]);
+      expect(addableAsked).toBe(before);
+    }));
+
+  it("lists what they administer where they've installed the App, and nothing of anyone else's", () =>
+    withInstalled([repository("80", "mine"), repository("81", "hidden", { isPrivate: true }), repository("82", "theirs", { admin: "1", installation: "10" }), repository("83", "also-theirs", { admin: "1" })], async () => {
+      const page = await get("/new?installation_id=9");
+      expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      expect(page.headers.get("cache-control")).toBe("no-store");
+      const text = await page.text();
+      expect(text).toContain('value="Someone/mine"');
+      expect(text).toContain("Someone/hidden");
+      expect(text).not.toContain('value="Someone/hidden"');
+      expect(text).not.toContain("theirs");
+      // Someone else's installation reads as one that isn't there.
+      expect(await (await get("/new?installation_id=10")).text()).toBe(await (await get("/new?installation_id=11")).text());
+    }));
+
+  it("hosts one at once in the browser that added it, though the list there is from before, and takes its uploads", () =>
+    withInstalled([repository("80", "mine")], async () => {
+      expect((await get("/someone/mine", null)).status).toBe(404);
+      const added = await post({ repository: " https://github.com/someone/mine.git " });
+      expect([added.status, added.headers.get("location")]).toEqual([303, "/Someone/mine"]);
+      expect(rows).toEqual([{ id: "80", owner: "Someone", name: "mine", defaultBranch: "main", formerNames: [], listedPrivate: false }]);
+      const [set] = added.headers.getSetCookie();
+      expect(set).toMatch(/^__Host-selfie-added=\d+-[0-9a-f]{64}; Path=\/; Max-Age=120; HttpOnly; SameSite=Lax; Secure$/);
+      expect((await get("/Someone/mine", null)).status).toBe(200);
+      expect((await projectApi("80")("PUT", `/images/${hash}`, "job-of-80", png)).status).toBe(200);
+      // Adding it again only opens it.
+      expect((await post({ repository: "someone/mine" })).headers.get("location")).toBe("/Someone/mine");
+      expect(rows).toHaveLength(1);
+
+      // As another Worker sees it, whose list is from just before, whatever's asked for, and only with a cookie this service signed.
+      const cookiePair = set!.split(";")[0]!;
+      const kept = rows;
+      rows = [];
+      clock += 60_000;
+      expect((await get("/Someone/mine", null)).status).toBe(404);
+      rows = kept;
+      const asked = registryAsked;
+      expect((await app.request(`${ORIGIN}/Someone/mine`, { headers: { cookie: cookiePair.replace(/.$/, "x") } })).status).toBe(404);
+      expect(registryAsked).toBe(asked);
+      const later = (await post({ repository: "someone/mine" })).status;
+      expect(later).toBe(303);
+    }));
+
+  it("reads the list again for the browser that just added to it, for a project that's there and one that isn't", () =>
+    withInstalled([repository("80", "mine")], async () => {
+      clock += 1;
+      const [set] = (await post({ repository: "someone/mine" })).headers.getSetCookie();
+      const headers = { cookie: set!.split(";")[0]! };
+      const readsAgain = async (path: string) => {
+        const before = registryAsked;
+        await app.request(`${ORIGIN}${path}`, { headers });
+        return registryAsked - before;
+      };
+      expect(await readsAgain("/Someone/mine")).toBe(await readsAgain("/Someone/never"));
+      clock += 120_000;
+      await get("/Someone/mine", null);
+      expect(await readsAgain("/Someone/mine")).toBe(0);
+    }));
+
+  it("refuses alike whatever isn't theirs to add, and never takes a private one or a name that's in use", () =>
+    withInstalled([repository("80", "theirs", { admin: "1" }), repository("81", "hidden", { isPrivate: true }), { ...repository("82", "x"), owner: "diffplug", name: "selfie-hackathon" }, { ...repository("42", "x"), owner: "diffplug", name: "selfie" }], async () => {
+      const said = async (name: string) => {
+        const response = await post({ repository: name });
+        return [response.status, (await response.text()).replaceAll(name, "")];
+      };
+      expect(await said("someone/theirs")).toEqual(await said("someone/never"));
+      expect((await said("someone/theirs"))[0]).toBe(422);
+      expect((await said("someone/hidden"))[1]).toContain("only public repositories");
+      expect((await said("diffplug/selfie-hackathon"))[1]).toContain("still has that name");
+      for (const name of ["", "someone", "someone/..", "someone/a/b", "https://evil.test/someone/mine", "<b>/x"]) expect((await said(name))[1], name).toContain("owner and name");
+      // One that's here already, whoever listed it, only opens.
+      expect((await post({ repository: "diffplug/selfie" })).headers.get("location")).toBe("/diffplug/selfie");
+      expect(rows).toEqual([]);
+    }));
+
+  it("says the same when GitHub won't say, and adds nothing", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const never = await (await post({ repository: "someone/mine" })).text();
+      await withInstalled(new Error("down"), async () => {
+        expect(await (await post({ repository: "someone/mine" })).text()).toBe(never);
+        expect((await get("/new?installation_id=9")).status).toBe(200);
+        expect(rows).toEqual([]);
+      });
+    } finally {
       logged.mockRestore();
     }
   });

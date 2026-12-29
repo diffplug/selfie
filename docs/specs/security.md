@@ -23,7 +23,7 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 | A project's CI | Its own project's data, by its upload token or its GitHub Actions job's own (`docs/specs/access.md` → CI uploads) |
 | Whoever can merge to `main` here | Everything, since a release deploys `main` |
 | Cloudflare | Everything the Worker stores and logs |
-| Neon | Sign-in's users, emails, and sessions, and each registered project's owner and name, private ones included (`docs/specs/cloud.md` → The registry), and nothing else of any project's |
+| Neon | Sign-in's users, emails, and sessions, which GitHub accounts are invited or have asked to be, and each registered project's owner and name, private ones included (`docs/specs/cloud.md` → The registry), and nothing else of any project's |
 | Backblaze | The nightly copies of each registered project's database, private ones included, and of the registry, for up to about 31 days, and no image (`docs/specs/cloud.md` → Nightly copies) |
 | GitHub | Who may see a repository, and write to it, which repository's job an upload is from, and each commit's status |
 
@@ -45,7 +45,7 @@ Gaps we mean to close, and not accepted risks. The first two must be closed befo
 - **Nothing deletes a project's data**, from D1, R2, or their backups, when its owner leaves.
 - **Nobody can delete their own account**, whose row holds their email (`docs/specs/access.md` → Signing in).
 - **`SELFIE_WRITER_TOKEN` opens every project listed with the Worker**, whatever GitHub says, until the CLI signs in (`docs/specs/access.md` → Signing in). It opens none in the registry.
-- **Whoever can push a branch can use its project's upload token, or its job's** (`docs/specs/access.md` → Who can do what, CI uploads), so they can read that project's data, upload made-up images for any of its commits, and so turn a `selfie` status green with nothing reviewed. They can't record a decision. A fork's pull request has no token, and its code must never run where one is (`docs/specs/access.md` → Open questions).
+- **Whoever can push a branch, or whose package a workflow's build runs, can use its project's upload token, or its job's** (`docs/specs/access.md` → Who can do what, CI uploads), so they can read that project's data, upload made-up images for any of its commits, and so turn a `selfie` status green with nothing reviewed. They can't record a decision. A fork's pull request has no token, and its code must never run where one is (`docs/specs/access.md` → Open questions).
 - **Built Storybooks are different origins, but one site**, until `selfieusercontent.com` is on the Public Suffix List, so one's code can set cookies that another's page is sent with, and a browser may run both in one process. The Worker reads no cookie there.
 - **Workers Logs may keep a request's own address beside each line the Worker logs**, its owner and name included, for 3 to 7 days (`OPERATIONS.md` → Logs), though the line itself leaves them out. Only the operator and Cloudflare can read them.
 - **The deploy token can read every project's D1 and R2** (`OPERATIONS.md` → Secrets and settings), so a dependency that takes over the deploy job can too.

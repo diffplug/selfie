@@ -151,3 +151,62 @@ describe("the GitHub App", () => {
     }
   });
 });
+
+describe("what someone may add", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  const repository = (id: number, name: string, more = {}) => ({ id, name, owner: { login: "Acme" }, default_branch: "trunk", private: false, pushed_at: `2026-01-0${id}T00:00:00Z`, ...more });
+  /** GitHub with the App on these, and what account 7 may do in each by name. */
+  const installedOn = (repositories: readonly ReturnType<typeof repository>[], roles: Record<string, unknown>, tokenStatus = 201) => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      const { pathname, searchParams } = new URL(url);
+      if (/^\/repos\/acme\/[^/]+\/installation$/.test(pathname)) return pathname.includes("/elsewhere/") ? new Response(null, { status: 404 }) : Response.json({ id: 1 });
+      if (pathname === "/app/installations/1/access_tokens") {
+        bodies.push(JSON.parse(init.body as string));
+        return Response.json({ token: "t" }, { status: tokenStatus });
+      }
+      if (pathname === "/user/7") return Response.json({ id: 7, login: "someone" });
+      if (pathname === "/installation/repositories") {
+        const from = (Number(searchParams.get("page")) - 1) * 100;
+        return Response.json({ total_count: repositories.length, repositories: repositories.slice(from, from + 100) });
+      }
+      const [, name, rest] = /^\/repos\/acme\/([^/]+)(.*)$/i.exec(pathname) ?? [];
+      const found = repositories.find((one) => one.name === name);
+      if (found !== undefined && rest === "") return Response.json(found);
+      if (found !== undefined && rest === "/collaborators/someone/permission") return roles[name!] === undefined ? new Response(null, { status: 404 }) : Response.json(roles[name!]);
+      return new Response(null, { status: 404 });
+    });
+    return bodies;
+  };
+  const role = (permission: string, id = 7) => ({ permission, user: { id } });
+  const administered = (where: Parameters<ReturnType<typeof githubApp>["administered"]>[0], account = "7") => githubApp({ appId: "1", privateKey }).administered(where, account);
+
+  test("is only what GitHub says that very account is an admin of, the most recently pushed first", async () => {
+    const all = [repository(1, "older"), repository(2, "hidden", { private: true }), repository(3, "writes"), repository(4, "taken"), repository(5, "none"), repository(6, "unsaid", { private: undefined })];
+    const bodies = installedOn(all, { older: role("admin"), hidden: role("admin"), writes: role("write"), taken: role("admin", 9), unsaid: role("admin") });
+    const added = (id: string, name: string, isPrivate: boolean) => ({ id, owner: "Acme", name, defaultBranch: "trunk", isPrivate });
+    expect(await administered({ installation: "1" })).toEqual([added("6", "unsaid", true), added("2", "hidden", true), added("1", "older", false)]);
+    expect(await administered({ owner: "acme", name: "older" })).toEqual([added("1", "older", false)]);
+    for (const name of ["writes", "taken", "none", "elsewhere", "missing"]) expect(await administered({ owner: "acme", name }), name).toEqual([]);
+    // Good for reading only that they're there.
+    expect(bodies.slice(0, 2)).toEqual([{ permissions: { metadata: "read" } }, { permissions: { metadata: "read" }, repositories: ["older"] }]);
+  });
+
+  test("finds the most recently pushed on whichever page GitHub lists it, and asks about 50", async () => {
+    const all = Array.from({ length: 250 }, (_, at) => repository(at + 1, `r${at + 1}`, { pushed_at: new Date(at * 1000).toISOString() }));
+    installedOn(all, Object.fromEntries(all.map(({ name }) => [name, role("admin")])));
+    expect((await administered({ installation: "1" })).map(({ id }) => id)).toEqual(Array.from({ length: 50 }, (_, at) => String(250 - at)));
+  });
+
+  test("is nothing at an installation that isn't there, and throws when GitHub won't say, naming no repository", async () => {
+    installedOn([repository(1, "older")], { older: role("admin") });
+    for (const installation of ["2", "1/../1", "", "-1"]) expect(await administered({ installation })).toEqual([]);
+    expect(await administered({ installation: "1" }, "8")).toEqual([]);
+    await expect(administered({ installation: "1" }, "7/../7")).rejects.toThrow("isn't a number");
+    installedOn([repository(1, "older")], {}, 422);
+    expect(await administered({ owner: "acme", name: "older" })).toEqual([]);
+    installedOn([repository(1, "older")], {}, 500);
+    await expect(administered({ owner: "acme", name: "older" })).rejects.toThrow("GitHub wouldn't give a token to list repositories with: 500");
+  });
+});

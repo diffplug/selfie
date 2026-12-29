@@ -10,7 +10,7 @@ diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
 @@ -396,9 +396,7 @@ export function createCloudApp(config: CloudConfig): Hono {
    const visibleProject = (refuse: (context: Context) => Response | Promise<Response>) => async (context: Context, next: () => Promise<void>) => {
      const { owner, repo } = context.req.param() as { owner: string; repo: string };
-     const found = await byName(owner, repo);
+     const found = await byName(owner, repo, await addedAt(context));
 -    const { may, asPublic, setCookie } = await viewing(found, context.req.raw);
 -    if (found === undefined || !may) return refuse(context);
 -    context.set(SEEN_AS_PUBLIC, asPublic);

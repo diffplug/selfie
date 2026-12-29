@@ -21,12 +21,23 @@ export interface PersonAccess {
   readonly decide: boolean;
 }
 
+/** A repository as someone could add it. */
+export interface Addable extends Repository {
+  readonly defaultBranch: string;
+  readonly isPrivate: boolean;
+}
+
 /** What the Worker needs from GitHub, which a test stands in for. */
 export interface GitHub {
   /** Whether anyone at all may see it. Throws if GitHub won't say. */
   isPublic(repository: Repository): Promise<boolean>;
   /** What the account with this numeric ID may do, or null if there's no such account. Throws if GitHub won't say. */
   accessOf(repository: Repository, accountId: string): Promise<PersonAccess | null>;
+  /**
+   * Those the App is installed on that the account with this numeric ID has admin access to: the one with this name, or
+   * those of an installation, the most recently pushed first, up to `MAX_ADDABLE`. None says nothing of why. Throws if GitHub won't say.
+   */
+  administered(where: { readonly owner: string; readonly name: string } | { readonly installation: string }, accountId: string): Promise<readonly Addable[]>;
   hasCommit(repository: Repository, sha: string): Promise<boolean>;
   postStatus(repository: Repository, sha: string, status: CommitStatus, targetUrl: string): Promise<void>;
   /** The newest updated first, up to `MAX_PULL_REQUESTS`. */
@@ -40,6 +51,23 @@ const PAGE_TIMEOUT_MS = 5000;
 /** Less, since everyone refused is made to wait longer than these take (`REFUSAL_MS` in `app.ts`), and an answer held from before is used only once these run out. */
 const VISIBILITY_TIMEOUT_MS = 2500;
 const PERSON_TIMEOUT_MS = 2500;
+/** Less than the wait of someone refused with a session (`REFUSAL_MS` in `app.ts`), for all it takes to list what they could add. */
+const ADDABLE_TIMEOUT_MS = 5500;
+/** An installation can have thousands, and each is a question about whoever asked. */
+const MAX_ADDABLE = 50;
+const ASKED_AT_ONCE = 5;
+/** GitHub lists them in an order of its own, so all are read to find the most recently pushed, 100 to a page, up to this many pages. */
+const MAX_REPOSITORY_PAGES = 10;
+
+/** A repository, as GitHub answers it, as far as adding one reads it. */
+interface GitHubRepository {
+  readonly id: number;
+  readonly name: string;
+  readonly owner: { readonly login: string };
+  readonly default_branch: string;
+  readonly private: boolean;
+  readonly pushed_at: string | null;
+}
 
 /** What `GET /repos/{owner}/{repo}/pulls` answers, as far as this reads it. `head.repo` is null once a fork is deleted. */
 interface GitHubPull {
@@ -77,15 +105,20 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
       }),
     );
 
+  /** What asks as the App itself, and not as one installation of it. */
+  const appToken = () => {
+    const now = Math.floor(Date.now() / 1000);
+    // A little in the past, since GitHub's clock may be behind this one.
+    return sign({ iat: now - 30, exp: now + 300, iss: appId }, privateKey, "RS256");
+  };
+
   // No error names a repository but by its ID, since each is logged, and a private one's name is private.
   // So that a status needn't sign anything twice in the hour. By ID, as each token is for one repository, whatever it's called.
   const tokens = new Map<string, { readonly token: string; readonly until: number }>();
   const tokenFor = async ({ id: repositoryId, owner, name }: Repository, signal: AbortSignal | null): Promise<string> => {
     const held = tokens.get(repositoryId);
     if (held !== undefined && held.until > Date.now()) return held.token;
-    const now = Math.floor(Date.now() / 1000);
-    // A little in the past, since GitHub's clock may be behind this one.
-    const jwt = await sign({ iat: now - 30, exp: now + 300, iss: appId }, privateKey, "RS256");
+    const jwt = await appToken();
     const installation = await ask(`/repos/${owner}/${name}/installation`, jwt, { signal });
     if (!installation.ok) throw new Error(`The GitHub App isn't installed on ${repositoryId}: ${installation.status}`);
     const { id } = await jsonOf<{ id: number }>(installation);
@@ -138,6 +171,66 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
       if (permission === "admin" || permission === "write") return { login, view: true, decide: true };
       // GitHub says `read` of everyone there is if the repository is public, even one listed here as private.
       return { login, view: permission === "read" && (await isPrivate(repository, signal)) === true, decide: false };
+    },
+    async administered(where, accountId) {
+      const signal = AbortSignal.timeout(ADDABLE_TIMEOUT_MS);
+      if (!/^\d+$/.test(accountId)) throw new Error("An account's ID isn't a number");
+      const jwt = await appToken();
+      let installation: string;
+      if ("installation" in where) {
+        if (!/^\d{1,15}$/.test(where.installation)) return [];
+        installation = where.installation;
+      } else {
+        const installed = await ask(`/repos/${where.owner}/${where.name}/installation`, jwt, { signal });
+        if (installed.status === 404) return [];
+        if (!installed.ok) throw new Error(`GitHub wouldn't say whether the App is installed: ${installed.status}`);
+        installation = String((await jsonOf<{ id: number }>(installed)).id);
+      }
+      // Never kept, and good for nothing but this, since whoever asked may have named someone else's.
+      const created = await ask(`/app/installations/${installation}/access_tokens`, jwt, {
+        method: "POST",
+        body: JSON.stringify({ permissions: { metadata: "read" }, ...("name" in where ? { repositories: [where.name] } : {}) }),
+        signal,
+      });
+      // No such installation, one that's suspended, or one that no longer has that repository.
+      if ([403, 404, 422].includes(created.status)) return [];
+      if (!created.ok) throw new Error(`GitHub wouldn't give a token to list repositories with: ${created.status}`);
+      const { token } = await jsonOf<{ token: string }>(created);
+      const [account, listed] = await Promise.all([
+        ask(`/user/${accountId}`, token, { signal }),
+        ask("name" in where ? `/repos/${where.owner}/${where.name}` : "/installation/repositories?per_page=100&page=1", token, { signal }),
+      ]);
+      if (account.status === 404 || listed.status === 404) return [];
+      if (!account.ok || !listed.ok) throw new Error(`GitHub wouldn't say who's asking, or what there is: ${account.status}, ${listed.status}`);
+      const { login } = await jsonOf<{ login?: unknown }>(account);
+      if (typeof login !== "string" || login === "") throw new Error("GitHub didn't say what an account is called");
+      const said = await jsonOf<GitHubRepository | { readonly total_count: number; readonly repositories: readonly GitHubRepository[] }>(listed);
+      const pages = "repositories" in said ? Math.min(Math.ceil(said.total_count / 100), MAX_REPOSITORY_PAGES) : 1;
+      const others = await Promise.all(
+        Array.from({ length: Math.max(0, pages - 1) }, async (_, index) => {
+          const response = await ask(`/installation/repositories?per_page=100&page=${index + 2}`, token, { signal });
+          if (!response.ok) throw new Error(`GitHub wouldn't list an installation's repositories: ${response.status}`);
+          return (await jsonOf<{ readonly repositories: readonly GitHubRepository[] }>(response)).repositories;
+        }),
+      );
+      const candidates = "repositories" in said ? [...said.repositories, ...others.flat()].sort((a, b) => (b.pushed_at ?? "").localeCompare(a.pushed_at ?? "")).slice(0, MAX_ADDABLE) : [said];
+      const isAdmin = async ({ owner, name }: GitHubRepository) => {
+        const response = await ask(`/repos/${owner.login}/${name}/collaborators/${encodeURIComponent(login)}/permission`, token, { signal });
+        if (response.status === 404) return false;
+        if (!response.ok) throw new Error(`GitHub wouldn't say whether an account administers a repository: ${response.status}`);
+        const { permission, user } = await jsonOf<{ permission?: unknown; user?: { id?: unknown } | null }>(response);
+        // It's asked for by login, which someone else may have taken since a moment ago.
+        return permission === "admin" && String(user?.id) === accountId;
+      };
+      const administered: Addable[] = [];
+      for (let at = 0; at < candidates.length; at += ASKED_AT_ONCE) {
+        const some = candidates.slice(at, at + ASKED_AT_ONCE);
+        const admin = await Promise.all(some.map(isAdmin));
+        for (const [index, { id, owner, name, default_branch, private: isPrivate }] of some.entries())
+          // Private unless GitHub says it isn't.
+          if (admin[index]) administered.push({ id: String(id), owner: owner.login, name, defaultBranch: default_branch, isPrivate: isPrivate !== false });
+      }
+      return administered;
     },
     async hasCommit(repository, sha) {
       const response = await askAbout(repository, `/commits/${sha}`);
