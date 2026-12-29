@@ -100,16 +100,17 @@ export const addingPage = ({ repositories, problem, given }: AddingView) =>
           <button>Add</button>
         </form>
       </section>
-      <p class="about">Free while Selfie is in beta.</p>`,
+      <p class="about">Free while Selfie is in beta. <a href="/account">Your account</a></p>`,
   );
 
 export const invitationPage = (asked: boolean) =>
   page(
     asked ? "You’ve asked to join" : "Selfie is by invitation",
-    asked
+    html`${asked
       ? html`<section><p style="margin: 0">We’ll invite you as soon as there’s room. Come back to this page then, and it will let you add a repository.</p></section>`
       : html`<section>
           <p>Selfie is in beta, and lets a few people in at a time. Ask, and we’ll invite this GitHub account when there’s room.</p>
           <form method="post" action="/new"><button name="ask" value="1">Ask to join</button></form>
-        </section>`,
+        </section>`}
+      <p class="about"><a href="/account">Your account</a></p>`,
   );

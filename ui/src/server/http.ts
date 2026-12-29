@@ -62,8 +62,8 @@ export function logError(id: string, what: string, cause?: unknown): void {
 
 /** What the routes here call things. */
 const ROUTE_WORDS = new Set(
-  ("api approved-since assets auth base batches built-storybooks callback captures commits context copies decisions derived files finish github " +
-    "health images kept missing needed new operator progress projects reached read renders repositories reviews rewind session sign-in sign-out " +
+  ("account api approved-since assets auth base batches built-storybooks callback captures commits context copies decisions delete deletions derived files finish github " +
+    "health images kept limits missing needed new operator progress projects reached read renders repositories reviews rewind session sign-in sign-out " +
     "signed-in since-base status stories storybook storybooks unchanged").split(" "),
 );
 /** A count or a repository's ID, a commit, an image or build, or a batch. */
@@ -83,7 +83,7 @@ export function loggedPath(pathname: string): string {
   const kept = parts.map((part) => (PASS.test(part) ? "<pass>" : ROUTE_WORDS.has(part) || ID.test(part) ? part : "…"));
   // A repository's owner and name may be words or numbers too, so where they'd be, neither is kept.
   const ofBuild = ID.test(parts[0] ?? "") && ["<pass>", "built-storybooks"].includes(kept[1] ?? "");
-  const ours = ofBuild || (parts.length === 1 && parts[0] === "new") || ["api", "assets", "sign-in", "sign-out", "signed-in"].includes(parts[0] ?? "");
+  const ours = ofBuild || (parts.length === 1 && ["account", "new"].includes(parts[0]!)) || ["api", "assets", "sign-in", "sign-out", "signed-in"].includes(parts[0] ?? "");
   const at = !ours ? 0 : parts[0] === "api" && parts[1] === "repositories" ? 2 : parts.length;
   if (at < parts.length) kept[at] = "<owner>";
   if (at + 1 < parts.length) kept[at + 1] = "<name>";

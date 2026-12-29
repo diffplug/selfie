@@ -59,6 +59,18 @@ GitHub decides what a person may do, and Selfie keeps no member list of its own.
 - **Never name a repository in an error but by its ID**, since errors are logged, and a private one's name is private.
 - **Never give an R2 bucket the Worker binds a public URL**, neither its `r2.dev` access nor a custom domain, so every image goes through the Worker. A release fails if one has either.
 
+## Deleting an account
+
+Source of truth: `ui/migrations/007_forget_account.sql`, the `/account` routes in `ui/src/worker/app.ts`, `ui/src/worker/account-page.ts`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
+
+Someone signs out, or deletes their account, at `/account`, which their name on a batch's page links to, and so does `/new`.
+
+- **Must delete at once, by the numeric ID the adapter gives their session, all that Postgres keeps of them:** sign-in's user, with its name, email, and picture, its GitHub account, its every session, and its invitation, or that they asked for one.
+- **Must say it's deleted only once it is**, and then have the browser drop its session's cookies, whether or not the adapter still knows it.
+- **Must leave the projects they added, whose rows hold their account's numeric ID, and their approvals, which hold their login**, since both are the project's record, and say so before they delete it. They go with the project (`docs/specs/cloud.md` → Deleting a project).
+- Postgres's own point-in-time recovery holds what was deleted for at most 30 days more (`docs/specs/cloud.md` → Recovery). No nightly copy ever holds it.
+- Signing in again makes a new account, which isn't invited.
+
 ## CI uploads
 
 Source of truth: `ui/src/worker/actions-tokens.ts`, `jobOf` and `accessOf` in `ui/src/worker/app.ts`, `UPLOAD_EVENTS` in `ui/src/shared/sync-api.ts`, `jobToken` in `cli/src/sync.ts`; tests in `ui/test/actions-tokens.test.ts`, `ui/test/workerd/cloud.workerd.test.ts`, and `cli/test/sync.test.ts`.
@@ -122,7 +134,6 @@ Source of truth: `isPublic`, `seenBy`, `viewing`, and `visibleProject` in `ui/sr
 ### Signing in
 
 - **Must sign the CLI in through the GitHub App's device flow**, which is an opt-in setting on the app, for what the same person may do in a browser.
-- **Must let someone delete their account**, its email and sessions included.
 
 ### CI uploads
 

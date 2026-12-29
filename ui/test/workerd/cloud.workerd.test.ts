@@ -67,6 +67,9 @@ let rows: readonly HostedListing[] | Error = [];
 let registryAsked = 0;
 /** Who has asked to join, and whom the operator has invited, by account. */
 const standings: Record<string, "invited" | "asked"> = { "2924992": "invited" };
+/** Whose accounts were deleted, or that Postgres won't. */
+const forgotten: string[] = [];
+let forgetting: Error | null = null;
 /** Which projects someone has asked to delete, by who asked. */
 const deleted = new Map<string, string>();
 let deletionIsLate: boolean | Error = false;
@@ -202,6 +205,10 @@ beforeAll(() => {
     signUps: {
       standingOf: async (account) => standings[account] ?? "stranger",
       ask: async (account) => void (standings[account] ??= "asked"),
+      forget: async (account) => {
+        if (forgetting instanceof Error) throw forgetting;
+        forgotten.push(account);
+      },
       add: async ({ id, owner, name, defaultBranch, isPrivate }) => {
         if (rows instanceof Error) throw rows;
         // As the table's two unique indexes do.
@@ -1643,6 +1650,42 @@ describe("deleting a project", () => {
       }
     } finally {
       deletionIsLate = false;
+      logged.mockRestore();
+    }
+  });
+});
+
+describe("someone's own account", () => {
+  const at = (method: "GET" | "POST", session: string | null, headers: Record<string, string> = { origin: ORIGIN }) =>
+    app.request(`${ORIGIN}/account`, { method, headers: { ...headers, ...(session === null ? {} : { cookie: `__Host-pgstencil.session_token=${session}` }) } });
+
+  it("is deleted only by whoever's session it is, from this site, and ends that session", async () => {
+    forgotten.length = 0;
+    for (const method of ["GET", "POST"] as const) expect((await at(method, null)).headers.get("location")).toBe("/sign-in?next=/account");
+    const page = await at("GET", "stranger");
+    expect(await page.text()).toContain("Delete my account");
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    expect((await at("POST", "stranger", { origin: "https://evil.test" })).status).toBe(403);
+    await at("POST", "stranger", { "sec-fetch-site": "cross-site" });
+    expect(forgotten).toEqual([]);
+    const answer = await at("POST", "stranger");
+    expect(await answer.text()).toContain("Account deleted");
+    expect(answer.headers.getSetCookie()).toContain("__Host-pgstencil.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
+    expect(forgotten).toEqual(["1"]);
+  });
+
+  it("says it's deleted only if it is, whether or not the adapter then signs it out", async () => {
+    forgotten.length = 0;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await (await at("POST", "stuck")).text()).toContain("Account deleted");
+      expect(forgotten).toEqual(["1"]);
+      forgetting = new Error("down");
+      const before = signedOut.length;
+      expect((await at("POST", "stranger")).status).toBe(500);
+      expect(signedOut.length).toBe(before);
+    } finally {
+      forgetting = null;
       logged.mockRestore();
     }
   });

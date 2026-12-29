@@ -11,6 +11,7 @@ import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject, typ
 import { afterResponse, boundedBody, boundedJson, errorCodes, errorId, failure, logError, loggedPath, noStoreByDefault } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
 import { createSyncApi, type SyncAccess, type SyncProject, type UploadLimits } from "../server/sync.ts";
+import { accountDeletedPage, accountPage } from "./account-page.ts";
 import type { ActionsTokens } from "./actions-tokens.ts";
 import { sameSecret, WRITER } from "./auth.ts";
 import { keptStorybookPath, type OpenPullRequest } from "../shared/api.ts";
@@ -54,7 +55,7 @@ export interface CloudConfig {
   readonly projects: readonly CloudProject[];
   /** Those added since. */
   readonly registry: Registry;
-  /** Who may add one, and adding it. */
+  /** Who may add one, adding it, and forgetting who they are. */
   readonly signUps: SignUps;
   /** Asking for one to be deleted. `eraseDue` does the rest. */
   readonly deletions: Pick<Deletions, "ask" | "isAsked" | "isLate">;
@@ -477,6 +478,20 @@ export function createCloudApp(config: CloudConfig): Hono {
     if ((await byId(repository.id, added)) === undefined) throw new HTTPException(503, { message: "Selfie couldn't check that your repository was added. Try again in a minute." });
     await setChanged(context, added);
     return context.redirect(itsPage, 303);
+  });
+
+  app.on(["GET", "POST"], "/account", signInPolicy, noStoreByDefault, arriving, sameOrigin(() => reviewOrigin), async (context) => {
+    const account = await login.accountOf(context.req.raw);
+    if (account === null) return context.redirect("/sign-in?next=/account", 303);
+    if (context.req.method !== "POST") return context.html(accountPage());
+    await config.signUps.forget(account);
+    // Only so that this browser drops its cookies, since the session is gone by now.
+    const signedOut = await login.signOut(context.req.raw).catch((error: unknown) => {
+      console.error(error);
+      return null;
+    });
+    for (const cookie of signedOut?.headers.getSetCookie() ?? []) context.header("Set-Cookie", cookie, { append: true });
+    return context.html(accountDeletedPage());
   });
 
   // GitHub's redirect back is the one route of the auth adapter that anything outside the Worker reaches.
