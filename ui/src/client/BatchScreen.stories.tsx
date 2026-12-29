@@ -135,6 +135,12 @@ export const ConfirmApproveAll: Story = {
     await userEvent.click(within(canvasElement).getByRole("button", { name: /^Approve all/ }));
   },
 };
+export const EverythingApproved: Story = {
+  args: { view: viewOf([rows.changed("components-button--primary", approved()), rows.fresh("components-badge--new", approved())]) },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole("button", { name: /^Approve all/ })).toBeNull();
+  },
+};
 
 const AFFECTED = ["components-button--primary", "pages-settings--account", "components-list--with-new-row"];
 const OFFERS = [crosscutFrom("taller-golden", [...AFFECTED, "pages-home--rearranged"]), crosscutFrom("changed-golden", AFFECTED), crosscutFrom("spaced-golden", AFFECTED.slice(0, 2))];

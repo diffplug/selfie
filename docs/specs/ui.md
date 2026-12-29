@@ -195,10 +195,11 @@ Source of truth: `ui/src/client/`.
 - **Must say when what needs a decision wasn't changed by this commit's history, but inherited from its base**, where nobody approved it, with how much was changed since the base, and that approving it here counts for the base's branch once merged (rationale).
 - **Must keep each row's decision since the base as the batch's own row for that image last said**, so a decision shows at once, with no read but the one every action answers with.
 
-**Bulk approval:** approve all, or all the current filter shows. Nothing undoes approvals in bulk but `selfie unapprove`.
+**Bulk approval:** approve all that's undecided, or all of that the current filter shows. Nothing undoes approvals in bulk but `selfie unapprove`.
 
+- **Never offer to approve in bulk what's already approved, and offer no bulk approval once nothing is undecided.**
 - **Never approve a rejected story in bulk, or by accepting a crosscut**, since it waits on the agent (`docs/specs/feedback.md` → Rejecting).
-- **Must confirm every bulk approval in a dialog, with the count, how many are changed and added, how many are already approved, and which stories.** Focus starts on Cancel. Accepting a crosscut is the exception: it's already a decision on what it covers.
+- **Must confirm every bulk approval in a dialog, with the count, how many are changed and added, and which stories.** Focus starts on Cancel. Accepting a crosscut is the exception: it's already a decision on what it covers.
 - **Must hold the rows in the dialog from when it opens, and send those**, so what it listed is what's sent, whatever a filter or a read does meanwhile.
 
 **Repeated changes:** a crosscut is one change repeated across stories (`docs/specs/glossary.md`). Source of truth: `ui/src/shared/crosscuts.ts`, `ui/src/client/crosscuts.ts`, `ui/src/client/CrosscutOffers.tsx`.
