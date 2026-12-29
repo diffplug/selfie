@@ -127,5 +127,5 @@ A project's first push is the expensive one. Each new image takes one upload and
 - Decisions on hunks (`docs/specs/renders.md` → Future), which add their own table, and travel the same way.
 - Notes (**Scope: remote-notes**, `docs/specs/feedback.md`).
 - Pulling a batch's built Storybook, for a story's reference to link to it locally. A pull brings decisions, their images, and a commit's base with its declared sizes, but no built Storybook, so a pulled reference shows no live story here.
-- Pulling the decisions the base itself reaches. A pull brings each story's decisions the commit reaches back through its newest approval of another batch or image, so where a branch has approved a story twice since its base, the approval the base read it by may not come, and the base reads that story here as added.
+- Pulling the decisions the base itself reaches. A pull brings each story's decisions the commit reaches back through its newest approval of another batch or image, so where a branch has approved two different batches or images of a story since its base, the approval the base read it by may not come, and the base reads that story here as added.
 - Moving the routes out of `selfie-ui`, with `app.ts`, once **Scope: cloud-deploy** needs them without a build of the page.
