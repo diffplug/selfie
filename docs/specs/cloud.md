@@ -20,17 +20,30 @@ Source of truth: `ui/src/worker/projects.ts`, `ui/src/worker/index.ts`, `ui/src/
 
 Source of truth: `ui/src/worker/registry.ts`, `find` in `ui/src/worker/app.ts`, `ui/src/worker/project-object.ts`, `ui/migrations/`; tests in `ui/test/registry.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`.
 
-Projects can also be rows in Postgres, so adding one needs no release. `OPERATIONS.md` → Adding a project says how.
+Projects can also be rows in Postgres, so adding one needs no release. Whoever administers a repository adds it ([Adding a project](#adding-a-project)), or the operator does by hand (`OPERATIONS.md` → Adding a project).
 
-- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it**, though it writes sign-in's tables.
+- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it and add to it, and never change or delete a row**, though it writes sign-in's tables.
 - **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, and which GitHub account added it, by numeric ID**, and no render metadata.
 - **Must treat one listed as private as `docs/specs/access.md` → Private projects treats one in `PRIVATE_PROJECTS`**, and take whether any other is public from GitHub. **Must list a private repository as private**, so nothing GitHub says shows it.
-- **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale).
+- **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale). For 2 minutes after someone adds a project, **must read it again for any request from that browser if it's from before then**, by a signed cookie that says only when, since each running Worker holds a list of its own.
 - **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
 - **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
 - **Must take what's listed in the Worker's code or `PRIVATE_PROJECTS` over a row with the same ID or name**, and **never use a row whose ID either holds**, even if that secret can't be read or that project's D1 isn't bound.
 - **Must keep each one's database in a Durable Object named by its repository's numeric ID** (`docs/specs/store.md` → Durable Object adapter), as its R2 prefix is, **and name that object only for a project found here**, since naming one makes it.
 - Has no upload token, so its CI uploads with its job's own (`docs/specs/access.md` → CI uploads).
+
+## Adding a project
+
+Source of truth: the `/new` routes in `ui/src/worker/app.ts`, `administered` in `ui/src/worker/github.ts`, `ui/src/worker/sign-ups.ts`, `ui/src/worker/sign-up-page.ts`, `ui/migrations/003_invitations.sql`; tests in `ui/test/github.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`.
+
+A person adds their own public repository at `/new`: they sign in, install the GitHub App, and pick the repository or give its name. GitHub sends whoever installs the App back there, with an `installation_id`.
+
+- **Must take only a repository the GitHub App is installed on, from someone GitHub says has `admin` in it, by their account's numeric ID**, asked with a token that can read only metadata and is never kept. **Must take an `installation_id` or a name as only where to look**, since anyone can write either.
+- **Must list only the repositories that person administers**, from the installation they came from, asking about its 50 most recently pushed.
+- **Must answer alike, and as late as any refusal to someone signed in (`docs/specs/access.md` → Private projects), whether a repository isn't there, isn't theirs, or doesn't have the App, or GitHub won't say.**
+- **Must let in only the GitHub accounts the operator has invited**, by numeric ID, and take a request from anyone else. **Must let the Worker's role record a request, and never an invitation.** `OPERATIONS.md` → Inviting someone says how.
+- **Must refuse a private repository, for now**, and a name another project here still answers to. One that's here already only opens.
+- **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
 
 ## Rewinding a project
 
@@ -76,6 +89,7 @@ The Worker `selfie-backup` copies the registry, and every registered project's d
 | Route | What it is |
 |---|---|
 | `/` | Redirects to the first project anyone may see, whoever asks, or to `/sign-in` if there's none. **Never to a private one**, since how long finding out took would say how many there are |
+| `/new` | Where someone adds their repository, or asks to be invited ([Adding a project](#adding-a-project)), or a redirect to sign in |
 | `/sign-in` | A button that starts signing in through GitHub (`docs/specs/access.md` → Who can do what) |
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
 | `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going |
@@ -146,7 +160,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 ### The rest of the registry
 
-**Scope: project-registry** — [The registry](#the-registry) is built, and an operator adds to it by hand.
+**Scope: project-registry** — [The registry](#the-registry) is built.
 
 - **Must follow a rename or a transfer by the repository's ID.**
 - **Must hold each project's state and its limits** ([Limits](#limits)).
@@ -192,12 +206,10 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 ### Adding a project
 
-**Scope: onboarding** — A person adds their own repository, public or private.
+**Scope: onboarding** — [Adding a public repository](#adding-a-project) is built.
 
-- **Must take only a repository the GitHub App is installed on, from someone GitHub says has admin access to it**, never on the word of an `installation_id` in a URL, which anyone can write.
-- **Must list only the repositories that person can administer.**
-- **Must let in only the GitHub accounts the operator has invited, while that's how it's opened**, by numeric ID, and take a request from anyone else.
-- **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
+- **Must take a private one too**, listed as private.
+- **Must show someone signed in the projects they've added.**
 - **Must show whoever has admin access the project's limits, what it's used of them, and how to delete it.**
 
 ### Smaller things

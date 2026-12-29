@@ -1,8 +1,8 @@
 // What's up for review in the cloud: the default branch, then each open pull request, each with what
 // its newest batch's commit says. See docs/specs/cloud.md -> Pages.
 import { CheckCircleFillIcon, CircleIcon, DotFillIcon, XCircleFillIcon } from "@primer/octicons-react";
-import { Label, Link, Stack, Text } from "@primer/react";
-import type { ReactNode } from "react";
+import { Button, Heading, Label, Link, Stack, Text } from "@primer/react";
+import { useState, type ReactNode } from "react";
 import type { OpenPullRequest, ReviewedBatch, ReviewsView } from "../shared/api.ts";
 import type { CommitState } from "../shared/commit-status.ts";
 import { ErrorText } from "./ActionFailure.tsx";
@@ -74,9 +74,36 @@ function Review({ name, batch, branch, pullRequest }: { name: ReactNode; batch: 
   );
 }
 
+/** What to give a coding agent, which needs no secret, as the README and selfie.dev give it, and statuses besides. */
+const SET_UP = `Set up Selfie in this repository, with its commit statuses. Run this, and follow what it prints:
+
+npx selfie.dev skill quickstart`;
+
+/** For a project nothing has been pushed to, what to do next. */
+function SetUp() {
+  const [copied, setCopied] = useState(false);
+  const copy = () => navigator.clipboard.writeText(SET_UP).then(() => setCopied(true), () => setCopied(false));
+  return (
+    <section className="selfie-set-up" aria-label="Set up this project">
+      <Heading as="h2" variant="small">
+        Nothing has been rendered here yet
+      </Heading>
+      <Text as="p" className="selfie-muted">
+        Paste this to a coding agent in your checkout. It sets up Selfie and a GitHub Actions workflow, which needs no secret. Once you push that, your stories show up here.
+      </Text>
+      <pre tabIndex={0}>{SET_UP}</pre>
+      <Button variant="primary" onClick={() => void copy()}>
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </section>
+  );
+}
+
 export function Reviews({ reviews: { defaultBranch, pullRequests } }: { readonly reviews: ReviewsView }) {
+  const unrendered = defaultBranch.batch === null && !pullRequests?.some(({ batch }) => batch !== null);
   return (
     <Stack gap="condensed">
+      {unrendered && <SetUp />}
       <ul className="selfie-checklist" aria-label="Up for review">
         <Review name={<code>{defaultBranch.branch}</code>} batch={defaultBranch.batch} branch={null} pullRequest={null} />
         {pullRequests?.map(({ pullRequest, batch }) => (

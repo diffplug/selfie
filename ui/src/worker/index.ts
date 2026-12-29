@@ -11,6 +11,7 @@ import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
 import { allProjects, writtenDown } from "./projects.ts";
 import { loadLastCopies, loadProjects, registry } from "./registry.ts";
 import type { RewindableObject } from "./rewind.ts";
+import { signUps } from "./sign-ups.ts";
 
 export { ProjectObject } from "./project-object.ts";
 
@@ -82,6 +83,7 @@ export default {
         return [];
       }),
       registry: registry(async () => (await loadProjects(env.HYPERDRIVE.connectionString)).filter(({ id }) => !writtenDown(env.PRIVATE_PROJECTS, id))),
+      signUps: signUps(env.HYPERDRIVE.connectionString),
       registeredObject: (id) => env.PROJECTS.getByName(id),
       lastCopies: () => loadLastCopies(env.HYPERDRIVE.connectionString),
       bucket: env.BLOBS,

@@ -1,6 +1,7 @@
 // The whole cloud service: the sync routes for whoever pushes, the review page and its routes for
 // whoever looks, and kept built Storybooks on an origin of their own. See docs/specs/cloud.md.
 import { Hono, type Context } from "hono";
+import { getCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, type Comparison, type SqlAdapter } from "selfie-store";
 import { DurableObjectAdapter } from "selfie-store/adapters/durable-object";
@@ -21,6 +22,8 @@ import { projectNamed } from "./projects.ts";
 import type { LastCopies, Registry } from "./registry.ts";
 import { rewind, REWIND_MS, type RewindableObject } from "./rewind.ts";
 import { noProjectPage, signInPage } from "./sign-in-page.ts";
+import { addingPage, invitationPage, type AddingProblem, type AddingView } from "./sign-up-page.ts";
+import type { SignUps } from "./sign-ups.ts";
 import { everyStorybookOrigin, isStorybookOrigin, storybookOriginOf } from "./storybook-origins.ts";
 
 export interface CloudProject {
@@ -44,6 +47,8 @@ export interface CloudConfig {
   readonly projects: readonly CloudProject[];
   /** Those added since. */
   readonly registry: Registry;
+  /** Who may add one, and adding it. */
+  readonly signUps: SignUps;
   /** The object that is a registered project's own database, by its repository's ID. Asking anything of it makes it. */
   readonly registeredObject: (id: string) => RewindableObject;
   /** How the latest night's copies went. */
@@ -93,6 +98,8 @@ const STORYBOOK_PASS_MS = 60 * 60 * 1000;
  * session, since the auth adapter and GitHub are asked about them too.
  */
 const REFUSAL_MS = { anyone: 3000, session: 6000 } as const;
+/** How long after someone adds a project their browser has the registry read again wherever it lands, which is longer than any Worker uses an old list for. */
+const ADDED_MS = 2 * 60 * 1000;
 /** Says on a request's context whether it was let in because the project is public, and not for who sent it. */
 const SEEN_AS_PUBLIC = "seenAsPublic";
 /** The project a request was let into, on its context, so that nothing past there looks it up again. */
@@ -198,9 +205,9 @@ export function createCloudApp(config: CloudConfig): Hono {
   const opened = projects.map(open);
   /** Each registered project's store, with what the registry said of it when it was opened. */
   let registered: ReadonlyMap<string, { readonly listed: string; readonly found: Opened }> = new Map();
-  const openRegistered = async (): Promise<readonly Opened[]> => {
+  const openRegistered = async (since?: number): Promise<readonly Opened[]> => {
     const next = new Map<string, { readonly listed: string; readonly found: Opened }>();
-    for (const listing of await config.registry.list()) {
+    for (const listing of await config.registry.list(since)) {
       // One written down with the Worker is that one, wherever else it's listed.
       if (projects.some(({ id }) => id === listing.id)) continue;
       const listed = JSON.stringify(listing);
@@ -215,18 +222,18 @@ export function createCloudApp(config: CloudConfig): Hono {
    * The project `among` picks from a list. The registry is read for every one but those named in the Worker's code,
    * so that if it can't be, a project listed as private fails as one that doesn't exist does.
    */
-  const find = async (among: (listed: readonly CloudProject[]) => CloudProject | undefined): Promise<Opened | undefined> => {
+  const find = async (among: (listed: readonly CloudProject[]) => CloudProject | undefined, since?: number): Promise<Opened | undefined> => {
     const here = among(projects);
     const written = opened.find(({ project }) => project === here);
     if (written !== undefined && !written.project.listedPrivate) return written;
-    const others = await openRegistered();
+    const others = await openRegistered(since);
     if (written !== undefined) return written;
     const there = among(others.map(({ project }) => project));
     return others.find(({ project }) => project === there);
   };
-  const byId = (id: string | undefined) => find((listed) => listed.find((project) => project.id === id));
+  const byId = (id: string | undefined, since?: number) => find((listed) => listed.find((project) => project.id === id), since);
   // Whatever their capitals, as GitHub finds a repository, and as `selfie push` asks, with its origin's in lowercase.
-  const byName = (owner: string | undefined, name: string | undefined) => find((listed) => projectNamed(listed, owner, name));
+  const byName = (owner: string | undefined, name: string | undefined, since?: number) => find((listed) => projectNamed(listed, owner, name), since);
 
   /**
    * Says what a commit reads as where people look, then reads it again, and says it again if it reads differently. GitHub
@@ -357,6 +364,67 @@ export function createCloudApp(config: CloudConfig): Hono {
     const form = await boundedBody(context, 16 * 1024, () => new HTTPException(413, { message: "A sign-in form is never this large." }));
     return login.begin(context.req.raw, localPath(new URLSearchParams(new TextDecoder().decode(form)).get("next"), reviewOrigin));
   });
+  const secure = reviewSite.startsWith("https:");
+  const addedCookie = secure ? "__Host-selfie-added" : "selfie-added";
+  const addedPasses = passes(config.passSecret, "added");
+  /** When this browser last added a project, if it's just now, so that a Worker whose list is from before then reads it again, whatever is asked for. */
+  const addedAt = async (context: Context): Promise<number | undefined> => {
+    const pass = getCookie(context, addedCookie);
+    return pass !== undefined && (await addedPasses.check(pass, "", now())) === "good" ? Number(pass.split("-")[0]) - ADDED_MS : undefined;
+  };
+  /** Those of a place on GitHub that someone may add, or null, at the same moment whatever the reason, which would say what's there. */
+  const addable = (where: Parameters<GitHub["administered"]>[0], account: string) =>
+    orRefused(refusalMs.session, (async () => {
+      try {
+        const found = await github.administered(where, account);
+        return found.length > 0 ? found : null;
+      } catch (error) {
+        console.error(error);
+        return null;
+      }
+    })());
+  const addingView = (context: Context, view: Partial<AddingView> & { readonly problem: AddingProblem | null }) =>
+    context.html(addingPage({ repositories: [], given: "", ...view }), view.problem === null || view.problem === "none-there" ? 200 : 422);
+  app.get("/new", signInPolicy, noStoreByDefault, async (context) => {
+    const account = await login.accountOf(context.req.raw);
+    const { pathname, search } = new URL(context.req.url);
+    if (account === null) return context.redirect(`/sign-in?next=${encodeURIComponent(localPath(`${pathname}${search}`, reviewOrigin))}`, 303);
+    const standing = await config.signUps.standingOf(account);
+    if (standing !== "invited") return context.html(invitationPage(standing === "asked"));
+    // GitHub adds it once the App is installed. Anyone can write one, so it only says where to look for what's theirs.
+    const installation = context.req.query("installation_id");
+    if (installation === undefined) return addingView(context, { problem: null });
+    const repositories = await addable({ installation }, account);
+    return addingView(context, repositories === null ? { problem: "none-there" } : { problem: null, repositories });
+  });
+  app.post("/new", signInPolicy, noStoreByDefault, sameOrigin(() => reviewOrigin), async (context) => {
+    const form = new URLSearchParams(new TextDecoder().decode(await boundedBody(context, 16 * 1024, () => new HTTPException(413, { message: "This form is never this large." }))));
+    const account = await login.accountOf(context.req.raw);
+    if (account === null) return context.redirect("/sign-in?next=/new", 303);
+    if ((await config.signUps.standingOf(account)) !== "invited") {
+      if (form.has("ask")) await config.signUps.ask(account);
+      return context.redirect("/new", 303);
+    }
+    const given = (form.get("repository") ?? "").trim().slice(0, 200);
+    // As it's written, or as its page's address, or as Git clones it.
+    const [, owner, name] = /^(?:https:\/\/github\.com\/|git@github\.com:)?([a-z\d-]{1,39})\/([\w.-]{1,100}?)(?:\.git)?\/?$/i.exec(given) ?? [];
+    if (owner === undefined || name === undefined || /^\.{1,2}$/.test(name)) return addingView(context, { problem: "not-a-name", given });
+    const [repository] = (await addable({ owner, name }, account)) ?? [];
+    if (repository === undefined) return addingView(context, { problem: "not-yours", given });
+    const itsPage = `/${repository.owner}/${repository.name}`;
+    // Its own page says whether they may see it, as it says to anyone.
+    if ((await byId(repository.id)) !== undefined) return context.redirect(itsPage, 303);
+    if (repository.isPrivate) return addingView(context, { problem: "private", given });
+    // Under a name that something here still answers to, it would never be found.
+    if ((await byName(repository.owner, repository.name)) !== undefined) return addingView(context, { problem: "name-taken", given });
+    const added = now();
+    await config.signUps.add(repository, account);
+    if ((await byId(repository.id, added)) === undefined) return addingView(context, { problem: "name-taken", given });
+    const pass = await addedPasses.issue("", added + ADDED_MS);
+    context.header("Set-Cookie", `${addedCookie}=${pass}; Path=/; Max-Age=${ADDED_MS / 1000}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`);
+    return context.redirect(itsPage, 303);
+  });
+
   // GitHub's redirect back is the one route of the auth adapter that anything outside the Worker reaches.
   app.get("/api/auth/callback/github", (context) => login.callback(context.req.raw));
   app.get("/signed-in", signInPolicy, (context) => login.landed(context.req.raw));
@@ -485,7 +553,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   /** Lets through whoever may see the project, and answers the same whether there's none or they can't, before anything else is said of it. */
   const visibleProject = (refuse: (context: Context) => Response | Promise<Response>) => async (context: Context, next: () => Promise<void>) => {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
-    const found = await byName(owner, repo);
+    const found = await byName(owner, repo, await addedAt(context));
     const { may, asPublic, setCookie } = await viewing(found, context.req.raw);
     if (found === undefined || !may) return refuse(context);
     context.set(SEEN_AS_PUBLIC, asPublic);

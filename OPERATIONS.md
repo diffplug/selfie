@@ -264,7 +264,7 @@ It stays private for as long as it's in that file. If its repository goes public
 
 ### Adding a project
 
-A row in the registry hosts a repository within a minute, with no release (`docs/specs/cloud.md` → The registry). Only the operator's own, as above. Its CI uploads with its job's own token, so its workflow needs `id-token: write`, and no secret (`docs/specs/access.md` → CI uploads).
+Whoever administers a public repository adds it at `https://app.selfie.dev/new`, once they're [invited](#inviting-someone). By hand, a row in the registry hosts a repository within a minute, with no release (`docs/specs/cloud.md` → The registry). Only the operator's own, for now (`docs/specs/system.md` → Build order). Its CI uploads with its job's own token, so its workflow needs `id-token: write`, and no secret (`docs/specs/access.md` → CI uploads).
 
 1. Install the **Selfie.dev** GitHub App on it.
 2. As the migration role, in Neon's SQL editor and never in a workflow, with what `gh api repos/<owner>/<name> --jq '.id, .default_branch, .private'` says:
@@ -278,6 +278,23 @@ A row in the registry hosts a repository within a minute, with no release (`docs
 3. Check it as the last step of hosting a private repository does. A public one opens signed out too.
 
 Deleting the row stops hosting it, and leaves its database and its R2 objects behind.
+
+### Inviting someone
+
+Someone signed in who isn't invited can ask to be, at `https://app.selfie.dev/new`. As the migration role, in Neon's SQL editor:
+
+```sql
+SELECT account_id, asked_at FROM invitations WHERE invited_at IS NULL ORDER BY asked_at;
+```
+
+`gh api user/<account id> --jq .login` says who one is, and `gh api users/<login> --jq .id` gives the ID of someone who hasn't asked. To invite them:
+
+```sql
+INSERT INTO invitations (account_id, invited_at) VALUES (<account id>, now())
+ON CONFLICT (account_id) DO UPDATE SET invited_at = now();
+```
+
+Nothing tells them, so write to them. Deleting the row stops them adding more, and leaves what they've added.
 
 ### Rewinding a project
 
@@ -315,6 +332,7 @@ Done once, in this order.
 2. In the GitHub App's settings (**Selfie.dev**, `github.com/apps/selfie-dev`, App ID `5607634`; "Selfie" alone is reserved by GitHub), then under **Identifying and authorizing users**:
    - set the **Callback URL** to exactly `https://app.selfie.dev/api/auth/callback/github`
    - leave **Request user authorization (OAuth) during installation** off
+   - under **Post installation**, set the **Setup URL** to `https://app.selfie.dev/new`, and turn on **Redirect on update**, so whoever installs it lands where they add a repository (`docs/specs/cloud.md` → Adding a project)
    - generate a **client secret**; it and the app's **Client ID** are `GITHUB_CLIENT_SECRET` and `GITHUB_CLIENT_ID`
 
    Its permissions are `statuses: write`, `contents: read`, and **Pull requests: Read-only** on repositories, **Email addresses: Read-only** on accounts, and no webhook. A permission added later takes effect only once each installation's owner accepts it, under the organization's **Settings → GitHub Apps → Selfie.dev**; until then, a project's page lists no pull requests. Without the email permission, GitHub refuses pgstencil's read of `/user/emails`, and every sign-in fails with a 500.
@@ -324,7 +342,7 @@ Done once, in this order.
 
 1. Create a project `selfie` on PostgreSQL 18, with a database `selfie`, and turn on point-in-time restore. Keep it apart from Dormouse's.
 2. Its owner role is the migration role: put its direct URL in `DATABASE_URL`, then apply the schema once: `DATABASE_URL=… pnpm --dir ui db:migrate`, and `db:validate`.
-3. Create the runtime role, `selfie_app`, with only the DML sign-in's tables need, and only reading the registry, by `ui/scripts/runtime-role.mjs` as the owner. It runs SQL over the encrypted connection, since Neon's console would give the role `neon_superuser`. It takes both values from the environment, and running it again sets a new password:
+3. Create the runtime role, `selfie_app`, with only the DML sign-in's tables need, and only reading and adding to the registry and the invitations, by `ui/scripts/runtime-role.mjs` as the owner. It runs SQL over the encrypted connection, since Neon's console would give the role `neon_superuser`. It takes both values from the environment, and running it again sets a new password:
 
    ```sh
    DATABASE_URL=… SELFIE_APP_PASSWORD="$(openssl rand -hex 24)" node ui/scripts/runtime-role.mjs

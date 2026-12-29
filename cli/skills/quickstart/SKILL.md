@@ -117,31 +117,21 @@ Say first what it asks of them, then go through these in order, and stop and say
    curl -s -o /dev/null -w '%{http_code}\n' https://app.selfie.dev/api/repositories/<owner>/<name>
    ```
 
-   200 means it does. 404 means it doesn't, or that the repository is private, since the service never says it hosts one of those. For a private one, ask again with the upload token step 3 uses, if this machine has its file, adding `-H @-` and the header on standard input, so the token is never in a command:
+   200 means it does, so go on. 404 means that it doesn't, or that the repository is private, since the service never says it hosts one of those. For a private one, stop and say that Selfie takes only public repositories for now, unless the person says theirs is already there.
 
-   ```sh
-   printf 'Authorization: Bearer %s' "$(cat ~/.config/selfie-cloud/upload-tokens/<owner>-<name>)" | curl -s -o /dev/null -w '%{http_code}\n' -H @- https://app.selfie.dev/api/repositories/<owner>/<name>
-   ```
+2. **Have the person add the repository**, if the service doesn't host it. An admin of it does this in a browser, at <https://app.selfie.dev/new>: sign in with GitHub, install the GitHub App on this repository, and add it. The App writes statuses and reads commits and pull requests. Selfie is in beta and by invitation, so they may only be able to ask to join. Then stop, and say to come back to this once they're in. Wait until they say it's added, and ask again as above, for up to two minutes, until it says 200.
 
-   The service only hosts repositories its operator has added, so on a 404 here too, stop and say so.
-
-2. **Have the person install the GitHub App on this repository.** It's theirs to do, at <https://github.com/apps/selfie-dev/installations/new>. It writes statuses and reads commits, and when someone signs in, reads their email address. Wait until they say it's done.
-
-3. **Set this repository's upload token as its secret**, which uploads to this repository's project alone and can't approve anything. Each repository has its own, kept in a file named for it, so never print it:
-
-   ```sh
-   gh secret set SELFIE_UPLOAD_TOKEN -R <owner>/<name> < ~/.config/selfie-cloud/upload-tokens/<owner>-<name>
-   ```
-
-   If that file isn't there, stop, and ask the person for this repository's token. Whoever runs the service makes one for each repository it hosts, and another repository's won't work here.
-
-4. **Write `.github/workflows/selfie.yml`**, and fill in the step that installs the repository's dependencies, using its package manager at the version it pins:
+3. **Write `.github/workflows/selfie.yml`**, and fill in the step that installs the repository's dependencies, using its package manager at the version it pins:
 
    ```yaml
    name: Selfie
    on:
      push:
        branches: ["**"]
+   permissions:
+     contents: read
+     # Lets the job prove to Selfie which repository it's in, so there's no secret to set.
+     id-token: write
    jobs:
      # Not named `selfie`, which is the commit status's context, so a check list can tell the two apart.
      storybook:
@@ -156,15 +146,13 @@ Say first what it asks of them, then go through these in order, and stop and say
              node-version: 26
          # Install the repository's dependencies here, such as `npm ci`, or `pnpm/action-setup` then `pnpm install --frozen-lockfile`.
          - uses: diffplug/selfie/.github/actions/selfie@main
-           with:
-             upload-token: ${{ secrets.SELFIE_UPLOAD_TOKEN }}
    ```
 
    It needs Node 26 for Selfie, and arm64 so that its images match the pinned environment. If the repository pins another Node for its own scripts, leave that as it is, and say that this combination hasn't been tried if it's the first.
 
-5. **Ask before committing and pushing** `selfie.config.json`, the addon's changes, the workflow, and any `.gitignore` change, on a branch or wherever the person says. Pushing starts the first run, which takes a few minutes, and more for a big Storybook.
+4. **Ask before committing and pushing** `selfie.config.json`, the addon's changes, the workflow, and any `.gitignore` change, on a branch or wherever the person says. Pushing starts the first run, which takes a few minutes, and more for a big Storybook.
 
-6. **Check the run**, with `gh run list --branch <branch>` and `gh run view <id> --log-failed`. Once it's done, the commit has a status:
+5. **Check the run**, with `gh run list --branch <branch>` and `gh run view <id> --log-failed`. Once it's done, the commit has a status:
 
    ```sh
    gh api repos/<owner>/<name>/commits/<sha>/status --jq '.statuses[] | [.context, .state, .description] | join(" | ")'
@@ -173,6 +161,6 @@ Say first what it asks of them, then go through these in order, and stop and say
 Then tell them:
 
 - Every story reads as added at first, so the status is yellow, or red if any story failed.
-- To approve, follow the status's **Details** link, sign in with the writer's GitHub account, and **Approve all**. That's what later commits compare with, and a merge commit reaches it by itself, as long as the repository merges with merge commits rather than squashing or rebasing.
+- To approve, follow the status's **Details** link, sign in with a GitHub account that can push to the repository, and **Approve all**. That's what later commits compare with, and a merge commit reaches it by itself, as long as the repository merges with merge commits rather than squashing or rebasing.
 - To see those approvals locally: `SELFIE_REMOTE=https://app.selfie.dev npx selfie.dev pull`.
 - The `selfie` status only blocks merging if they make it a required check in branch protection.

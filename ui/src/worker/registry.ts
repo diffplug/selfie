@@ -11,8 +11,11 @@ const REFUSED_MS = 5 * 1000;
 const TIMEOUT_MS = 5 * 1000;
 
 export interface Registry {
-  /** Every project in it. Throws if Postgres can't say and there's no list from within the hour. */
-  list(): Promise<readonly HostedListing[]>;
+  /**
+   * Every project in it, read since `since`, a time in milliseconds, if one is given and Postgres can say. Throws if it
+   * can't and there's no list from within the hour.
+   */
+  list(since?: number): Promise<readonly HostedListing[]>;
 }
 
 /** All of it at once, so what a request is for makes no difference to what's asked, or to how long that takes. */
@@ -39,9 +42,9 @@ export function registry(load: () => Promise<readonly HostedListing[]>, now: () 
   const heldWithin = (within: number) => (held !== null && now() - held.asked < within ? held.projects : null);
 
   return {
-    async list() {
+    async list(since = -Infinity) {
       const fresh = heldWithin(FRESH_MS);
-      if (fresh !== null) return fresh;
+      if (fresh !== null && held !== null && held.asked > since) return fresh;
       if (now() - refused >= REFUSED_MS) {
         const asked = now();
         let timer: ReturnType<typeof setTimeout> | undefined;

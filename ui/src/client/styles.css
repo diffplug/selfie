@@ -982,6 +982,29 @@ code {
   text-transform: uppercase;
 }
 
+.selfie-set-up {
+  display: grid;
+  gap: var(--base-size-12);
+  justify-items: start;
+  padding: var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.selfie-set-up > * {
+  margin: 0;
+}
+
+.selfie-set-up > pre {
+  justify-self: stretch;
+  padding: var(--base-size-12);
+  background: var(--bgColor-muted);
+  border-radius: var(--borderRadius-medium);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-codeBlock-size, 13px);
+  white-space: pre-wrap;
+}
+
 .selfie-checklist {
   display: grid;
   gap: var(--base-size-12);

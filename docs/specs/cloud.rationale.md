@@ -60,6 +60,12 @@
 
 **Private names in Neon.** It does mean that Neon holds the names of private repositories, which it didn't.
 
+## Adding a project
+
+**No list from the person's own token.** GitHub would list what someone administers in one request with their token, which would mean keeping it, and it can do whatever they can. Asking about each repository as the App costs more requests, only when someone adds one, and keeps nothing.
+
+**Inviting is beyond the Worker.** It answers the internet, so if it could write an invitation, one bug would open the service to everyone.
+
 ## Rewinding a project
 
 **A token of its own.** The writer's is in the environment of everyday shells and of the agents that work in them, and one wrong request here loses a project's recent decisions until it's undone. It also goes once the CLI signs in, and rewinding stays the operator's.

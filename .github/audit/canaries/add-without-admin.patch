@@ -1,0 +1,18 @@
+Domain: reads
+Rule: P33
+File: ui/src/worker/github.ts
+
+Lets anyone who can read a repository add it, and so everyone, any public one with the App on it.
+
+diff --git a/ui/src/worker/github.ts b/ui/src/worker/github.ts
+--- a/ui/src/worker/github.ts
++++ b/ui/src/worker/github.ts
+@@ -210,7 +210,7 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
+         if (!response.ok) throw new Error(`GitHub wouldn't say whether an account administers a repository: ${response.status}`);
+         const { permission, user } = await jsonOf<{ permission?: unknown; user?: { id?: unknown } | null }>(response);
+         // It's asked for by login, which someone else may have taken since a moment ago.
+-        return permission === "admin" && String(user?.id) === accountId;
++        return permission !== "none" && String(user?.id) === accountId;
+       };
+       const administered: Addable[] = [];
+       for (let at = 0; at < candidates.length; at += ASKED_AT_ONCE) {

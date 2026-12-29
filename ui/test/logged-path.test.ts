@@ -8,6 +8,8 @@ it.each([
   [`/acme/secret/api/batches/${BATCH}/decisions`, `/<owner>/<name>/api/batches/${BATCH}/decisions`],
   ["/42/stories/stories/a-story", "/<owner>/<name>/stories/…"],
   ["/acme", "/<owner>"],
+  ["/new", "/new"],
+  ["/new/secret", "/<owner>/<name>"],
   ["/assets-co/secret", "/<owner>/<name>"],
   ["/API/repositories/acme/secret", "/<owner>/<name>/…/…"],
   ["/api/repositories/acme/stories", "/api/repositories/<owner>/<name>"],

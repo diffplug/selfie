@@ -80,3 +80,16 @@ it("never lets a late answer replace one asked for since", async () => {
   expect(await first).toEqual([two]);
   expect(await projects.list()).toEqual([two]);
 });
+
+it("reads the list again for someone who has added to it since, but not while Postgres can't say", async () => {
+  const projects = make();
+  await projects.list();
+  answer = async () => [one, two];
+  clock += 1_000;
+  expect(await projects.list(clock - 2_000)).toEqual([one]);
+  expect(await projects.list(clock - 1_000)).toEqual([one, two]);
+  answer = down;
+  expect(await projects.list(clock + 1)).toEqual([one, two]);
+  expect(await projects.list(clock + 1)).toEqual([one, two]);
+  expect(asked).toBe(3);
+});

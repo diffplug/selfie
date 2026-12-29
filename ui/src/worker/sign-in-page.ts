@@ -6,7 +6,7 @@ import { html, raw } from "hono/html";
  * These pages' styles, in the review page's Primer colors for day and night, written out here: their
  * policy lets them load nothing, so their styles, their mark, and GitHub's are all in the document.
  */
-const STYLE = raw(`<style>
+export const STYLE = raw(`<style>
   :root {
     color-scheme: light dark;
     --canvas: #f6f8fa; --card: #fff; --line: #d1d9e0; --ink: #1f2328; --muted: #59636e;
@@ -51,7 +51,7 @@ const STYLE = raw(`<style>
 </style>`);
 
 /** A copy of `branding/logo-icon.svg`. Its rim is the page's text color, which turns it light at night as the file's own rule does. */
-const MARK = raw(`<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+export const MARK = raw(`<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
   <defs><clipPath id="screen"><rect x="17.8" y="4.8" width="28.4" height="54.4" rx="5.2"/></clipPath></defs>
   <g transform="rotate(-8 32 32)">
     <g clip-path="url(#screen)">
