@@ -18,7 +18,7 @@ import type { GitHub, PersonAccess } from "./github.ts";
 import { holding, type Held } from "./held.ts";
 import { localPath, type Login } from "./login.ts";
 import { passes } from "./passes.ts";
-import { projectNamed } from "./projects.ts";
+import { newestNamed, projectNamed } from "./projects.ts";
 import type { LastCopies, Registry } from "./registry.ts";
 import { rewind, REWIND_MS, type RewindableObject } from "./rewind.ts";
 import { noProjectPage, signInPage } from "./sign-in-page.ts";
@@ -220,20 +220,21 @@ export function createCloudApp(config: CloudConfig): Hono {
   };
   /**
    * The project `among` picks from a list. The registry is read for every one but those named in the Worker's code,
-   * so that if it can't be, a project listed as private fails as one that doesn't exist does.
+   * so that if it can't be, a project listed as private fails as one that doesn't exist does. One that `first` picks
+   * from the registry comes before one listed as private.
    */
-  const find = async (among: (listed: readonly CloudProject[]) => CloudProject | undefined, since?: number): Promise<Opened | undefined> => {
+  const find = async (among: (listed: readonly CloudProject[]) => CloudProject | undefined, since?: number, first: typeof among = () => undefined): Promise<Opened | undefined> => {
     const here = among(projects);
     const written = opened.find(({ project }) => project === here);
     if (written !== undefined && !written.project.listedPrivate) return written;
     const others = await openRegistered(since);
-    if (written !== undefined) return written;
-    const there = among(others.map(({ project }) => project));
-    return others.find(({ project }) => project === there);
+    const registeredProjects = others.map(({ project }) => project);
+    const there = first(registeredProjects) ?? (written === undefined ? among(registeredProjects) : undefined);
+    return others.find(({ project }) => project === there) ?? written;
   };
   const byId = (id: string | undefined, since?: number) => find((listed) => listed.find((project) => project.id === id), since);
   // Whatever their capitals, as GitHub finds a repository, and as `selfie push` asks, with its origin's in lowercase.
-  const byName = (owner: string | undefined, name: string | undefined, since?: number) => find((listed) => projectNamed(listed, owner, name), since);
+  const byName = (owner: string | undefined, name: string | undefined, since?: number) => find((listed) => projectNamed(listed, owner, name), since, (listed) => newestNamed(listed, owner, name));
 
   /**
    * Says what a commit reads as where people look, then reads it again, and says it again if it reads differently. GitHub
@@ -376,7 +377,11 @@ export function createCloudApp(config: CloudConfig): Hono {
   const addable = (where: Parameters<GitHub["administered"]>[0], account: string) =>
     orRefused(refusalMs.session, (async () => {
       try {
-        const found = await github.administered(where, account);
+        // The Worker's own code keeps its projects' names, former ones included, so another repository can't have one.
+        const found = (await github.administered(where, account)).filter(({ id, owner, name }) => {
+          const written = projectNamed(projects, owner, name);
+          return written === undefined || written.listedPrivate === true || written.id === id;
+        });
         return found.length > 0 ? found : null;
       } catch (error) {
         console.error(error);
@@ -415,11 +420,9 @@ export function createCloudApp(config: CloudConfig): Hono {
     // Its own page says whether they may see it, as it says to anyone.
     if ((await byId(repository.id)) !== undefined) return context.redirect(itsPage, 303);
     if (repository.isPrivate) return addingView(context, { problem: "private", given });
-    // Under a name that something here still answers to, it would never be found.
-    if ((await byName(repository.owner, repository.name)) !== undefined) return addingView(context, { problem: "name-taken", given });
     const added = now();
     await config.signUps.add(repository, account);
-    if ((await byId(repository.id, added)) === undefined) return addingView(context, { problem: "name-taken", given });
+    if ((await byId(repository.id, added)) === undefined) throw new HTTPException(503, { message: "Selfie couldn't check that your repository was added. Try again in a minute." });
     const pass = await addedPasses.issue("", added + ADDED_MS);
     context.header("Set-Cookie", `${addedCookie}=${pass}; Path=/; Max-Age=${ADDED_MS / 1000}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`);
     return context.redirect(itsPage, 303);

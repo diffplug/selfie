@@ -28,13 +28,14 @@ Projects can also be rows in Postgres, so adding one needs no release. Whoever a
 - **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale). For 2 minutes after someone adds a project, **must read it again for any request from that browser if it's from before then**, by a signed cookie that says only when, since each running Worker holds a list of its own.
 - **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
 - **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
-- **Must take what's listed in the Worker's code or `PRIVATE_PROJECTS` over a row with the same ID or name**, and **never use a row whose ID either holds**, even if that secret can't be read or that project's D1 isn't bound.
+- **Must take what's listed in the Worker's code over a row with the same name.** Otherwise **must take the row last added under a name over any other project that has or had it**, one in `PRIVATE_PROJECTS` included (rationale).
+- **Never use a row whose ID the Worker's code or `PRIVATE_PROJECTS` holds**, even if that secret can't be read or that project's D1 isn't bound.
 - **Must keep each one's database in a Durable Object named by its repository's numeric ID** (`docs/specs/store.md` → Durable Object adapter), as its R2 prefix is, **and name that object only for a project found here**, since naming one makes it.
 - Has no upload token, so its CI uploads with its job's own (`docs/specs/access.md` → CI uploads).
 
 ## Adding a project
 
-Source of truth: the `/new` routes in `ui/src/worker/app.ts`, `administered` in `ui/src/worker/github.ts`, `ui/src/worker/sign-ups.ts`, `ui/src/worker/sign-up-page.ts`, `ui/migrations/003_invitations.sql`; tests in `ui/test/github.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`.
+Source of truth: the `/new` routes in `ui/src/worker/app.ts`, `administered` in `ui/src/worker/github.ts`, `ui/src/worker/sign-ups.ts`, `ui/src/worker/sign-up-page.ts`, `ui/migrations/003_invitations.sql`, `ui/migrations/004_names.sql`; tests in `ui/test/github.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`.
 
 A person adds their own public repository at `/new`: they sign in, install the GitHub App, and pick the repository or give its name. GitHub sends whoever installs the App back there, with an `installation_id`.
 
@@ -42,7 +43,8 @@ A person adds their own public repository at `/new`: they sign in, install the G
 - **Must list only the repositories that person administers**, from the installation they came from, asking about the 50 most recently pushed of its first 1,000. Any other is added by its name.
 - **Must answer alike, and as late as any refusal to someone signed in (`docs/specs/access.md` → Private projects), whether a repository isn't there, isn't theirs, or doesn't have the App, or GitHub won't say.**
 - **Must let in only the GitHub accounts the operator has invited**, by numeric ID, and take a request from anyone else. **Must let the Worker's role record a request, and never an invitation.** `OPERATIONS.md` → Inviting someone says how.
-- **Must refuse a private repository, for now**, and a name another project here still answers to. One that's here already only opens.
+- **Must refuse a private repository, for now.** One that's here already only opens.
+- **Must add a repository whatever other project has or had its name**, and it answers to that name from then on ([The registry](#the-registry)). One whose name belongs to another project in the Worker's code is refused like one that isn't there.
 - **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
 
 ## Rewinding a project
