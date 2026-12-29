@@ -23,8 +23,8 @@ A `RenderEnvironment` is a typed object:
 - **Must keep one ID format:** `container-<os>-<arch>-<hash>` or `native-<os>-<arch>-<hash>`, where the hash is 16 hex digits and the prefix is the environment's kind (`docs/specs/renders.md` → Environment kinds). `environmentId()` is what a render's name carries (`docs/specs/renders.md` → Render names).
 - **Must hash the image digest and platform, or the native OS, OS release, and architecture; the browser flags; viewport; scale; `recipe`; and the Playwright version.**
 - **Never hash an image's registry, the order of flags, or the order of properties**, since they can't change pixels.
-- **Never hash `settleMs` or `initScript`.** They are project input like story code, so changing them reports changed stories rather than starting over. The manifest records both (rationale).
-- **Never hash a story's declared viewport.** It's project input like story code, so declaring one reports that story changed rather than starting over ([A story's viewport](#a-storys-viewport)) (rationale).
+- **Never hash `settleMs` or `initScript`.** They are project input like story code, so changing them keeps the environment, and a story they change reads as changed. The manifest records both (rationale).
+- **Never hash a story's declared viewport.** It's project input like story code, so declaring one keeps the environment, and that story reads as changed ([A story's viewport](#a-storys-viewport)) (rationale).
 - **Must refuse a browser flag given twice**, since the ID sorts flags and Chromium's last duplicate wins.
 - **Must take everything else that can decide pixels from the environment's `recipe`**, which the worker reads directly, and which starts from `DEFAULT_RECIPE`:
 
