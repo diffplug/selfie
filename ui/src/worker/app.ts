@@ -355,12 +355,13 @@ export function createCloudApp(config: CloudConfig): Hono {
     context.res.headers.set("Content-Security-Policy", SIGN_IN_POLICY);
   };
   /**
-   * Answers a visit another site sent with one page, the same whatever was asked for, that opens the address again from
-   * here, before anything is looked up. A browser says where a visit is from, and one too old to is let on.
+   * Answers a request another site sent, of any method, with one page, the same whatever was asked for, that opens the
+   * address again from here, before anything is looked up. A browser says where a request is from, and one too old to is
+   * let on.
    */
   const arriving = async (context: Context, next: () => Promise<void>) => {
     const from = context.req.header("sec-fetch-site");
-    if (context.req.method !== "GET" || (from !== "cross-site" && from !== "same-site")) return next();
+    if (from !== "cross-site" && from !== "same-site") return next();
     context.header("Cross-Origin-Opener-Policy", "same-origin");
     const { pathname, search } = new URL(context.req.url);
     return context.html(arrivingPage(localPath(`${pathname}${search}`, reviewOrigin)));

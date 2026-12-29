@@ -54,7 +54,7 @@ test("gives each rule an ID of its own, in a spec one domain owns, naming only f
   const ids = [...domains().keys()].flatMap((domain) => manifest(domain).map(({ id }) => id));
   assert.equal(new Set(ids).size, ids.length);
   // Every one there has ever been, so none is lost to a slip in how it's written. Retiring one means saying so here.
-  assert.deepEqual(ids.map((id) => Number(id.slice(1))).sort((a, b) => a - b), Array.from({ length: 33 }, (_, at) => at + 1));
+  assert.deepEqual(ids.map((id) => Number(id.slice(1))).sort((a, b) => a - b), Array.from({ length: 36 }, (_, at) => at + 1));
   for (const spec of [...specs, ...readdirSync(join(ROOT, ".github/audit")).filter((name) => name.endsWith(".md")).map((name) => `.github/audit/${name}`)]) {
     for (const [, path] of text(spec).matchAll(/`((?:ui|cli|store|scripts|docs|\.github|\.config)\/[^`*<>\s:]+)`/g)) {
       if (!text(spec).includes(`\`${path}\` in \`diffplug/dormouse\``)) assert.ok(existsSync(join(ROOT, path)), `${spec} names ${path}`);

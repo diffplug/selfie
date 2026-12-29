@@ -1409,6 +1409,23 @@ describe("a visit another site sent", () => {
     expect(await (await visit("/new?installation_id=9", "cross-site")).text()).toContain('content="0;url=/new?installation_id=9"');
   });
 
+  it("gets the same whatever its method, before anything is looked up", async () => {
+    const send = async (path: string, method: string, from: string) => {
+      const before = registryAsked;
+      const answer = await app.request(`${ORIGIN}${path}`, { method, headers: { cookie: "__Host-pgstencil.session_token=writer", origin: "https://lib.selfie.dev", "sec-fetch-site": from } });
+      expect(registryAsked).toBe(before);
+      return [answer.status, (await answer.text()).replaceAll(path, "")];
+    };
+    clock += 61_000;
+    for (const from of ["cross-site", "same-site"]) {
+      for (const method of ["HEAD", "POST", "PUT", "DELETE", "OPTIONS"]) {
+        const never = await send("/diffplug/never/api/derived/read", method, from);
+        expect(never[0], method).toBe(200);
+        expect(await send("/diffplug/secret/api/derived/read", method, from), method).toEqual(never);
+      }
+    }
+  });
+
   it("is let on from here, from the address bar, and from a browser that doesn't say", async () => {
     for (const from of ["same-origin", "none", null]) expect(await (await visit("/diffplug/selfie", from)).text(), String(from)).toContain("selfie-base");
   });
