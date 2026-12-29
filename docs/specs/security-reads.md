@@ -22,7 +22,7 @@
 - **FAIL IF** `P2` **the answer differs:** a request for a project it can't see gets another status, headers, cookies, body, or redirect than the same request for one that doesn't exist, but for an error code and what the request itself said. That includes a former name, other capitals, an escaped path, and GitHub, the auth adapter, or the project's database failing.
 - **FAIL IF** `P34` **the time differs:** a refusal comes sooner or later for a hidden project than for a missing one, by anything done to find out whether it's public, who's asking, or what they may do.
 - **FAIL IF** `P35` **a limit of the asker's own differs:** requests for a hidden project use up a limit on the asker's address, account, or session, such as the auth adapter's for one address, and requests for a missing one don't, or the reverse. GitHub's hourly limit on an installation of the App belongs to the project's owner, so it isn't one of these.
-- **FAIL IF** `P36` **another site can ask through a visitor:** a visit that `Sec-Fetch-Site` says another site sent is answered with anything but the page `arriving` in `ui/src/worker/app.ts` gives, or after anything is looked up.
+- **FAIL IF** `P36` **another site can ask through a visitor:** a request under `/:owner/:repo`, whatever its method, or a visit to `/new`, that `Sec-Fetch-Site` says another site sent, another host of `selfie.dev` included, is answered with anything but the page `arriving` in `ui/src/worker/app.ts` gives, or after anything is looked up.
 
 ## Sessions and links
 
