@@ -75,7 +75,7 @@ async function pull(runner: ContainerRunner, signal?: AbortSignal, log?: (line: 
  * declared platform, which is pulled if absent and works offline after that. An abort
  * stops whichever Docker command is running, and the caller reports it, since what this throws
  * by then may say anything. For a container, resolves to the platform Docker itself runs, like
- * `linux/amd64`, so a worker that won't start under emulation can say so.
+ * `linux/amd64`, when Docker reports one, so a worker that won't start under emulation can say so.
  */
 export async function prepareRunner(
   runner: RenderEnvironment["runner"],
@@ -93,13 +93,22 @@ export async function prepareRunner(
     return undefined;
   }
 
-  const dockerPlatform = (
-    await docker(["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"], DOCKER_QUERY_TIMEOUT_MS, signal).catch(
-      (error: Error) => {
-        throw new RenderError(`Docker is unavailable: ${error.message}`);
-      },
-    )
-  ).trim();
+  // The platform is best effort: a Docker-compatible CLI like Podman has no `.Server.Arch`, and
+  // then only `.Server.Version` decides whether Docker is there.
+  const dockerPlatform = await docker(
+    ["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"],
+    DOCKER_QUERY_TIMEOUT_MS,
+    signal,
+  ).then(
+    (out) => out.trim() || undefined,
+    () =>
+      docker(["version", "--format", "{{.Server.Version}}"], DOCKER_QUERY_TIMEOUT_MS, signal).then(
+        () => undefined,
+        (error: Error) => {
+          throw new RenderError(`Docker is unavailable: ${error.message}`);
+        },
+      ),
+  );
   // Not `image inspect --platform`: Docker 28 has no such flag, and where it exists it exits 0
   // for a platform with no content. Without it, a multi-platform digest answers for the host.
   const inspect = async () => {

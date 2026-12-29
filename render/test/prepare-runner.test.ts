@@ -35,14 +35,17 @@ vi.mock(import("node:child_process"), async (importOriginal) => {
 // A stand-in for the Docker CLI: `local` is the platform of the image on disk (empty if absent), and
 // `pulled` is what a pull leaves there, unless there's a `stuck`, and then a pull doesn't end. Like
 // Docker 28, it has no `image inspect --platform`. Docker itself runs `server`, the image's platform
-// unless there's one. A worker it runs keeps its job and never answers, unless there's a `fatal`, and
-// then it reports that and exits, as a browser that won't launch does.
+// unless there's one, and `none` stands for a CLI like Podman's that can't report it. A worker it
+// runs keeps its job and never answers, unless there's a `fatal`, and then it reports that and
+// exits, as a browser that won't launch does.
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE_DIR/calls"
 LOCAL=$(cat "$FAKE_DIR/local")
 case "$1 $2" in
   "version --format")
-    if [ -e "$FAKE_DIR/server" ]; then cat "$FAKE_DIR/server"; else echo linux/arm64; fi
+    if [ "$3" = "{{.Server.Version}}" ]; then echo 29.0.0
+    elif [ "$(cat "$FAKE_DIR/server" 2>/dev/null)" = none ]; then echo "template: can't evaluate field Arch" >&2; exit 125
+    elif [ -e "$FAKE_DIR/server" ]; then cat "$FAKE_DIR/server"; else echo linux/arm64; fi
     ;;
   "run --rm")
     if [ -e "$FAKE_DIR/fatal" ]; then
@@ -242,6 +245,13 @@ describe("prepareRunner with a container", () => {
     expect(message).toContain(`The image is for ${runner.platform}, but Docker here runs linux/amd64`);
     expect(message).toContain("--native");
     expect(message).not.toContain("qemu:");
+  });
+
+  test("a Docker that can't report its platform passes the check, and keeps a start failure's logs", async () => {
+    const message = await startFailure("none");
+    expect(message).toContain("The container worker didn't start");
+    expect(message).toContain("qemu:");
+    expect(message).not.toContain("emulation");
   });
 
   test("a worker that doesn't start on its own platform keeps its logs", async () => {
