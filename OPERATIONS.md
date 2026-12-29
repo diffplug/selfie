@@ -298,11 +298,13 @@ Nothing tells them, so write to them. Deleting the row stops them adding more, a
 
 ### Rewinding a project
 
-This takes one registered project's database back to any moment in the last 30 days, for a bad migration or bug (`docs/specs/cloud.md` → Rewinding a project). Everything recorded since then goes, decisions included, so stop its CI first. From `ui/`, with a UTC time:
+This takes one registered project's database back to roughly a given time in the last 30 days, for a bad migration or bug (`docs/specs/cloud.md` → Rewinding a project). Everything recorded since then goes, decisions included, so stop its CI first. From `ui/`, with a UTC time:
 
 ```sh
 SELFIE_OPERATOR_TOKEN="$(cat "$HOME/.config/selfie-cloud/operator-token")" node scripts/rewind.mjs <repository id> 2026-12-26T18:00:00Z
 ```
+
+**It can land a couple of minutes before the time you give**, and so take good batches and decisions with the bad. Check the counts it prints. If too much is gone, undo it, and try a later time.
 
 It prints what the project held before and after, and the command that undoes it, which the Worker's log has too. If it says that it didn't finish, run the same thing again. Commits pushed since then need their CI run again.
 

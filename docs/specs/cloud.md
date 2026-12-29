@@ -51,7 +51,7 @@ A person adds their own public repository at `/new`: they sign in, install the G
 
 Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `ui/scripts/rewind.mjs`; tests in `ui/test/rewind.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`. Neither can rewind a real object, which only Cloudflare does. `OPERATIONS.md` → Rewinding a project says how.
 
-`POST /api/operator/projects/<id>/rewind` takes one registered project's database back to a time in the last 30 days, by its object's own point-in-time recovery, or to the bookmark that undoes an earlier rewind. It touches no other project, and none of its images.
+`POST /api/operator/projects/<id>/rewind` takes one registered project's database back to roughly a given time in the last 30 days, by its object's own point-in-time recovery, or to exactly the bookmark that undoes an earlier rewind. A time can land a couple of minutes early (rationale). It touches no other project, and none of its images.
 
 - **Must answer only to `SELFIE_OPERATOR_TOKEN`, a Worker secret, as a bearer token, which opens nothing else** (rationale). To anyone else, the route doesn't exist. **Must answer it for a project that's hosted but not registered as for one that isn't hosted.**
 - **Must log the bookmark that undoes it before anything changes, and answer with it even if the rest fails**, since without it there's no going back.

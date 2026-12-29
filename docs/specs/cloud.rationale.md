@@ -72,6 +72,8 @@
 
 **A token of its own.** The writer's is in the environment of everyday shells and of the agents that work in them, and one wrong request here loses a project's recent decisions until it's undone. It also goes once the CLI signs in, and rewinding stays the operator's.
 
+**A time lands early.** Cloudflare's `getBookmarkForTime` promises only "approximately the given point in time". On 2026-12-29, on a real object given a batch every two minutes, each batch was missing from a rewind to about 65 seconds after it landed, and there by about 90. An earlier one was still missing at 97. No rewind kept anything newer than its time, and all 38 undos brought everything back.
+
 ## Nightly copies
 
 **Outside Cloudflare.** Point-in-time recovery covers a mistake in one database, but it goes with the account. The app is what's exposed to the internet, so the key that adds copies is in another Worker, which isn't.
