@@ -65,9 +65,9 @@ Source of truth: `ui/migrations/007_forget_account.sql`, the `/account` routes i
 
 Someone signs out, or deletes their account, at `/account`, which their name on a batch's page links to, and so does `/new`.
 
-- **Must delete at once, by the numeric ID the adapter gives their session, all that Postgres keeps of them:** sign-in's user, with its name, email, and picture, its GitHub account, its every session, and its invitation, or that they asked for one.
+- **Must delete at once, by the numeric ID the adapter gives their session, their account:** sign-in's user, with its name, email, and picture, its GitHub account, its every session, and its invitation, or that they asked for one.
 - **Must say it's deleted only once it is**, and then have the browser drop its session's cookies, whether or not the adapter still knows it.
-- **Must leave the projects they added, whose rows hold their account's numeric ID, and their approvals, which hold their login**, since both are the project's record, and say so before they delete it. They go with the project (`docs/specs/cloud.md` → Deleting a project).
+- **Must leave the projects they added and any deletion of one they asked for, whose rows hold their account's numeric ID, and their approvals, which hold their login**, since all are the project's record, and say so before they delete it and after. They go with the project (`docs/specs/cloud.md` → Deleting a project).
 - Postgres's own point-in-time recovery holds what was deleted for at most 30 days more (`docs/specs/cloud.md` → Recovery). No nightly copy ever holds it.
 - Signing in again makes a new account, which isn't invited.
 
