@@ -187,7 +187,7 @@ An agent skill could help a project test its own setup and find an environment t
 
 **Scope: github-access** — Sign-in through GitHub, and access checks from what GitHub reports, are built (`docs/specs/access.md` → Who can do what). What's left is in its Future, before the service holds anyone else's images.
 
-**Hosting anyone's repository** — in this order, and nobody else's project is hosted until all of it is built, though the operator's own may be added as anyone's will be: the rest of `project-registry`, and `recovery` (`docs/specs/cloud.md`) before any project moves, `github-access` with its CI uploads, and `onboarding`. What's left of `project-deletion` comes after the first of them. A project's limits, and deleting one, are built (`docs/specs/cloud.md` → Limits, Deleting a project).
+**Hosting anyone's repository** — in this order, and nobody else's project is hosted until all of it is built, though the operator's own may be added as anyone's will be: the rest of `project-registry`, and `recovery` (`docs/specs/cloud.md`) before any project moves, `github-access` with its CI uploads, and `onboarding`. What's left of `project-deletion` comes after the first of other people's projects are hosted. A project's limits, and deleting one, are built (`docs/specs/cloud.md` → Limits, Deleting a project).
 
 **Scope: trust** — The cloud accepts local results without re-rendering.
 
