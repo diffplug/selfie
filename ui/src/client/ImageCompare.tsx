@@ -2,7 +2,7 @@
 // all three layers stay stacked and loaded, so switching costs no scroll and no flash. How someone
 // is looking stays the same from story to story, since this stays mounted across them.
 import { Button, SegmentedControl, Stack, Text } from "@primer/react";
-import { useLayoutEffect, useRef, useState, type ReactEventHandler, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactEventHandler, type ReactNode, type RefObject } from "react";
 import type { BoundingBox, Note, PixelDiff, RenderRow } from "../shared/api.ts";
 import { comparedImage, isOnImageOf, newestNotedImage } from "../shared/notes.ts";
 import { hull, type HunkGroup } from "../shared/hunks.ts";
@@ -13,6 +13,7 @@ import { useHighlight, type Highlight } from "./differ.ts";
 import { useDevicePixelRatio, useHotkeys, type HunkSelection } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { Keys } from "./Keys.tsx";
+import { onFlash } from "./hoveredNote.tsx";
 import { NoteBoxes, placed, type Size } from "./NoteBoxes.tsx";
 import { RejectionWindow } from "./RejectionWindow.tsx";
 import { HunkList } from "./HunkList.tsx";
@@ -270,6 +271,19 @@ export function ImageCompare({ row, diff, patched, scale, groups, selection, bat
   };
 
   const hashOn = (on: Layer) => sourceOn(on)?.hash ?? null;
+
+  // A note chosen on the shelf, which stacked shows only on the layer it's on. Kept as state, since choosing one on
+  // another story goes there first, and its notes and images are only here once that's rendered.
+  const [flashed, setFlashed] = useState<number | null>(null);
+  useEffect(() => onFlash(setFlashed), []);
+  useEffect(() => {
+    if (flashed === null) return;
+    setFlashed(null);
+    const imageHash = storyNotes.find(({ id }) => id === flashed)?.imageHash ?? null;
+    if (mode !== "flip" || imageHash === null || hashOn(layer) === imageHash) return;
+    const on = sources.find(({ hash, boxable }) => boxable && hash === imageHash);
+    if (on !== undefined) setLayer(on.name);
+  }, [flashed]);
 
   const outlinesOn = (on: Layer, size: Size | undefined) =>
     size !== undefined && (

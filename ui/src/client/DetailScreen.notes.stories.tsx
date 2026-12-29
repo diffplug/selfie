@@ -3,6 +3,7 @@ import { useState } from "react";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 import type { RenderRow } from "../shared/api.ts";
 import { DetailScreen } from "./DetailScreen.tsx";
+import { flashNote } from "./hoveredNote.tsx";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { feedbackOf, note, rows, stateOf, viewOf } from "./stories/fixtures.ts";
 import { HASHES } from "./stories/images.generated.ts";
@@ -49,6 +50,21 @@ export const NotesOnThisStory: Story = {
   },
 };
 export const NotesOnThisStoryStacked: Story = { args: { row: BUTTON, notes: [note(11, onTheButton)] }, play: press("f") };
+/** Choosing a note on the shelf while stacked on the other image shows the image it's on, where its box is drawn. */
+export const ChoosingANoteStackedShowsItsImage: Story = {
+  args: { row: BUTTON, notes: [note(11, onTheButton), note(12, { ...onTheButton, imageHash: BUTTON.goldenHash })] },
+  play: async ({ canvasElement }) => {
+    await press("f", "f")();
+    await stackedImagesLoaded(canvasElement);
+    await expect(within(canvasElement).getByText(/Showing/).textContent).toContain("Showing golden");
+    flashNote(11);
+    await waitFor(() => expect(within(canvasElement).getByText(/Showing/).textContent).toContain("Showing current"));
+    await expect(canvasElement.querySelector(".selfie-stack .selfie-note-box[data-hovered]")?.textContent).toBe("Note 11");
+    flashNote(12);
+    await waitFor(() => expect(within(canvasElement).getByText(/Showing/).textContent).toContain("Showing golden"));
+    await expect(canvasElement.querySelector(".selfie-stack .selfie-note-box[data-hovered]")?.textContent).toBe("Note 12");
+  },
+};
 export const Rejecting: Story = {
   args: { row: BUTTON },
   play: async ({ canvasElement }) => {
