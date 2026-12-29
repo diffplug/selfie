@@ -56,6 +56,8 @@ const ADDABLE_TIMEOUT_MS = 5500;
 /** An installation can have thousands, and each is a question about whoever asked. */
 const MAX_ADDABLE = 50;
 const ASKED_AT_ONCE = 5;
+/** GitHub lists them in an order of its own, so all are read to find the most recently pushed, 100 to a page, up to this many pages. */
+const MAX_REPOSITORY_PAGES = 10;
 
 /** A repository, as GitHub answers it, as far as adding one reads it. */
 interface GitHubRepository {
@@ -196,14 +198,22 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
       const { token } = await jsonOf<{ token: string }>(created);
       const [account, listed] = await Promise.all([
         ask(`/user/${accountId}`, token, { signal }),
-        ask("name" in where ? `/repos/${where.owner}/${where.name}` : "/installation/repositories?per_page=100", token, { signal }),
+        ask("name" in where ? `/repos/${where.owner}/${where.name}` : "/installation/repositories?per_page=100&page=1", token, { signal }),
       ]);
       if (account.status === 404 || listed.status === 404) return [];
       if (!account.ok || !listed.ok) throw new Error(`GitHub wouldn't say who's asking, or what there is: ${account.status}, ${listed.status}`);
       const { login } = await jsonOf<{ login?: unknown }>(account);
       if (typeof login !== "string" || login === "") throw new Error("GitHub didn't say what an account is called");
-      const said = await jsonOf<GitHubRepository | { readonly repositories: readonly GitHubRepository[] }>(listed);
-      const candidates = "repositories" in said ? [...said.repositories].sort((a, b) => (b.pushed_at ?? "").localeCompare(a.pushed_at ?? "")).slice(0, MAX_ADDABLE) : [said];
+      const said = await jsonOf<GitHubRepository | { readonly total_count: number; readonly repositories: readonly GitHubRepository[] }>(listed);
+      const pages = "repositories" in said ? Math.min(Math.ceil(said.total_count / 100), MAX_REPOSITORY_PAGES) : 1;
+      const others = await Promise.all(
+        Array.from({ length: Math.max(0, pages - 1) }, async (_, index) => {
+          const response = await ask(`/installation/repositories?per_page=100&page=${index + 2}`, token, { signal });
+          if (!response.ok) throw new Error(`GitHub wouldn't list an installation's repositories: ${response.status}`);
+          return (await jsonOf<{ readonly repositories: readonly GitHubRepository[] }>(response)).repositories;
+        }),
+      );
+      const candidates = "repositories" in said ? [...said.repositories, ...others.flat()].sort((a, b) => (b.pushed_at ?? "").localeCompare(a.pushed_at ?? "")).slice(0, MAX_ADDABLE) : [said];
       const isAdmin = async ({ owner, name }: GitHubRepository) => {
         const response = await ask(`/repos/${owner.login}/${name}/collaborators/${encodeURIComponent(login)}/permission`, token, { signal });
         if (response.status === 404) return false;

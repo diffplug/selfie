@@ -160,14 +160,17 @@ describe("what someone may add", () => {
   const installedOn = (repositories: readonly ReturnType<typeof repository>[], roles: Record<string, unknown>, tokenStatus = 201) => {
     const bodies: unknown[] = [];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
-      const { pathname } = new URL(url);
+      const { pathname, searchParams } = new URL(url);
       if (/^\/repos\/acme\/[^/]+\/installation$/.test(pathname)) return pathname.includes("/elsewhere/") ? new Response(null, { status: 404 }) : Response.json({ id: 1 });
       if (pathname === "/app/installations/1/access_tokens") {
         bodies.push(JSON.parse(init.body as string));
         return Response.json({ token: "t" }, { status: tokenStatus });
       }
       if (pathname === "/user/7") return Response.json({ id: 7, login: "someone" });
-      if (pathname === "/installation/repositories") return Response.json({ repositories });
+      if (pathname === "/installation/repositories") {
+        const from = (Number(searchParams.get("page")) - 1) * 100;
+        return Response.json({ total_count: repositories.length, repositories: repositories.slice(from, from + 100) });
+      }
       const [, name, rest] = /^\/repos\/acme\/([^/]+)(.*)$/i.exec(pathname) ?? [];
       const found = repositories.find((one) => one.name === name);
       if (found !== undefined && rest === "") return Response.json(found);
@@ -188,6 +191,12 @@ describe("what someone may add", () => {
     for (const name of ["writes", "taken", "none", "elsewhere", "missing"]) expect(await administered({ owner: "acme", name }), name).toEqual([]);
     // Good for reading only that they're there.
     expect(bodies.slice(0, 2)).toEqual([{ permissions: { metadata: "read" } }, { permissions: { metadata: "read" }, repositories: ["older"] }]);
+  });
+
+  test("finds the most recently pushed on whichever page GitHub lists it, and asks about 50", async () => {
+    const all = Array.from({ length: 250 }, (_, at) => repository(at + 1, `r${at + 1}`, { pushed_at: new Date(at * 1000).toISOString() }));
+    installedOn(all, Object.fromEntries(all.map(({ name }) => [name, role("admin")])));
+    expect((await administered({ installation: "1" })).map(({ id }) => id)).toEqual(Array.from({ length: 50 }, (_, at) => String(250 - at)));
   });
 
   test("is nothing at an installation that isn't there, and throws when GitHub won't say, naming no repository", async () => {

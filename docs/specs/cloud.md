@@ -39,7 +39,7 @@ Source of truth: the `/new` routes in `ui/src/worker/app.ts`, `administered` in 
 A person adds their own public repository at `/new`: they sign in, install the GitHub App, and pick the repository or give its name. GitHub sends whoever installs the App back there, with an `installation_id`.
 
 - **Must take only a repository the GitHub App is installed on, from someone GitHub says has `admin` in it, by their account's numeric ID**, asked with a token that can read only metadata and is never kept. **Must take an `installation_id` or a name as only where to look**, since anyone can write either.
-- **Must list only the repositories that person administers**, from the installation they came from, asking about its 50 most recently pushed.
+- **Must list only the repositories that person administers**, from the installation they came from, asking about the 50 most recently pushed of its first 1,000. Any other is added by its name.
 - **Must answer alike, and as late as any refusal to someone signed in (`docs/specs/access.md` → Private projects), whether a repository isn't there, isn't theirs, or doesn't have the App, or GitHub won't say.**
 - **Must let in only the GitHub accounts the operator has invited**, by numeric ID, and take a request from anyone else. **Must let the Worker's role record a request, and never an invitation.** `OPERATIONS.md` → Inviting someone says how.
 - **Must refuse a private repository, for now**, and a name another project here still answers to. One that's here already only opens.
