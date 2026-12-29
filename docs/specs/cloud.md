@@ -22,10 +22,10 @@ Source of truth: `ui/src/worker/registry.ts`, `find` in `ui/src/worker/app.ts`, 
 
 Projects can also be rows in Postgres, so adding one needs no release. Whoever administers a repository adds it ([Adding a project](#adding-a-project)), or the operator does by hand (`OPERATIONS.md` → Adding a project).
 
-- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it and add to it, and never change or delete a row**, though it writes sign-in's tables.
+- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it and add to it, and never change a row, or delete one but by `forget_project`** ([Deleting a project](#deleting-a-project)), though it writes sign-in's tables.
 - **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, which GitHub account added it, by numeric ID, and whether its uploads are paused and any [limits](#limits) of its own**, and no render metadata.
 - **Must treat one listed as private as `docs/specs/access.md` → Private projects treats one in `PRIVATE_PROJECTS`**, and take whether any other is public from GitHub. **Must list a private repository as private**, so nothing GitHub says shows it.
-- **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale). For 2 minutes after someone adds a project, **must read it again for any request from that browser if it's from before then**, by a signed cookie that says only when, since each running Worker holds a list of its own.
+- **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale). For 2 minutes after someone adds or deletes a project, **must read it again for any request from that browser if it's from before then**, by a signed cookie that says only when, since each running Worker holds a list of its own.
 - **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
 - **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
 - **Must take what's listed in the Worker's code over a row with the same name.** Otherwise **must take the row last added under a name over any other project that has or had it**, one in `PRIVATE_PROJECTS` included (rationale).
@@ -63,6 +63,22 @@ A registered project may record 2,000,000 renders and store 1,000,000 new files 
 - **Must keep showing what a project already has, and keep taking decisions**, whatever its limits.
 - **Must let the operator pause a project's uploads, or change its limits, by its row in the registry**, within a minute and without a release (`OPERATIONS.md` → Pausing a project's uploads).
 - **Must show a project's limits, and what it's used of them, at `/:owner/:repo/limits`, to whoever may see the project.**
+
+## Deleting a project
+
+Source of truth: `ui/src/worker/deletions.ts`, the `/:owner/:repo/delete` route in `ui/src/worker/app.ts`, `ui/src/worker/delete-page.ts`, `eraseProject` in `store/src/adapters/r2.ts`, `erase` in `ui/src/worker/project-object.ts`, `ui/migrations/006_deletions.sql`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
+
+A repository's admin deletes its registered project at `/:owner/:repo/delete`, by typing its name. One listed in the Worker's code or `PRIVATE_PROJECTS` is the operator's, and has no such page.
+
+- **Must take it only from someone GitHub says has `admin` in that very repository, by their account's numeric ID, asked at that moment**, and never from an answer held from before.
+- **Must answer it as a project that doesn't exist from then on**, to its CI and the operator's rewind too, within the minute the registry is held for, and at once in the browser that deleted it. While Postgres can't answer, a Worker goes on using the list it has ([The registry](#the-registry)).
+- **Must leave it out of the nightly copies once it's asked for.**
+- **Must erase its database, every object under its R2 prefix, and then its rows in Postgres, from 5 days after**, each hour, going on in the next where one runs out of time or fails. Nothing it erases is left 35 days after it was asked for: what outlasts it is the nightly copies, and its object's and Postgres's own point-in-time recovery, none of which goes back more than 30 days ([Recovery](#recovery)).
+- **Must have Postgres refuse to drop a project's row sooner**, whatever the Worker asks, by `forget_project`, and **never let the Worker's role say when a deletion was asked for, or take one back** (rationale).
+- **Must let the operator bring it back, whole, until then** (`OPERATIONS.md` → Bringing back a deleted project).
+- **Never erase one that's also listed in the Worker's code or `PRIVATE_PROJECTS`**, whose R2 prefix is the same.
+- **Must refuse to add the repository again until it's erased, and then begin with nothing.**
+- **Must answer `GET /api/health/deletions` with 503 if any is a day late, or that can't be known**, and say nothing else. The workflow that asks about [Nightly copies](#nightly-copies) asks this too.
 
 ## Rewinding a project
 
@@ -116,6 +132,7 @@ The Worker `selfie-backup` copies the registry, and every registered project's d
 | `/api/…` | The sync routes (`docs/specs/sync.md` → Routes), and the operator's rewind ([Rewinding a project](#rewinding-a-project)) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
 | `/:owner/:repo/limits` | What a registered project has used of its [limits](#limits) |
+| `/:owner/:repo/delete` | Where a registered project's admin deletes it ([Deleting a project](#deleting-a-project)), or a redirect to sign in |
 | `/:owner/:repo`, `/:owner/:repo/…` | The client's one document, with `<meta name="selfie-base">` saying which project it's in |
 
 - **Must keep every client path and request under that base**, through `BASE` in `ui/src/client/base.ts`, which is empty for a local server, whose paths don't change.
@@ -196,15 +213,11 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 - **Must count what a project's database holds, its commits and batches among it**, which only the files and renders beside them bound now.
 - **Must limit what one account's projects use together**, once anyone can add them without an invitation.
 
-### Deleting a project
+### Projects whose App is gone
 
-**Scope: project-deletion**
+**Scope: project-deletion** — [Deleting a project](#deleting-a-project) is built.
 
-- **Must let whoever has admin access on GitHub delete it**, and answer it as a project that doesn't exist from then on.
-- **Must erase its database, every object under its R2 prefix, and its row in the registry 5 days after it's asked for**, and keep nothing that says it was here. The operator can bring it back until then. What's left then is the nightly copies, the registry's among them, and its object's and Postgres's own point-in-time recovery, none of which goes back more than 30 days ([Recovery](#recovery)), so nothing is left 35 days after it's asked for.
-- **Must stop making its nightly copies once it's asked for**, so the last is gone within the same 35 days.
-- **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled.**
-- **Must begin again with nothing if the repository is added after that.**
+- **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled**, whose admin can't delete it here, since only the App can ask GitHub who they are.
 
 ### Recovery
 
@@ -220,7 +233,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 - **Must take a private one too**, listed as private.
 - **Must show someone signed in the projects they've added.**
-- **Must link to the project's [limits](#limits) from its page, and show whoever has admin access how to delete it.**
+- **Must link to the project's [limits](#limits) from its page**, which links to [deleting it](#deleting-a-project).
 
 ### Smaller things
 

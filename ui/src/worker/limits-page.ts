@@ -50,7 +50,7 @@ export const limitsPage = ({ owner, name, used, limits, pausedByOperator, now }:
             </dl>
           </section>
           <p class="about">Each month’s count starts again on ${nextMonth(now)}, UTC. One file can be up to ${sizeOf(limits.fileBytes)}.</p>
-          <p class="about"><a href="/${owner}/${name}">Back to the project</a></p>
+          <p class="about"><a href="/${owner}/${name}">Back to the project</a> · <a href="/${owner}/${name}/delete">Delete this project</a></p>
         </main>
       </body>
     </html>`;

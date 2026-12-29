@@ -18,6 +18,8 @@ export type WrittenListing = ListedProject & {
 
 /** One in the registry. */
 export type HostedListing = WrittenListing & {
+  /** When it was added, so that one that's erased and then added again is never taken for the one before. */
+  readonly addedAt?: string;
   /** The operator has paused its uploads. */
   readonly uploadsPaused?: boolean;
   /** Those it has of its own, in place of `LIMITS`. */

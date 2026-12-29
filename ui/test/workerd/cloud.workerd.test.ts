@@ -7,6 +7,7 @@ import type { ExecutionContext } from "hono";
 import { D1BindingAdapter } from "selfie-store/adapters/d1-binding";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
+import { eraseDue } from "../../src/worker/deletions.ts";
 import type { HostedListing } from "../../src/worker/projects.ts";
 import { registry, type LastCopies } from "../../src/worker/registry.ts";
 import type { RewindableObject } from "../../src/worker/rewind.ts";
@@ -54,9 +55,9 @@ let whileAsked: () => void = () => undefined;
 let whileLookedUp: () => void = () => undefined;
 /** What GitHub lets each account do, whatever the project, or that it won't say. Whoever isn't here may do nothing. */
 const people: Record<string, PersonAccess | Error> = {
-  "2924992": { login: "nedtwigg", view: true, decide: true },
-  "1": { login: "stranger", view: false, decide: false },
-  "2": { login: "reader", view: true, decide: false },
+  "2924992": { login: "nedtwigg", view: true, decide: true, admin: true },
+  "1": { login: "stranger", view: false, decide: false, admin: false },
+  "2": { login: "reader", view: true, decide: false, admin: false },
 };
 let peopleAsked = 0;
 /** Makes GitHub take this long to say what someone may do. */
@@ -66,6 +67,9 @@ let rows: readonly HostedListing[] | Error = [];
 let registryAsked = 0;
 /** Who has asked to join, and whom the operator has invited, by account. */
 const standings: Record<string, "invited" | "asked"> = { "2924992": "invited" };
+/** Which projects someone has asked to delete, by who asked. */
+const deleted = new Map<string, string>();
+let deletionIsLate: boolean | Error = false;
 /** What the App is installed on, by who administers it, or that GitHub won't say. */
 let installed: readonly (Addable & { readonly admin: string; readonly installation: string })[] | Error = [];
 let addableAsked = 0;
@@ -185,8 +189,16 @@ beforeAll(() => {
     registry: registry(async () => {
       registryAsked++;
       if (rows instanceof Error) throw rows;
-      return rows;
+      return rows.filter(({ id }) => !deleted.has(id));
     }, () => clock),
+    deletions: {
+      ask: async (project, account) => void (deleted.has(project) || deleted.set(project, account)),
+      isAsked: async (project) => deleted.has(project),
+      isLate: async () => {
+        if (deletionIsLate instanceof Error) throw deletionIsLate;
+        return deletionIsLate;
+      },
+    },
     signUps: {
       standingOf: async (account) => standings[account] ?? "stranger",
       ask: async (account) => void (standings[account] ??= "asked"),
@@ -431,7 +443,7 @@ describe("the cloud service", () => {
       clock += 2 * 60_000;
       expect(await actor()).toBeNull();
       expect((await review("POST", `/batches/${FIRST}/decisions`, { signedIn: true, body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } })).status).toBe(500);
-      people["2924992"] = { login: "nedtwigg", view: true, decide: false };
+      people["2924992"] = { login: "nedtwigg", view: true, decide: false, admin: false };
       clock += 16_000;
       expect(await actor()).toBeNull();
     } finally {
@@ -1061,7 +1073,7 @@ describe("a project whose repository is private", () => {
       // What lets them see this one lets them see no other.
       const pass = cookiesOf(view)[0]!;
       const kept = people["2"]!;
-      people["2"] = { login: "reader", view: false, decide: false };
+      people["2"] = { login: "reader", view: false, decide: false, admin: false };
       try {
         expect((await review("GET", "/stories", { session: `${session}; ${pass}` })).status).toBe(200);
         const elsewhere = (cookies: string) => app.request(`${ORIGIN}/diffplug/secret/api/stories`, { headers: { cookie: cookies } });
@@ -1499,6 +1511,140 @@ describe("a registered project's limits", () => {
       expect((await app.request(`${ORIGIN}/someone/limited/limits`)).status).toBe(404);
       expect((await app.request(`${ORIGIN}/someone/limited/limits`, { headers: { cookie: "__Host-pgstencil.session_token=reader" } })).status).toBe(200);
     });
+  });
+});
+
+describe("deleting a project", () => {
+  const listed: HostedListing = { id: "95", owner: "Someone", name: "leaving", formerNames: [], defaultBranch: "main", listedPrivate: false };
+  const PAGE = "/Someone/leaving/delete";
+  const TOKEN = "job-of-95";
+  const there = projectApi("95");
+  const as = (session: string | null): Record<string, string> => (session === null ? {} : { cookie: `__Host-pgstencil.session_token=${session}` });
+  const get = (path = PAGE, session: string | null = "writer") => app.request(`${ORIGIN}${path}`, { headers: as(session) });
+  const post = (repository: string, session: string | null = "writer", { path = PAGE, origin = ORIGIN } = {}) =>
+    app.request(`${ORIGIN}${path}`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded", ...as(session) }, body: new URLSearchParams({ repository }).toString() });
+  const object = (id = "95") => env.PROJECTS.getByName(id) as unknown as RewindableObject & { erase(): Promise<void> };
+  const tables = async (id = "95") => (await object(id).execute([{ sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'" }])).rows[0]!.length;
+  const keysOf = async (id: string) => (await env.BLOBS.list({ prefix: `projects/${id}/` })).objects.length;
+  const withListed = (work: () => Promise<void>, addedAt = "2026-12-01") =>
+    withRows([{ ...listed, addedAt }], async () => {
+      try {
+        await work();
+      } finally {
+        deleted.clear();
+      }
+    });
+
+  it("is offered to whoever GitHub says administers it now, and to nobody else", () =>
+    withListed(async () => {
+      expect((await get(PAGE, null)).headers.get("location")).toBe("/sign-in?next=%2FSomeone%2Fleaving%2Fdelete");
+      expect((await post("someone/leaving", null)).status).toBe(303);
+      for (const session of ["reader", "stranger"]) {
+        expect(await (await get(PAGE, session)).text()).toContain("Only an admin");
+        expect((await post("someone/leaving", session)).status).toBe(403);
+      }
+      const page = await get();
+      expect(await page.text()).toContain("Type Someone/leaving to delete it");
+      // Its form can post, which no other page of a project's can.
+      expect(page.headers.get("content-security-policy")).toContain("form-action 'self'");
+      expect(page.headers.get("cache-control")).toBe("no-store");
+      // Whoever just lost it, whatever was held of them.
+      const kept = people["2924992"]!;
+      people["2924992"] = { login: "nedtwigg", view: true, decide: true, admin: false };
+      try {
+        expect((await post("someone/leaving")).status).toBe(403);
+      } finally {
+        people["2924992"] = kept;
+      }
+      expect((await post("someone/leaving", "writer", { origin: "https://evil.test" })).status).toBe(403);
+      expect((await post("leaving")).status).toBe(422);
+      expect(deleted.size).toBe(0);
+      expect(await (await get("/Someone/leaving/limits", null)).text()).toContain(PAGE);
+    }));
+
+  it("isn't there for one that's listed with the Worker, and says nothing of one that can't be seen", async () => {
+    expect((await get("/diffplug/selfie/delete")).status).toBe(404);
+    expect((await post("diffplug/selfie", "writer", { path: "/diffplug/selfie/delete" })).status).toBe(404);
+    const refused = async (name: string) => {
+      const answer = await get(`/diffplug/${name}/delete`, "stranger");
+      return [answer.status, (await answer.text()).replaceAll(name, "").replace(/Error code: \w+/, ""), [...answer.headers].filter(([key]) => key !== "date")];
+    };
+    expect(await refused("secret")).toEqual(await refused("never"));
+    expect(deleted.size).toBe(0);
+  });
+
+  it("hides it at once, and lets nothing in until it's erased, or brought back", () =>
+    withListed(async () => {
+      expect((await there("PUT", `/images/${hash}`, TOKEN, png)).status).toBe(200);
+      const answer = await post(" someone/Leaving ");
+      expect([answer.status, await answer.text()]).toEqual([200, expect.stringContaining("Project deleted")]);
+      // So whichever Worker this browser reaches next reads the registry again.
+      expect(answer.headers.getSetCookie()[0]).toMatch(/^__Host-selfie-added=\d+-/);
+      expect([...deleted]).toEqual([["95", "2924992"]]);
+      expect((await get("/Someone/leaving")).status).toBe(404);
+      expect((await get()).status).toBe(404);
+      expect((await there("PUT", `/images/${hash}`, TOKEN, png)).status).toBe(404);
+      installed = [{ id: "95", owner: "Someone", name: "leaving", defaultBranch: "main", isPrivate: false, admin: "2924992", installation: "9" }];
+      try {
+        const again = await post("someone/leaving", "writer", { path: "/new" });
+        expect([again.status, await again.text()]).toEqual([422, expect.stringContaining("still being erased")]);
+      } finally {
+        installed = [];
+      }
+      deleted.clear();
+      clock += 60_000;
+      expect((await get("/Someone/leaving", null)).status).toBe(200);
+      expect((await there("POST", "/images/missing", TOKEN, { hashes: [hash] })).status).toBe(200);
+      expect(await keysOf("95")).toBe(1);
+    }));
+
+  it("erases its database and its objects, and only then its row, and nobody else's", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      for (const at of ["95/a", "95/b/c", "95/d", "950/a", "42/kept"]) await env.BLOBS.put(`projects/${at}`, "x");
+      expect(await tables()).toBeGreaterThan(0);
+      const forgotten: string[] = [];
+      const forget = async (id: string) => {
+        expect([await keysOf(id), await tables(id)]).toEqual([0, 0]);
+        forgotten.push(id);
+      };
+      const two = { list: ({ prefix }: { prefix: string }) => env.BLOBS.list({ prefix, limit: 2 }), delete: (keys: string[]) => env.BLOBS.delete(keys) };
+      const common = { object, forget, bucket: two, isElsewhere: (id: string) => id === "42" };
+      // With no time left after the first two objects, it's still due.
+      let time = 0;
+      await eraseDue({ ...common, due: async () => ["95"], now: () => (time += 5 * 60_000) });
+      expect(forgotten).toEqual([]);
+      expect(await keysOf("95")).toBeGreaterThan(0);
+      // One that fails doesn't keep the others.
+      const object95 = (id: string) => (id === "96" ? { erase: () => Promise.reject(new Error("down")) } : object(id));
+      await eraseDue({ ...common, object: object95, due: async () => ["42", "96", "95"] });
+      expect(forgotten).toEqual(["95"]);
+      expect([await keysOf("950"), await keysOf("42") > 0]).toEqual([1, true]);
+      expect(errors.mock.calls.map(([line]) => line)).toEqual(["Project 42 wasn't erased: It's written down with the Worker too", "Project 96 wasn't erased: down"]);
+    } finally {
+      logged.mockRestore();
+      errors.mockRestore();
+    }
+    // Added again, it begins with nothing.
+    clock += 60_000;
+    await withListed(async () => {
+      expect(await (await there("POST", "/images/missing", TOKEN, { hashes: [hash] })).json()).toEqual({ missing: [hash] });
+    }, "2026-12-29");
+  });
+
+  it("is noticed when it's late, or can't be known", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      for (const [says, status] of [[false, 200], [true, 503], [new Error("down"), 503]] as const) {
+        deletionIsLate = says;
+        clock += 60_000;
+        expect((await get("/api/health/deletions", null)).status).toBe(status);
+      }
+    } finally {
+      deletionIsLate = false;
+      logged.mockRestore();
+    }
   });
 });
 

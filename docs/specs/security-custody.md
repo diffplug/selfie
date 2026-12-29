@@ -15,6 +15,8 @@
 - **FAIL IF** `P14` a point written to the usage dataset holds more than the project ID or `shared`, activity, UTC day, request count, and CPU total, or a route serves any of it. Inspect `ui/src/worker/usage.ts`.
 - **FAIL IF** `P15` the Worker answers with an error's own message or stack where it isn't one of the coded errors `ui/src/server/app.ts` and `ui/src/server/sync.ts` name.
 
+- **FAIL IF** `P37` a registered project someone has asked to delete is answered, or takes an upload, by a Worker that has read the registry since, or is in a nightly copy made since; or once `eraseDue` in `ui/src/worker/deletions.ts` has taken it out of the registry, anything is left of its Durable Object's database or under its R2 prefix, but for what Cloudflare can restore for 30 days.
+
 ## Leaving the service
 
 - **FAIL IF** `P16` the Worker sends a project's data anywhere but the viewer who asked, `api.github.com`, and that project's own D1 or Durable Object and R2, but for the owner and name that the registry in Postgres holds, and the nightly copies of both that `selfie-backup` keeps in its one Backblaze bucket; or tells GitHub more than a commit's status, on that project's own repository.
