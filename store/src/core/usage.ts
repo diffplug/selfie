@@ -4,7 +4,7 @@ import { lookupHashKeyStatement, type HashTable } from "./hash-keys.ts";
 import type { Sql, SqlStatement } from "./sql.ts";
 import { uuidBytes } from "./sql-bytes.ts";
 
-const CREATE_USAGE_TABLE = `CREATE TABLE IF NOT EXISTS usage (
+export const CREATE_USAGE_TABLE = `CREATE TABLE IF NOT EXISTS usage (
   month TEXT PRIMARY KEY,
   renders INTEGER NOT NULL DEFAULT 0,
   files INTEGER NOT NULL DEFAULT 0,
@@ -35,11 +35,6 @@ export class Usage {
     this.#now = now;
   }
 
-  /** Sets up its table, if it's missing. */
-  async init(): Promise<void> {
-    await this.#sql.run({ sql: CREATE_USAGE_TABLE, idempotent: true });
-  }
-
   async read(): Promise<Used> {
     const [row] = await this.#sql.run({
       sql: `SELECT COALESCE(SUM(renders) FILTER (WHERE month = ?1), 0) AS renders,
@@ -60,17 +55,23 @@ export class Usage {
     };
   }
 
-  /** What goes before and after the statements that record a batch's renders, to count those it didn't hold: all it holds after, less all it held before. */
-  aroundRenders(batchId: string): readonly [SqlStatement, SqlStatement] {
+  /**
+   * These statements, which record a batch's renders of these stories, between two that count those it didn't hold: all
+   * it holds of them after, less all it held before. Only of them, so a batch sent in many requests isn't read again by each.
+   */
+  countingRenders(batchId: string, stories: Iterable<string>, recording: readonly SqlStatement[]): SqlStatement[] {
+    const names = JSON.stringify([...stories]);
     // One month for both, even at midnight.
     const month = this.#month();
     const add = (sign: "-" | ""): SqlStatement => ({
-      sql: `INSERT INTO usage(month, renders) SELECT ?1, ${sign}COUNT(*) FROM renders WHERE batch_key = (SELECT key FROM render_batches WHERE id = ${uuidBytes("?2")})
+      sql: `INSERT INTO usage(month, renders) SELECT ?1, ${sign}COUNT(*)
+FROM render_batches b CROSS JOIN json_each(?3) j CROSS JOIN stories s ON s.id = j.value CROSS JOIN renders r ON r.batch_key = b.key AND r.story_key = s.key
+WHERE b.id = ${uuidBytes("?2")}
 ON CONFLICT(month) DO UPDATE SET renders = renders + excluded.renders`,
-      params: [month, batchId],
+      params: [month, batchId, names],
       idempotent: true,
     });
-    return [add("-"), add("")];
+    return [add("-"), ...recording, add("")];
   }
 
   /** Counts a file that no table has a row for. Counts it again if it's asked again. */

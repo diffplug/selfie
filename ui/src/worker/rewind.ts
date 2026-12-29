@@ -1,7 +1,6 @@
 // Taking one project's database back to an earlier moment. See docs/specs/cloud.md -> Rewinding a project.
-import { Sql } from "selfie-store";
+import { initStoreSchema, Sql } from "selfie-store";
 import { DurableObjectAdapter, type ProjectObjectLike } from "selfie-store/adapters/durable-object";
-import { initRegisteredSchema } from "./limits.ts";
 
 /** How far back Cloudflare keeps an object's history. */
 export const REWIND_MS = 30 * 24 * 60 * 60 * 1000;
@@ -63,7 +62,7 @@ export async function rewind(object: () => RewindableObject, to: number | string
       await wait(100 * 2 ** tries);
     }
     // Running Workers already hold that its schema is this release's, and it may have been an earlier one's then.
-    await initRegisteredSchema(sql);
+    await initStoreSchema(sql);
     return { undo, before, after: await held(), problem: null };
   } catch (error) {
     return { undo, before, after: null, problem: `It restarted, but its database couldn't be brought to this release's schema and read. Error code: ${failed(error)}` };

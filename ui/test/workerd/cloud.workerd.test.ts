@@ -1,6 +1,6 @@
 // The whole cloud service inside workerd, on its local D1 and R2, with stand-ins for GitHub and for
 // pgstencil's auth adapter. Nothing crosses to Node, and no account is involved. These run in order, each on what the last left.
-import { gzip } from "selfie-store";
+import { gzip, sha256, toHex } from "selfie-store";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExecutionContext } from "hono";
@@ -73,6 +73,17 @@ let addableAsked = 0;
 let copies: LastCopies | null | Error = null;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
+/** Runs with these rows registered, a minute later, and then none. */
+const withRows = async (listed: typeof rows, work: () => Promise<void>) => {
+  rows = listed;
+  clock += 60_000;
+  try {
+    await work();
+  } finally {
+    rows = [];
+    clock += 60_000;
+  }
+};
 let app: ReturnType<typeof createCloudApp>;
 let cookie = "";
 
@@ -1235,17 +1246,6 @@ describe("a GitHub Actions job's token", () => {
 
 describe("a registered project", () => {
   const added: HostedListing = { id: "70", owner: "someone", name: "added", formerNames: ["before"], defaultBranch: "main", listedPrivate: false };
-  /** With these rows, a minute later, and then none. */
-  const withRows = async (listed: typeof rows, work: () => Promise<void>) => {
-    rows = listed;
-    clock += 60_000;
-    try {
-      await work();
-    } finally {
-      rows = [];
-      clock += 60_000;
-    }
-  };
   const page = async (path: string, headers: Record<string, string> = {}) => app.request(`${ORIGIN}${path}`, { headers });
   const lookup = async (name: string, token?: string) => (await app.request(`${ORIGIN}/api/repositories/${name}`, { headers: token === undefined ? {} : { authorization: `Bearer ${token}` } })).status;
 
@@ -1386,23 +1386,12 @@ describe("a registered project", () => {
 
 describe("a registered project's limits", () => {
   const listed: HostedListing = { id: "80", owner: "someone", name: "limited", formerNames: [], defaultBranch: "main", listedPrivate: false };
-  const own = (limits: Partial<NonNullable<HostedListing["limits"]>>) => ({ rendersPerMonth: null, filesPerMonth: null, storedBytes: null, fileBytes: null, ...limits });
   const there = projectApi("80");
   const TOKEN = "job-of-80";
   /** On GitHub, with no batch here. */
   const UNCHECKED = "9".repeat(40);
   const idOf = (n: number) => `80000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  /** With this row, a minute later, and then none. */
-  const withRow = async (row: Partial<HostedListing>, work: () => Promise<void>) => {
-    rows = [{ ...listed, ...row }];
-    clock += 60_000;
-    try {
-      await work();
-    } finally {
-      rows = [];
-      clock += 60_000;
-    }
-  };
+  const withRow = (row: Partial<HostedListing>, work: () => Promise<void>) => withRows([{ ...listed, ...row }], work);
   const usage = async () => {
     const page = await (await app.request(`${ORIGIN}/someone/limited/limits`)).text();
     return [...page.matchAll(/<dd>([^<]*?) of /g)].map(([, said]) => said);
@@ -1430,7 +1419,7 @@ describe("a registered project's limits", () => {
       for (let sent = 0; sent < 2; sent++) expect((await there("PUT", record, TOKEN, new Uint8Array([1, 2, 3]))).status).toBe(200);
       expect((await usage())[1]).toBe("2");
       const text = new TextEncoder().encode("<title>Storybook</title>");
-      const file = [...new Uint8Array(await crypto.subtle.digest("SHA-256", text))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      const file = toHex(await sha256(text));
       const zipped = await gzip(text);
       for (let sent = 0; sent < 2; sent++) {
         expect((await there("PUT", `/storybooks/files/${file}`, TOKEN, zipped, { "content-encoding": "gzip" })).status).toBe(200);
@@ -1441,7 +1430,7 @@ describe("a registered project's limits", () => {
 
   it("refuse a new batch once one's reached, with a red status that says why, and take the rest of one that's begun", async () => {
     await withRow({}, async () => expect((await there("PUT", `/batches/${idOf(2)}`, TOKEN, facts(NEXT_SHA))).status).toBe(200));
-    await withRow({ limits: own({ rendersPerMonth: 160 }) }, async () => {
+    await withRow({ limits: { rendersPerMonth: 160 } }, async () => {
       statuses.length = 0;
       const why = "Uploads are paused until February 1: this project has used its 160 renders for the month";
       // One already checked keeps the status it has.
@@ -1460,11 +1449,11 @@ describe("a registered project's limits", () => {
 
   it("start again with the month, but for what's stored", async () => {
     clock += 32 * 24 * 60 * 60_000;
-    await withRow({ limits: own({ rendersPerMonth: 160 }) }, async () => {
+    await withRow({ limits: { rendersPerMonth: 160 } }, async () => {
       expect((await usage()).slice(0, 2)).toEqual(["0", "0"]);
       expect((await there("PUT", `/batches/${idOf(3)}`, TOKEN, facts(FIRST_SHA))).status).toBe(200);
     });
-    await withRow({ limits: own({ storedBytes: 10 }) }, async () =>
+    await withRow({ limits: { storedBytes: 10 } }, async () =>
       expect(await refusal(await there("PUT", `/batches/${idOf(4)}`, TOKEN, facts(FIRST_SHA)))).toEqual([403, { code: "uploads-paused", message: "Uploads are paused: this project has stored its 0 MB." }]));
   });
 
@@ -1490,7 +1479,7 @@ describe("a registered project's limits", () => {
   });
 
   it("refuse a file that's too large, and any new batch while the operator has paused it", async () => {
-    await withRow({ limits: own({ fileBytes: png.length - 1 }) }, async () => {
+    await withRow({ limits: { fileBytes: png.length - 1 } }, async () => {
       expect(await refusal(await there("PUT", `/images/${hash}`, TOKEN, png))).toEqual([413, { code: "image-too-large", message: `This server takes images of at most ${png.length - 1} bytes.` }]);
       // With the code on which a push goes on without its built Storybook.
       expect(await refusal(await there("PUT", `/storybooks/${hash}`, TOKEN, { files: [{ path: "index.html", fileHash: hash }] }))).toMatchObject([413, { code: "file-too-large" }]);

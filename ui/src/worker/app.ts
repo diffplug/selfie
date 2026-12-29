@@ -16,7 +16,7 @@ import { sameSecret, WRITER } from "./auth.ts";
 import { keptStorybookPath, type OpenPullRequest } from "../shared/api.ts";
 import type { GitHub, PersonAccess } from "./github.ts";
 import { holding, type Held } from "./held.ts";
-import { initRegisteredSchema, LIMITS, whyFull, whyPaused, type Limits } from "./limits.ts";
+import { LIMITS, whyFull, whyPaused, type Limits } from "./limits.ts";
 import { limitsPage } from "./limits-page.ts";
 import { localPath, type Login } from "./login.ts";
 import { passes } from "./passes.ts";
@@ -137,7 +137,9 @@ export function createCloudApp(config: CloudConfig): Hono {
   const open = (project: CloudProject) => {
     const sql = new Sql(project.sql);
     const blob = new Blobs(new R2BlobStorage({ bucket, project: project.id }));
-    const usage = project.limits === undefined ? undefined : new Usage({ sql, now });
+    /** What it may upload, and what counts it, if it has limits. */
+    const limited = project.limits && { limits: project.limits, pausedByOperator: project.uploadsPaused ?? false, usage: new Usage({ sql, now }) };
+    const usage = limited?.usage;
     // Kept for a while, so each look at the page doesn't ask GitHub. Only an answer is, and never the asking, since a
     // request waiting on another's would wait forever if that one were canceled. Whoever looks meanwhile asks too.
     let pulls: { readonly open: readonly OpenPullRequest[] | null; readonly until: number } | null = null;
@@ -176,7 +178,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       batches: new RenderBatches({ sql, usage }),
       storybooks: new BuiltStorybooks({ sql, blob, usage }),
       store: new ReceivingStore({ sql, blob, usage }),
-      derived: new DerivedBlobs(blob),
+      derived: new DerivedBlobs(blob, usage),
       name: project.name,
       defaultBranch: project.defaultBranch,
       pullRequests,
@@ -193,7 +195,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       isPublic,
       accessOfPerson,
       hosted,
-      usage,
+      limited,
       /**
        * What its pages read, by why they were let in. A pass goes only to someone who may see it whoever else may, so a
        * project made private in the middle of a stranger's request gives them a link that no longer opens.
@@ -203,7 +205,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       /** Sets up its database until that's worked once. */
       ready: async () => {
         if (schemaReady) return;
-        await (usage === undefined ? initStoreSchema(sql) : initRegisteredSchema(sql));
+        await initStoreSchema(sql);
         schemaReady = true;
       },
     };
@@ -212,12 +214,6 @@ export function createCloudApp(config: CloudConfig): Hono {
   const opened = projects.map(open);
   /** Each registered project's store, with what the registry said of it when it was opened. */
   let registered: ReadonlyMap<string, { readonly listed: string; readonly found: Opened }> = new Map();
-  const limitsOf = ({ limits: own }: HostedListing): Limits => ({
-    rendersPerMonth: own?.rendersPerMonth ?? LIMITS.rendersPerMonth,
-    filesPerMonth: own?.filesPerMonth ?? LIMITS.filesPerMonth,
-    storedBytes: own?.storedBytes ?? LIMITS.storedBytes,
-    fileBytes: own?.fileBytes ?? LIMITS.fileBytes,
-  });
   const openRegistered = async (since?: number): Promise<readonly Opened[]> => {
     const next = new Map<string, { readonly listed: string; readonly found: Opened }>();
     for (const listing of await config.registry.list(since)) {
@@ -226,7 +222,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       const listed = JSON.stringify(listing);
       const before = registered.get(listing.id);
       // Opened again only if it's changed, such as by a rename, since it holds on to what GitHub said of it.
-      next.set(listing.id, before?.listed === listed ? before : { listed, found: open({ ...listing, limits: limitsOf(listing), sql: new DurableObjectAdapter(() => config.registeredObject(listing.id)), uploadToken: undefined }) });
+      next.set(listing.id, before?.listed === listed ? before : { listed, found: open({ ...listing, limits: { ...LIMITS, ...listing.limits }, sql: new DurableObjectAdapter(() => config.registeredObject(listing.id)), uploadToken: undefined }) });
     }
     registered = next;
     return [...next.values()].map(({ found }) => found);
@@ -290,14 +286,13 @@ export function createCloudApp(config: CloudConfig): Hono {
   };
 
   /** What a project may still upload, or undefined if it has no limits. */
-  const uploadLimitsOf = ({ project, usage, hosted }: Opened): UploadLimits | undefined => {
-    const { limits, uploadsPaused = false } = project;
-    if (limits === undefined || usage === undefined) return undefined;
+  const uploadLimitsOf = ({ project, limited, hosted }: Opened): UploadLimits | undefined => {
+    if (limited === undefined) return undefined;
+    const { limits, pausedByOperator, usage } = limited;
     return {
       fileBytes: limits.fileBytes,
-      whyPaused: async () => whyPaused(await usage.read(), limits, uploadsPaused, now()),
+      whyPaused: async () => whyPaused(await usage.read(), limits, pausedByOperator, now()),
       whyFull: async () => whyFull(await usage.read(), limits, now()),
-      addFile: (bytes) => usage.addFile(bytes),
       // Red, and never nothing. The push that was refused fails too, so its job is red even if GitHub doesn't take this.
       refused: async (gitSha, environment, why) => {
         try {
@@ -653,10 +648,10 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.get("/:owner/:repo", visibleToPage, servePage);
   app.get("/:owner/:repo/limits", visibleToPage, async (context: Context, next: () => Promise<void>) => {
     const found = context.get(FOUND) as Opened;
-    const { project, usage } = found;
-    if (project.limits === undefined || usage === undefined) return next();
+    const { project, limited } = found;
+    if (limited === undefined) return next();
     await found.ready();
-    return context.html(limitsPage({ owner: project.owner, name: project.name, used: await usage.read(), limits: project.limits, pausedByOperator: project.uploadsPaused ?? false, now: now() }));
+    return context.html(limitsPage({ owner: project.owner, name: project.name, used: await limited.usage.read(), limits: limited.limits, pausedByOperator: limited.pausedByOperator, now: now() }));
   }, servePage);
   app.get("/:owner/:repo/*", visibleToPage, servePage);
 

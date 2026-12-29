@@ -26,8 +26,6 @@ export interface UploadLimits {
   whyFull(): Promise<string | null>;
   /** Told that a commit's batch was refused, so it can say so where people look. */
   refused(gitSha: string, environment: string, why: string): Promise<void>;
-  /** Counts a file the store keeps no row of. */
-  addFile(bytes: number): Promise<void>;
 }
 
 /** One project, as this token sees it. */
@@ -167,7 +165,9 @@ export function createSyncApi(host: SyncHost): Hono {
     });
 
   const tooLarge = (kind: keyof typeof NOUNS, most: number, as = "") => new Refusal(413, `${kind}-too-large`, `This server takes ${NOUNS[kind]} of at most ${most} bytes${as}.`);
-  const readLimited = (context: Context, kind: keyof typeof NOUNS = "file", most = maxImageBytes) => boundedBody(context, most, () => tooLarge(kind, most));
+  const readLimited = (context: Context, kind: keyof typeof NOUNS, most: number) => boundedBody(context, most, () => tooLarge(kind, most));
+  /** The largest file to take where this server takes `most`, which a project's own limit can only lower. */
+  const mostOf = (limits: UploadLimits | undefined, most = maxImageBytes) => Math.min(most, limits?.fileBytes ?? Infinity);
   const bodyOf = async (context: Context, most: number) => asRecord(await boundedJson(context, most, () => tooLarge("body", most)));
 
   api.onError((error, context) => {
@@ -197,7 +197,7 @@ export function createSyncApi(host: SyncHost): Hono {
 
   api.put("/projects/:project/images/:hash", storing(async (context, { store, limits }) => {
     const hash = readHash(context.req.param("hash"));
-    const bytes = await readLimited(context, "image", Math.min(maxImageBytes, limits?.fileBytes ?? Infinity));
+    const bytes = await readLimited(context, "image", mostOf(limits));
     try {
       await store.receiveImage(bytes, hash);
     } catch (error) {
@@ -311,7 +311,7 @@ export function createSyncApi(host: SyncHost): Hono {
   api.put("/projects/:project/storybooks/files/:hash", storing(async (context, { storybooks, limits }) => {
     const hash = readHash(context.req.param("hash"));
     if (context.req.header("content-encoding")?.trim().toLowerCase() !== "gzip") throw badRequest("A built Storybook's file is sent gzipped, with Content-Encoding: gzip.");
-    const gzipped = await readLimited(context, "file", Math.min(maxImageBytes, limits?.fileBytes ?? Infinity));
+    const gzipped = await readLimited(context, "file", mostOf(limits));
     // Sent again, it's already checked, so there's nothing to decompress.
     if ((await storybooks.missingFiles([hash])).length === 0) return context.json({ hash });
     // Whatever a built Storybook is, a file's name is its bytes' hash, so one file can't stand in for another.
@@ -327,7 +327,7 @@ export function createSyncApi(host: SyncHost): Hono {
   api.put("/projects/:project/storybooks/:build", storing(async (context, { storybooks, limits }) => {
     const build = readHash(context.req.param("build"));
     // The list is kept as a file, so it's held to a project's limit on one.
-    const most = Math.min(SYNC_LIMITS.jsonBytes, limits?.fileBytes ?? Infinity);
+    const most = mostOf(limits, SYNC_LIMITS.jsonBytes);
     const list = asRecord(await boundedJson(context, most, () => tooLarge(limits === undefined ? "body" : "file", most)));
     const files = listOf(list.files, 100_000, "files").map((value) => {
       const { path, fileHash } = asRecord(value);
@@ -370,13 +370,10 @@ export function createSyncApi(host: SyncHost): Hono {
   }));
 
   // Kept as it's sent, and never read here: whoever reads it checks it, and works it out again if it can't use it.
-  api.put("/projects/:project/derived/:current/:golden/:tag", storing(async (context, { derived, limits }) => {
+  api.put("/projects/:project/derived/:current/:golden/:tag", storing(async (context, { derived }) => {
     const { current, golden, tag } = context.req.param();
     const pair = { current: readHash(current), golden: readHash(golden) };
-    const bytes = await readLimited(context, "derived", SYNC_LIMITS.derivedBytes);
-    // First, so none is ever kept uncounted.
-    if (limits !== undefined && !(await derived.has(pair, readTag(tag)))) await limits.addFile(bytes.length);
-    await derived.put(pair, readTag(tag), bytes);
+    await derived.put(pair, readTag(tag), await readLimited(context, "derived", SYNC_LIMITS.derivedBytes));
     return context.json({ stored: true });
   }));
 

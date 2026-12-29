@@ -13,7 +13,7 @@ import { encodePam, type RawImage } from "./pam.ts";
 import { CREATE_BATCH_TABLES } from "./render-batches.ts";
 import { CREATE_BUILT_STORYBOOK_TABLES } from "./built-storybooks.ts";
 import type { Sql, SqlStatement } from "./sql.ts";
-import type { Usage } from "./usage.ts";
+import { CREATE_USAGE_TABLE, type Usage } from "./usage.ts";
 
 const CREATE_IMAGES_TABLE = `CREATE TABLE IF NOT EXISTS images (
   key INTEGER PRIMARY KEY,
@@ -53,7 +53,7 @@ export interface StoreSchema {
 /** The schema version `initStoreSchema` leaves a store at. */
 export const STORE_SCHEMA_VERSION = 2;
 
-const CREATE_STORE_TABLES = [CREATE_IMAGES_TABLE, ...CREATE_BATCH_TABLES, ...CREATE_BUILT_STORYBOOK_TABLES];
+const CREATE_STORE_TABLES = [CREATE_IMAGES_TABLE, ...CREATE_BATCH_TABLES, ...CREATE_BUILT_STORYBOOK_TABLES, CREATE_USAGE_TABLE];
 /** Every table `initStoreSchema` creates, by name. */
 export const STORE_TABLES = CREATE_STORE_TABLES.flatMap((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? []);
 

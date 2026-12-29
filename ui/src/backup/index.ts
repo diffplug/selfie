@@ -19,7 +19,7 @@ export default {
     const url = env.HYPERDRIVE.connectionString;
     const kept = b2({ keyId: env.B2_KEY_ID, key: env.B2_KEY, bucketId: env.B2_BUCKET_ID });
     await copyEverything({
-      registry: () => queryDatabase<{ id: string }>(url, "SELECT projects.*, id::text, added_by::text, renders_per_month::text, files_per_month::text, stored_bytes::text, file_bytes::text FROM projects ORDER BY projects.id"),
+      registry: () => queryDatabase<{ id: string }>(url, "SELECT projects.*, id::text, added_by::text FROM projects ORDER BY projects.id"),
       project: (id) => env.PROJECTS.getByName(id).copy(id),
       keep: kept.put,
       done: async ({ day, projects, failed }) => {

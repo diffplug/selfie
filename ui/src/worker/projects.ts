@@ -21,7 +21,7 @@ export type HostedListing = WrittenListing & {
   /** The operator has paused its uploads. */
   readonly uploadsPaused?: boolean;
   /** Those it has of its own, in place of `LIMITS`. */
-  readonly limits?: { readonly [limit in keyof Limits]: number | null };
+  readonly limits?: Partial<Limits>;
 };
 
 // This file is public, so a private repository is never named here: it goes in the `PRIVATE_PROJECTS` secret.

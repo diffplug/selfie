@@ -2,7 +2,7 @@
 // and apart from the Worker, as `sign-up-page.ts` is. See docs/specs/cloud.md -> Limits.
 import { html, raw } from "hono/html";
 import type { Used } from "selfie-store";
-import { nextMonth, sizeOf, whyPaused, type Limits } from "./limits.ts";
+import { inFull, nextMonth, sizeOf, whyPaused, type Limits } from "./limits.ts";
 import { MARK, STYLE } from "./sign-in-page.ts";
 
 const LIMITS_STYLE = raw(`<style>
@@ -28,7 +28,6 @@ export interface LimitsView {
 
 export const limitsPage = ({ owner, name, used, limits, pausedByOperator, now }: LimitsView) => {
   const why = whyPaused(used, limits, pausedByOperator, now);
-  const inFull = (count: number) => count.toLocaleString("en-US");
   const row = (what: string, held: number, limit: number, said: (count: number) => string) => html`<div>
     <dt>${what}</dt>
     <dd>${said(held)} of ${said(limit)}<progress value="${Math.min(held, limit)}" max="${Math.max(limit, 1)}" aria-label="${what}"></progress></dd>

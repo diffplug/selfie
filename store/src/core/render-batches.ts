@@ -685,9 +685,9 @@ export class RenderBatches {
       })),
     ];
     for (const group of chunks(statements, STATEMENTS_PER_REQUEST)) {
-      const [before, after] = this.#usage?.aroundRenders(batchId) ?? [];
+      const recording = group.map(({ statement }) => statement);
       // Counting returns no rows, so it doesn't change how many come back.
-      const results = await this.#sql.batch([...(before ? [before] : []), ...group.map(({ statement }) => statement), ...(after ? [after] : [])]);
+      const results = await this.#sql.batch(this.#usage?.countingRenders(batchId, names, recording) ?? recording);
       const written = results.reduce((sum, rows) => sum + rows.length, 0);
       const sent = group.reduce((sum, { rows }) => sum + rows, 0);
       if (written < sent) {

@@ -1,5 +1,5 @@
 // What a registered project may record and store while Selfie is in beta, and what's said once it has. See docs/specs/cloud.md -> Limits.
-import { initStoreSchema, Usage, type Sql, type Used } from "selfie-store";
+import type { Used } from "selfie-store";
 
 export interface Limits {
   readonly rendersPerMonth: number;
@@ -18,7 +18,7 @@ export const LIMITS: Limits = { rendersPerMonth: 2_000_000, filesPerMonth: 1_000
 /** How far past its limits a batch that's already begun may take a project, so that it isn't left half recorded. */
 const ALLOWANCE = { rendersPerMonth: 50_000, filesPerMonth: 50_000, storedBytes: 5 * GB } as const;
 
-const inFull = (count: number) => count.toLocaleString("en-US");
+export const inFull = (count: number) => count.toLocaleString("en-US");
 export const sizeOf = (bytes: number) => (bytes >= GB ? `${Number((bytes / GB).toFixed(1))} GB` : `${Number((bytes / MB).toFixed(1))} MB`);
 /** When what's counted by the month starts again, as "January 1". */
 export const nextMonth = (now: number) => {
@@ -41,9 +41,3 @@ export const whyPaused = (used: Used, limits: Limits, pausedByOperator: boolean,
 
 /** Why it doesn't take even the rest of one it has begun, or null if it does. */
 export const whyFull = (used: Used, limits: Limits, now: number): string | null => reached(used, limits, now, ALLOWANCE);
-
-/** Everything a registered project's database holds. */
-export async function initRegisteredSchema(sql: Sql): Promise<void> {
-  await initStoreSchema(sql);
-  await new Usage({ sql }).init();
-}

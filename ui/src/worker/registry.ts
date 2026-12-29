@@ -21,10 +21,10 @@ export interface Registry {
 
 /** All of it at once, so what a request is for makes no difference to what's asked, or to how long that takes. */
 export const loadProjects = (url: string): Promise<HostedListing[]> =>
-  queryDatabase<{ id: string; owner: string; name: string; formerNames: string[]; defaultBranch: string; listedPrivate: boolean; uploadsPaused: boolean; limits: { [limit in keyof Limits]: number | null } }>(
+  queryDatabase<{ id: string; owner: string; name: string; formerNames: string[]; defaultBranch: string; listedPrivate: boolean; uploadsPaused: boolean; limits: Partial<Limits> }>(
     url,
     `SELECT id::text, owner, name, former_names AS "formerNames", default_branch AS "defaultBranch", listed_private AS "listedPrivate", uploads_paused AS "uploadsPaused",
-      json_build_object('rendersPerMonth', renders_per_month, 'filesPerMonth', files_per_month, 'storedBytes', stored_bytes, 'fileBytes', file_bytes) AS limits FROM projects ORDER BY added_at, id`,
+      json_strip_nulls(json_build_object('rendersPerMonth', renders_per_month, 'filesPerMonth', files_per_month, 'storedBytes', stored_bytes, 'fileBytes', file_bytes)) AS limits FROM projects ORDER BY added_at, id`,
   );
 
 /** When the latest night's copies were done, and how many projects' weren't, or null if there's been no night. */
