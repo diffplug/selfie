@@ -2,7 +2,7 @@
 // commit's snapshots read as, and which pull requests are open. See docs/specs/access.md -> GitHub App.
 import { sign } from "hono/jwt";
 import type { OpenPullRequest } from "../shared/api.ts";
-import type { CommitStatus } from "../shared/commit-status.ts";
+import type { CommitState } from "../shared/commit-status.ts";
 
 export interface Repository {
   /** Its numeric ID, which a rename keeps and no other repository can have. */
@@ -27,6 +27,12 @@ export interface Addable extends Repository {
   readonly isPrivate: boolean;
 }
 
+/** A commit's status as GitHub takes it, where `error` is one that says nothing checked the commit. */
+export interface PostedStatus {
+  readonly state: CommitState | "error";
+  readonly description: string;
+}
+
 /** What the Worker needs from GitHub, which a test stands in for. */
 export interface GitHub {
   /** Whether anyone at all may see it. Throws if GitHub won't say. */
@@ -39,7 +45,7 @@ export interface GitHub {
    */
   administered(where: { readonly owner: string; readonly name: string } | { readonly installation: string }, accountId: string): Promise<readonly Addable[]>;
   hasCommit(repository: Repository, sha: string): Promise<boolean>;
-  postStatus(repository: Repository, sha: string, status: CommitStatus, targetUrl: string): Promise<void>;
+  postStatus(repository: Repository, sha: string, status: PostedStatus, targetUrl: string): Promise<void>;
   /** The newest updated first, up to `MAX_PULL_REQUESTS`. */
   openPullRequests(repository: Repository): Promise<readonly OpenPullRequest[]>;
 }

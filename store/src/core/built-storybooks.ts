@@ -3,11 +3,12 @@
 // bytes, and a file goes from upload to a browser as it's kept. See docs/specs/store.md -> Built Storybooks.
 import type { Blobs } from "./blob.ts";
 import { gunzip, gzip } from "./gzip.ts";
-import { insertHashKeyStatement, lookupHashKeyStatement, missingHashes } from "./hash-keys.ts";
+import { insertHashKeyStatement, lookupHashKeyStatement, missingHashes, type HashTable } from "./hash-keys.ts";
 import { assertImageHash, isImageHash, sha256, toHex } from "./image-hash.ts";
 import { InputError } from "./input-error.ts";
 import type { Sql } from "./sql.ts";
 import { uuidBytes } from "./sql-bytes.ts";
+import type { Usage } from "./usage.ts";
 
 export const CREATE_BUILT_STORYBOOK_TABLES: readonly string[] = [
   // A row says every file is kept, since it's written last. Its key works as an image's does.
@@ -40,11 +41,19 @@ export interface BuiltStorybookFile {
 export class BuiltStorybooks {
   readonly #sql: Sql;
   readonly #blob: Blobs;
+  readonly #usage: Usage | undefined;
   readonly #manifests = new Map<string, StorybookManifest>();
 
-  constructor({ sql, blob }: { readonly sql: Sql; readonly blob: Blobs }) {
+  /** Given a `usage`, it counts what it receives. */
+  constructor({ sql, blob, usage }: { readonly sql: Sql; readonly blob: Blobs; readonly usage?: Usage | undefined }) {
     this.#sql = sql;
     this.#blob = blob;
+    this.#usage = usage;
+  }
+
+  /** Writes the row that says these bytes are kept, and counts them if it's new. */
+  async #insert(table: HashTable, hash: string, bytes: number): Promise<void> {
+    await this.#sql.batch([...(this.#usage === undefined ? [] : [this.#usage.fileStatement(table, hash, bytes)]), insertHashKeyStatement(table, hash)]);
   }
 
   /** Whether every file of this built Storybook is here, from the table alone. Never true of one that's only partly written. */
@@ -75,7 +84,7 @@ export class BuiltStorybooks {
     assertImageHash(fileHash);
     // Bytes before the row that says they're here, as an image's are.
     await this.#blob.put(fileBlobKey(fileHash), gzipped);
-    await this.#sql.run(insertHashKeyStatement("built_storybook_files", fileHash));
+    await this.#insert("built_storybook_files", fileHash, gzipped.length);
     return fileHash;
   }
 
@@ -98,12 +107,11 @@ export class BuiltStorybooks {
   /** Says which files make up a built Storybook, once all their bytes are here. The first answer stays. */
   async putStorybook(build: string, files: readonly BuiltStorybookFile[]): Promise<void> {
     if (await this.has(build)) return;
+    const manifest: StorybookManifest = Object.fromEntries(files.map(({ path, fileHash }) => [path, fileHash]));
+    const bytes = new TextEncoder().encode(JSON.stringify(manifest));
     // Left by a crash before the row, it's still this build's first answer.
-    if (!(await this.#blob.has(manifestBlobKey(build)))) {
-      const manifest: StorybookManifest = Object.fromEntries(files.map(({ path, fileHash }) => [path, fileHash]));
-      await this.#blob.put(manifestBlobKey(build), new TextEncoder().encode(JSON.stringify(manifest)));
-    }
-    await this.#sql.run(insertHashKeyStatement("built_storybooks", build));
+    if (!(await this.#blob.has(manifestBlobKey(build)))) await this.#blob.put(manifestBlobKey(build), bytes);
+    await this.#insert("built_storybooks", build, bytes.length);
   }
 
   /**

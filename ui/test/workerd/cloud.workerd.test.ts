@@ -1,6 +1,6 @@
 // The whole cloud service inside workerd, on its local D1 and R2, with stand-ins for GitHub and for
 // pgstencil's auth adapter. Nothing crosses to Node, and no account is involved. These run in order, each on what the last left.
-import { gzip } from "selfie-store";
+import { gzip, sha256, toHex } from "selfie-store";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExecutionContext } from "hono";
@@ -10,11 +10,10 @@ import { createCloudApp } from "../../src/worker/app.ts";
 import type { HostedListing } from "../../src/worker/projects.ts";
 import { registry, type LastCopies } from "../../src/worker/registry.ts";
 import type { RewindableObject } from "../../src/worker/rewind.ts";
-import type { Addable, PersonAccess } from "../../src/worker/github.ts";
+import type { Addable, PersonAccess, PostedStatus } from "../../src/worker/github.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
 import { storybookOriginOf } from "../../src/worker/storybook-origins.ts";
 import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
-import type { CommitStatus } from "../../src/shared/commit-status.ts";
 
 const ORIGIN = "https://review.test";
 const STORYBOOKS = "https://storybooks.test";
@@ -36,7 +35,7 @@ const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCo
 const png = fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4XmM4IScHRwzEcQCxYxBBF7FZ1QAAAABJRU5ErkJggg==");
 const hash = "6fc35503986a1b85896ca807408798a0bbbf1ad557fd91ee6d19f5ba0469e636";
 
-const statuses: { sha: string; status: CommitStatus; url: string }[] = [];
+const statuses: { sha: string; status: PostedStatus; url: string }[] = [];
 /** Makes the next status wait before it reaches GitHub, as a slow answer does, and says when it's waiting. */
 let holdStatus: { readonly waiting: () => void; readonly until: Promise<void> } | null = null;
 /** What GitHub says is open, or why it won't say, or an answer that never comes. */
@@ -74,6 +73,17 @@ let addableAsked = 0;
 let copies: LastCopies | null | Error = null;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
+/** Runs with these rows registered, a minute later, and then none. */
+const withRows = async (listed: typeof rows, work: () => Promise<void>) => {
+  rows = listed;
+  clock += 60_000;
+  try {
+    await work();
+  } finally {
+    rows = [];
+    clock += 60_000;
+  }
+};
 let app: ReturnType<typeof createCloudApp>;
 let cookie = "";
 
@@ -1236,17 +1246,6 @@ describe("a GitHub Actions job's token", () => {
 
 describe("a registered project", () => {
   const added: HostedListing = { id: "70", owner: "someone", name: "added", formerNames: ["before"], defaultBranch: "main", listedPrivate: false };
-  /** With these rows, a minute later, and then none. */
-  const withRows = async (listed: typeof rows, work: () => Promise<void>) => {
-    rows = listed;
-    clock += 60_000;
-    try {
-      await work();
-    } finally {
-      rows = [];
-      clock += 60_000;
-    }
-  };
   const page = async (path: string, headers: Record<string, string> = {}) => app.request(`${ORIGIN}${path}`, { headers });
   const lookup = async (name: string, token?: string) => (await app.request(`${ORIGIN}/api/repositories/${name}`, { headers: token === undefined ? {} : { authorization: `Bearer ${token}` } })).status;
 
@@ -1382,6 +1381,124 @@ describe("a registered project", () => {
       clock += 60_000;
       logged.mockRestore();
     }
+  });
+});
+
+describe("a registered project's limits", () => {
+  const listed: HostedListing = { id: "80", owner: "someone", name: "limited", formerNames: [], defaultBranch: "main", listedPrivate: false };
+  const there = projectApi("80");
+  const TOKEN = "job-of-80";
+  /** On GitHub, with no batch here. */
+  const UNCHECKED = "9".repeat(40);
+  const idOf = (n: number) => `80000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const withRow = (row: Partial<HostedListing>, work: () => Promise<void>) => withRows([{ ...listed, ...row }], work);
+  const usage = async () => {
+    const page = await (await app.request(`${ORIGIN}/someone/limited/limits`)).text();
+    return [...page.matchAll(/<dd>([^<]*?) of /g)].map(([, said]) => said);
+  };
+  const stories = (count: number, from = 0) => Array.from({ length: count }, (_, i) => ({ story: `s${from + i}`, imageHash: hash }));
+  const refusal = async (response: Response) => {
+    const { code, message } = ((await response.json()) as { error: { code: string; message: string } }).error;
+    return [response.status, { code, message }];
+  };
+  const object = () => env.PROJECTS.getByName("80") as unknown as RewindableObject;
+
+  it("count each render, new file, and byte once, however often it's sent", () =>
+    withRow({}, async () => {
+      expect(await usage()).toEqual(["0", "0", "0 MB"]);
+      for (let sent = 0; sent < 2; sent++) expect((await there("PUT", `/images/${hash}`, TOKEN, png)).status).toBe(200);
+      const [read] = (await object().execute([{ sql: "SELECT renders, files, bytes FROM usage" }])).rows;
+      expect(read).toEqual([{ renders: 0, files: 1, bytes: png.length }]);
+      expect((await there("PUT", `/batches/${idOf(1)}`, TOKEN, facts(FIRST_SHA))).status).toBe(200);
+      for (let sent = 0; sent < 2; sent++) expect((await there("POST", `/batches/${idOf(1)}/renders`, TOKEN, { renders: stories(120) })).status).toBe(200);
+      expect((await there("POST", `/batches/${idOf(1)}/renders`, TOKEN, { renders: stories(100, 60) })).status).toBe(200);
+      expect((await usage()).slice(0, 2)).toEqual(["160", "1"]);
+      expect((await there("POST", `/batches/${idOf(1)}/finish`, TOKEN, { count: 160, finishedAt: 600 })).status).toBe(200);
+      // A pair's record, which no table has a row for, and a built Storybook's files and the list of them.
+      const record = `/derived/${hash}/${"e".repeat(64)}/diff-1`;
+      for (let sent = 0; sent < 2; sent++) expect((await there("PUT", record, TOKEN, new Uint8Array([1, 2, 3]))).status).toBe(200);
+      expect((await usage())[1]).toBe("2");
+      const text = new TextEncoder().encode("<title>Storybook</title>");
+      const file = toHex(await sha256(text));
+      const zipped = await gzip(text);
+      for (let sent = 0; sent < 2; sent++) {
+        expect((await there("PUT", `/storybooks/files/${file}`, TOKEN, zipped, { "content-encoding": "gzip" })).status).toBe(200);
+        expect((await there("PUT", `/storybooks/${"d".repeat(64)}`, TOKEN, { files: [{ path: "index.html", fileHash: file }] })).status).toBe(200);
+      }
+      expect((await usage())[1]).toBe("4");
+    }));
+
+  it("refuse a new batch once one's reached, with a red status that says why, and take the rest of one that's begun", async () => {
+    await withRow({}, async () => expect((await there("PUT", `/batches/${idOf(2)}`, TOKEN, facts(NEXT_SHA))).status).toBe(200));
+    await withRow({ limits: { rendersPerMonth: 160 } }, async () => {
+      statuses.length = 0;
+      const why = "Uploads are paused until February 1: this project has used its 160 renders for the month";
+      // One already checked keeps the status it has.
+      expect(await refusal(await there("PUT", `/batches/${idOf(3)}`, TOKEN, facts(FIRST_SHA)))).toEqual([403, { code: "uploads-paused", message: `${why}.` }]);
+      expect(statuses).toEqual([]);
+      expect((await refusal(await there("PUT", `/batches/${idOf(3)}`, TOKEN, facts(UNCHECKED))))[0]).toBe(403);
+      expect(statuses).toEqual([{ sha: UNCHECKED, status: { state: "error", description: why }, url: `${ORIGIN}/someone/limited/limits` }]);
+      expect(await (await app.request(`${ORIGIN}/someone/limited/limits`)).text()).toContain(why);
+      // The one already begun, and what's already there.
+      expect((await there("PUT", `/batches/${idOf(2)}`, TOKEN, facts(NEXT_SHA))).status).toBe(200);
+      expect((await there("POST", `/batches/${idOf(2)}/renders`, TOKEN, { renders: stories(1) })).status).toBe(200);
+      expect((await there("POST", `/batches/${idOf(2)}/finish`, TOKEN, { count: 1, finishedAt: 600 })).status).toBe(200);
+      expect((await app.request(`${ORIGIN}/someone/limited/api/batches/${idOf(1)}`)).status).toBe(200);
+    });
+  });
+
+  it("start again with the month, but for what's stored", async () => {
+    clock += 32 * 24 * 60 * 60_000;
+    await withRow({ limits: { rendersPerMonth: 160 } }, async () => {
+      expect((await usage()).slice(0, 2)).toEqual(["0", "0"]);
+      expect((await there("PUT", `/batches/${idOf(3)}`, TOKEN, facts(FIRST_SHA))).status).toBe(200);
+    });
+    await withRow({ limits: { storedBytes: 10 } }, async () =>
+      expect(await refusal(await there("PUT", `/batches/${idOf(4)}`, TOKEN, facts(FIRST_SHA)))).toEqual([403, { code: "uploads-paused", message: "Uploads are paused: this project has stored its 0 MB." }]));
+  });
+
+  it("refuse everything that's stored once a batch already begun has gone too far past one", async () => {
+    await withRow({}, async () => {
+      const month = new Date(clock).toISOString().slice(0, 7);
+      await object().execute([{ sql: "INSERT INTO usage(month, renders) VALUES (?1, 2050000)", params: [month] }]);
+      try {
+        for (const [method, route, body] of [
+          ["PUT", `/images/${hash}`, png],
+          ["POST", `/batches/${idOf(3)}/renders`, { renders: stories(1) }],
+          ["POST", "/commits", { commits: [] }],
+          ["PUT", `/storybooks/files/${hash}`, png],
+          ["PUT", `/storybooks/${hash}`, { files: [] }],
+          ["PUT", `/derived/${hash}/${hash}/diff-1`, png],
+        ] as const) expect((await refusal(await there(method, route, TOKEN, body)))[1], route).toMatchObject({ code: "uploads-paused" });
+        // Nothing of whoever may not upload is told it's full.
+        expect((await refusal(await there("PUT", `/images/${hash}`, null, png)))[1]).toMatchObject({ code: "not-allowed" });
+      } finally {
+        await object().execute([{ sql: "DELETE FROM usage WHERE month = ?1", params: [month] }]);
+      }
+    });
+  });
+
+  it("refuse a file that's too large, and any new batch while the operator has paused it", async () => {
+    await withRow({ limits: { fileBytes: png.length - 1 } }, async () => {
+      expect(await refusal(await there("PUT", `/images/${hash}`, TOKEN, png))).toEqual([413, { code: "image-too-large", message: `This server takes images of at most ${png.length - 1} bytes.` }]);
+      // With the code on which a push goes on without its built Storybook.
+      expect(await refusal(await there("PUT", `/storybooks/${hash}`, TOKEN, { files: [{ path: "index.html", fileHash: hash }] }))).toMatchObject([413, { code: "file-too-large" }]);
+    });
+    await withRow({ uploadsPaused: true }, async () => {
+      statuses.length = 0;
+      expect((await refusal(await there("PUT", `/batches/${idOf(5)}`, TOKEN, facts(UNCHECKED))))[0]).toBe(403);
+      expect(statuses).toMatchObject([{ status: { state: "error", description: "Uploads are paused: Selfie's operator has paused them for this project" } }]);
+      // One that's not on GitHub yet is refused for that, with no status to say it on.
+      expect((await refusal(await there("PUT", `/batches/${idOf(6)}`, TOKEN, facts(UNPUSHED))))[1]).toMatchObject({ code: "commit-not-pushed" });
+      expect(statuses.length).toBe(1);
+    });
+  });
+
+  it("are shown to whoever may see the project, and to nobody else", async () => {
+    await withRow({ listedPrivate: true }, async () => {
+      expect((await app.request(`${ORIGIN}/someone/limited/limits`)).status).toBe(404);
+      expect((await app.request(`${ORIGIN}/someone/limited/limits`, { headers: { cookie: "__Host-pgstencil.session_token=reader" } })).status).toBe(200);
+    });
   });
 });
 

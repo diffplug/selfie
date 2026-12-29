@@ -5,7 +5,7 @@ import type { Sql, SqlStatement } from "./sql.ts";
 // As one bound parameter.
 const HASHES_PER_STATEMENT = 1_000;
 
-type HashTable = "images" | "built_storybooks" | "built_storybook_files";
+export type HashTable = "images" | "built_storybooks" | "built_storybook_files";
 
 // The caller joins the row at the hash prefix as 'candidate'. Only an occupied prefix or zero
 // can have a matching negative row. SQLite evaluates CASE lazily, so ordinary hits and misses

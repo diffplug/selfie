@@ -46,6 +46,7 @@ To mount under `/api`. `GET /repositories/:owner/:name` finds a repository's pro
 |---|---|---|
 | 400 | `bad-request`, `bad-image` | It can't be understood, or isn't in a form a store keeps |
 | 403 | `not-allowed` | The token can do something here, but not this |
+| 403 | `uploads-paused` | The project is over its limits, or its uploads are paused (`docs/specs/cloud.md` → Limits) |
 | 404 | `not-found`, `unknown-batch`, `unknown-image` | The project can't be seen, or doesn't hold that |
 | 409 | `batch-dirty`, `commit-not-pushed`, and `BatchError`'s other codes | The request can't apply to the data as it stands |
 | 413 | `image-too-large`, `file-too-large`, `derived-too-large`, `body-too-large` | It's more than the server takes |

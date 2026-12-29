@@ -1,3 +1,5 @@
+import type { Limits } from "./limits.ts";
+
 /** A project this service hosts, as it's written down. */
 export interface ListedProject {
   /** GitHub's permanent repository ID, which is also the project's D1 binding suffix and R2 prefix. */
@@ -9,9 +11,17 @@ export interface ListedProject {
 }
 
 /** A listed project, and whether it's listed as private. */
-export type HostedListing = ListedProject & {
+export type WrittenListing = ListedProject & {
   /** It's in the secret, or the registry lists it as private, so it's private whatever GitHub says, and GitHub is never asked. */
   readonly listedPrivate?: boolean;
+};
+
+/** One in the registry. */
+export type HostedListing = WrittenListing & {
+  /** The operator has paused its uploads. */
+  readonly uploadsPaused?: boolean;
+  /** Those it has of its own, in place of `LIMITS`. */
+  readonly limits?: Partial<Limits>;
 };
 
 // This file is public, so a private repository is never named here: it goes in the `PRIVATE_PROJECTS` secret.
@@ -37,7 +47,7 @@ const mentions = (secret: string, id: string) => secret.match(/\d+/g)?.includes(
  * One that can't be read hosts none of its projects, even one that's above too, and the others carry on. The log never says what was in it.
  * One listed there is private, even if it's above too, and GitHub says which of the others are public.
  */
-export function allProjects(secret: string | undefined): readonly HostedListing[] {
+export function allProjects(secret: string | undefined): readonly WrittenListing[] {
   if (!secret) return projects;
   let hidden: unknown;
   try {

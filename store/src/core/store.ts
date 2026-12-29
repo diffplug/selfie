@@ -13,6 +13,7 @@ import { encodePam, type RawImage } from "./pam.ts";
 import { CREATE_BATCH_TABLES } from "./render-batches.ts";
 import { CREATE_BUILT_STORYBOOK_TABLES } from "./built-storybooks.ts";
 import type { Sql, SqlStatement } from "./sql.ts";
+import { CREATE_USAGE_TABLE, type Usage } from "./usage.ts";
 
 const CREATE_IMAGES_TABLE = `CREATE TABLE IF NOT EXISTS images (
   key INTEGER PRIMARY KEY,
@@ -52,7 +53,7 @@ export interface StoreSchema {
 /** The schema version `initStoreSchema` leaves a store at. */
 export const STORE_SCHEMA_VERSION = 2;
 
-const CREATE_STORE_TABLES = [CREATE_IMAGES_TABLE, ...CREATE_BATCH_TABLES, ...CREATE_BUILT_STORYBOOK_TABLES];
+const CREATE_STORE_TABLES = [CREATE_IMAGES_TABLE, ...CREATE_BATCH_TABLES, ...CREATE_BUILT_STORYBOOK_TABLES, CREATE_USAGE_TABLE];
 /** Every table `initStoreSchema` creates, by name. */
 export const STORE_TABLES = CREATE_STORE_TABLES.flatMap((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? []);
 
@@ -136,6 +137,8 @@ export async function initStoreSchema(sql: Sql, { version, migrations, tables }:
 export interface ReceivingStoreOptions {
   readonly sql: Sql;
   readonly blob: Blobs;
+  /** Counts what it receives, if it's given. */
+  readonly usage?: Usage | undefined;
 }
 
 export interface StoreOptions extends ReceivingStoreOptions {
@@ -167,10 +170,12 @@ export class ImageHashMismatchError extends Error {
 export class ReceivingStore {
   protected readonly sql: Sql;
   protected readonly blob: Blobs;
+  readonly #usage: Usage | undefined;
 
-  constructor({ sql, blob }: ReceivingStoreOptions) {
+  constructor({ sql, blob, usage }: ReceivingStoreOptions) {
     this.sql = sql;
     this.blob = blob;
+    this.#usage = usage;
   }
 
   /**
@@ -186,8 +191,9 @@ export class ReceivingStore {
     // Bytes first, as ever, so a row always means the bytes exist.
     const blobKey = imageBlobKey(hash);
     if (!(await this.blob.has(blobKey))) await this.blob.put(blobKey, file);
-    const [row] = await this.sql.run(imageInsertStatement(hash));
-    return { hash, key: checkedKey(row?.key) };
+    const counted = this.#usage === undefined ? [] : [this.#usage.fileStatement("images", hash, file.length)];
+    const rows = (await this.sql.batch([...counted, imageInsertStatement(hash)])).at(-1);
+    return { hash, key: checkedKey(rows?.[0]?.key) };
   }
 
   /** Which of these images this store doesn't hold, so another store need only send those. */

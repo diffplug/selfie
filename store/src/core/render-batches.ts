@@ -4,6 +4,7 @@ import { assertImageHash, truncateHexHash } from "./image-hash.ts";
 import { InputError } from "./input-error.ts";
 import type { Sql, SqlParam, SqlRow, SqlStatement } from "./sql.ts";
 import { hexOrNull, uuidBytes } from "./sql-bytes.ts";
+import type { Usage } from "./usage.ts";
 import { filterStories } from "./stories.ts";
 
 /**
@@ -597,6 +598,8 @@ export class BatchError extends Error {
 
 export interface RenderBatchesPlumbing {
   readonly sql: Sql;
+  /** Counts the renders it records, if it's given. */
+  readonly usage?: Usage | undefined;
   /** Defaults to `Date.now`. Tests inject one to control time. */
   readonly now?: () => number;
 }
@@ -607,10 +610,12 @@ export interface RenderBatchesPlumbing {
  */
 export class RenderBatches {
   readonly #sql: Sql;
+  readonly #usage: Usage | undefined;
   readonly #now: () => number;
 
-  constructor({ sql, now = Date.now }: RenderBatchesPlumbing) {
+  constructor({ sql, usage, now = Date.now }: RenderBatchesPlumbing) {
     this.#sql = sql;
+    this.#usage = usage;
     this.#now = now;
   }
 
@@ -680,7 +685,9 @@ export class RenderBatches {
       })),
     ];
     for (const group of chunks(statements, STATEMENTS_PER_REQUEST)) {
-      const results = await this.#sql.batch(group.map(({ statement }) => statement));
+      const recording = group.map(({ statement }) => statement);
+      // Counting returns no rows, so it doesn't change how many come back.
+      const results = await this.#sql.batch(this.#usage?.countingRenders(batchId, names, recording) ?? recording);
       const written = results.reduce((sum, rows) => sum + rows.length, 0);
       const sent = group.reduce((sum, { rows }) => sum + rows, 0);
       if (written < sent) {
