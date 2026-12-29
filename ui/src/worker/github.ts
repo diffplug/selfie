@@ -168,9 +168,13 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
       // It's asked for by login, which someone else may have taken since a moment ago.
       if (String(user?.id) !== accountId) return { login, view: false, decide: false };
       // `maintain` is said as `write`, and `triage` as `read`.
-      if (permission === "admin" || permission === "write") return { login, view: true, decide: true };
+      const writes = permission === "admin" || permission === "write";
+      if (!writes && permission !== "read") return { login, view: false, decide: false };
+      // Null if another repository has since taken the name, which is then the one they may do it in.
+      const hidden = await isPrivate(repository, signal);
+      if (writes) return { login, view: hidden !== null, decide: hidden !== null };
       // GitHub says `read` of everyone there is if the repository is public, even one listed here as private.
-      return { login, view: permission === "read" && (await isPrivate(repository, signal)) === true, decide: false };
+      return { login, view: hidden === true, decide: false };
     },
     async administered(where, accountId) {
       const signal = AbortSignal.timeout(ADDABLE_TIMEOUT_MS);

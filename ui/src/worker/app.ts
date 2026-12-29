@@ -21,7 +21,7 @@ import { passes } from "./passes.ts";
 import { newestNamed, projectNamed } from "./projects.ts";
 import type { LastCopies, Registry } from "./registry.ts";
 import { rewind, REWIND_MS, type RewindableObject } from "./rewind.ts";
-import { noProjectPage, signInPage } from "./sign-in-page.ts";
+import { arrivingPage, noProjectPage, signInPage } from "./sign-in-page.ts";
 import { addingPage, invitationPage, type AddingProblem, type AddingView } from "./sign-up-page.ts";
 import type { SignUps } from "./sign-ups.ts";
 import { everyStorybookOrigin, isStorybookOrigin, storybookOriginOf } from "./storybook-origins.ts";
@@ -354,6 +354,17 @@ export function createCloudApp(config: CloudConfig): Hono {
     // each of those is to this site or to GitHub.
     context.res.headers.set("Content-Security-Policy", SIGN_IN_POLICY);
   };
+  /**
+   * Answers a visit another site sent with one page, the same whatever was asked for, that opens the address again from
+   * here, before anything is looked up. A browser says where a visit is from, and one too old to is let on.
+   */
+  const arriving = async (context: Context, next: () => Promise<void>) => {
+    const from = context.req.header("sec-fetch-site");
+    if (context.req.method !== "GET" || (from !== "cross-site" && from !== "same-site")) return next();
+    context.header("Cross-Origin-Opener-Policy", "same-origin");
+    const { pathname, search } = new URL(context.req.url);
+    return context.html(arrivingPage(localPath(`${pathname}${search}`, reviewOrigin)));
+  };
   app.get("/sign-in", signInPolicy, (context) => {
     const failed = context.req.query("failed");
     // Only a code the callback could have made, since anyone can link here with anything after `failed=`.
@@ -390,7 +401,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     })());
   const addingView = (context: Context, view: Partial<AddingView> & { readonly problem: AddingProblem | null }) =>
     context.html(addingPage({ repositories: [], given: "", ...view }), view.problem === null || view.problem === "none-there" ? 200 : 422);
-  app.get("/new", signInPolicy, noStoreByDefault, async (context) => {
+  app.get("/new", signInPolicy, noStoreByDefault, arriving, async (context) => {
     const account = await login.accountOf(context.req.raw);
     const { pathname, search } = new URL(context.req.url);
     if (account === null) return context.redirect(`/sign-in?next=${encodeURIComponent(localPath(`${pathname}${search}`, reviewOrigin))}`, 303);
@@ -580,7 +591,8 @@ export function createCloudApp(config: CloudConfig): Hono {
   });
 
   // The headers come first, so they're on every answer: one that only a project that's here gives would say it is.
-  app.use("/:owner/:repo/api/*", reviewHeaders, noStoreByDefault, visibleToApi, sameOriginWrites(() => reviewOrigin));
+  app.use("/:owner/:repo/*", reviewHeaders, noStoreByDefault, arriving);
+  app.use("/:owner/:repo/api/*", visibleToApi, sameOriginWrites(() => reviewOrigin));
   app.route(
     "/:owner/:repo/api",
     createReviewApi(async (context) => {
@@ -601,8 +613,8 @@ export function createCloudApp(config: CloudConfig): Hono {
     if (!page.ok) throw new Error(`The client's document answered ${page.status}`);
     return context.html((await page.text()).replace("<head>", `<head><meta name="selfie-base" content="/${owner}/${repo}">`));
   };
-  app.get("/:owner/:repo", reviewHeaders, noStoreByDefault, visibleToPage, servePage);
-  app.get("/:owner/:repo/*", reviewHeaders, noStoreByDefault, visibleToPage, servePage);
+  app.get("/:owner/:repo", visibleToPage, servePage);
+  app.get("/:owner/:repo/*", visibleToPage, servePage);
 
   app.all("*", (context) => context.text("Not found.", 404));
   return app;

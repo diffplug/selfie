@@ -1385,6 +1385,35 @@ describe("a registered project", () => {
   });
 });
 
+describe("a visit another site sent", () => {
+  const visit = (path: string, from: string | null, session = "writer") =>
+    app.request(`${ORIGIN}${path}`, { headers: { cookie: `__Host-pgstencil.session_token=${session}`, ...(from === null ? {} : { "sec-fetch-site": from }) } });
+
+  it("gets one page that opens the address again, before anything is looked up", async () => {
+    const said = async (path: string, from: string, session?: string) => {
+      const before = registryAsked;
+      const answer = await visit(path, from, session);
+      expect(registryAsked).toBe(before);
+      const headers = [...answer.headers].filter(([name]) => name !== "content-length");
+      return [answer.status, headers, (await answer.text()).replaceAll(path.replaceAll("&", "&amp;"), "")];
+    };
+    clock += 61_000;
+    for (const from of ["cross-site", "same-site"]) {
+      const never = await said("/diffplug/never", from);
+      expect(never[0]).toBe(200);
+      expect(never[2]).toContain('http-equiv="refresh" content="0;url="');
+      expect(Object.fromEntries(never[1] as [string, string][])).toMatchObject({ "cross-origin-opener-policy": "same-origin", "cache-control": "no-store" });
+      for (const path of ["/diffplug/secret", "/diffplug/selfie", "/diffplug/secret/batches/x?a=1&b=2", "/diffplug/secret/api/reviews"]) expect(await said(path, from), path).toEqual(never);
+      expect(await said("/diffplug/secret", from, "stranger")).toEqual(never);
+    }
+    expect(await (await visit("/new?installation_id=9", "cross-site")).text()).toContain('content="0;url=/new?installation_id=9"');
+  });
+
+  it("is let on from here, from the address bar, and from a browser that doesn't say", async () => {
+    for (const from of ["same-origin", "none", null]) expect(await (await visit("/diffplug/selfie", from)).text(), String(from)).toContain("selfie-base");
+  });
+});
+
 describe("adding a repository", () => {
   const WRITER = "2924992";
   const as = (session: string | null): Record<string, string> => (session === null ? {} : { cookie: `__Host-pgstencil.session_token=${session}` });
