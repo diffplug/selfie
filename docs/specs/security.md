@@ -37,7 +37,7 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 - **That a project listed in the Worker's code is hosted here.** That list is public, so if its repository goes private, its name is known. Everything else about it is private.
 - **A built Storybook sending its own files away.** It's the project's own code.
 - **A project's own machines.** `selfie pull` puts its images on them (`docs/specs/cli.md` → Commands).
-- **A malicious release of a dependency we build, deploy, or run with.** We keep our production dependencies few, and install a new version of one, or of anything it brings in, only once it has been out for a day, but for pgstencil's, which are our own. It isn't practical to keep all third-party code out of every security-critical path.
+- **A malicious release of a dependency we build, deploy, or run with.** We minimize production dependencies and are careful about accepting new versions of dependencies and their transitives, but it isn't practical to keep all third-party code out of every security-critical path.
 
 ## Known gaps
 
