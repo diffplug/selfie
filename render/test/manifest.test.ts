@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
@@ -7,8 +7,6 @@ import {
   storyFileName,
   toManifestStory,
   totalsOf,
-  writeManifest,
-  type Manifest,
   type ManifestStory,
 } from "../src/manifest.ts";
 import type { WorkerStoryResult } from "../src/worker/protocol.ts";
