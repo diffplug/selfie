@@ -25,6 +25,7 @@ await run("GRANT INSERT (id, owner, name, default_branch, listed_private, added_
 // Never when one was asked for, which is what says when a project's row may go, and only by this.
 await run("GRANT INSERT (project, asked_by) ON deletions TO selfie_app");
 await run("GRANT EXECUTE ON FUNCTION forget_project(bigint) TO selfie_app");
+await run("GRANT EXECUTE ON FUNCTION forget_account(bigint) TO selfie_app");
 await run("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO selfie_app");
 await run("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO selfie_app");
 await run("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO selfie_app");

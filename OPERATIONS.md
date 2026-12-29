@@ -316,7 +316,7 @@ INSERT INTO invitations (account_id, invited_at) VALUES (<account id>, now())
 ON CONFLICT (account_id) DO UPDATE SET invited_at = now();
 ```
 
-Nothing tells them, so write to them. Deleting the row stops them adding more, and leaves what they've added.
+Nothing tells them, so write to them. Deleting the row stops them adding more, and leaves what they've added. It goes too when they delete their account.
 
 ### Rewinding a project
 

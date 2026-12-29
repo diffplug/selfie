@@ -42,7 +42,7 @@ A person adds their own public repository at `/new`: they sign in, install the G
 - **Must take only a repository the GitHub App is installed on, from someone GitHub says has `admin` in it, by their account's numeric ID**, asked with a token that can read only metadata and is never kept. **Must take an `installation_id` or a name as only where to look**, since anyone can write either.
 - **Must list only the repositories that person administers**, from the installation they came from, asking about the 50 most recently pushed of its first 1,000. Any other is added by its name.
 - **Must answer alike, and as late as any refusal to someone signed in (`docs/specs/access.md` → Private projects), whether a repository isn't there, isn't theirs, or doesn't have the App, or GitHub won't say.**
-- **Must let in only the GitHub accounts the operator has invited**, by numeric ID, and take a request from anyone else. **Must let the Worker's role record a request, and never an invitation.** `OPERATIONS.md` → Inviting someone says how.
+- **Must let in only the GitHub accounts the operator has invited**, by numeric ID, and take a request from anyone else. **Must let the Worker's role record a request, and never an invitation**, and delete either only with the account it's for. `OPERATIONS.md` → Inviting someone says how.
 - **Must refuse a private repository, for now.** One that's here already only opens.
 - **Must add a repository whatever other project has or had its name**, and it answers to that name from then on ([The registry](#the-registry)). One whose name belongs to another project in the Worker's code is refused like one that isn't there.
 - **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
@@ -129,6 +129,7 @@ The Worker `selfie-backup` copies the registry, and every registered project's d
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
 | `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going |
 | `/sign-out` | Ends the session |
+| `/account` | Where someone signs out, or deletes their account (`docs/specs/access.md` → Deleting an account), or a redirect to sign in |
 | `/api/…` | The sync routes (`docs/specs/sync.md` → Routes), and the operator's rewind ([Rewinding a project](#rewinding-a-project)) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
 | `/:owner/:repo/limits` | What a registered project has used of its [limits](#limits) |

@@ -91,7 +91,7 @@ function Facts({ view }: { view: BatchView }) {
       <Fact term="Recorded">
         <RelativeTime date={new Date(batch.startedAt)} />
       </Fact>
-      <Fact term="Decisions are by">{actor ?? onlookerSays(view) ?? (isHosted ? <Link href={signInHref()}>Sign in to approve</Link> : "Nobody: set git config user.email")}</Fact>
+      <Fact term="Decisions are by">{(actor !== null && isHosted ? <Link href="/account">{actor}</Link> : actor) ?? onlookerSays(view) ?? (isHosted ? <Link href={signInHref()}>Sign in to approve</Link> : "Nobody: set git config user.email")}</Fact>
       {batch.storyFilter !== null && (
         <Fact term="Story filter">
           {batch.storyFilter.patterns.length > 3 ? (

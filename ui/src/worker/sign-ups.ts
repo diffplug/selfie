@@ -10,6 +10,8 @@ export interface SignUps {
   ask(accountId: string): Promise<void>;
   /** Adds a project to the registry, unless one with its ID is there. */
   add(repository: Addable, accountId: string): Promise<void>;
+  /** Deletes all that's kept of an account, its sessions and invitation included, and none of the projects it added. */
+  forget(accountId: string): Promise<void>;
 }
 
 export function signUps(url: string): SignUps {
@@ -24,6 +26,9 @@ export function signUps(url: string): SignUps {
     },
     async add({ id, owner, name, defaultBranch, isPrivate }, accountId) {
       await query("INSERT INTO projects (id, owner, name, default_branch, listed_private, added_by) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING", [id, owner, name, defaultBranch, isPrivate, accountId]);
+    },
+    async forget(accountId) {
+      await query("SELECT forget_account($1)", [accountId]);
     },
   };
 }
