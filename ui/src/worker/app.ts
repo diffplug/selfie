@@ -3,25 +3,30 @@
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
-import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, type Comparison, type SqlAdapter } from "selfie-store";
+import { Blobs, BuiltStorybooks, initStoreSchema, ReceivingStore, RenderBatches, Sql, DerivedBlobs, Usage, type Comparison, type SqlAdapter } from "selfie-store";
 import { DurableObjectAdapter } from "selfie-store/adapters/durable-object";
 import { R2BlobStorage, type R2BucketLike } from "selfie-store/adapters/r2";
 import { createReviewApi, pageHeaders, sameOrigin, sameOriginWrites } from "../server/app.ts";
 import { hostedReviewSource, hostedViews, statusOfBatch, type HostedProject, type Viewer } from "../server/hosted.ts";
 import { afterResponse, boundedBody, boundedJson, errorCodes, errorId, failure, logError, loggedPath, noStoreByDefault } from "../server/http.ts";
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
-import { createSyncApi, type SyncAccess, type SyncProject } from "../server/sync.ts";
+import { createSyncApi, type SyncAccess, type SyncProject, type UploadLimits } from "../server/sync.ts";
+import { accountDeletedPage, accountPage } from "./account-page.ts";
 import type { ActionsTokens } from "./actions-tokens.ts";
 import { sameSecret, WRITER } from "./auth.ts";
 import { keptStorybookPath, type OpenPullRequest } from "../shared/api.ts";
+import { deletedPage, deletePage, notAdminPage } from "./delete-page.ts";
+import type { Deletions } from "./deletions.ts";
 import type { GitHub, PersonAccess } from "./github.ts";
 import { holding, type Held } from "./held.ts";
+import { LIMITS, whyFull, whyPaused, type Limits } from "./limits.ts";
+import { limitsPage } from "./limits-page.ts";
 import { localPath, type Login } from "./login.ts";
 import { passes } from "./passes.ts";
-import { projectNamed } from "./projects.ts";
+import { newestNamed, projectNamed, type HostedListing } from "./projects.ts";
 import type { LastCopies, Registry } from "./registry.ts";
 import { rewind, REWIND_MS, type RewindableObject } from "./rewind.ts";
-import { noProjectPage, signInPage } from "./sign-in-page.ts";
+import { arrivingPage, noProjectPage, signInPage } from "./sign-in-page.ts";
 import { addingPage, invitationPage, type AddingProblem, type AddingView } from "./sign-up-page.ts";
 import type { SignUps } from "./sign-ups.ts";
 import { everyStorybookOrigin, isStorybookOrigin, storybookOriginOf } from "./storybook-origins.ts";
@@ -40,6 +45,9 @@ export interface CloudProject {
   readonly sql: SqlAdapter;
   /** What CI may upload to this project with, and to no other, besides a GitHub Actions token. It can't approve anything. */
   readonly uploadToken: string | undefined;
+  /** What it may record and store. Left out for one written down with the Worker, which is the operator's own and has none. */
+  readonly limits?: Limits;
+  readonly uploadsPaused?: boolean;
 }
 
 export interface CloudConfig {
@@ -47,8 +55,10 @@ export interface CloudConfig {
   readonly projects: readonly CloudProject[];
   /** Those added since. */
   readonly registry: Registry;
-  /** Who may add one, and adding it. */
+  /** Who may add one, adding it, and forgetting who they are. */
   readonly signUps: SignUps;
+  /** Asking for one to be deleted. `eraseDue` does the rest. */
+  readonly deletions: Pick<Deletions, "ask" | "isAsked" | "isLate">;
   /** The object that is a registered project's own database, by its repository's ID. Asking anything of it makes it. */
   readonly registeredObject: (id: string) => RewindableObject;
   /** How the latest night's copies went. */
@@ -77,9 +87,9 @@ export interface CloudConfig {
   readonly refusalMs?: { readonly anyone: number; readonly session: number };
 }
 
-/** How old the latest night's copies can be, and how long what's said of them is kept, since anyone can ask. */
+/** How old the latest night's copies can be, and how long what a health check says is kept, since anyone can ask. */
 const COPIES_MS = 26 * 60 * 60 * 1000;
-const COPIES_KEPT_MS = 60 * 1000;
+const HEALTH_KEPT_MS = 60 * 1000;
 
 /** How many later commits a decision says the status of again, besides its own. See docs/specs/cloud.md -> Commit status. */
 const MAX_STATUSES_REACHING = 50;
@@ -98,8 +108,8 @@ const STORYBOOK_PASS_MS = 60 * 60 * 1000;
  * session, since the auth adapter and GitHub are asked about them too.
  */
 const REFUSAL_MS = { anyone: 3000, session: 6000 } as const;
-/** How long after someone adds a project their browser has the registry read again wherever it lands, which is longer than any Worker uses an old list for. */
-const ADDED_MS = 2 * 60 * 1000;
+/** How long after someone adds or deletes a project their browser has the registry read again wherever it lands, which is longer than any Worker uses an old list for. */
+const CHANGED_MS = 2 * 60 * 1000;
 /** Says on a request's context whether it was let in because the project is public, and not for who sent it. */
 const SEEN_AS_PUBLIC = "seenAsPublic";
 /** The project a request was let into, on its context, so that nothing past there looks it up again. */
@@ -132,6 +142,9 @@ export function createCloudApp(config: CloudConfig): Hono {
   const open = (project: CloudProject) => {
     const sql = new Sql(project.sql);
     const blob = new Blobs(new R2BlobStorage({ bucket, project: project.id }));
+    /** What it may upload, and what counts it, if it has limits. */
+    const limited = project.limits && { limits: project.limits, pausedByOperator: project.uploadsPaused ?? false, usage: new Usage({ sql, now }) };
+    const usage = limited?.usage;
     // Kept for a while, so each look at the page doesn't ask GitHub. Only an answer is, and never the asking, since a
     // request waiting on another's would wait forever if that one were canceled. Whoever looks meanwhile asks too.
     let pulls: { readonly open: readonly OpenPullRequest[] | null; readonly until: number } | null = null;
@@ -167,10 +180,10 @@ export function createCloudApp(config: CloudConfig): Hono {
       return `${await storybookOriginOf(storybookSite, project.id, build)}/${project.id}/${await storybookPasses.issue(storybookSubject(project.id, build), until)}${keptStorybookPath(build)}`;
     };
     const hosted: Omit<HostedProject, "storybookUrl"> = {
-      batches: new RenderBatches({ sql }),
-      storybooks: new BuiltStorybooks({ sql, blob }),
-      store: new ReceivingStore({ sql, blob }),
-      derived: new DerivedBlobs(blob),
+      batches: new RenderBatches({ sql, usage }),
+      storybooks: new BuiltStorybooks({ sql, blob, usage }),
+      store: new ReceivingStore({ sql, blob, usage }),
+      derived: new DerivedBlobs(blob, usage),
       name: project.name,
       defaultBranch: project.defaultBranch,
       pullRequests,
@@ -187,6 +200,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       isPublic,
       accessOfPerson,
       hosted,
+      limited,
       /**
        * What its pages read, by why they were let in. A pass goes only to someone who may see it whoever else may, so a
        * project made private in the middle of a stranger's request gives them a link that no longer opens.
@@ -213,27 +227,28 @@ export function createCloudApp(config: CloudConfig): Hono {
       const listed = JSON.stringify(listing);
       const before = registered.get(listing.id);
       // Opened again only if it's changed, such as by a rename, since it holds on to what GitHub said of it.
-      next.set(listing.id, before?.listed === listed ? before : { listed, found: open({ ...listing, sql: new DurableObjectAdapter(() => config.registeredObject(listing.id)), uploadToken: undefined }) });
+      next.set(listing.id, before?.listed === listed ? before : { listed, found: open({ ...listing, limits: { ...LIMITS, ...listing.limits }, sql: new DurableObjectAdapter(() => config.registeredObject(listing.id)), uploadToken: undefined }) });
     }
     registered = next;
     return [...next.values()].map(({ found }) => found);
   };
   /**
    * The project `among` picks from a list. The registry is read for every one but those named in the Worker's code,
-   * so that if it can't be, a project listed as private fails as one that doesn't exist does.
+   * so that if it can't be, a project listed as private fails as one that doesn't exist does. One that `first` picks
+   * from the registry comes before one listed as private.
    */
-  const find = async (among: (listed: readonly CloudProject[]) => CloudProject | undefined, since?: number): Promise<Opened | undefined> => {
+  const find = async (among: (listed: readonly CloudProject[]) => CloudProject | undefined, since?: number, first: typeof among = () => undefined): Promise<Opened | undefined> => {
     const here = among(projects);
     const written = opened.find(({ project }) => project === here);
     if (written !== undefined && !written.project.listedPrivate) return written;
     const others = await openRegistered(since);
-    if (written !== undefined) return written;
-    const there = among(others.map(({ project }) => project));
-    return others.find(({ project }) => project === there);
+    const registeredProjects = others.map(({ project }) => project);
+    const there = first(registeredProjects) ?? (written === undefined ? among(registeredProjects) : undefined);
+    return others.find(({ project }) => project === there) ?? written;
   };
   const byId = (id: string | undefined, since?: number) => find((listed) => listed.find((project) => project.id === id), since);
   // Whatever their capitals, as GitHub finds a repository, and as `selfie push` asks, with its origin's in lowercase.
-  const byName = (owner: string | undefined, name: string | undefined, since?: number) => find((listed) => projectNamed(listed, owner, name), since);
+  const byName = (owner: string | undefined, name: string | undefined, since?: number) => find((listed) => projectNamed(listed, owner, name), since, (listed) => newestNamed(listed, owner, name));
 
   /**
    * Says what a commit reads as where people look, then reads it again, and says it again if it reads differently. GitHub
@@ -273,6 +288,27 @@ export function createCloudApp(config: CloudConfig): Hono {
       return [];
     });
     for (const later of reaching) await publish(found, later.gitSha, environment);
+  };
+
+  /** What a project may still upload, or undefined if it has no limits. */
+  const uploadLimitsOf = ({ project, limited, hosted }: Opened): UploadLimits | undefined => {
+    if (limited === undefined) return undefined;
+    const { limits, pausedByOperator, usage } = limited;
+    return {
+      fileBytes: limits.fileBytes,
+      whyPaused: async () => whyPaused(await usage.read(), limits, pausedByOperator, now()),
+      whyFull: async () => whyFull(await usage.read(), limits, now()),
+      // Red, and never nothing. The push that was refused fails too, so its job is red even if GitHub doesn't take this.
+      refused: async (gitSha, environment, why) => {
+        try {
+          // One that every story of was checked keeps what that said, as when its job is run again.
+          if ((await hosted.batches.batchesOfKindAt(gitSha, environment)).some(({ status, storyFilter }) => status !== "recording" && storyFilter === null)) return;
+          await github.postStatus(project, gitSha, { state: "error", description: why }, `${reviewOrigin}/${project.owner}/${project.name}/limits`);
+        } catch (error) {
+          console.error(error);
+        }
+      },
+    };
   };
 
   /**
@@ -353,6 +389,18 @@ export function createCloudApp(config: CloudConfig): Hono {
     // each of those is to this site or to GitHub.
     context.res.headers.set("Content-Security-Policy", SIGN_IN_POLICY);
   };
+  /**
+   * Answers a request another site sent, of any method, with one page, the same whatever was asked for, that opens the
+   * address again from here, before anything is looked up. A browser says where a request is from, and one too old to is
+   * let on.
+   */
+  const arriving = async (context: Context, next: () => Promise<void>) => {
+    const from = context.req.header("sec-fetch-site");
+    if (from !== "cross-site" && from !== "same-site") return next();
+    context.header("Cross-Origin-Opener-Policy", "same-origin");
+    const { pathname, search } = new URL(context.req.url);
+    return context.html(arrivingPage(localPath(`${pathname}${search}`, reviewOrigin)));
+  };
   app.get("/sign-in", signInPolicy, (context) => {
     const failed = context.req.query("failed");
     // Only a code the callback could have made, since anyone can link here with anything after `failed=`.
@@ -367,16 +415,25 @@ export function createCloudApp(config: CloudConfig): Hono {
   const secure = reviewSite.startsWith("https:");
   const addedCookie = secure ? "__Host-selfie-added" : "selfie-added";
   const addedPasses = passes(config.passSecret, "added");
-  /** When this browser last added a project, if it's just now, so that a Worker whose list is from before then reads it again, whatever is asked for. */
-  const addedAt = async (context: Context): Promise<number | undefined> => {
+  /** When this browser last added or deleted a project, if it's just now, so that a Worker whose list is from before then reads it again, whatever is asked for. */
+  const changedAt = async (context: Context): Promise<number | undefined> => {
     const pass = getCookie(context, addedCookie);
-    return pass !== undefined && (await addedPasses.check(pass, "", now())) === "good" ? Number(pass.split("-")[0]) - ADDED_MS : undefined;
+    return pass !== undefined && (await addedPasses.check(pass, "", now())) === "good" ? Number(pass.split("-")[0]) - CHANGED_MS : undefined;
+  };
+  /** Says so to this browser. The cookie has the name it had when only adding one set it. */
+  const setChanged = async (context: Context, at: number) => {
+    const pass = await addedPasses.issue("", at + CHANGED_MS);
+    context.header("Set-Cookie", `${addedCookie}=${pass}; Path=/; Max-Age=${CHANGED_MS / 1000}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`);
   };
   /** Those of a place on GitHub that someone may add, or null, at the same moment whatever the reason, which would say what's there. */
   const addable = (where: Parameters<GitHub["administered"]>[0], account: string) =>
     orRefused(refusalMs.session, (async () => {
       try {
-        const found = await github.administered(where, account);
+        // The Worker's own code keeps its projects' names, former ones included, so another repository can't have one.
+        const found = (await github.administered(where, account)).filter(({ id, owner, name }) => {
+          const written = projectNamed(projects, owner, name);
+          return written === undefined || written.listedPrivate === true || written.id === id;
+        });
         return found.length > 0 ? found : null;
       } catch (error) {
         console.error(error);
@@ -385,7 +442,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     })());
   const addingView = (context: Context, view: Partial<AddingView> & { readonly problem: AddingProblem | null }) =>
     context.html(addingPage({ repositories: [], given: "", ...view }), view.problem === null || view.problem === "none-there" ? 200 : 422);
-  app.get("/new", signInPolicy, noStoreByDefault, async (context) => {
+  app.get("/new", signInPolicy, noStoreByDefault, arriving, async (context) => {
     const account = await login.accountOf(context.req.raw);
     const { pathname, search } = new URL(context.req.url);
     if (account === null) return context.redirect(`/sign-in?next=${encodeURIComponent(localPath(`${pathname}${search}`, reviewOrigin))}`, 303);
@@ -414,15 +471,27 @@ export function createCloudApp(config: CloudConfig): Hono {
     const itsPage = `/${repository.owner}/${repository.name}`;
     // Its own page says whether they may see it, as it says to anyone.
     if ((await byId(repository.id)) !== undefined) return context.redirect(itsPage, 303);
+    if (await config.deletions.isAsked(repository.id)) return addingView(context, { problem: "deleted", given });
     if (repository.isPrivate) return addingView(context, { problem: "private", given });
-    // Under a name that something here still answers to, it would never be found.
-    if ((await byName(repository.owner, repository.name)) !== undefined) return addingView(context, { problem: "name-taken", given });
     const added = now();
     await config.signUps.add(repository, account);
-    if ((await byId(repository.id, added)) === undefined) return addingView(context, { problem: "name-taken", given });
-    const pass = await addedPasses.issue("", added + ADDED_MS);
-    context.header("Set-Cookie", `${addedCookie}=${pass}; Path=/; Max-Age=${ADDED_MS / 1000}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`);
+    if ((await byId(repository.id, added)) === undefined) throw new HTTPException(503, { message: "Selfie couldn't check that your repository was added. Try again in a minute." });
+    await setChanged(context, added);
     return context.redirect(itsPage, 303);
+  });
+
+  app.on(["GET", "POST"], "/account", signInPolicy, noStoreByDefault, arriving, sameOrigin(() => reviewOrigin), async (context) => {
+    const account = await login.accountOf(context.req.raw);
+    if (account === null) return context.redirect("/sign-in?next=/account", 303);
+    if (context.req.method !== "POST") return context.html(accountPage());
+    await config.signUps.forget(account);
+    // Only so that this browser drops its cookies, since the session is gone by now.
+    const signedOut = await login.signOut(context.req.raw).catch((error: unknown) => {
+      console.error(error);
+      return null;
+    });
+    for (const cookie of signedOut?.headers.getSetCookie() ?? []) context.header("Set-Cookie", cookie, { append: true });
+    return context.html(accountDeletedPage());
   });
 
   // GitHub's redirect back is the one route of the auth adapter that anything outside the Worker reaches.
@@ -430,18 +499,25 @@ export function createCloudApp(config: CloudConfig): Hono {
   app.get("/signed-in", signInPolicy, (context) => login.landed(context.req.raw));
   app.post("/sign-out", sameOrigin(() => reviewOrigin), (context) => login.signOut(context.req.raw));
 
-  // For a check outside Cloudflare, which says only whether they're there, and nothing of what's hosted.
-  let copies: { readonly there: boolean; readonly until: number } | null = null;
-  app.get("/api/health/copies", noStoreByDefault, async (context) => {
-    if (copies === null || copies.until <= now()) {
-      const last = await config.lastCopies().catch((error: unknown) => {
-        console.error(`How the nightly copies went couldn't be read: ${error instanceof Error ? error.message : "unknown"}`);
-        return null;
-      });
-      copies = { there: last !== null && last.failed === 0 && last.finishedAt > now() - COPIES_MS, until: now() + COPIES_KEPT_MS };
-    }
-    return copies.there ? context.text("Last night's copies are all there.") : context.text("Last night's copies aren't all there.", 503);
-  });
+  /** For a check outside Cloudflare, which says only whether all is well, and nothing of what's hosted. */
+  const health = (path: string, isWell: () => Promise<boolean>, well: string, unwell: string) => {
+    let held: { readonly isWell: boolean; readonly until: number } | null = null;
+    app.get(`/api/health/${path}`, noStoreByDefault, async (context) => {
+      if (held === null || held.until <= now()) {
+        const said = await isWell().catch((error: unknown) => {
+          console.error(`Whether ${path} are well couldn't be read: ${error instanceof Error ? error.message : "unknown"}`);
+          return false;
+        });
+        held = { isWell: said, until: now() + HEALTH_KEPT_MS };
+      }
+      return held.isWell ? context.text(well) : context.text(unwell, 503);
+    });
+  };
+  health("copies", async () => {
+    const last = await config.lastCopies();
+    return last !== null && last.failed === 0 && last.finishedAt > now() - COPIES_MS;
+  }, "Last night's copies are all there.", "Last night's copies aren't all there.");
+  health("deletions", async () => !(await config.deletions.isLate()), "No deletion is late.", "A deletion is late.");
 
   // Without the operator's token it's no route at all, which is what the sync routes after it say.
   app.post("/api/operator/projects/:project/rewind", noStoreByDefault, async (context, next) => {
@@ -486,6 +562,7 @@ export function createCloudApp(config: CloudConfig): Hono {
           store,
           storybooks: kept,
           derived,
+          limits: uploadLimitsOf(found),
           hasCommit: (sha) => github.hasCommit(found.project, sha),
           commitChanged: (gitSha, environment) => publish(found, gitSha, environment),
           decisionsChanged: (commits, environment) => publishDecided(found, commits, environment),
@@ -553,7 +630,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   /** Lets through whoever may see the project, and answers the same whether there's none or they can't, before anything else is said of it. */
   const visibleProject = (refuse: (context: Context) => Response | Promise<Response>) => async (context: Context, next: () => Promise<void>) => {
     const { owner, repo } = context.req.param() as { owner: string; repo: string };
-    const found = await byName(owner, repo, await addedAt(context));
+    const found = await byName(owner, repo, await changedAt(context));
     const { may, asPublic, setCookie } = await viewing(found, context.req.raw);
     if (found === undefined || !may) return refuse(context);
     context.set(SEEN_AS_PUBLIC, asPublic);
@@ -576,8 +653,30 @@ export function createCloudApp(config: CloudConfig): Hono {
     return context.html(noProjectPage(localPath(`${pathname}${search}`, reviewOrigin), code), 404);
   });
 
+  // Before the headers of a project's other pages, which let no form post. The same are on every answer, whether or not there's a project.
+  app.on(["GET", "POST"], "/:owner/:repo/delete", signInPolicy, reviewHeaders, noStoreByDefault, arriving, sameOrigin(() => reviewOrigin), visibleToPage, async (context: Context) => {
+    const { project, limited } = context.get(FOUND) as Opened;
+    // One written down with the Worker is the operator's own.
+    if (limited === undefined) return context.text("Not found.", 404);
+    const { id, owner, name } = project;
+    const account = await login.accountOf(context.req.raw);
+    if (account === null) return context.redirect(`/sign-in?next=${encodeURIComponent(`/${owner}/${name}/delete`)}`, 303);
+    // Asked now, and never from what's held, since this can't be taken back for long.
+    if (!(await github.accessOf(project, account))?.admin) return context.html(notAdminPage(project), 403);
+    if (context.req.method !== "POST") return context.html(deletePage({ owner, name, mistyped: false }));
+    const form = new URLSearchParams(new TextDecoder().decode(await boundedBody(context, 16 * 1024, () => new HTTPException(413, { message: "This form is never this large." }))));
+    if ((form.get("repository") ?? "").trim().toLowerCase() !== `${owner}/${name}`.toLowerCase()) return context.html(deletePage({ owner, name, mistyped: true }), 422);
+    const asked = now();
+    await config.deletions.ask(id, account);
+    await setChanged(context, asked);
+    // So this Worker stops showing it at once, as any other does within a minute.
+    await byId(id, asked).catch(() => undefined);
+    return context.html(deletedPage({ owner, name }));
+  });
+
   // The headers come first, so they're on every answer: one that only a project that's here gives would say it is.
-  app.use("/:owner/:repo/api/*", reviewHeaders, noStoreByDefault, visibleToApi, sameOriginWrites(() => reviewOrigin));
+  app.use("/:owner/:repo/*", reviewHeaders, noStoreByDefault, arriving);
+  app.use("/:owner/:repo/api/*", visibleToApi, sameOriginWrites(() => reviewOrigin));
   app.route(
     "/:owner/:repo/api",
     createReviewApi(async (context) => {
@@ -598,8 +697,15 @@ export function createCloudApp(config: CloudConfig): Hono {
     if (!page.ok) throw new Error(`The client's document answered ${page.status}`);
     return context.html((await page.text()).replace("<head>", `<head><meta name="selfie-base" content="/${owner}/${repo}">`));
   };
-  app.get("/:owner/:repo", reviewHeaders, noStoreByDefault, visibleToPage, servePage);
-  app.get("/:owner/:repo/*", reviewHeaders, noStoreByDefault, visibleToPage, servePage);
+  app.get("/:owner/:repo", visibleToPage, servePage);
+  app.get("/:owner/:repo/limits", visibleToPage, async (context: Context, next: () => Promise<void>) => {
+    const found = context.get(FOUND) as Opened;
+    const { project, limited } = found;
+    if (limited === undefined) return next();
+    await found.ready();
+    return context.html(limitsPage({ owner: project.owner, name: project.name, used: await limited.usage.read(), limits: limited.limits, pausedByOperator: limited.pausedByOperator, now: now() }));
+  }, servePage);
+  app.get("/:owner/:repo/*", visibleToPage, servePage);
 
   app.all("*", (context) => context.text("Not found.", 404));
   return app;

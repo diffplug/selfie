@@ -76,8 +76,11 @@ describe("the GitHub App", () => {
       return githubApp({ appId: "1", privateKey }).accessOf(REPOSITORY, account);
     };
     const role = (permission: unknown, id: unknown = 7) => ({ permission, user: { id } });
-    const may = (view: boolean, decide: boolean) => ({ login: "someone", view, decide });
-    for (const permission of ["admin", "write"]) expect(await ask(role(permission))).toEqual(may(true, true));
+    const may = (view: boolean, decide: boolean, admin = false) => ({ login: "someone", view, decide, admin });
+    for (const permission of ["admin", "write"]) expect(await ask(role(permission))).toEqual(may(true, true, permission === "admin"));
+    expect(await ask(role("write"), { id: 42, private: false })).toEqual(may(true, true));
+    // Another repository, which has since taken the name.
+    for (const permission of ["admin", "write"]) expect(await ask(role(permission), { id: 43, private: false })).toEqual(may(false, false));
     expect(await ask(role("read"))).toEqual(may(true, false));
     // Everyone can read a public one, whatever it's listed here as.
     for (const repository of [{ id: 42, private: false }, { id: 42 }, { id: 43, private: true }]) expect(await ask(role("read"), repository)).toEqual(may(false, false));

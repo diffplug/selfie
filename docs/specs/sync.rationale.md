@@ -40,7 +40,7 @@ What's given up: wrong bytes under a hash stay, a browser won't notice, and a pu
 
 **The base, and not every batch.** Nobody renders the default branch on a laptop, since CI does, so a branch there had no base to be told apart from until it was pushed. A pull brings that one batch, which is what `approvedSinceOf` would look for, rather than a batch per commit. It's never the one at the commit pulled, since a batch there takes its base from further back, and since what a push sends by default is at HEAD, so a pulled base isn't sent back as if it were recorded here. The first page of renders isn't in the answer, so a second pull, finding the batch here, asks for nothing more.
 
-**Back through the second approval.** Older decisions can't change what a story reads as, since its reference is its newest approval. The second is there because an approval made on a batch isn't what that batch compares with, so that batch falls back on the one before.
+**Back through the second approval.** Older decisions can't change what a story reads as, since its reference is its newest approval. The second is there because an approval made on a batch isn't what that batch compares with, so that batch falls back on the one before. An approval of the same batch and image again, such as one held under two environments of a kind, is the same reference, so the cutoff goes past it ([renders.rationale.md](renders.rationale.md) → One approval in two environments).
 
 ## Commands
 

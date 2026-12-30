@@ -78,7 +78,7 @@ describe.runIf(process.env.SELFIE_RENDER_CONTAINER === "1")("in the pinned conta
       expect(manifest.environmentId).toBe(environmentId(defineEnvironment()));
       expect(manifest.environment).toEqual(defineEnvironment());
       expect(manifest.runtime).toMatchObject({ platform: "linux", arch: "arm64", playwright: "1.66.1" });
-      expect(manifest.settleMs).toBeGreaterThanOrEqual(0);
+      expect(manifest.settleMs).toBe(100);
     });
 
     test("answers from the build, and 404s what's missing or outside it", () => {

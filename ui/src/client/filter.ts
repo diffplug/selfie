@@ -92,8 +92,8 @@ export function applyFilter(rows: readonly RenderRow[], { text, show }: RowFilte
   return rows.filter((row) => inShow(row, show, facts) && matchesText({ story: row.story, ...names(row.story) }, text));
 }
 
-/** What these rows have to decide on, leaving out what's rejected, which nothing approves in bulk. */
-export const decidableIn = (rows: readonly RenderRow[], rejected: ReadonlySet<string> = NOTHING_REJECTED) => rows.filter(({ state, story }) => isDecidable(state) && !rejected.has(story));
+/** What these rows still wait on someone to approve, leaving out what's rejected, which nothing approves in bulk. */
+export const undecidedIn = (rows: readonly RenderRow[], rejected: ReadonlySet<string> = NOTHING_REJECTED) => rows.filter((row) => isUndecided(row) && !rejected.has(row.story));
 
 /** The rows a Show picks from: what differs, unless it asks for what's read separately, and then null until that's read. */
 export const rowsFor = (show: Show, rows: readonly RenderRow[], { unchanged, approvedSince, sinceBase }: Pick<BatchState, "unchanged" | "approvedSince" | "sinceBase">): readonly RenderRow[] | null =>

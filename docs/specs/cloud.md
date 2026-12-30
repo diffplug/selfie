@@ -22,34 +22,69 @@ Source of truth: `ui/src/worker/registry.ts`, `find` in `ui/src/worker/app.ts`, 
 
 Projects can also be rows in Postgres, so adding one needs no release. Whoever administers a repository adds it ([Adding a project](#adding-a-project)), or the operator does by hand (`OPERATIONS.md` → Adding a project).
 
-- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it and add to it, and never change or delete a row**, though it writes sign-in's tables.
-- **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, and which GitHub account added it, by numeric ID**, and no render metadata.
+- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it and add to it, and never change a row, or delete one but by `forget_project`** ([Deleting a project](#deleting-a-project)), though it writes sign-in's tables.
+- **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, which GitHub account added it, by numeric ID, and whether its uploads are paused and any [limits](#limits) of its own**, and no render metadata.
 - **Must treat one listed as private as `docs/specs/access.md` → Private projects treats one in `PRIVATE_PROJECTS`**, and take whether any other is public from GitHub. **Must list a private repository as private**, so nothing GitHub says shows it.
-- **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale). For 2 minutes after someone adds a project, **must read it again for any request from that browser if it's from before then**, by a signed cookie that says only when, since each running Worker holds a list of its own.
+- **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale). For 2 minutes after someone adds or deletes a project, **must read it again for any request from that browser if it's from before then**, by a signed cookie that says only when, since each running Worker holds a list of its own.
 - **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
 - **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
-- **Must take what's listed in the Worker's code or `PRIVATE_PROJECTS` over a row with the same ID or name**, and **never use a row whose ID either holds**, even if that secret can't be read or that project's D1 isn't bound.
+- **Must take what's listed in the Worker's code over a row with the same name.** Otherwise **must take the row last added under a name over any other project that has or had it**, one in `PRIVATE_PROJECTS` included (rationale).
+- **Never use a row whose ID the Worker's code or `PRIVATE_PROJECTS` holds**, even if that secret can't be read or that project's D1 isn't bound.
 - **Must keep each one's database in a Durable Object named by its repository's numeric ID** (`docs/specs/store.md` → Durable Object adapter), as its R2 prefix is, **and name that object only for a project found here**, since naming one makes it.
 - Has no upload token, so its CI uploads with its job's own (`docs/specs/access.md` → CI uploads).
 
 ## Adding a project
 
-Source of truth: the `/new` routes in `ui/src/worker/app.ts`, `administered` in `ui/src/worker/github.ts`, `ui/src/worker/sign-ups.ts`, `ui/src/worker/sign-up-page.ts`, `ui/migrations/003_invitations.sql`; tests in `ui/test/github.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`.
+Source of truth: the `/new` routes in `ui/src/worker/app.ts`, `administered` in `ui/src/worker/github.ts`, `ui/src/worker/sign-ups.ts`, `ui/src/worker/sign-up-page.ts`, `ui/migrations/003_invitations.sql`, `ui/migrations/004_names.sql`; tests in `ui/test/github.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`.
 
 A person adds their own public repository at `/new`: they sign in, install the GitHub App, and pick the repository or give its name. GitHub sends whoever installs the App back there, with an `installation_id`.
 
 - **Must take only a repository the GitHub App is installed on, from someone GitHub says has `admin` in it, by their account's numeric ID**, asked with a token that can read only metadata and is never kept. **Must take an `installation_id` or a name as only where to look**, since anyone can write either.
 - **Must list only the repositories that person administers**, from the installation they came from, asking about the 50 most recently pushed of its first 1,000. Any other is added by its name.
 - **Must answer alike, and as late as any refusal to someone signed in (`docs/specs/access.md` → Private projects), whether a repository isn't there, isn't theirs, or doesn't have the App, or GitHub won't say.**
-- **Must let in only the GitHub accounts the operator has invited**, by numeric ID, and take a request from anyone else. **Must let the Worker's role record a request, and never an invitation.** `OPERATIONS.md` → Inviting someone says how.
-- **Must refuse a private repository, for now**, and a name another project here still answers to. One that's here already only opens.
+- **Must let in only the GitHub accounts the operator has invited**, by numeric ID, and take a request from anyone else. **Must let the Worker's role record a request, and never an invitation**, and delete either only with the account it's for. `OPERATIONS.md` → Inviting someone says how.
+- **Must refuse a private repository, for now.** One that's here already only opens.
+- **Must add a repository whatever other project has or had its name**, and it answers to that name from then on ([The registry](#the-registry)). One whose name belongs to another project in the Worker's code is refused like one that isn't there.
 - **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
+
+## Limits
+
+Source of truth: `ui/src/worker/limits.ts`, `ui/src/worker/limits-page.ts`, `uploadLimitsOf` in `ui/src/worker/app.ts`, `UploadLimits` in `ui/src/server/sync.ts`, `store/src/core/usage.ts`, `ui/migrations/005_limits.sql`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
+
+A registered project may record 2,000,000 renders and store 1,000,000 new files in a month of UTC, and hold 100 GB, in files of at most 10 MB. A file is an image, a pair's record, a built Storybook's file, or its list of them. Those listed in the Worker's code, or in `PRIVATE_PROJECTS`, have no limits.
+
+- **Must count a project's renders, new files, and stored bytes in its own object**, a render and a file that has a row in the same transaction as that row, so sending one again counts nothing twice. A pair's record has no row, so it's counted just before it's kept.
+- **Must refuse a file larger than the project's limit before reading it whole**, by its size as sent.
+- **Must refuse a new batch once a project has reached a limit or is paused, before anything of it is sent**, and take the rest of one already begun, up to 50,000 renders, 50,000 files, and 5 GB past its limits, so no batch is left half recorded for passing a line in the middle. **Must refuse everything that stores something past that.**
+- **Must post a red `selfie` status on the commit of a batch it refuses for this**, saying that uploads are paused and why, and linking to the project's limits (rationale). It's `error`, GitHub's other red state, and not a failed story's `failure`. A commit GitHub doesn't have is refused for that first, and one that already has a finished batch of every story keeps its status, since it was checked.
+- **Must refuse with the code `uploads-paused`**, on which `selfie push` says why and fails, and so does the action, so its job is red even if the status can't be posted, or if it's the rest of a batch that's refused.
+- **Must replace the red status when that job is rerun once uploads resume**, as any push does.
+- **Never post green or yellow for a commit that wasn't checked for this, and never go quiet.** A repository that would rather go on without Selfie stops requiring the status, or takes its workflow out.
+- **Must keep showing what a project already has, and keep taking decisions**, whatever its limits.
+- **Must let the operator pause a project's uploads, or change its limits, by its row in the registry**, within a minute and without a release (`OPERATIONS.md` → Pausing a project's uploads).
+- **Must show a project's limits, and what it's used of them, at `/:owner/:repo/limits`, to whoever may see the project.**
+
+## Deleting a project
+
+Source of truth: `ui/src/worker/deletions.ts`, the `/:owner/:repo/delete` route in `ui/src/worker/app.ts`, `ui/src/worker/delete-page.ts`, `eraseProject` in `store/src/adapters/r2.ts`, `erase` in `ui/src/worker/project-object.ts`, `ui/migrations/006_deletions.sql`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
+
+A repository's admin deletes its registered project at `/:owner/:repo/delete`, by typing its name. One listed in the Worker's code or `PRIVATE_PROJECTS` is the operator's, and has no such page.
+
+- **Must take it only from someone GitHub says has `admin` in that very repository, by their account's numeric ID, asked at that moment**, and never from an answer held from before.
+- **Must answer it as a project that doesn't exist from then on**, to its CI and the operator's rewind too, within the minute the registry is held for, and at once in the browser that deleted it. While Postgres can't answer, a Worker goes on using the list it has ([The registry](#the-registry)).
+- **Must leave it out of the nightly copies once it's asked for.**
+- **Must erase its database, every object under its R2 prefix, and then its rows in Postgres, from 5 days after**, each hour, going on in the next where one runs out of time or fails. Nothing it erases is left 35 days after it was asked for: what outlasts it is the nightly copies, and its object's and Postgres's own point-in-time recovery, none of which goes back more than 30 days ([Recovery](#recovery)).
+- **Must have Postgres refuse to drop a project's row sooner**, whatever the Worker asks, by `forget_project`, and **never let the Worker's role say when a deletion was asked for, or take one back** (rationale).
+- **Must let the operator bring it back, whole, until then** (`OPERATIONS.md` → Bringing back a deleted project).
+- **Never erase one that's also listed in the Worker's code or `PRIVATE_PROJECTS`**, whose R2 prefix is the same.
+- **Must refuse to add the repository again until it's erased, and then begin with nothing.**
+- **Must answer `GET /api/health/deletions` with 503 if any is a day late, or that can't be known**, and say nothing else. The workflow that asks about [Nightly copies](#nightly-copies) asks this too.
 
 ## Rewinding a project
 
 Source of truth: `ui/src/worker/rewind.ts`, `ui/src/worker/project-object.ts`, `ui/scripts/rewind.mjs`; tests in `ui/test/rewind.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`. Neither can rewind a real object, which only Cloudflare does. `OPERATIONS.md` → Rewinding a project says how.
 
-`POST /api/operator/projects/<id>/rewind` takes one registered project's database back to a time in the last 30 days, by its object's own point-in-time recovery, or to the bookmark that undoes an earlier rewind. It touches no other project, and none of its images.
+`POST /api/operator/projects/<id>/rewind` takes one registered project's database back to roughly a given time in the last 30 days, by its object's own point-in-time recovery, or to exactly the bookmark that undoes an earlier rewind. A time can land a couple of minutes early (rationale). It touches no other project, and none of its images.
 
 - **Must answer only to `SELFIE_OPERATOR_TOKEN`, a Worker secret, as a bearer token, which opens nothing else** (rationale). To anyone else, the route doesn't exist. **Must answer it for a project that's hosted but not registered as for one that isn't hosted.**
 - **Must log the bookmark that undoes it before anything changes, and answer with it even if the rest fails**, since without it there's no going back.
@@ -94,8 +129,11 @@ The Worker `selfie-backup` copies the registry, and every registered project's d
 | `/api/auth/callback/github` | GitHub's return from signing in, to pgstencil's adapter |
 | `/signed-in` | Where the adapter sends a browser after GitHub: on to where it was going |
 | `/sign-out` | Ends the session |
+| `/account` | Where someone signs out, or deletes their account (`docs/specs/access.md` → Deleting an account), or a redirect to sign in |
 | `/api/…` | The sync routes (`docs/specs/sync.md` → Routes), and the operator's rewind ([Rewinding a project](#rewinding-a-project)) |
 | `/:owner/:repo/api/…` | The review routes (`docs/specs/ui.md` → Routes), with `pageHeaders` and `sameOriginWrites` |
+| `/:owner/:repo/limits` | What a registered project has used of its [limits](#limits) |
+| `/:owner/:repo/delete` | Where a registered project's admin deletes it ([Deleting a project](#deleting-a-project)), or a redirect to sign in |
 | `/:owner/:repo`, `/:owner/:repo/…` | The client's one document, with `<meta name="selfie-base">` saying which project it's in |
 
 - **Must keep every client path and request under that base**, through `BASE` in `ui/src/client/base.ts`, which is empty for a local server, whose paths don't change.
@@ -163,7 +201,6 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 **Scope: project-registry** — [The registry](#the-registry) is built.
 
 - **Must follow a rename or a transfer by the repository's ID.**
-- **Must hold each project's state and its limits** ([Limits](#limits)).
 - **Must count a registered project's usage as its own**, which is shared for now, since the Tail Worker doesn't read the registry ([Hosting usage](#hosting-usage)).
 - `PRIVATE_PROJECTS` and the list in the Worker's code go once their projects are here.
 
@@ -172,29 +209,16 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 - **Must move one project at a time**, with its uploads and decisions refused meanwhile, then compare every table's row count, and every decision, before its row in the registry names the object.
 - **Must keep its D1 database unchanged for 30 days after**, and then delete it. Its R2 objects don't move.
 
-### Limits
+### More limits
 
-**Scope: project-limits**
+- **Must count what a project's database holds, its commits and batches among it**, which only the files and renders beside them bound now.
+- **Must limit what one account's projects use together**, once anyone can add them without an invitation.
 
-- **Must count a project's renders, new files, and stored bytes in its own object, in the same transaction as what they count**, so two uploads at once can't both pass the last of a limit.
-- **Must refuse a file larger than the project's limit before reading it whole.**
-- **Must refuse a new batch once a project is over a limit or is paused, and take the rest of one already begun**, up to a fixed amount more, so no batch is left half recorded for passing a line in the middle.
-- **Must post a red `selfie` status on the commit of a batch it refuses for this**, saying that uploads are paused and why, and linking to where the project's limits are shown (rationale). It's `error`, GitHub's other red state, and not a failed story's `failure`.
-- **Must refuse it with a code of its own, on which `selfie push` says the same and fails, and so does the action**, so it's red even if the status can't be posted.
-- **Must let a rerun of that job replace the red status once uploads resume.**
-- **Never post green or yellow for a commit that wasn't checked for this, and never go quiet.** A repository that would rather go on without Selfie stops requiring the status, or takes its workflow out.
-- **Must keep showing what a project already has, and keep taking decisions**, whatever its limits.
-- **Must let the operator pause a project's uploads without a release.**
+### Projects whose App is gone
 
-### Deleting a project
+**Scope: project-deletion** — [Deleting a project](#deleting-a-project) is built.
 
-**Scope: project-deletion**
-
-- **Must let whoever has admin access on GitHub delete it**, and answer it as a project that doesn't exist from then on.
-- **Must erase its database, every object under its R2 prefix, and its row in the registry 5 days after it's asked for**, and keep nothing that says it was here. The operator can bring it back until then. What's left then is the nightly copies, the registry's among them, and its object's and Postgres's own point-in-time recovery, none of which goes back more than 30 days ([Recovery](#recovery)), so nothing is left 35 days after it's asked for.
-- **Must stop making its nightly copies once it's asked for**, so the last is gone within the same 35 days.
-- **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled.**
-- **Must begin again with nothing if the repository is added after that.**
+- **Must do the same, after a longer wait, for a project whose GitHub App was uninstalled**, whose admin can't delete it here, since only the App can ask GitHub who they are.
 
 ### Recovery
 
@@ -210,7 +234,7 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 - **Must take a private one too**, listed as private.
 - **Must show someone signed in the projects they've added.**
-- **Must show whoever has admin access the project's limits, what it's used of them, and how to delete it.**
+- **Must link to the project's [limits](#limits) from its page**, which links to [deleting it](#deleting-a-project).
 
 ### Smaller things
 

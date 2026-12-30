@@ -67,7 +67,7 @@ describe.runIf(process.env.SELFIE_CLI_CONTAINER === "1")("in the pinned containe
     expect(same.json.reusedFromBatch).toBeNull();
     expect(same.stderr).toContain("render 2/2");
 
-    // An init script is project input, so it reports a change rather than starting over.
+    // An init script is project input, so it keeps the environment, and a story it changes reads as changed.
     await writeFile(
       path.join(repo, "paint.js"),
       `addEventListener("DOMContentLoaded", () => { document.documentElement.style.filter = "invert(1)"; });`,

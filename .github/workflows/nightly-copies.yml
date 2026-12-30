@@ -1,4 +1,5 @@
-# Fails, which emails whoever last changed this schedule, unless last night's copies of every project are all kept: docs/specs/cloud.md -> Nightly copies.
+# Fails, which emails whoever last changed this schedule, unless last night's copies of every project are all kept, and no
+# deleted project is late to be erased: docs/specs/cloud.md -> Nightly copies, Deleting a project.
 name: Nightly copies
 on:
   schedule:
@@ -11,3 +12,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors --retry-delay 20 https://app.selfie.dev/api/health/copies
+      # Whether or not the copies are there.
+      - if: always()
+        run: curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors --retry-delay 20 https://app.selfie.dev/api/health/deletions

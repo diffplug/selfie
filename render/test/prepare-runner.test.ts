@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { defineEnvironment, type ContainerRunner } from "../src/environment.ts";
 import { MANIFEST_FILE } from "../src/manifest.ts";
 import { render } from "../src/render.ts";
-import { prepareRunner } from "../src/runners.ts";
+import { checkImage, prepareRunner } from "../src/runners.ts";
 import { RenderError } from "../src/storybook.ts";
 import type { WorkerJob } from "../src/worker/protocol.ts";
 
@@ -33,11 +33,12 @@ vi.mock(import("node:child_process"), async (importOriginal) => {
 });
 
 // A stand-in for the Docker CLI: `local` is the platform of the image on disk (empty if absent), and
-// `pulled` is what a pull leaves there, unless there's a `stuck`, and then a pull doesn't end. Like
-// Docker 28, it has no `image inspect --platform`. Docker itself runs `server`, the image's platform
-// unless there's one, and `none` stands for a CLI like Podman's that can't report it. A worker it
-// runs keeps its job and never answers, unless there's a `fatal`, and then it reports that and
-// exits, as a browser that won't launch does.
+// `pulled` is what a pull leaves there, unless there's a `stuck`, and then a pull doesn't end. A
+// `stall-once` makes only the next pull hang, an `error` fails only the next pull with its text, and
+// an `again` fails every pull with its text. Like Docker 28, it has no `image inspect --platform`.
+// Docker itself runs `server`, the image's platform unless there's one, and `none` stands for a CLI
+// like Podman's that can't report it. A worker it runs keeps its job and never answers, unless
+// there's a `fatal`, and then it reports that and exits, as a browser that won't launch does.
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE_DIR/calls"
 LOCAL=$(cat "$FAKE_DIR/local")
@@ -112,6 +113,20 @@ describe("prepareRunner with a container", () => {
   test("uses an image on the declared platform without pulling", async () => {
     await fake({ local: runner.platform });
     await prepareRunner(runner);
+    expect(await pulls()).toEqual([]);
+  });
+
+  test("checkImage finds an image on the declared platform, on a Docker with no `image inspect --platform`", async () => {
+    await fake({ local: runner.platform });
+    await checkImage(runner);
+    expect(await pulls()).toEqual([]);
+  });
+
+  test("checkImage refuses an absent image, or one for another platform, without pulling", async () => {
+    await fake({ local: "", pulled: runner.platform });
+    await expect(checkImage(runner)).rejects.toThrow("No such image");
+    await fake({ local: "linux/amd64" });
+    await expect(checkImage(runner)).rejects.toThrow("The image is for linux/amd64.");
     expect(await pulls()).toEqual([]);
   });
 

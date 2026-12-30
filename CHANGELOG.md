@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
 ### Changed
 
 - `selfie skill quickstart` sets up commit statuses with no secret, and sends whoever administers a public repository to add it at `https://app.selfie.dev/new`.

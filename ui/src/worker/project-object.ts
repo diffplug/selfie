@@ -22,6 +22,11 @@ export class ProjectObject extends DurableObject {
     return copyOf(this.ctx.storage, { of: `project ${id}`, at: new Date().toISOString() }, () => this.#writes);
   }
 
+  /** Leaves it with nothing, as if it had never been made, but for what Cloudflare can take it back to for 30 days: docs/specs/cloud.md -> Deleting a project. */
+  async erase(): Promise<void> {
+    await this.ctx.storage.deleteAll();
+  }
+
   run() {
     return this.#run;
   }

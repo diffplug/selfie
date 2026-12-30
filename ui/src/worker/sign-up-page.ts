@@ -4,7 +4,7 @@ import { html, raw } from "hono/html";
 import { MARK, STYLE } from "./sign-in-page.ts";
 
 /** Where GitHub asks which repositories the App may see, and then sends whoever chose back to `/new`. */
-const INSTALL = "https://github.com/apps/selfie-dev/installations/new";
+const INSTALL = "https://github.com/apps/selfie-snapshot-testing/installations/new";
 
 const ADDING_STYLE = raw(`<style>
   main.adding { width: min(480px, 100%); }
@@ -12,6 +12,7 @@ const ADDING_STYLE = raw(`<style>
   .adding form { padding: 0; background: none; border: 0; border-radius: 0; }
   .adding h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
   .adding p { margin: 0 0 12px; }
+  .adding p a { color: inherit; }
   .adding .muted { color: var(--muted); }
   .adding ul { margin: 0; padding: 0; list-style: none; }
   .adding li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
@@ -32,13 +33,13 @@ const ADDING_STYLE = raw(`<style>
 </style>`);
 
 /** Why a repository wasn't added. The first says no more than it can to someone who may not administer it. */
-export type AddingProblem = "not-yours" | "not-a-name" | "private" | "name-taken" | "none-there";
+export type AddingProblem = "not-yours" | "not-a-name" | "private" | "none-there" | "deleted";
 
 const PROBLEMS: Record<AddingProblem, string> = {
   "not-yours": "Selfie can’t add that repository. Check its name, that the GitHub App is installed on it, and that you’re an admin of it.",
   "not-a-name": "Give a repository’s owner and name, as in octocat/hello-world.",
   private: "Selfie takes only public repositories for now. Private ones are coming.",
-  "name-taken": "Another project here still has that name, from before a rename. Open an issue at diffplug/selfie, and we’ll sort it out.",
+  deleted: "That repository’s project was deleted in the last few days, and is still being erased. You can add it again, with nothing in it, once that’s done.",
   "none-there": "GitHub named no repository there that you’re an admin of. If you know there’s one, give its name below.",
 };
 
@@ -50,7 +51,8 @@ export interface AddingView {
   readonly given: string;
 }
 
-const page = (title: string, body: unknown) => html`<!doctype html>
+/** A page of what someone may do here, in cards with forms. */
+export const page = (title: string, body: unknown) => html`<!doctype html>
   <html lang="en">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -98,16 +100,17 @@ export const addingPage = ({ repositories, problem, given }: AddingView) =>
           <button>Add</button>
         </form>
       </section>
-      <p class="about">Free while Selfie is in beta.</p>`,
+      <p class="about">Free while Selfie is in beta. <a href="/account">Your account</a></p>`,
   );
 
 export const invitationPage = (asked: boolean) =>
   page(
     asked ? "You’ve asked to join" : "Selfie is by invitation",
-    asked
+    html`${asked
       ? html`<section><p style="margin: 0">We’ll invite you as soon as there’s room. Come back to this page then, and it will let you add a repository.</p></section>`
       : html`<section>
           <p>Selfie is in beta, and lets a few people in at a time. Ask, and we’ll invite this GitHub account when there’s room.</p>
           <form method="post" action="/new"><button name="ask" value="1">Ask to join</button></form>
-        </section>`,
+        </section>`}
+      <p class="about"><a href="/account">Your account</a></p>`,
   );

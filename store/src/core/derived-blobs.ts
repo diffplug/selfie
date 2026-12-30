@@ -4,6 +4,7 @@
 import type { Blobs } from "./blob.ts";
 import { mapConcurrently } from "./chunks.ts";
 import { assertImageHash } from "./image-hash.ts";
+import type { Usage } from "./usage.ts";
 
 /** A Worker holds at most six connections open at once, R2's among them, so more would only wait. */
 const BLOBS_AT_ONCE = 6;
@@ -29,14 +30,20 @@ function derivedKey({ current, golden }: ImagePair, tag: string): string {
 
 export class DerivedBlobs {
   readonly #blob: Blobs;
+  readonly #usage: Usage | undefined;
 
-  constructor(blob: Blobs) {
+  /** Given a `usage`, it counts what it's put. */
+  constructor(blob: Blobs, usage?: Usage) {
     this.#blob = blob;
+    this.#usage = usage;
   }
 
   /** Keeps the bytes as they're given, which every caller makes the same way for a pair and a tag. */
   async put(pair: ImagePair, tag: string, bytes: Uint8Array): Promise<void> {
-    await this.#blob.put(derivedKey(pair, tag), bytes);
+    const key = derivedKey(pair, tag);
+    // Counted first, so none is ever kept uncounted.
+    if (this.#usage !== undefined && !(await this.#blob.has(key))) await this.#usage.addFile(bytes.length);
+    await this.#blob.put(key, bytes);
   }
 
   async has(pair: ImagePair, tag: string): Promise<boolean> {

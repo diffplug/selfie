@@ -5,6 +5,7 @@ import { useSyncExternalStore, type ReactNode } from "react";
 let hovered: number | null = null;
 let flashing: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
+const flashListeners = new Set<(id: number) => void>();
 
 function point(id: number | null): void {
   if (hovered === id) return;
@@ -36,10 +37,17 @@ const pointsAt = (id: number) => ({
 export function flashNote(id: number): void {
   clearTimeout(flashing);
   point(id);
+  for (const listener of flashListeners) listener(id);
   flashing = setTimeout(() => {
     flashing = undefined;
     point(null);
   }, 1600);
+}
+
+/** Hears each note flashed, as an image shown one layer at a time does, to show the layer its box is on. */
+export function onFlash(listener: (id: number) => void): () => void {
+  flashListeners.add(listener);
+  return () => flashListeners.delete(listener);
 }
 
 /** A note's name on the image, which is what its tag in a list says, so one can be found from the other. */

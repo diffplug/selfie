@@ -2,7 +2,7 @@
 // commit's snapshots read as, and which pull requests are open. See docs/specs/access.md -> GitHub App.
 import { sign } from "hono/jwt";
 import type { OpenPullRequest } from "../shared/api.ts";
-import type { CommitStatus } from "../shared/commit-status.ts";
+import type { CommitState } from "../shared/commit-status.ts";
 
 export interface Repository {
   /** Its numeric ID, which a rename keeps and no other repository can have. */
@@ -19,12 +19,20 @@ export interface PersonAccess {
   readonly view: boolean;
   /** It can push to the repository, which is what approving takes. */
   readonly decide: boolean;
+  /** It administers the repository, which is what deleting its project takes. */
+  readonly admin: boolean;
 }
 
 /** A repository as someone could add it. */
 export interface Addable extends Repository {
   readonly defaultBranch: string;
   readonly isPrivate: boolean;
+}
+
+/** A commit's status as GitHub takes it, where `error` is one that says nothing checked the commit. */
+export interface PostedStatus {
+  readonly state: CommitState | "error";
+  readonly description: string;
 }
 
 /** What the Worker needs from GitHub, which a test stands in for. */
@@ -39,7 +47,7 @@ export interface GitHub {
    */
   administered(where: { readonly owner: string; readonly name: string } | { readonly installation: string }, accountId: string): Promise<readonly Addable[]>;
   hasCommit(repository: Repository, sha: string): Promise<boolean>;
-  postStatus(repository: Repository, sha: string, status: CommitStatus, targetUrl: string): Promise<void>;
+  postStatus(repository: Repository, sha: string, status: PostedStatus, targetUrl: string): Promise<void>;
   /** The newest updated first, up to `MAX_PULL_REQUESTS`. */
   openPullRequests(repository: Repository): Promise<readonly OpenPullRequest[]>;
 }
@@ -162,15 +170,20 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
       const { login } = await jsonOf<{ login?: unknown }>(account);
       if (typeof login !== "string" || login === "") throw new Error("GitHub didn't say what an account is called");
       const response = await askAbout(repository, `/collaborators/${encodeURIComponent(login)}/permission`, { signal });
-      if (response.status === 404) return { login, view: false, decide: false };
+      const nothing = { login, view: false, decide: false, admin: false };
+      if (response.status === 404) return nothing;
       if (!response.ok) throw new Error(`GitHub wouldn't say what an account may do in ${repository.id}: ${response.status}`);
       const { permission, user } = await jsonOf<{ permission?: unknown; user?: { id?: unknown } | null }>(response);
       // It's asked for by login, which someone else may have taken since a moment ago.
-      if (String(user?.id) !== accountId) return { login, view: false, decide: false };
+      if (String(user?.id) !== accountId) return nothing;
       // `maintain` is said as `write`, and `triage` as `read`.
-      if (permission === "admin" || permission === "write") return { login, view: true, decide: true };
+      const writes = permission === "admin" || permission === "write";
+      if (!writes && permission !== "read") return nothing;
+      // Null if another repository has since taken the name, which is then the one they may do it in.
+      const hidden = await isPrivate(repository, signal);
+      if (writes) return { login, view: hidden !== null, decide: hidden !== null, admin: hidden !== null && permission === "admin" };
       // GitHub says `read` of everyone there is if the repository is public, even one listed here as private.
-      return { login, view: permission === "read" && (await isPrivate(repository, signal)) === true, decide: false };
+      return { ...nothing, view: hidden === true };
     },
     async administered(where, accountId) {
       const signal = AbortSignal.timeout(ADDABLE_TIMEOUT_MS);

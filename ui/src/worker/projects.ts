@@ -1,3 +1,5 @@
+import type { Limits } from "./limits.ts";
+
 /** A project this service hosts, as it's written down. */
 export interface ListedProject {
   /** GitHub's permanent repository ID, which is also the project's D1 binding suffix and R2 prefix. */
@@ -9,9 +11,19 @@ export interface ListedProject {
 }
 
 /** A listed project, and whether it's listed as private. */
-export type HostedListing = ListedProject & {
+export type WrittenListing = ListedProject & {
   /** It's in the secret, or the registry lists it as private, so it's private whatever GitHub says, and GitHub is never asked. */
   readonly listedPrivate?: boolean;
+};
+
+/** One in the registry. */
+export type HostedListing = WrittenListing & {
+  /** When it was added, so that one that's erased and then added again is never taken for the one before. */
+  readonly addedAt?: string;
+  /** The operator has paused its uploads. */
+  readonly uploadsPaused?: boolean;
+  /** Those it has of its own, in place of `LIMITS`. */
+  readonly limits?: Partial<Limits>;
 };
 
 // This file is public, so a private repository is never named here: it goes in the `PRIVATE_PROJECTS` secret.
@@ -37,7 +49,7 @@ const mentions = (secret: string, id: string) => secret.match(/\d+/g)?.includes(
  * One that can't be read hosts none of its projects, even one that's above too, and the others carry on. The log never says what was in it.
  * One listed there is private, even if it's above too, and GitHub says which of the others are public.
  */
-export function allProjects(secret: string | undefined): readonly HostedListing[] {
+export function allProjects(secret: string | undefined): readonly WrittenListing[] {
   if (!secret) return projects;
   let hidden: unknown;
   try {
@@ -53,6 +65,13 @@ export function allProjects(secret: string | undefined): readonly HostedListing[
   const listed = hidden.map((project) => ({ ...project, listedPrivate: true }));
   return [...projects.filter(({ id }) => !listed.some((project) => project.id === id)), ...listed];
 }
+
+/**
+ * The project last added under a name, as its name now. GitHub gives a name to one repository at a time, and said that
+ * this one had it when it was added, so any other listed under it has been renamed or deleted since.
+ */
+export const newestNamed = <T extends { owner: string; name: string }>(oldestFirst: readonly T[], owner: string | undefined, name: string | undefined): T | undefined =>
+  oldestFirst.findLast((project) => project.owner.toLowerCase() === owner?.toLowerCase() && project.name.toLowerCase() === name?.toLowerCase());
 
 /**
  * Whether a repository's ID is written down with the Worker: above, or anywhere in the secret, even one that can't be

@@ -244,7 +244,7 @@ Never put its name in this repository, in a pull request, or in a workflow's log
 
 Only the operator's own, until `docs/specs/security.md` → Known gaps says otherwise.
 
-1. Install the **Selfie.dev** GitHub App on it.
+1. Install the **Selfie Snapshot Testing** GitHub App on it.
 2. Create its database: `pnpm --dir ui exec wrangler d1 create selfie-project-<repository id>`, and bind it in `ui/wrangler.toml` as `DB_<repository id>`.
 3. Give it an upload token, as above.
 4. List every private project in a file outside this repository, and set it on both Workers, the second so that its usage isn't counted as shared:
@@ -266,7 +266,7 @@ It stays private for as long as it's in that file. If its repository goes public
 
 Whoever administers a public repository adds it at `https://app.selfie.dev/new`, once they're [invited](#inviting-someone). By hand, a row in the registry hosts a repository within a minute, with no release (`docs/specs/cloud.md` → The registry). Only the operator's own, for now (`docs/specs/system.md` → Build order). Its CI uploads with its job's own token, so its workflow needs `id-token: write`, and no secret (`docs/specs/access.md` → CI uploads).
 
-1. Install the **Selfie.dev** GitHub App on it.
+1. Install the **Selfie Snapshot Testing** GitHub App on it.
 2. As the migration role, in Neon's SQL editor and never in a workflow, with what `gh api repos/<owner>/<name> --jq '.id, .default_branch, .private'` says:
 
    ```sql
@@ -277,7 +277,29 @@ Whoever administers a public repository adds it at `https://app.selfie.dev/new`,
    `listed_private` must be `true` for a private repository. Its database is made on first use.
 3. Check it as the last step of hosting a private repository does. A public one opens signed out too.
 
-Deleting the row stops hosting it, and leaves its database and its R2 objects behind.
+Whoever administers it deletes it at `https://app.selfie.dev/<owner>/<name>/delete` (`docs/specs/cloud.md` → Deleting a project). To do it for them, as the migration role: `INSERT INTO deletions (project, asked_by) VALUES (<repository id>, 2924992);`. Never delete its row in `projects` by hand, which leaves its database and its R2 objects behind.
+
+### Bringing back a deleted project
+
+For 5 days after it was asked for, as the migration role, in Neon's SQL editor:
+
+```sql
+DELETE FROM deletions WHERE project = <repository id> AND asked_at > now() - interval '5 days';
+```
+
+It's back within a minute, with everything it had. If that deletes no row, it's too late: the Worker may have begun to erase it. `SELECT * FROM deletions ORDER BY asked_at;` says which are waiting. If the **Nightly copies** workflow says that one is late, `selfie-app`'s log says why, by repository ID.
+
+### Pausing a project's uploads
+
+What a registered project may upload is in `docs/specs/cloud.md` → Limits, and what one has used is at `https://app.selfie.dev/<owner>/<name>/limits`. As the migration role, in Neon's SQL editor, and good within a minute:
+
+```sql
+UPDATE projects SET uploads_paused = true WHERE id = <repository id>;
+```
+
+New commits then get a red status that says so, and what's already there stays. A batch that had begun still finishes. `false` resumes them, and rerunning a commit's job replaces its red status.
+
+To give one project limits of its own, set any of `renders_per_month`, `files_per_month`, `stored_bytes`, and `file_bytes` the same way. `NULL` goes back to everyone's.
 
 ### Inviting someone
 
@@ -294,15 +316,17 @@ INSERT INTO invitations (account_id, invited_at) VALUES (<account id>, now())
 ON CONFLICT (account_id) DO UPDATE SET invited_at = now();
 ```
 
-Nothing tells them, so write to them. Deleting the row stops them adding more, and leaves what they've added.
+Nothing tells them, so write to them. Deleting the row stops them adding more, and leaves what they've added. It goes too when they delete their account.
 
 ### Rewinding a project
 
-This takes one registered project's database back to any moment in the last 30 days, for a bad migration or bug (`docs/specs/cloud.md` → Rewinding a project). Everything recorded since then goes, decisions included, so stop its CI first. From `ui/`, with a UTC time:
+This takes one registered project's database back to roughly a given time in the last 30 days, for a bad migration or bug (`docs/specs/cloud.md` → Rewinding a project). Everything recorded since then goes, decisions included, so stop its CI first. From `ui/`, with a UTC time:
 
 ```sh
 SELFIE_OPERATOR_TOKEN="$(cat "$HOME/.config/selfie-cloud/operator-token")" node scripts/rewind.mjs <repository id> 2026-12-26T18:00:00Z
 ```
+
+**It can land a couple of minutes before the time you give**, and so take good batches and decisions with the bad. Check the counts it prints. If too much is gone, undo it, and try a later time.
 
 It prints what the project held before and after, and the command that undoes it, which the Worker's log has too. If it says that it didn't finish, run the same thing again. Commits pushed since then need their CI run again.
 
@@ -329,20 +353,20 @@ Done once, in this order.
 ### 1. GitHub
 
 1. Rename `diffplug/selfie-hackathon` to `diffplug/selfie`. GitHub then redirects the old name, and the Worker answers it too (`docs/specs/cloud.md` → Projects). Update local checkouts with `git remote set-url origin https://github.com/diffplug/selfie`, and point other repositories' workflows at `diffplug/selfie/.github/actions/selfie@main`.
-2. In the GitHub App's settings (**Selfie.dev**, `github.com/apps/selfie-dev`, App ID `5607634`; "Selfie" alone is reserved by GitHub), then under **Identifying and authorizing users**:
+2. In the GitHub App's settings (**Selfie Snapshot Testing**, `github.com/apps/selfie-snapshot-testing`, App ID `5607634`; "Selfie" alone is reserved by GitHub), then under **Identifying and authorizing users**:
    - set the **Callback URL** to exactly `https://app.selfie.dev/api/auth/callback/github`
    - leave **Request user authorization (OAuth) during installation** off
    - under **Post installation**, set the **Setup URL** to `https://app.selfie.dev/new`, and turn on **Redirect on update**, so whoever installs it lands where they add a repository (`docs/specs/cloud.md` → Adding a project)
    - generate a **client secret**; it and the app's **Client ID** are `GITHUB_CLIENT_SECRET` and `GITHUB_CLIENT_ID`
 
-   Its permissions are `statuses: write`, `contents: read`, and **Pull requests: Read-only** on repositories, **Email addresses: Read-only** on accounts, and no webhook. A permission added later takes effect only once each installation's owner accepts it, under the organization's **Settings → GitHub Apps → Selfie.dev**; until then, a project's page lists no pull requests. Without the email permission, GitHub refuses pgstencil's read of `/user/emails`, and every sign-in fails with a 500.
+   Its permissions are `statuses: write`, `contents: read`, and **Pull requests: Read-only** on repositories, **Email addresses: Read-only** on accounts, and no webhook. A permission added later takes effect only once each installation's owner accepts it, under the organization's **Settings → GitHub Apps → Selfie Snapshot Testing**; until then, a project's page lists no pull requests. Without the email permission, GitHub refuses pgstencil's read of `/user/emails`, and every sign-in fails with a 500.
 3. Create the `app-production` and `site-production` environments, each limited to `main`, and set the secrets and variables above.
 
 ### 2. Neon
 
 1. Create a project `selfie` on PostgreSQL 18, with a database `selfie`, and turn on point-in-time restore. Keep it apart from Dormouse's.
 2. Its owner role is the migration role: put its direct URL in `DATABASE_URL`, then apply the schema once: `DATABASE_URL=… pnpm --dir ui db:migrate`, and `db:validate`.
-3. Create the runtime role, `selfie_app`, with only the DML sign-in's tables need, and only reading and adding to the registry and the invitations, by `ui/scripts/runtime-role.mjs` as the owner. It runs SQL over the encrypted connection, since Neon's console would give the role `neon_superuser`. It takes both values from the environment, and running it again sets a new password:
+3. Create the runtime role, `selfie_app`, with only the DML sign-in's tables need, and only reading and adding to the registry, the invitations, and the deletions, by `ui/scripts/runtime-role.mjs` as the owner. It runs SQL over the encrypted connection, since Neon's console would give the role `neon_superuser`. It takes both values from the environment, and running it again sets a new password:
 
    ```sh
    DATABASE_URL=… SELFIE_APP_PASSWORD="$(openssl rand -hex 24)" node ui/scripts/runtime-role.mjs

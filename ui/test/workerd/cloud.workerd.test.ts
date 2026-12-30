@@ -1,20 +1,20 @@
 // The whole cloud service inside workerd, on its local D1 and R2, with stand-ins for GitHub and for
 // pgstencil's auth adapter. Nothing crosses to Node, and no account is involved. These run in order, each on what the last left.
-import { gzip } from "selfie-store";
+import { gzip, sha256, toHex } from "selfie-store";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExecutionContext } from "hono";
 import { D1BindingAdapter } from "selfie-store/adapters/d1-binding";
 import type { R2BucketLike } from "selfie-store/adapters/r2";
 import { createCloudApp } from "../../src/worker/app.ts";
+import { eraseDue } from "../../src/worker/deletions.ts";
 import type { HostedListing } from "../../src/worker/projects.ts";
 import { registry, type LastCopies } from "../../src/worker/registry.ts";
 import type { RewindableObject } from "../../src/worker/rewind.ts";
-import type { Addable, PersonAccess } from "../../src/worker/github.ts";
+import type { Addable, PersonAccess, PostedStatus } from "../../src/worker/github.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
 import { storybookOriginOf } from "../../src/worker/storybook-origins.ts";
 import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
-import type { CommitStatus } from "../../src/shared/commit-status.ts";
 
 const ORIGIN = "https://review.test";
 const STORYBOOKS = "https://storybooks.test";
@@ -36,7 +36,7 @@ const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCo
 const png = fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4XmM4IScHRwzEcQCxYxBBF7FZ1QAAAABJRU5ErkJggg==");
 const hash = "6fc35503986a1b85896ca807408798a0bbbf1ad557fd91ee6d19f5ba0469e636";
 
-const statuses: { sha: string; status: CommitStatus; url: string }[] = [];
+const statuses: { sha: string; status: PostedStatus; url: string }[] = [];
 /** Makes the next status wait before it reaches GitHub, as a slow answer does, and says when it's waiting. */
 let holdStatus: { readonly waiting: () => void; readonly until: Promise<void> } | null = null;
 /** What GitHub says is open, or why it won't say, or an answer that never comes. */
@@ -55,9 +55,9 @@ let whileAsked: () => void = () => undefined;
 let whileLookedUp: () => void = () => undefined;
 /** What GitHub lets each account do, whatever the project, or that it won't say. Whoever isn't here may do nothing. */
 const people: Record<string, PersonAccess | Error> = {
-  "2924992": { login: "nedtwigg", view: true, decide: true },
-  "1": { login: "stranger", view: false, decide: false },
-  "2": { login: "reader", view: true, decide: false },
+  "2924992": { login: "nedtwigg", view: true, decide: true, admin: true },
+  "1": { login: "stranger", view: false, decide: false, admin: false },
+  "2": { login: "reader", view: true, decide: false, admin: false },
 };
 let peopleAsked = 0;
 /** Makes GitHub take this long to say what someone may do. */
@@ -67,6 +67,12 @@ let rows: readonly HostedListing[] | Error = [];
 let registryAsked = 0;
 /** Who has asked to join, and whom the operator has invited, by account. */
 const standings: Record<string, "invited" | "asked"> = { "2924992": "invited" };
+/** Whose accounts were deleted, or that Postgres won't. */
+const forgotten: string[] = [];
+let forgetting: Error | null = null;
+/** Which projects someone has asked to delete, by who asked. */
+const deleted = new Map<string, string>();
+let deletionIsLate: boolean | Error = false;
 /** What the App is installed on, by who administers it, or that GitHub won't say. */
 let installed: readonly (Addable & { readonly admin: string; readonly installation: string })[] | Error = [];
 let addableAsked = 0;
@@ -74,6 +80,17 @@ let addableAsked = 0;
 let copies: LastCopies | null | Error = null;
 /** The service's clock, which only the pull requests' test moves. */
 let clock = 1_000_000;
+/** Runs with these rows registered, a minute later, and then none. */
+const withRows = async (listed: typeof rows, work: () => Promise<void>) => {
+  rows = listed;
+  clock += 60_000;
+  try {
+    await work();
+  } finally {
+    rows = [];
+    clock += 60_000;
+  }
+};
 let app: ReturnType<typeof createCloudApp>;
 let cookie = "";
 
@@ -175,15 +192,27 @@ beforeAll(() => {
     registry: registry(async () => {
       registryAsked++;
       if (rows instanceof Error) throw rows;
-      return rows;
+      return rows.filter(({ id }) => !deleted.has(id));
     }, () => clock),
+    deletions: {
+      ask: async (project, account) => void (deleted.has(project) || deleted.set(project, account)),
+      isAsked: async (project) => deleted.has(project),
+      isLate: async () => {
+        if (deletionIsLate instanceof Error) throw deletionIsLate;
+        return deletionIsLate;
+      },
+    },
     signUps: {
       standingOf: async (account) => standings[account] ?? "stranger",
       ask: async (account) => void (standings[account] ??= "asked"),
+      forget: async (account) => {
+        if (forgetting instanceof Error) throw forgetting;
+        forgotten.push(account);
+      },
       add: async ({ id, owner, name, defaultBranch, isPrivate }) => {
         if (rows instanceof Error) throw rows;
         // As the table's two unique indexes do.
-        if (!rows.some((row) => row.id === id || (row.owner === owner && row.name === name))) rows = [...rows, { id, owner, name, defaultBranch, formerNames: [], listedPrivate: isPrivate }];
+        if (!rows.some((row) => row.id === id)) rows = [...rows, { id, owner, name, defaultBranch, formerNames: [], listedPrivate: isPrivate }];
       },
     },
     registeredObject: (id) => env.PROJECTS.getByName(id) as unknown as RewindableObject,
@@ -421,7 +450,7 @@ describe("the cloud service", () => {
       clock += 2 * 60_000;
       expect(await actor()).toBeNull();
       expect((await review("POST", `/batches/${FIRST}/decisions`, { signedIn: true, body: { decision: "approved", renders: [{ story: "a", imageHash: hash }] } })).status).toBe(500);
-      people["2924992"] = { login: "nedtwigg", view: true, decide: false };
+      people["2924992"] = { login: "nedtwigg", view: true, decide: false, admin: false };
       clock += 16_000;
       expect(await actor()).toBeNull();
     } finally {
@@ -1051,7 +1080,7 @@ describe("a project whose repository is private", () => {
       // What lets them see this one lets them see no other.
       const pass = cookiesOf(view)[0]!;
       const kept = people["2"]!;
-      people["2"] = { login: "reader", view: false, decide: false };
+      people["2"] = { login: "reader", view: false, decide: false, admin: false };
       try {
         expect((await review("GET", "/stories", { session: `${session}; ${pass}` })).status).toBe(200);
         const elsewhere = (cookies: string) => app.request(`${ORIGIN}/diffplug/secret/api/stories`, { headers: { cookie: cookies } });
@@ -1236,17 +1265,6 @@ describe("a GitHub Actions job's token", () => {
 
 describe("a registered project", () => {
   const added: HostedListing = { id: "70", owner: "someone", name: "added", formerNames: ["before"], defaultBranch: "main", listedPrivate: false };
-  /** With these rows, a minute later, and then none. */
-  const withRows = async (listed: typeof rows, work: () => Promise<void>) => {
-    rows = listed;
-    clock += 60_000;
-    try {
-      await work();
-    } finally {
-      rows = [];
-      clock += 60_000;
-    }
-  };
   const page = async (path: string, headers: Record<string, string> = {}) => app.request(`${ORIGIN}${path}`, { headers });
   const lookup = async (name: string, token?: string) => (await app.request(`${ORIGIN}/api/repositories/${name}`, { headers: token === undefined ? {} : { authorization: `Bearer ${token}` } })).status;
 
@@ -1385,6 +1403,340 @@ describe("a registered project", () => {
   });
 });
 
+describe("a registered project's limits", () => {
+  const listed: HostedListing = { id: "80", owner: "someone", name: "limited", formerNames: [], defaultBranch: "main", listedPrivate: false };
+  const there = projectApi("80");
+  const TOKEN = "job-of-80";
+  /** On GitHub, with no batch here. */
+  const UNCHECKED = "9".repeat(40);
+  const idOf = (n: number) => `80000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const withRow = (row: Partial<HostedListing>, work: () => Promise<void>) => withRows([{ ...listed, ...row }], work);
+  const usage = async () => {
+    const page = await (await app.request(`${ORIGIN}/someone/limited/limits`)).text();
+    return [...page.matchAll(/<dd>([^<]*?) of /g)].map(([, said]) => said);
+  };
+  const stories = (count: number, from = 0) => Array.from({ length: count }, (_, i) => ({ story: `s${from + i}`, imageHash: hash }));
+  const refusal = async (response: Response) => {
+    const { code, message } = ((await response.json()) as { error: { code: string; message: string } }).error;
+    return [response.status, { code, message }];
+  };
+  const object = () => env.PROJECTS.getByName("80") as unknown as RewindableObject;
+
+  it("count each render, new file, and byte once, however often it's sent", () =>
+    withRow({}, async () => {
+      expect(await usage()).toEqual(["0", "0", "0 MB"]);
+      for (let sent = 0; sent < 2; sent++) expect((await there("PUT", `/images/${hash}`, TOKEN, png)).status).toBe(200);
+      const [read] = (await object().execute([{ sql: "SELECT renders, files, bytes FROM usage" }])).rows;
+      expect(read).toEqual([{ renders: 0, files: 1, bytes: png.length }]);
+      expect((await there("PUT", `/batches/${idOf(1)}`, TOKEN, facts(FIRST_SHA))).status).toBe(200);
+      for (let sent = 0; sent < 2; sent++) expect((await there("POST", `/batches/${idOf(1)}/renders`, TOKEN, { renders: stories(120) })).status).toBe(200);
+      expect((await there("POST", `/batches/${idOf(1)}/renders`, TOKEN, { renders: stories(100, 60) })).status).toBe(200);
+      expect((await usage()).slice(0, 2)).toEqual(["160", "1"]);
+      expect((await there("POST", `/batches/${idOf(1)}/finish`, TOKEN, { count: 160, finishedAt: 600 })).status).toBe(200);
+      // A pair's record, which no table has a row for, and a built Storybook's files and the list of them.
+      const record = `/derived/${hash}/${"e".repeat(64)}/diff-1`;
+      for (let sent = 0; sent < 2; sent++) expect((await there("PUT", record, TOKEN, new Uint8Array([1, 2, 3]))).status).toBe(200);
+      expect((await usage())[1]).toBe("2");
+      const text = new TextEncoder().encode("<title>Storybook</title>");
+      const file = toHex(await sha256(text));
+      const zipped = await gzip(text);
+      for (let sent = 0; sent < 2; sent++) {
+        expect((await there("PUT", `/storybooks/files/${file}`, TOKEN, zipped, { "content-encoding": "gzip" })).status).toBe(200);
+        expect((await there("PUT", `/storybooks/${"d".repeat(64)}`, TOKEN, { files: [{ path: "index.html", fileHash: file }] })).status).toBe(200);
+      }
+      expect((await usage())[1]).toBe("4");
+    }));
+
+  it("refuse a new batch once one's reached, with a red status that says why, and take the rest of one that's begun", async () => {
+    await withRow({}, async () => expect((await there("PUT", `/batches/${idOf(2)}`, TOKEN, facts(NEXT_SHA))).status).toBe(200));
+    await withRow({ limits: { rendersPerMonth: 160 } }, async () => {
+      statuses.length = 0;
+      const why = "Uploads are paused until February 1: this project has used its 160 renders for the month";
+      // One already checked keeps the status it has.
+      expect(await refusal(await there("PUT", `/batches/${idOf(3)}`, TOKEN, facts(FIRST_SHA)))).toEqual([403, { code: "uploads-paused", message: `${why}.` }]);
+      expect(statuses).toEqual([]);
+      expect((await refusal(await there("PUT", `/batches/${idOf(3)}`, TOKEN, facts(UNCHECKED))))[0]).toBe(403);
+      expect(statuses).toEqual([{ sha: UNCHECKED, status: { state: "error", description: why }, url: `${ORIGIN}/someone/limited/limits` }]);
+      expect(await (await app.request(`${ORIGIN}/someone/limited/limits`)).text()).toContain(why);
+      // The one already begun, and what's already there.
+      expect((await there("PUT", `/batches/${idOf(2)}`, TOKEN, facts(NEXT_SHA))).status).toBe(200);
+      expect((await there("POST", `/batches/${idOf(2)}/renders`, TOKEN, { renders: stories(1) })).status).toBe(200);
+      expect((await there("POST", `/batches/${idOf(2)}/finish`, TOKEN, { count: 1, finishedAt: 600 })).status).toBe(200);
+      expect((await app.request(`${ORIGIN}/someone/limited/api/batches/${idOf(1)}`)).status).toBe(200);
+    });
+  });
+
+  it("start again with the month, but for what's stored", async () => {
+    clock += 32 * 24 * 60 * 60_000;
+    await withRow({ limits: { rendersPerMonth: 160 } }, async () => {
+      expect((await usage()).slice(0, 2)).toEqual(["0", "0"]);
+      expect((await there("PUT", `/batches/${idOf(3)}`, TOKEN, facts(FIRST_SHA))).status).toBe(200);
+    });
+    await withRow({ limits: { storedBytes: 10 } }, async () =>
+      expect(await refusal(await there("PUT", `/batches/${idOf(4)}`, TOKEN, facts(FIRST_SHA)))).toEqual([403, { code: "uploads-paused", message: "Uploads are paused: this project has stored its 0 MB." }]));
+  });
+
+  it("refuse everything that's stored once a batch already begun has gone too far past one", async () => {
+    await withRow({}, async () => {
+      const month = new Date(clock).toISOString().slice(0, 7);
+      await object().execute([{ sql: "INSERT INTO usage(month, renders) VALUES (?1, 2050000)", params: [month] }]);
+      try {
+        for (const [method, route, body] of [
+          ["PUT", `/images/${hash}`, png],
+          ["POST", `/batches/${idOf(3)}/renders`, { renders: stories(1) }],
+          ["POST", "/commits", { commits: [] }],
+          ["PUT", `/storybooks/files/${hash}`, png],
+          ["PUT", `/storybooks/${hash}`, { files: [] }],
+          ["PUT", `/derived/${hash}/${hash}/diff-1`, png],
+        ] as const) expect((await refusal(await there(method, route, TOKEN, body)))[1], route).toMatchObject({ code: "uploads-paused" });
+        // Nothing of whoever may not upload is told it's full.
+        expect((await refusal(await there("PUT", `/images/${hash}`, null, png)))[1]).toMatchObject({ code: "not-allowed" });
+      } finally {
+        await object().execute([{ sql: "DELETE FROM usage WHERE month = ?1", params: [month] }]);
+      }
+    });
+  });
+
+  it("refuse a file that's too large, and any new batch while the operator has paused it", async () => {
+    await withRow({ limits: { fileBytes: png.length - 1 } }, async () => {
+      expect(await refusal(await there("PUT", `/images/${hash}`, TOKEN, png))).toEqual([413, { code: "image-too-large", message: `This server takes images of at most ${png.length - 1} bytes.` }]);
+      // With the code on which a push goes on without its built Storybook.
+      expect(await refusal(await there("PUT", `/storybooks/${hash}`, TOKEN, { files: [{ path: "index.html", fileHash: hash }] }))).toMatchObject([413, { code: "file-too-large" }]);
+    });
+    await withRow({ uploadsPaused: true }, async () => {
+      statuses.length = 0;
+      expect((await refusal(await there("PUT", `/batches/${idOf(5)}`, TOKEN, facts(UNCHECKED))))[0]).toBe(403);
+      expect(statuses).toMatchObject([{ status: { state: "error", description: "Uploads are paused: Selfie's operator has paused them for this project" } }]);
+      // One that's not on GitHub yet is refused for that, with no status to say it on.
+      expect((await refusal(await there("PUT", `/batches/${idOf(6)}`, TOKEN, facts(UNPUSHED))))[1]).toMatchObject({ code: "commit-not-pushed" });
+      expect(statuses.length).toBe(1);
+    });
+  });
+
+  it("are shown to whoever may see the project, and to nobody else", async () => {
+    await withRow({ listedPrivate: true }, async () => {
+      expect((await app.request(`${ORIGIN}/someone/limited/limits`)).status).toBe(404);
+      expect((await app.request(`${ORIGIN}/someone/limited/limits`, { headers: { cookie: "__Host-pgstencil.session_token=reader" } })).status).toBe(200);
+    });
+  });
+});
+
+describe("deleting a project", () => {
+  const listed: HostedListing = { id: "95", owner: "Someone", name: "leaving", formerNames: [], defaultBranch: "main", listedPrivate: false };
+  const PAGE = "/Someone/leaving/delete";
+  const TOKEN = "job-of-95";
+  const there = projectApi("95");
+  const as = (session: string | null): Record<string, string> => (session === null ? {} : { cookie: `__Host-pgstencil.session_token=${session}` });
+  const get = (path = PAGE, session: string | null = "writer") => app.request(`${ORIGIN}${path}`, { headers: as(session) });
+  const post = (repository: string, session: string | null = "writer", { path = PAGE, origin = ORIGIN } = {}) =>
+    app.request(`${ORIGIN}${path}`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded", ...as(session) }, body: new URLSearchParams({ repository }).toString() });
+  const object = (id = "95") => env.PROJECTS.getByName(id) as unknown as RewindableObject & { erase(): Promise<void> };
+  const tables = async (id = "95") => (await object(id).execute([{ sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'" }])).rows[0]!.length;
+  const keysOf = async (id: string) => (await env.BLOBS.list({ prefix: `projects/${id}/` })).objects.length;
+  const withListed = (work: () => Promise<void>, addedAt = "2026-12-01") =>
+    withRows([{ ...listed, addedAt }], async () => {
+      try {
+        await work();
+      } finally {
+        deleted.clear();
+      }
+    });
+
+  it("is offered to whoever GitHub says administers it now, and to nobody else", () =>
+    withListed(async () => {
+      expect((await get(PAGE, null)).headers.get("location")).toBe("/sign-in?next=%2FSomeone%2Fleaving%2Fdelete");
+      expect((await post("someone/leaving", null)).status).toBe(303);
+      for (const session of ["reader", "stranger"]) {
+        expect(await (await get(PAGE, session)).text()).toContain("Only an admin");
+        expect((await post("someone/leaving", session)).status).toBe(403);
+      }
+      const page = await get();
+      expect(await page.text()).toContain("Type Someone/leaving to delete it");
+      // Its form can post, which no other page of a project's can.
+      expect(page.headers.get("content-security-policy")).toContain("form-action 'self'");
+      expect(page.headers.get("cache-control")).toBe("no-store");
+      // Whoever just lost it, whatever was held of them.
+      const kept = people["2924992"]!;
+      people["2924992"] = { login: "nedtwigg", view: true, decide: true, admin: false };
+      try {
+        expect((await post("someone/leaving")).status).toBe(403);
+      } finally {
+        people["2924992"] = kept;
+      }
+      expect((await post("someone/leaving", "writer", { origin: "https://evil.test" })).status).toBe(403);
+      expect((await post("leaving")).status).toBe(422);
+      expect(deleted.size).toBe(0);
+      expect(await (await get("/Someone/leaving/limits", null)).text()).toContain(PAGE);
+    }));
+
+  it("isn't there for one that's listed with the Worker, and says nothing of one that can't be seen", async () => {
+    expect((await get("/diffplug/selfie/delete")).status).toBe(404);
+    expect((await post("diffplug/selfie", "writer", { path: "/diffplug/selfie/delete" })).status).toBe(404);
+    const refused = async (name: string) => {
+      const answer = await get(`/diffplug/${name}/delete`, "stranger");
+      return [answer.status, (await answer.text()).replaceAll(name, "").replace(/Error code: \w+/, ""), [...answer.headers].filter(([key]) => key !== "date")];
+    };
+    expect(await refused("secret")).toEqual(await refused("never"));
+    expect(deleted.size).toBe(0);
+  });
+
+  it("hides it at once, and lets nothing in until it's erased, or brought back", () =>
+    withListed(async () => {
+      expect((await there("PUT", `/images/${hash}`, TOKEN, png)).status).toBe(200);
+      const answer = await post(" someone/Leaving ");
+      expect([answer.status, await answer.text()]).toEqual([200, expect.stringContaining("Project deleted")]);
+      // So whichever Worker this browser reaches next reads the registry again.
+      expect(answer.headers.getSetCookie()[0]).toMatch(/^__Host-selfie-added=\d+-/);
+      expect([...deleted]).toEqual([["95", "2924992"]]);
+      expect((await get("/Someone/leaving")).status).toBe(404);
+      expect((await get()).status).toBe(404);
+      expect((await there("PUT", `/images/${hash}`, TOKEN, png)).status).toBe(404);
+      installed = [{ id: "95", owner: "Someone", name: "leaving", defaultBranch: "main", isPrivate: false, admin: "2924992", installation: "9" }];
+      try {
+        const again = await post("someone/leaving", "writer", { path: "/new" });
+        expect([again.status, await again.text()]).toEqual([422, expect.stringContaining("still being erased")]);
+      } finally {
+        installed = [];
+      }
+      deleted.clear();
+      clock += 60_000;
+      expect((await get("/Someone/leaving", null)).status).toBe(200);
+      expect((await there("POST", "/images/missing", TOKEN, { hashes: [hash] })).status).toBe(200);
+      expect(await keysOf("95")).toBe(1);
+    }));
+
+  it("erases its database and its objects, and only then its row, and nobody else's", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      for (const at of ["95/a", "95/b/c", "95/d", "950/a", "42/kept"]) await env.BLOBS.put(`projects/${at}`, "x");
+      expect(await tables()).toBeGreaterThan(0);
+      const forgotten: string[] = [];
+      const forget = async (id: string) => {
+        expect([await keysOf(id), await tables(id)]).toEqual([0, 0]);
+        forgotten.push(id);
+      };
+      const two = { list: ({ prefix }: { prefix: string }) => env.BLOBS.list({ prefix, limit: 2 }), delete: (keys: string[]) => env.BLOBS.delete(keys) };
+      const common = { object, forget, bucket: two, isElsewhere: (id: string) => id === "42" };
+      // With no time left after the first two objects, it's still due.
+      let time = 0;
+      await eraseDue({ ...common, due: async () => ["95"], now: () => (time += 5 * 60_000) });
+      expect(forgotten).toEqual([]);
+      expect(await keysOf("95")).toBeGreaterThan(0);
+      // One that fails doesn't keep the others.
+      const object95 = (id: string) => (id === "96" ? { erase: () => Promise.reject(new Error("down")) } : object(id));
+      await eraseDue({ ...common, object: object95, due: async () => ["42", "96", "95"] });
+      expect(forgotten).toEqual(["95"]);
+      expect([await keysOf("950"), await keysOf("42") > 0]).toEqual([1, true]);
+      expect(errors.mock.calls.map(([line]) => line)).toEqual(["Project 42 wasn't erased: It's written down with the Worker too", "Project 96 wasn't erased: down"]);
+    } finally {
+      logged.mockRestore();
+      errors.mockRestore();
+    }
+    // Added again, it begins with nothing.
+    clock += 60_000;
+    await withListed(async () => {
+      expect(await (await there("POST", "/images/missing", TOKEN, { hashes: [hash] })).json()).toEqual({ missing: [hash] });
+    }, "2026-12-29");
+  });
+
+  it("is noticed when it's late, or can't be known", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      for (const [says, status] of [[false, 200], [true, 503], [new Error("down"), 503]] as const) {
+        deletionIsLate = says;
+        clock += 60_000;
+        expect((await get("/api/health/deletions", null)).status).toBe(status);
+      }
+    } finally {
+      deletionIsLate = false;
+      logged.mockRestore();
+    }
+  });
+});
+
+describe("someone's own account", () => {
+  const at = (method: "GET" | "POST", session: string | null, headers: Record<string, string> = { origin: ORIGIN }) =>
+    app.request(`${ORIGIN}/account`, { method, headers: { ...headers, ...(session === null ? {} : { cookie: `__Host-pgstencil.session_token=${session}` }) } });
+
+  it("is deleted only by whoever's session it is, from this site, and ends that session", async () => {
+    forgotten.length = 0;
+    for (const method of ["GET", "POST"] as const) expect((await at(method, null)).headers.get("location")).toBe("/sign-in?next=/account");
+    const page = await at("GET", "stranger");
+    expect(await page.text()).toContain("Delete my account");
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    expect((await at("POST", "stranger", { origin: "https://evil.test" })).status).toBe(403);
+    await at("POST", "stranger", { "sec-fetch-site": "cross-site" });
+    expect(forgotten).toEqual([]);
+    const answer = await at("POST", "stranger");
+    expect(await answer.text()).toContain("Account deleted");
+    expect(answer.headers.getSetCookie()).toContain("__Host-pgstencil.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure");
+    expect(forgotten).toEqual(["1"]);
+  });
+
+  it("says it's deleted only if it is, whether or not the adapter then signs it out", async () => {
+    forgotten.length = 0;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await (await at("POST", "stuck")).text()).toContain("Account deleted");
+      expect(forgotten).toEqual(["1"]);
+      forgetting = new Error("down");
+      const before = signedOut.length;
+      expect((await at("POST", "stranger")).status).toBe(500);
+      expect(signedOut.length).toBe(before);
+    } finally {
+      forgetting = null;
+      logged.mockRestore();
+    }
+  });
+});
+
+describe("a visit another site sent", () => {
+  const visit = (path: string, from: string | null, session = "writer") =>
+    app.request(`${ORIGIN}${path}`, { headers: { cookie: `__Host-pgstencil.session_token=${session}`, ...(from === null ? {} : { "sec-fetch-site": from }) } });
+
+  it("gets one page that opens the address again, before anything is looked up", async () => {
+    const said = async (path: string, from: string, session?: string) => {
+      const before = registryAsked;
+      const answer = await visit(path, from, session);
+      expect(registryAsked).toBe(before);
+      const headers = [...answer.headers].filter(([name]) => name !== "content-length");
+      return [answer.status, headers, (await answer.text()).replaceAll(path.replaceAll("&", "&amp;"), "")];
+    };
+    clock += 61_000;
+    for (const from of ["cross-site", "same-site"]) {
+      const never = await said("/diffplug/never", from);
+      expect(never[0]).toBe(200);
+      expect(never[2]).toContain('http-equiv="refresh" content="0;url="');
+      expect(Object.fromEntries(never[1] as [string, string][])).toMatchObject({ "cross-origin-opener-policy": "same-origin", "cache-control": "no-store" });
+      for (const path of ["/diffplug/secret", "/diffplug/selfie", "/diffplug/secret/batches/x?a=1&b=2", "/diffplug/secret/api/reviews"]) expect(await said(path, from), path).toEqual(never);
+      expect(await said("/diffplug/secret", from, "stranger")).toEqual(never);
+    }
+    expect(await (await visit("/new?installation_id=9", "cross-site")).text()).toContain('content="0;url=/new?installation_id=9"');
+  });
+
+  it("gets the same whatever its method, before anything is looked up", async () => {
+    const send = async (path: string, method: string, from: string) => {
+      const before = registryAsked;
+      const answer = await app.request(`${ORIGIN}${path}`, { method, headers: { cookie: "__Host-pgstencil.session_token=writer", origin: "https://lib.selfie.dev", "sec-fetch-site": from } });
+      expect(registryAsked).toBe(before);
+      return [answer.status, (await answer.text()).replaceAll(path, "")];
+    };
+    clock += 61_000;
+    for (const from of ["cross-site", "same-site"]) {
+      for (const method of ["HEAD", "POST", "PUT", "DELETE", "OPTIONS"]) {
+        const never = await send("/diffplug/never/api/derived/read", method, from);
+        expect(never[0], method).toBe(200);
+        expect(await send("/diffplug/secret/api/derived/read", method, from), method).toEqual(never);
+      }
+    }
+  });
+
+  it("is let on from here, from the address bar, and from a browser that doesn't say", async () => {
+    for (const from of ["same-origin", "none", null]) expect(await (await visit("/diffplug/selfie", from)).text(), String(from)).toContain("selfie-base");
+  });
+});
+
 describe("adding a repository", () => {
   const WRITER = "2924992";
   const as = (session: string | null): Record<string, string> => (session === null ? {} : { cookie: `__Host-pgstencil.session_token=${session}` });
@@ -1482,7 +1834,7 @@ describe("adding a repository", () => {
       expect(await readsAgain("/Someone/mine")).toBe(0);
     }));
 
-  it("refuses alike whatever isn't theirs to add, and never takes a private one or a name that's in use", () =>
+  it("refuses alike whatever isn't theirs to add, and never takes a private one or a name the Worker's code holds", () =>
     withInstalled([repository("80", "theirs", { admin: "1" }), repository("81", "hidden", { isPrivate: true }), { ...repository("82", "x"), owner: "diffplug", name: "selfie-hackathon" }, { ...repository("42", "x"), owner: "diffplug", name: "selfie" }], async () => {
       const said = async (name: string) => {
         const response = await post({ repository: name });
@@ -1491,11 +1843,24 @@ describe("adding a repository", () => {
       expect(await said("someone/theirs")).toEqual(await said("someone/never"));
       expect((await said("someone/theirs"))[0]).toBe(422);
       expect((await said("someone/hidden"))[1]).toContain("only public repositories");
-      expect((await said("diffplug/selfie-hackathon"))[1]).toContain("still has that name");
+      expect(await said("diffplug/selfie-hackathon")).toEqual(await said("diffplug/never"));
       for (const name of ["", "someone", "someone/..", "someone/a/b", "https://evil.test/someone/mine", "<b>/x"]) expect((await said(name))[1], name).toContain("owner and name");
       // One that's here already, whoever listed it, only opens.
       expect((await post({ repository: "diffplug/selfie" })).headers.get("location")).toBe("/diffplug/selfie");
       expect(rows).toEqual([]);
+    }));
+
+  it("gives a name to the repository that has it now, whatever had it before", () =>
+    withInstalled(["secret", "secret-before", "stale", "stale-before", "free"].map((name, i) => ({ ...repository(String(90 + i), name), owner: "diffplug" })), async () => {
+      rows = [{ id: "89", owner: "diffplug", name: "Stale", formerNames: ["stale-before"], defaultBranch: "main", listedPrivate: true }];
+      for (const [i, name] of ["secret", "secret-before", "stale", "stale-before", "free"].entries()) {
+        const added = await post({ repository: `diffplug/${name}` });
+        expect([added.status, added.headers.get("location"), await added.text()], name).toEqual([303, `/diffplug/${name}`, ""]);
+        expect((await get(`/diffplug/${name}`, null)).status, name).toBe(200);
+        // Under its own ID, so the one before keeps everything it holds.
+        expect((await projectApi(String(90 + i))("PUT", `/images/${hash}`, `job-of-${90 + i}`, png)).status, name).toBe(200);
+      }
+      expect(rows).toHaveLength(6);
     }));
 
   it("says the same when GitHub won't say, and adds nothing", async () => {

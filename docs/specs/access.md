@@ -39,7 +39,7 @@ GitHub decides what a person may do, and Selfie keeps no member list of its own.
 - The operator's token, `SELFIE_OPERATOR_TOKEN`, only rewinds a project, and shows nothing of one (`docs/specs/cloud.md` → Rewinding a project).
 - **Must give each project an upload token of its own, and take it in that project alone** (rationale). Another project's token is refused as any wrong token is, and a project whose token is missing or empty takes no upload token at all.
 - **Must sign in only through GitHub, with pgstencil's Better Auth adapter (`@pgstencil/auth`), using the GitHub App's own OAuth client**, its users and sessions in Postgres through an uncached Hyperdrive, and its cookies named `__Host-` (rationale).
-- **Must ask GitHub what a person may do in a project's own repository with that repository's installation token, so no person's GitHub token is ever kept, and by their account's numeric ID** (rationale). It's asked for by login, which can be renamed and taken by someone else, so **must look the login up from the ID each time, and count an answer about any other ID as no access**.
+- **Must ask GitHub what a person may do in a project's own repository with that repository's installation token, so no person's GitHub token is ever kept, and by their account's numeric ID** (rationale). It's asked for by login, which can be renamed and taken by someone else, so **must look the login up from the ID each time, and count an answer about any other ID as no access**. It's asked of the repository by name too, so **must count any role as no access unless GitHub also answers under that name with the repository's own numeric ID**.
 - **Must let someone approve, or undo an approval, only if GitHub says they have `write` or `admin`, and record it as by their login.**
 - **Must count `read` as letting someone view a project only if GitHub says that very repository is private**, since it says `read` of everyone there is when it's public (rationale).
 - **Must hold what GitHub says of one person in one project for at most 5 minutes**, as [Private projects](#private-projects) holds whether a repository is public, for decisions too. **Must let nobody in, and take no decision, when it isn't known.**
@@ -58,6 +58,18 @@ GitHub decides what a person may do, and Selfie keeps no member list of its own.
 - **Must ask for each installation token for one repository alone, by its numeric ID**, so nothing is read from or posted to another repository that has since taken its name. **May** ask for one that reads only metadata for a repository's name, or an installation, to find what someone may add (`docs/specs/cloud.md` → Adding a project).
 - **Never name a repository in an error but by its ID**, since errors are logged, and a private one's name is private.
 - **Never give an R2 bucket the Worker binds a public URL**, neither its `r2.dev` access nor a custom domain, so every image goes through the Worker. A release fails if one has either.
+
+## Deleting an account
+
+Source of truth: `ui/migrations/007_forget_account.sql`, the `/account` routes in `ui/src/worker/app.ts`, `ui/src/worker/account-page.ts`; tests in `ui/test/workerd/cloud.workerd.test.ts`.
+
+Someone signs out, or deletes their account, at `/account`, which their name on a batch's page links to, and so does `/new`.
+
+- **Must delete at once, by the numeric ID the adapter gives their session, their account:** sign-in's user, with its name, email, and picture, its GitHub account, its every session, and its invitation, or that they asked for one.
+- **Must say it's deleted only once it is**, and then have the browser drop its session's cookies, whether or not the adapter still knows it.
+- **Must leave the projects they added and any deletion of one they asked for, whose rows hold their account's numeric ID, and their approvals, which hold their login**, since all are the project's record, and say so before they delete it and after. They go with the project (`docs/specs/cloud.md` → Deleting a project).
+- Postgres's own point-in-time recovery holds what was deleted for at most 30 days more (`docs/specs/cloud.md` → Recovery). No nightly copy ever holds it.
+- Signing in again makes a new account, which isn't invited.
 
 ## CI uploads
 
@@ -81,6 +93,7 @@ Source of truth: `isPublic`, `seenBy`, `viewing`, and `visibleProject` in `ui/sr
 - **Must take whether any other project is public only from GitHub, by the `private` field of the repository with its numeric ID**, asked with an installation token, and apply it to all the project's renders, past ones included, so a repository going public shows its earlier renders, as it does its Git history, and going private hides them all again.
 - **Must fail closed.** A repository not known to be public counts as private, whatever else is known of it. **Must hold GitHub's answer for at most 5 minutes**, by the clock once GitHub has answered or hasn't, asking again once it's 2 minutes old, so GitHub failing for less than about 3 minutes hides nothing, and 2 seconds after it wouldn't say if no answer is held.
 - **Must answer 404 to someone who can't see a project, identical to a project that doesn't exist, before anything else is said of the request**, a redirect to the name it's listed under included, and an error in finding out who's asking or what they may do too, so a response never reveals that a private repository uses Selfie. **Must ask the auth adapter who sent a request just as often when there's no such project**, since it limits how often one address may ask, and anyone can see when theirs has run out. **Must refuse anyone exactly 3 seconds after starting to ask whether they may see it, or 6 for someone with a session cookie, good or not, whether or not there's a project, and on the sync routes and a built Storybook's origin too, letting in nobody who isn't known by then to be allowed** (rationale). **Must give a refusal and a redirect the headers a page has**, `Cross-Origin-Opener-Policy` and `Cache-Control: no-store` among them (rationale). A page's 404 offers signing in, back to the same path, whether or not there's a project.
+- **Must answer any request under `/:owner/:repo`, whatever its method, and any visit to `/new`, that a browser says another site sent, another host of `selfie.dev` included, by `Sec-Fetch-Site`, with one page that opens the same address again from here, before anything is looked up**, the same whatever is there and whoever asks. Source of truth: `arriving` in `ui/src/worker/app.ts`. A browser too old to say is let on.
 - **Must keep that a session may view a project for only as long as GitHub's answer holds, in a signed `__Host-` cookie good only for that project and with that session's own cookie**, so a page's images don't each ask the auth adapter (rationale). It never says who may decide, which is asked every time.
 - **Must open a private project's built Storybook only by a link with a signed pass in its path, good for that one build of that one project, for 1 to 2 hours**, since no session cookie reaches a Storybook's origin (rationale). Whoever has the link can open it until then. A pass that has run out is 410, and says to reload the review page; any other is 404. **Must give a pass only to someone let in for who they are, never because the project was public**, so one made private in the middle of a request gives them a link that no longer opens.
 - **Must serve each built Storybook, public ones included, from an origin no other build has** (`docs/specs/cloud.md` → Origins), so one's code, which is whatever its branch has, can't read what another stored or the address of its page, whose pass opens it (rationale).
@@ -121,7 +134,6 @@ Source of truth: `isPublic`, `seenBy`, `viewing`, and `visibleProject` in `ui/sr
 ### Signing in
 
 - **Must sign the CLI in through the GitHub App's device flow**, which is an opt-in setting on the app, for what the same person may do in a browser.
-- **Must let someone delete their account**, its email and sessions included.
 
 ### CI uploads
 

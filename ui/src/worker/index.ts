@@ -3,9 +3,10 @@
 import { createBetterAuthWorker } from "@pgstencil/auth/better-auth-workers";
 import type { ExecutionContext, Hono } from "hono";
 import { D1BindingAdapter, type D1DatabaseLike } from "selfie-store/adapters/d1-binding";
-import type { R2BucketLike } from "selfie-store/adapters/r2";
+import type { ErasableBucketLike, R2BucketLike } from "selfie-store/adapters/r2";
 import { actionsTokens } from "./actions-tokens.ts";
 import { createCloudApp } from "./app.ts";
+import { deletions, eraseDue } from "./deletions.ts";
 import { githubApp } from "./github.ts";
 import { ERROR_PATH, pgstencilLogin, SUCCESS_PATH } from "./login.ts";
 import { allProjects, writtenDown } from "./projects.ts";
@@ -17,11 +18,11 @@ export { ProjectObject } from "./project-object.ts";
 
 interface Env {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
-  readonly BLOBS: R2BucketLike;
+  readonly BLOBS: R2BucketLike & ErasableBucketLike;
   /** Each project's own database, by its repository's ID, which is missing if `wrangler.toml` doesn't bind it. */
   readonly [db: `DB_${string}`]: D1DatabaseLike | undefined;
   /** Each registered project's own database, by its repository's ID. */
-  readonly PROJECTS: { getByName(name: string): RewindableObject };
+  readonly PROJECTS: { getByName(name: string): RewindableObject & { erase(): Promise<void> } };
   /** The projects whose names this public repository doesn't say, as `projects.ts` reads them. */
   readonly PRIVATE_PROJECTS?: string;
   /** Postgres, through an uncached Hyperdrive, holding sign-in's users, accounts, and sessions, and the registry of projects. */
@@ -84,6 +85,7 @@ export default {
       }),
       registry: registry(async () => (await loadProjects(env.HYPERDRIVE.connectionString)).filter(({ id }) => !writtenDown(env.PRIVATE_PROJECTS, id))),
       signUps: signUps(env.HYPERDRIVE.connectionString),
+      deletions: deletions(env.HYPERDRIVE.connectionString),
       registeredObject: (id) => env.PROJECTS.getByName(id),
       lastCopies: () => loadLastCopies(env.HYPERDRIVE.connectionString),
       bucket: env.BLOBS,
@@ -104,5 +106,14 @@ export default {
       assets: env.ASSETS,
     });
     return app.fetch(request, env, context);
+  },
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    await eraseDue({
+      ...deletions(env.HYPERDRIVE.connectionString),
+      object: (id) => env.PROJECTS.getByName(id),
+      bucket: env.BLOBS,
+      // Its R2 prefix would be that one's too.
+      isElsewhere: (id) => writtenDown(env.PRIVATE_PROJECTS, id),
+    });
   },
 };

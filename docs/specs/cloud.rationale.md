@@ -58,6 +58,8 @@
 
 **The whole list.** It's small, so reading all of it costs about what reading one row does. Looked up by name, every made-up one would reach Postgres, or need remembering, and one that's there would answer at another speed.
 
+**The newest row has a name.** GitHub gives a name to one repository at a time, and says who has it when a project is added, so an older project listed under it was renamed or deleted since. Refusing the new one would leave its owner stuck until the operator cleaned up, over a project that isn't theirs. The Worker's own code still comes first, since its projects are found without asking Postgres.
+
 **Private names in Neon.** It does mean that Neon holds the names of private repositories, which it didn't.
 
 ## Adding a project
@@ -66,9 +68,17 @@
 
 **Inviting is beyond the Worker.** It answers the internet, so if it could write an invitation, one bug would open the service to everyone.
 
+## Deleting a project
+
+**Postgres holds the 5 days.** The Worker answers the internet, so a bug in it could ask for any project to be deleted. It would be hidden, and could be brought back for 5 days, since the Worker can neither backdate the asking nor drop the row.
+
+**An hourly run of the app's own Worker.** It already holds the bucket and the objects, which another would have to be given too.
+
 ## Rewinding a project
 
 **A token of its own.** The writer's is in the environment of everyday shells and of the agents that work in them, and one wrong request here loses a project's recent decisions until it's undone. It also goes once the CLI signs in, and rewinding stays the operator's.
+
+**A time lands early.** Cloudflare's `getBookmarkForTime` promises only "approximately the given point in time". On 2026-12-29, on a real object given a batch every two minutes, each batch was missing from a rewind to about 65 seconds after it landed, and there by about 90. An earlier one was still missing at 97. No rewind kept anything newer than its time, and all 38 undos brought everything back.
 
 ## Nightly copies
 

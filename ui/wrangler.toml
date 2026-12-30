@@ -18,6 +18,10 @@ routes = [
   { pattern = "hackathon.selfie.dev", custom_domain = true },
 ]
 
+# Erases the projects deleted 5 days ago, each hour (docs/specs/cloud.md -> Deleting a project).
+[triggers]
+crons = ["37 * * * *"]
+
 # Keeps what the Worker logs, which is each error under the code the person saw, and not a line for every request.
 [observability]
 enabled = true

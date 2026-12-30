@@ -35,16 +35,16 @@ They can send any request to any of the Worker's origins, sign in with a GitHub 
 - **What a browser already has.** Images and built Storybooks stay in the cache of a browser that was allowed them, after a sign-out too.
 - **The first 5 minutes after a repository goes private**, after someone loses their access to it, or after a session ends anywhere but in its own browser (`docs/specs/access.md` → Private projects).
 - **That a project listed in the Worker's code is hosted here.** That list is public, so if its repository goes private, its name is known. Everything else about it is private.
+- **Someone using up GitHub's hourly limit for one installation of the App.** Asking GitHub what each account may do spends it, and until it resets, that owner's projects can stop loading. Only a project that exists spends it, so if the owner also has a public project here, whoever did it can tell whether a private one they guessed the name of exists. They learn nothing else about it.
 - **A built Storybook sending its own files away.** It's the project's own code.
 - **A project's own machines.** `selfie pull` puts its images on them (`docs/specs/cli.md` → Commands).
 - **A malicious release of a dependency we build, deploy, or run with.** We minimize production dependencies and are careful about accepting new versions of dependencies and their transitives, but it isn't practical to keep all third-party code out of every security-critical path.
 
 ## Known gaps
 
-Gaps we mean to close, and not accepted risks. The first two must be closed before anyone else's project is hosted.
+Gaps we mean to close, and not accepted risks.
 
-- **Nothing deletes a project's data**, from D1, R2, or their backups, when its owner leaves.
-- **Nobody can delete their own account**, whose row holds their email (`docs/specs/access.md` → Signing in).
+- **Uninstalling the GitHub App erases nothing**, so someone who does that without deleting their project leaves its data here (`docs/specs/cloud.md` → Projects whose App is gone).
 - **`SELFIE_WRITER_TOKEN` opens every project listed with the Worker**, whatever GitHub says, until the CLI signs in (`docs/specs/access.md` → Signing in). It opens none in the registry.
 - **Whoever can push a branch, or whose package a workflow's build runs, can use its project's upload token, or its job's** (`docs/specs/access.md` → Who can do what, CI uploads), so they can read that project's data, upload made-up images for any of its commits, and so turn a `selfie` status green with nothing reviewed. They can't record a decision. A fork's pull request has no token, and its code must never run where one is (`docs/specs/access.md` → Open questions).
 - **Built Storybooks are different origins, but one site**, until `selfieusercontent.com` is on the Public Suffix List, so one's code can set cookies that another's page is sent with, and a browser may run both in one process. The Worker reads no cookie there.
