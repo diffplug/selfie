@@ -66,7 +66,8 @@ export const pageHeaders = (storybookOrigin?: string, scriptNonce?: string): Mid
       formAction: ["'none'"],
     },
     crossOriginResourcePolicy: "same-origin",
-    referrerPolicy: "no-referrer",
+    // Tells other sites nothing, as `no-referrer` does, under which a browser posts even this site's own form with `Origin: null`.
+    referrerPolicy: "same-origin",
     xFrameOptions: "DENY",
     // Says nothing over plain HTTP. A hosted deployment's edge decides this one.
     strictTransportSecurity: false,

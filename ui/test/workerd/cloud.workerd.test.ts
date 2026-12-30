@@ -1554,6 +1554,9 @@ describe("deleting a project", () => {
       expect(await page.text()).toContain("Type Someone/leaving to delete it");
       // Its form can post, which no other page of a project's can.
       expect(page.headers.get("content-security-policy")).toContain("form-action 'self'");
+      // Under `no-referrer` a browser posts it with `Origin: null`, which is refused, and which only a real one shows.
+      expect(page.headers.get("referrer-policy")).toBe("same-origin");
+      expect((await post("someone/leaving", "writer", { origin: "null" })).status).toBe(403);
       expect(page.headers.get("cache-control")).toBe("no-store");
       // Whoever just lost it, whatever was held of them.
       const kept = people["2924992"]!;
