@@ -19,6 +19,7 @@ const ADDING_STYLE = raw(`<style>
   .adding li:first-child { border-top: 0; }
   .adding li span { overflow-wrap: anywhere; }
   .adding li button { width: auto; height: 32px; padding: 0 12px; }
+  .adding li a { padding: 6px 12px; color: inherit; }
   .adding .named { display: flex; gap: 8px; }
   .adding .named button { width: auto; padding: 0 16px; }
   .adding input {
@@ -45,7 +46,7 @@ const PROBLEMS: Record<AddingProblem, string> = {
 
 export interface AddingView {
   /** Those of the installation someone has just come from, that they administer. */
-  readonly repositories: readonly { readonly owner: string; readonly name: string; readonly isPrivate: boolean }[];
+  readonly repositories: readonly { readonly owner: string; readonly name: string; readonly isPrivate: boolean; readonly isHosted: boolean }[];
   readonly problem: AddingProblem | null;
   /** What they gave, to put right. */
   readonly given: string;
@@ -78,11 +79,13 @@ export const addingPage = ({ repositories, problem, given }: AddingView) =>
             <h2>Your repositories</h2>
             <ul>
               ${repositories.map(
-                ({ owner, name, isPrivate }) => html`<li>
+                ({ owner, name, isPrivate, isHosted }) => html`<li>
                   <span>${owner}/${name}</span>
-                  ${isPrivate
-                    ? html`<span class="muted">Private, not yet</span>`
-                    : html`<form method="post" action="/new"><button name="repository" value="${owner}/${name}" aria-label="Add ${owner}/${name}">Add</button></form>`}
+                  ${isHosted
+                    ? html`<a href="/${owner}/${name}" aria-label="Open ${owner}/${name}">Open</a>`
+                    : isPrivate
+                      ? html`<span class="muted">Private, not yet</span>`
+                      : html`<form method="post" action="/new"><button name="repository" value="${owner}/${name}" aria-label="Add ${owner}/${name}">Add</button></form>`}
                 </li>`,
               )}
             </ul>

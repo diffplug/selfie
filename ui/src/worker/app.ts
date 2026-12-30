@@ -452,7 +452,12 @@ export function createCloudApp(config: CloudConfig): Hono {
     const installation = context.req.query("installation_id");
     if (installation === undefined) return addingView(context, { problem: null });
     const repositories = await addable({ installation }, account);
-    return addingView(context, repositories === null ? { problem: "none-there" } : { problem: null, repositories });
+    if (repositories === null) return addingView(context, { problem: "none-there" });
+    const since = await changedAt(context);
+    const listed: AddingView["repositories"][number][] = [];
+    // One at a time, so that the first reads the registry and the rest use what it read.
+    for (const repository of repositories) listed.push({ ...repository, isHosted: (await byId(repository.id, since)) !== undefined });
+    return addingView(context, { problem: null, repositories: listed });
   });
   app.post("/new", signInPolicy, noStoreByDefault, sameOrigin(() => reviewOrigin), async (context) => {
     const form = new URLSearchParams(new TextDecoder().decode(await boundedBody(context, 16 * 1024, () => new HTTPException(413, { message: "This form is never this large." }))));
