@@ -1,5 +1,5 @@
 // How much a project has recorded and stored, counted in its own database, in the same request as what it counts. Only a
-// store that's given one counts, which is a hosted project's. See docs/specs/cloud.md -> Limits.
+// store that's given one counts, which is a registered project's. See docs/specs/cloud.md -> Limits.
 import { lookupHashKeyStatement, type HashTable } from "./hash-keys.ts";
 import type { Sql, SqlStatement } from "./sql.ts";
 import { uuidBytes } from "./sql-bytes.ts";
