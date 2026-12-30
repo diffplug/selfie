@@ -321,8 +321,6 @@ h2 { font-size: clamp(2rem, 4vw, 2.75rem); }
 .beta { display: grid; gap: 1rem; justify-items: start; }
 .beta h3 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; }
 .beta p { margin: 0; }
-.beta-status { font-weight: 600; }
-.beta-status:empty { display: none; }
 
 .footer { padding-block: 2.5rem; background: var(--ink); color: #fff; }
 .footer a { color: var(--yellow); }
