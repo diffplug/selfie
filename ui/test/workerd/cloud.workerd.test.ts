@@ -1795,6 +1795,10 @@ describe("adding a repository", () => {
       expect((await get("/someone/mine", null)).status).toBe(404);
       const added = await post({ repository: " https://github.com/someone/mine.git " });
       expect([added.status, added.headers.get("location")]).toEqual([303, "/Someone/mine"]);
+      // The browser that added it is offered its page, and not to add it again.
+      const listed = await (await get("/new?installation_id=9", "writer", `; ${added.headers.getSetCookie()[0]!.split(";")[0]}`)).text();
+      expect(listed).toContain('href="/Someone/mine"');
+      expect(listed).not.toContain('value="Someone/mine"');
       expect(rows).toEqual([{ id: "80", owner: "Someone", name: "mine", defaultBranch: "main", formerNames: [], listedPrivate: false }]);
       const [set] = added.headers.getSetCookie();
       expect(set).toMatch(/^__Host-selfie-added=\d+-[0-9a-f]{64}; Path=\/; Max-Age=120; HttpOnly; SameSite=Lax; Secure$/);

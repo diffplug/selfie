@@ -13,9 +13,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const FROM_GITHUB = [
-  { owner: "octocat", name: "hello-world", isPrivate: false },
-  { owner: "octocat", name: "a-design-system-with-a-name-that-goes-on-for-longer-than-most", isPrivate: false },
-  { owner: "octocat", name: "secret-plans", isPrivate: true },
+  { owner: "octocat", name: "hello-world", isPrivate: false, isHosted: false },
+  { owner: "octocat", name: "already-here", isPrivate: false, isHosted: true },
+  { owner: "octocat", name: "a-design-system-with-a-name-that-goes-on-for-longer-than-most", isPrivate: false, isHosted: false },
+  { owner: "octocat", name: "secret-plans", isPrivate: true, isHosted: false },
 ];
 
 export const First: Story = { args: { srcDoc: String(addingPage({ repositories: [], problem: null, given: "" })) } };
