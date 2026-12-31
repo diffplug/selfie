@@ -15,3 +15,7 @@ Dormouse's audit has five domains, an orchestrator, a public status issue, a fin
 ## Verdicts
 
 An agent asked whether everything passed tends to say so. Dormouse has had a report open with `VERDICT: PASS` above its own undetermined line, so the verdict comes from the lines, and a rule nobody answered is as bad as one nobody could.
+
+## Running it by hand
+
+**Reading an outside change first.** Both run that tree's own code, and an agent that reads it and may run any command, as whoever started them, with every login and file they have.
