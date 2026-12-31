@@ -60,6 +60,8 @@ A run whose finding couldn't be filed fails, and says only that.
 
 `node scripts/security-audit.mjs run <domain>` audits the working tree with the Claude Code CLI, and leaves `audit-<domain>.md`, which Git ignores. It files nothing, and is never what a release waits on.
 
+- **Never run it, or `canary`, on a tree with a commit from someone who can't push here, until someone who can has read all of it.** Both run that tree's own code, and an agent that reads it and may run any command, as whoever started them, with every login and file they have.
+
 ## Future
 
 - A findings ledger, and publishing each finding once it's fixed or 7 days old, as Dormouse does. It's what makes sense once someone other than us relies on the promise.
