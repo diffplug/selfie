@@ -1,25 +1,25 @@
 // Every story of the hosted Storybook, each with its newest render at HEAD, whichever batch that was.
 // A story's page is its batch's, so looking at one here and in that batch's review is the same screen.
-import { Banner, Button, Heading, Link, RelativeTime, Stack, Text, VisuallyHidden } from "@primer/react";
+import { Banner, Button, Link, RelativeTime, Stack, Text, VisuallyHidden } from "@primer/react";
 import { useMemo, useState, type ReactNode } from "react";
 import { SELFIE } from "../shared/command.ts";
 import type { BatchView, ListedStory, Note, RenderProgress, StoriesView } from "../shared/api.ts";
 import { isActedOn, rejectedStories } from "../shared/notes.ts";
 import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.ts";
-import { DetailScreen, StoryPager } from "./DetailScreen.tsx";
+import { DetailScreen } from "./DetailScreen.tsx";
 import { Shelf } from "./Feedback.tsx";
 import { matchingStories, navigationThrough, parseFilter, type StoryNavigation } from "./filter.ts";
 import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useRejecting, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
 import { useFeedback, type FeedbackState } from "./keptNotes.ts";
 import { useSession } from "./kept.ts";
 import { Keys } from "./Keys.tsx";
-import { usePageFacts } from "./PageFacts.tsx";
+import { InTopBar, StoryBar, StorybookFacts, Subject } from "./TopBar.tsx";
 import { RejectedContext } from "./rejected.ts";
 import { OpenInStorybook, StoryFrame, storyFrameUrl } from "./LiveStories.tsx";
 import { plural } from "../shared/plural.ts";
 import { ActionFailedBanner, OutOfDateBanner } from "./ActionFailure.tsx";
 import type { RequestError } from "./api.ts";
-import { anyStoryPath, navigate, storiesPath } from "./router.tsx";
+import { anyStoryPath, go, navigate, storiesPath } from "./router.tsx";
 import { StoryNavLayout } from "./StoryNav.tsx";
 import { inTreeOrder, shownBatch, type ShownBatch } from "./storyTree.ts";
 import { Checklist, StaleBuild } from "./Checklist.tsx";
@@ -28,9 +28,9 @@ import { isHosted } from "./base.ts";
 import { LoadFailure, Loading } from "./Status.tsx";
 
 /** Every story at the left and whatever's being looked at on the right, under why the list couldn't be read again, if it couldn't. The notes say which stories the list reads as rejected. */
-export function StoriesLayout({ view, stale, notes, story, search, children }: { view: StoriesView; stale: RequestError | null; notes: readonly Note[]; story: string | null; search: string; children: ReactNode }) {
-  const { head, branch, storybookUrl, setup, stories } = view;
-  usePageFacts({ kind: "view", view: { head, branch, storybookUrl, setup } });
+export function StoriesLayout({ view, stale, notes, story, search, navigation, children }: { view: StoriesView; stale: RequestError | null; notes: readonly Note[]; story: string | null; search: string; navigation: StoryNavigation | null; children: ReactNode }) {
+  const { branch, stories } = view;
+  const ordered = useMemo(() => inTreeOrder(stories), [stories]);
   // The list has no removed story, the only one a note on its golden rejects, so no golden is needed.
   const rejected = useMemo(() => rejectedStories(notes, stories.flatMap((entry) => (entry.render === null ? [] : { ...entry.render, story: entry.story, goldenHash: null }))), [notes, stories]);
   return (
@@ -48,6 +48,13 @@ export function StoriesLayout({ view, stale, notes, story, search, children }: {
           )
         }
       >
+        {story !== null && navigation !== null ? (
+          <StoryBar subject={<Subject pullRequest={null} branch={branch} />} compared={<StorybookFacts view={view} />} stories={ordered} story={story} hrefOf={(name) => anyStoryPath(name, search)} navigation={navigation} />
+        ) : (
+          <InTopBar slot="facts">
+            <StorybookFacts view={view} />
+          </InTopBar>
+        )}
         {stale !== null && <OutOfDateBanner error={stale} />}
         {children}
       </StoryNavLayout>
@@ -190,9 +197,6 @@ function LiveRenderedStory({ batchId, ...shown }: RenderedStoryProps & { readonl
 /** A story with no image yet, which is still a real story to look at. */
 export function UnrenderedStory({ view, story, navigation, renders, onWriteNote }: { view: StoriesView; story: string; navigation: StoryNavigation; renders: RenderingState; onWriteNote: () => void }) {
   useTitle(story);
-  const go = (href: string | null) => {
-    if (href !== null) navigate(href, { replace: true });
-  };
   const renderNow = () => {
     if (renders.can && renders.rendering === 0) void renders.render([story]);
   };
@@ -205,25 +209,25 @@ export function UnrenderedStory({ view, story, navigation, renders, onWriteNote 
   const { storybookUrl } = view;
   return (
     <Stack gap="condensed">
-      <Stack direction="horizontal" align="center" justify="end">
-        <StoryPager previous={navigation.previous} next={navigation.next} position={navigation.position} />
-      </Stack>
-      <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
-        <Heading as="h2" variant="small" className="selfie-story-title">
-          {story}
-        </Heading>
-        {storybookUrl !== null && <OpenInStorybook url={storybookUrl} story={story} />}
-      </Stack>
-      {renders.can ? (
-        <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
-          <Button variant="primary" disabled={renders.rendering > 0} onClick={writeNote} trailingVisual={() => <Keys keys="r" />}>
-            Reject this
-          </Button>
+      {renders.can && (
+        <InTopBar slot="actions">
           <Button disabled={renders.rendering > 0} onClick={renderNow} trailingVisual={() => <Keys keys="c" />}>
             Render it
           </Button>
-          <Text className="selfie-muted">A rejection is on an image, so rejecting renders this story first.</Text>
-        </Stack>
+          <Button variant="primary" disabled={renders.rendering > 0} onClick={writeNote} trailingVisual={() => <Keys keys="r" />}>
+            Reject this
+          </Button>
+        </InTopBar>
+      )}
+      {storybookUrl !== null && (
+        <div>
+          <OpenInStorybook url={storybookUrl} story={story} />
+        </div>
+      )}
+      {renders.can ? (
+        <Text as="p" className="selfie-muted">
+          Not rendered yet. A rejection is on an image, so rejecting renders this story first.
+        </Text>
       ) : view.setup?.staleBuild ? (
         <StaleBuild setup={view.setup} />
       ) : (
@@ -245,7 +249,7 @@ export function UnrenderedStory({ view, story, navigation, renders, onWriteNote 
 function OneStory({
   view,
   story,
-  search,
+  navigation,
   feedback,
   liveStories,
   renders,
@@ -254,7 +258,7 @@ function OneStory({
 }: {
   view: StoriesView;
   story: string;
-  search: string;
+  navigation: StoryNavigation;
   feedback: FeedbackState;
   liveStories: readonly [boolean, (open: boolean) => void];
   renders: RenderingState;
@@ -265,7 +269,6 @@ function OneStory({
   // rendered, and neither a render nor going to the newest opens it again once it's closed.
   const rejecting = useRejecting(story);
   const [, setRejecting] = rejecting;
-  const navigation = useMemo(() => navigationIn(view, story, search), [view, story, search]);
   const entry = view.stories.find((candidate) => candidate.story === story);
   const newest = entry?.render?.batchId ?? null;
   const [shown, setShown] = useState<ShownBatch>({ story, batchId: newest });
@@ -327,18 +330,21 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
       return render == null || !isActedOn(note, { startedAt: render.renderedAt }, () => render.imageHash);
     });
   }, [notes, listed]);
+  // Here, so the top bar and the keys go the same way.
+  const { view } = stories;
+  const navigation = useMemo(() => (view === null || story === null ? null : navigationIn(view, story, search)), [view, story, search]);
   if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
-    <StoriesLayout view={stories.view} stale={stories.error} notes={notes} story={story} search={search}>
+    <StoriesLayout view={stories.view} stale={stories.error} notes={notes} story={story} search={search} navigation={navigation}>
       <Shelf feedback={feedback} pending={pending} current={story} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
-      {story === null ? (
+      {story === null || navigation === null ? (
         <StoriesOverview view={stories.view} standing={isHosted ? <LiveReviews /> : <Checklist view={stories.view} renders={renders} />} />
       ) : (
         <OneStory
           view={stories.view}
           story={story}
-          search={search}
+          navigation={navigation}
           feedback={feedback}
           liveStories={liveStories}
           renders={renders}

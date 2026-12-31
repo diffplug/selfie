@@ -65,6 +65,11 @@ export function navigate(href: string, { replace = false }: { readonly replace?:
   window.dispatchEvent(new Event(NAVIGATED));
 }
 
+/** Goes to the story either side of the one on screen, if there is one, in its place in the history. */
+export const go = (href: string | null) => {
+  if (href !== null) navigate(href, { replace: true });
+};
+
 /** Follows a plain click without reloading, and leaves a modified one to the browser. */
 export function followLink(event: MouseEvent, href: string): void {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;

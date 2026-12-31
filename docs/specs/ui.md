@@ -166,7 +166,21 @@ Source of truth: `ui/src/client/`.
 
 - **Must act on an answer, by moving on or by saying what was decided, only if the page is still where it was asked from** (rationale). Filtering the list on every story keeps it there, and filtering it on a story's page doesn't. An approval moves on before its answer, so where it was asked from is the story it moved on to ([One render](#screens)).
 
-**The top bar** says what a page is looking at: on every story, the built Storybook, its commit and branch, and whether it's clean; on a batch's pages, the diff, between the batch's commit and what it's compared with, and how that relates to the merge base with the default branch.
+**The top bar** says what a page is looking at, holds what to do about it, and stays in view as the page scrolls, except on a phone. Source of truth: `ui/src/client/TopBar.tsx`, `ui/src/client/strip.ts`. Each screen fills it in, through `InTopBar`.
+
+- **Must say on every page of a batch what's being compared:** the open pull request from its branch, linked to GitHub, or with none known its branch; its commit, and whether it was dirty; and what that's compared with, which is what's approved, or a base while that's what's shown.
+- **Must say on the batch's page, where there's room, how many stories changed, were added, were removed, and failed, and on all of a batch's pages how many are undecided**, leaving out what's rejected, or that nothing blocks it.
+- **Must offer on the batch's page to approve all that's undecided, and to review it from the first**, and once nothing's undecided, the way back to the pull request.
+- **Must have, on a story, its name, its place among the stories, previous and next, and its decision**, which is Approve, Reject, or Undo approval ([One render](#screens)), or rendering it if it has no render. **Must keep the decision's buttons where they are from story to story.**
+- **Must say on every story, and on each one's page, the built Storybook, its commit and branch, and whether it's clean.**
+
+**The strip** is the stories a story is one of, in the top bar, each a square in the list's order: every one that differs, on a batch's pages, or whatever else Show picks from, and every story, on every story's.
+
+- **Must keep a story in the strip once it's decided, or when a filter or search leaves it out of the list**, so a square never moves (rationale). Previous and next still go by the list.
+- **Must draw, when there isn't room for a square each, a line over all of the stories, and as many squares as fit, never fewer than `LEAST_SQUARES`**, around the story on screen, and mark which part of the line they are.
+- **Must color a pixel of the line that's over several stories by the one that most needs someone:** rejected, then failed, undecided, approved, and one that needs no decision (rationale).
+- **Must tell each standing apart by more than its color**, in a square and on the line.
+- **Must open a story from its square, or from its place on the line, and name it on hover.** The strip is for a pointer only, and hidden from a screen reader, since the list has the same stories in words.
 
 **A batch's pages** have the same list at their left, of what differs, which is what's changed, added, removed, or failed, narrowed by what Show says, and showing what's unchanged only if that's what Show asks for. Next and previous go down that list, as far as it's narrowed. The list is where a batch's stories are: there's no table of them on the right.
 
@@ -191,11 +205,11 @@ Source of truth: `ui/src/client/`.
 - **Must list unchanged stories only when asked**, by the `unchanged` filter, which is when they're fetched.
 - **Must say so when a batch has changes approved earlier, and how to see them**, by the `approved-earlier` filter, with what they're compared with. Each opens as any changed, added, or removed render does, between what it replaced and this image, saying where it was approved, with a link to that, and offering no decision (rationale).
 
-- **Must say what a batch changed since its base, approved or not**, by the `since-base` filter, with a count beside the others, and the base named in the top bar while it's shown. Each opens between the base's image and this one, and takes a decision only where the batch's own comparison has that very image to decide on, which is where the decision goes (rationale).
+- **Must say what a batch changed since its base, approved or not**, by the `since-base` filter, with a count beside the others. Each opens between the base's image and this one, and takes a decision only where the batch's own comparison has that very image to decide on, which is where the decision goes (rationale).
 - **Must say when what needs a decision wasn't changed by this commit's history, but inherited from its base**, where nobody approved it, with how much was changed since the base, and that approving it here counts for the base's branch once merged (rationale).
 - **Must keep each row's decision since the base as the batch's own row for that image last said**, so a decision shows at once, with no read but the one every action answers with.
 
-**Bulk approval:** approve all that's undecided, or all of that the current filter shows. Nothing undoes approvals in bulk but `selfie unapprove`.
+**Bulk approval:** approve all that's undecided, from the top bar, or all of that the current filter shows, from Differences. Nothing undoes approvals in bulk but `selfie unapprove`.
 
 - **Never offer to approve in bulk what's already approved, and offer no bulk approval once nothing is undecided.**
 - **Never approve a rejected story in bulk, or by accepting a crosscut**, since it waits on the agent (`docs/specs/feedback.md` → Rejecting).
@@ -218,7 +232,7 @@ Source of truth: `ui/src/client/`.
 - **Must offer and accept only what one finished look found, over the stories it went through**, so a record that came after it never takes the stragglers out of a crosscut it fitted.
 - **Must offer each crosscut at least 2 undecided changed stories have** (rationale), most stories first, once all of them have been looked through, each with how many stories and a crop of it before and after, with nothing drawn over the crop, so an outline never covers a hairline's change. An image with a decision isn't affected.
 - **Must let someone go through a crosscut's stories before accepting it**, one crosscut at a time, starting with the first and moving on once it's accepted: previous and next through its stories, wrapping around, naming each with a link to it, and showing that story's crop and all of its image on each side as it is on record, with the crosscut outlined where that story has it (rationale).
-- **Must move on by itself, to the first undecided story in the `undecided` filter, once an accept leaves no crosscut offered**, as approving a story moves on to the next, and never when the approval it made didn't go through (rationale). **Must then say on the batch's page that every crosscut is accepted, with the same way to the stories left as Differences has**, which starts from the first undecided story in the list's order, where next and previous go from.
+- **Must move on by itself, to the first undecided story in the `undecided` filter, once an accept leaves no crosscut offered**, as approving a story moves on to the next, and never when the approval it made didn't go through (rationale). **Must then say on the batch's page that every crosscut is accepted, with the same way to the stories left as the top bar has**, which starts from the first undecided story in the list's order, where next and previous go from.
 - **Must say on an undecided story's own page when its change is in an offered crosscut**, with how many other stories have it, and a way to go through that crosscut on the batch's page.
 - **Must say what's accepted, and let each be undone**, which brings its hunks back, the ones that joined it too, and undoes no approval. Accepting holds the key of every hunk it covers, so a story's page redraws the ones that joined it too, wherever it's opened.
 - **Must approve an image once every one of its hunks is an accepted crosscut, and only one not approved**, as part of accepting, without asking again, since pressing accept is the decision. **Never keep a crosscut accepted when that approval didn't go through**, so it's still offered to accept again.
@@ -302,7 +316,7 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 | `u` | A render | Back to the list, with focus on that story |
 | `?` | A render | Lists these |
 
-- **Must show each key on screen beside what it does.**
+- **Must show each key on screen beside what it does**, or in the tooltip of a button that's only an icon.
 - **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s` and `f`, with no diff `d`, with no hunks `c`, `n`, `p`, and `x`, with no image when noted `w`, and with no image at all `z` too. With one image, `z` starts from fit.
 - **Must ignore a key while someone is typing, a dialog is open, or a modifier is held, and ignore a held key's repeats**, so holding `a` can't approve one image after another unseen (rationale). A focused checkbox isn't typing.
 

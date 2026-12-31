@@ -94,7 +94,7 @@ describe("next and previous", () => {
   const through = (shown: typeof rows, story: string) => navigationThrough(rows, shown, story, (name) => `/${name}`, "/");
 
   test("go through what's shown", () => {
-    expect(through(rows, "b")).toMatchObject({ previous: "/a", next: "/c", nextStory: "c", position: "2 of 4" });
+    expect(through(rows, "b")).toMatchObject({ previous: "/a", next: "/c", nextStory: "c" });
   });
 
   test("still have neighbors for a story a decision just took out of the filter", () => {
@@ -123,15 +123,15 @@ describe("next and previous through a batch's list", () => {
     const { all, stories } = batchLists({ batch, storyNames }, rows, applyFilter(rows, { text: "", show }), findRenames(rows));
     const listed = inTreeOrder(stories).map(({ story }) => story);
     const go = (story: string) => {
-      const { previous, next, position } = navigationThrough(all, stories, story, (name) => name, "/");
-      return { previous, next, position };
+      const { previous, next } = navigationThrough(all, stories, story, (name) => name, "/");
+      return { previous, next };
     };
     return { listed, from: Object.fromEntries([...listed, ...from].map((story) => [story, go(story)])) };
   }
 
   /** Next and previous along `listed`, as reading the list down and up would go. */
   const alongTheList = (listed: readonly string[]) =>
-    Object.fromEntries(listed.map((story, at) => [story, { previous: listed[at - 1] ?? null, next: listed[at + 1] ?? null, position: `${at + 1} of ${listed.length}` }]));
+    Object.fromEntries(listed.map((story, at) => [story, { previous: listed[at - 1] ?? null, next: listed[at + 1] ?? null }]));
 
   // A component renamed: each story added under the new name and removed under the old, with the same images.
   const renamed = [row("new-button--a", "added", "a", approved), row("new-button--b", "added", "b", approved), row("old-button--a", "removed", "a"), row("old-button--b", "removed", "b")];

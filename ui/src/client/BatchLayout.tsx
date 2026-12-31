@@ -2,13 +2,14 @@
 import { useMemo, type ReactNode } from "react";
 import type { BatchContext, BatchView } from "../shared/api.ts";
 import { findRenames } from "../shared/renames.ts";
-import { applyFilter, diffOfFor, matchingStories, navigationThrough, NO_FILTER, NO_ROWS, parseFilter, rowsFor } from "./filter.ts";
+import { applyFilter, diffOfFor, matchingStories, navigationThrough, NO_FILTER, NO_ROWS, parseFilter, rowsFor, undecidedIn } from "./filter.ts";
 import type { BatchState } from "./hooks.ts";
-import { usePageFacts } from "./PageFacts.tsx";
 import { useRowDiffs } from "./records.ts";
 import { batchPath, storyPath } from "./router.tsx";
 import { StoryNavLayout } from "./StoryNav.tsx";
 import { batchLists } from "./storyTree.ts";
+import { Compared, InTopBar, Left, StoryBar, Subject, Totals } from "./TopBar.tsx";
+import { useRejected } from "./rejected.ts";
 import { describePixels } from "./words.tsx";
 
 /** The tree shows what the page's Show says, and its own search does the text. Next and previous go through just that. */
@@ -28,12 +29,12 @@ export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unc
   }, [view, all, stories, text, story, search]);
   // The base, when what's shown is what changed since it, which the top bar then names.
   const base = show === "since-base" ? (read.sinceBase?.base ?? undefined) : undefined;
-  return { renames, stories, rowOf, navigation, base, diffs };
+  return { renames, all, stories, rowOf, navigation, base, diffs };
 }
 
 export function BatchLayout({
   view,
-  tree: { stories, renames, rowOf, base, diffs },
+  tree: { all, stories, renames, rowOf, navigation, base, diffs },
   story,
   search,
   context,
@@ -46,13 +47,18 @@ export function BatchLayout({
   context: BatchContext | null;
   children: ReactNode;
 }) {
-  usePageFacts({ kind: "diff", batch: view.batch, context, ...(base === undefined ? {} : { base: { gitSha: base.gitSha, branch: base.branch } }) });
+  const rejected = useRejected();
+  const undecided = useMemo(() => undecidedIn(view.rows, rejected).length, [view.rows, rejected]);
+  const hrefOf = (name: string, query: string) => storyPath(view.batch.id, name, query);
+  const subject = <Subject pullRequest={context?.pullRequest ?? null} branch={view.batch.branch} />;
+  const compared = <Compared batch={view.batch} context={context} base={base} />;
+  const left = <Left view={view} undecided={undecided} />;
   return (
     <StoryNavLayout
       stories={stories}
       story={story}
       search={search}
-      hrefOf={(name, query) => storyPath(view.batch.id, name, query)}
+      hrefOf={hrefOf}
       renames={renames}
       startOpen
       emptyWords="Nothing differs."
@@ -66,6 +72,16 @@ export function BatchLayout({
         );
       }}
     >
+      {story !== null && navigation !== null ? (
+        <StoryBar subject={subject} compared={compared} left={left} stories={all} story={story} hrefOf={(name) => hrefOf(name, search)} navigation={navigation} />
+      ) : (
+        <InTopBar slot="facts">
+          {subject}
+          {compared}
+          <Totals counts={view.counts} />
+          {left}
+        </InTopBar>
+      )}
       {children}
     </StoryNavLayout>
   );

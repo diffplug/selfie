@@ -64,7 +64,7 @@ export function StoryPage({ row, others = [], view, notes: written = [], add, ac
   // As the page works it out, from the notes and the rows.
   return (
     <RejectedContext.Provider value={rejectedStories(notes, shown.rows)}>
-      <BatchFrame view={shown} state={state} story={row.story} search={search}>
+      <BatchFrame view={shown} state={state} story={row.story} search={search} pullRequest={pullRequest}>
         {(navigation) => navigation !== null && <DetailScreen state={state} view={shown} story={row.story} search={search} feedback={feedback} navigation={navigation} pullRequest={pullRequest ?? null} crosscuts={crosscutsOf({ ...(accepted === undefined ? {} : { accepted }), ...(offers === undefined ? {} : { offers }) })} />}
       </BatchFrame>
       <ShownUnrecorded failures={unrecorded} />

@@ -1,6 +1,6 @@
 // One render: its images, its numbers, and its decision, with the keyboard doing most of the work.
-import { CheckIcon, UndoIcon, XIcon } from "@primer/octicons-react";
-import { Banner, Button, Dialog, Heading, RelativeTime, Stack, Text, LinkButton } from "@primer/react";
+import { CheckIcon, QuestionIcon, UndoIcon, XIcon } from "@primer/octicons-react";
+import { Banner, Button, Dialog, IconButton, RelativeTime, Stack, Text, LinkButton } from "@primer/react";
 import { AriaStatus } from "@primer/react/experimental";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findRenames } from "../shared/renames.ts";
@@ -16,10 +16,11 @@ import { useHotkeys, useHunkSelection, useRejecting, useTitle, type BatchState }
 import type { FeedbackState } from "./keptNotes.ts";
 import { imagesOf, ImageCompare } from "./ImageCompare.tsx";
 import { Keys } from "./Keys.tsx";
-import { AppLink, batchPath, here, navigate, storyPath } from "./router.tsx";
+import { AppLink, batchPath, go, here, navigate, storyPath } from "./router.tsx";
 import { ActionFailure, ErrorText } from "./ActionFailure.tsx";
 import { LiveStories, StorybookLinkTo, type LiveControl } from "./LiveStories.tsx";
 import { LoadFailure, Loading } from "./Status.tsx";
+import { InTopBar } from "./TopBar.tsx";
 import type { Crosscut } from "../shared/crosscuts.ts";
 import { describeBox, groupHunks, isLayoutOnly } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
@@ -161,26 +162,6 @@ function PatchedBanner({ patched, shown, onShown }: { patched: PatchedGolden; sh
   );
 }
 
-/** Goes to the story either side of this one, in its place in the history. */
-const go = (href: string | null) => {
-  if (href !== null) navigate(href, { replace: true });
-};
-
-/** Where this story is, and the way to the ones either side of it. */
-export function StoryPager({ previous, next, position }: Pick<StoryNavigation, "previous" | "next" | "position">) {
-  return (
-    <>
-      <Text className="selfie-muted">{position}</Text>
-      <Button onClick={() => go(previous)} disabled={previous === null} trailingVisual={() => <Keys keys="k" />}>
-        Previous
-      </Button>
-      <Button onClick={() => go(next)} disabled={next === null} trailingVisual={() => <Keys keys="j" />}>
-        Next
-      </Button>
-    </>
-  );
-}
-
 export function DetailScreen({
   state,
   view,
@@ -222,7 +203,7 @@ export function DetailScreen({
   const row = source === null ? null : (found ?? unchanged?.find((candidate) => candidate.story === story) ?? null);
   const sinceRow = state.sinceBase?.rows.find((candidate) => candidate === row);
   const approvedIn = state.approvedSince?.rows.find((candidate) => candidate === row)?.approvedIn ?? sinceRow?.approvedIn ?? undefined;
-  const { previous, next, nextStory, list: listHref, position } = navigation;
+  const { previous, next, nextStory, list: listHref } = navigation;
 
   const [helpOpen, setHelpOpen] = useState(false);
   // Here, since the images below come and go while a story is found, and that asks for nothing.
@@ -337,33 +318,22 @@ export function DetailScreen({
   const images = imagesOf(row, notedImage);
   return (
     <Stack gap="condensed">
-      <Stack direction="horizontal" align="center" justify="space-between" wrap="wrap" gap="condensed">
-        <Stack direction="horizontal" align="center" gap="normal">
-          <AriaStatus className="selfie-muted">{message}</AriaStatus>
-        </Stack>
-        <Stack direction="horizontal" align="center" gap="condensed">
-          <StoryPager previous={previous} next={next} position={position} />
-          <Button variant="invisible" onClick={() => setHelpOpen(true)} trailingVisual={() => <Keys keys="?" />}>
-            Shortcuts
-          </Button>
-        </Stack>
-      </Stack>
-
-      <Stack direction="horizontal" align="center" justify="space-between" wrap="wrap" gap="condensed">
-        <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
-          <Heading as="h2" variant="small" className="selfie-story-title">
-            {row.story}
-          </Heading>
-          <StorybookLinkTo row={row} view={view} />
-        </Stack>
+      <InTopBar slot="actions">
+        {row.state === "failed" && <Text className="selfie-muted">Fix it and render again</Text>}
         {decidable && (
-          <Stack direction="horizontal" gap="condensed">
+          <>
+            {isApproved(decisionRow) ? (
+              <span className="selfie-bar-approved">
+                <CheckIcon /> Approved
+              </span>
+            ) : (
+              // Rejecting stays in this browser until it's copied, so it needs nobody signed in.
+              <Button variant="danger" leadingVisual={XIcon} onClick={reject} trailingVisual={() => <Keys keys="r" />}>
+                Reject
+              </Button>
+            )}
             {!mayDecide ? (
-              view.onlooker === null ? (
-                <LinkButton href={signInHref()}>Sign in to approve</LinkButton>
-              ) : (
-                <Text className="selfie-muted">{onlookerSays(view)}</Text>
-              )
+              view.onlooker === null && <LinkButton href={signInHref()}>Sign in to approve</LinkButton>
             ) : isApproved(decisionRow) ? (
               <Button leadingVisual={UndoIcon} onClick={() => void decide("undone")}>
                 Undo approval
@@ -373,15 +343,10 @@ export function DetailScreen({
                 Approve
               </Button>
             )}
-            {/* Rejecting stays in this browser until it's copied, so it needs nobody signed in. */}
-            {!isApproved(decisionRow) && (
-              <Button variant="danger" leadingVisual={XIcon} onClick={reject} trailingVisual={() => <Keys keys="r" />}>
-                Reject
-              </Button>
-            )}
-          </Stack>
+          </>
         )}
-      </Stack>
+        <IconButton variant="invisible" icon={QuestionIcon} aria-label="Keyboard shortcuts" keybindingHint="?" onClick={() => setHelpOpen(true)} />
+      </InTopBar>
 
       <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
         <StateLabel state={row.state} />
@@ -400,6 +365,9 @@ export function DetailScreen({
           </Text>
         )}
         {diffError !== null && <Text className="selfie-muted">The pixels couldn't be compared: <ErrorText error={diffError} /></Text>}
+        {decidable && !mayDecide && view.onlooker !== null && <Text className="selfie-muted">{onlookerSays(view)}.</Text>}
+        <StorybookLinkTo row={row} view={view} />
+        <AriaStatus className="selfie-muted">{message}</AriaStatus>
       </Stack>
 
       <ActionFailure state={state} />

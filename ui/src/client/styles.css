@@ -7,7 +7,10 @@
   /* A note's, on its box and wherever it's named. */
   --selfie-note: #bf00ff;
   /* Room for what's above the images, so they and the buttons fit on a screen together. */
-  --selfie-images-height: max(360px, calc(100vh - 290px));
+  --selfie-images-height: max(360px, calc(100vh - var(--selfie-bar-height) - 162px));
+  /* What the top bar covers, for what sticks under it and what's scrolled to. */
+  --selfie-bar-height: 48px;
+  scroll-padding-top: var(--selfie-bar-height);
   /* An ease-out that starts faster than Primer's `--base-easing-easeOut`, so a short move reads as instant. */
   --selfie-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -37,6 +40,11 @@
   }
 }
 
+/* Taller on a story, for the strip. */
+:root:has(.selfie-strip) {
+  --selfie-bar-height: 56px;
+}
+
 body {
   margin: 0;
   background: var(--bgColor-default);
@@ -49,16 +57,24 @@ body {
 }
 
 .selfie-header {
-  padding: var(--base-size-8) var(--base-size-24);
+  position: sticky;
+  top: 0;
+  /* Over whatever's drawn on the images, which scroll under it. */
+  z-index: 25;
+  box-sizing: border-box;
+  height: var(--selfie-bar-height);
+  padding: 0 var(--base-size-16);
   border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
   background: var(--bgColor-muted);
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--base-size-4) var(--base-size-16);
+  align-items: center;
+  gap: var(--base-size-12);
+  white-space: nowrap;
+  container: top-bar / inline-size;
 }
 
 .selfie-brand {
+  flex-shrink: 0;
   font-size: var(--text-title-size-small);
   margin: 0;
 }
@@ -73,9 +89,276 @@ body {
   flex-shrink: 0;
 }
 
-.selfie-header-facts {
+/* The logo alone, where there's a pull request or branch to name instead. */
+.selfie-header:has(.selfie-bar-subject) .selfie-brand-word {
+  display: none;
+}
+
+.selfie-bar-facts {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-12);
+}
+
+.selfie-bar-facts > * {
+  flex-shrink: 0;
+}
+
+.selfie-bar-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--base-size-8);
+}
+
+.selfie-bar-actions:empty {
+  display: none;
+}
+
+/* As wide as Reject, Approve, and the shortcuts, whatever it says, so nothing beside it moves from story to story. */
+.selfie-header:has(.selfie-strip) .selfie-bar-actions {
+  min-width: 288px;
+}
+
+.selfie-bar-approved {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  color: var(--fgColor-success);
+  font-weight: var(--base-text-weight-medium);
+}
+
+.selfie-header .selfie-bar-subject {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-6);
+  min-width: 60px;
+  flex-shrink: 1;
+  color: var(--fgColor-default);
+}
+
+.selfie-bar-subject svg {
+  flex-shrink: 0;
+}
+
+a.selfie-bar-subject svg {
+  color: var(--fgColor-open);
+}
+
+.selfie-bar-subject strong,
+.selfie-bar-detail,
+.selfie-bar-story {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selfie-bar-facts > .selfie-bar-detail {
+  flex-shrink: 1;
+}
+
+.selfie-bar-detail {
   color: var(--fgColor-muted);
   font-size: var(--text-body-size-small);
+}
+
+.selfie-bar-totals {
+  display: inline-flex;
+  gap: var(--base-size-8);
+  font-size: var(--text-body-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.selfie-bar-totals:empty {
+  display: none;
+}
+
+.selfie-bar-totals > span,
+.selfie-bar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+
+.selfie-bar-left {
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.selfie-bar-left[data-done] {
+  color: var(--fgColor-success);
+}
+
+.selfie-bar-facts > .selfie-bar-stack {
+  flex: 0 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 20px;
+}
+
+.selfie-bar-under {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+  font-size: var(--text-body-size-small);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.selfie-bar-under > :not(.selfie-bar-story, .selfie-bar-detail) {
+  flex-shrink: 0;
+}
+
+.selfie-bar-story {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* The way through the stories, in whatever room the rest leaves. */
+.selfie-bar-facts > .selfie-strip {
+  flex: 1 1 0;
+  min-width: 200px;
+}
+
+.selfie-strip .selfie-bar-under {
+  justify-content: flex-end;
+  padding-right: var(--strip-button);
+}
+
+.selfie-strip-sequence {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  height: 32px;
+}
+
+.selfie-strip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--strip-button) - 24px);
+}
+
+/* With room to spare, against the decision, and the previous button is beside the first square. */
+.selfie-strip-sequence[data-fits] .selfie-strip-row {
+  justify-content: flex-end;
+}
+
+/* Short enough to fit under the line. */
+.selfie-strip-row button {
+  width: 24px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.selfie-strip-sequence[data-fits] button {
+  height: 24px;
+}
+
+.selfie-strip-line {
+  position: relative;
+  height: 10px;
+  cursor: pointer;
+}
+
+/* Which part of the line the squares are. */
+.selfie-strip-lens {
+  position: absolute;
+  top: -1px;
+  height: 12px;
+  box-sizing: border-box;
+  border: var(--borderWidth-thin) solid var(--borderColor-accent-emphasis);
+  border-radius: var(--borderRadius-small);
+  pointer-events: none;
+}
+
+.selfie-strip-squares {
+  display: inline-flex;
+  gap: var(--square-gap);
+}
+
+.selfie-strip-squares a {
+  width: var(--square);
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--borderRadius-small);
+  background: var(--borderColor-default);
+  color: var(--fgColor-onEmphasis);
+}
+
+.selfie-strip-squares a[data-standing="none"] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--borderColor-default);
+}
+
+.selfie-strip-squares a[data-standing="approved"] {
+  background: var(--bgColor-success-emphasis);
+}
+
+.selfie-strip-squares a[data-standing="rejected"] {
+  background: var(--bgColor-danger-emphasis);
+}
+
+.selfie-strip-squares a[data-standing="failed"] {
+  background: var(--bgColor-neutral-emphasis);
+}
+
+.selfie-strip-squares a[aria-current] {
+  outline: 2px solid var(--borderColor-accent-emphasis);
+}
+
+/* With less room, what the page says too goes first. */
+@container top-bar (max-width: 1100px) {
+  .selfie-bar-facts > .selfie-bar-stack {
+    flex-basis: 200px;
+  }
+}
+
+@container top-bar (max-width: 960px) {
+  .selfie-bar-totals {
+    display: none;
+  }
+}
+
+/* On a phone it's rows, which would cover too much of the page to stay over it. */
+@media (max-width: 767px) {
+  :root,
+  :root:has(.selfie-strip) {
+    --selfie-bar-height: 0px;
+  }
+
+  .selfie-header {
+    position: static;
+    height: auto;
+    flex-wrap: wrap;
+    padding-block: var(--base-size-8);
+  }
+
+  .selfie-bar-facts {
+    flex-wrap: wrap;
+    flex-basis: calc(100% - 60px);
+  }
+
+  .selfie-bar-facts > .selfie-strip {
+    flex-basis: 100%;
+  }
+
+  .selfie-header:has(.selfie-strip) .selfie-bar-actions {
+    min-width: 0;
+  }
+}
+
+/* The list scrolls by itself, in what the top bar leaves of the window. */
+.selfie-stories .selfie-stories-pane {
+  max-height: calc(100vh - var(--selfie-bar-height));
 }
 
 .selfie-main {
@@ -289,10 +572,6 @@ code {
 }
 
 /* The detail */
-.selfie-story-title {
-  overflow-wrap: anywhere;
-}
-
 /* One scroller, so the images of a tall page stay level with each other. */
 .selfie-panes {
   display: grid;
@@ -1046,6 +1325,8 @@ code {
 .selfie-nav {
   container: story-nav / inline-size;
   display: grid;
+  /* No wider than the pane, so a long name is cut short and not the state after it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--base-size-8);
   padding: var(--base-size-12) var(--base-size-8);
 }
@@ -1197,3 +1478,13 @@ code {
   max-width: none;
 }
 
+
+/* Several top bars on one page, which only a story has. */
+.selfie-story-bars {
+  display: grid;
+  gap: var(--base-size-16);
+}
+
+.selfie-story-bars .selfie-header {
+  position: static;
+}
