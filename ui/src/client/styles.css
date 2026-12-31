@@ -120,7 +120,7 @@ body {
 
 /* As wide as the widest of what it says, so nothing beside it moves from story to story. */
 .selfie-header:has(.selfie-strip) .selfie-bar-actions {
-  min-width: 240px;
+  min-width: 247px;
 }
 
 .selfie-bar-approved {
@@ -220,9 +220,10 @@ a.selfie-bar-subject svg {
   line-height: inherit;
 }
 
-.selfie-key-word {
+.selfie-keyed {
   display: inline-flex;
   align-items: center;
+  gap: var(--base-size-8);
 }
 
 /* The way through the stories, in whatever room the rest leaves. */

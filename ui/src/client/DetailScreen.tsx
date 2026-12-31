@@ -15,7 +15,7 @@ import { decisionRowOf, parseFilter, readErrorFor, rowsFor, targetsOf, type Stor
 import { useHotkeys, useHunkSelection, useRejecting, useTitle, type BatchState } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { imagesOf, ImageCompare } from "./ImageCompare.tsx";
-import { Keys, KeyWord } from "./Keys.tsx";
+import { Keys, Keyed } from "./Keys.tsx";
 import { AppLink, batchPath, go, here, navigate, storyPath } from "./router.tsx";
 import { ActionFailure, ErrorText } from "./ActionFailure.tsx";
 import { LiveStories, StorybookLinkTo, type LiveControl } from "./LiveStories.tsx";
@@ -329,7 +329,7 @@ export function DetailScreen({
             ) : (
               // Rejecting stays in this browser until it's copied, so it needs nobody signed in.
               <Button variant="danger" leadingVisual={XIcon} onClick={reject}>
-                <KeyWord>Reject</KeyWord>
+                <Keyed keys="r">Reject</Keyed>
               </Button>
             )}
             {!mayDecide ? (
@@ -340,7 +340,7 @@ export function DetailScreen({
               </Button>
             ) : (
               <Button variant="primary" leadingVisual={CheckIcon} onClick={() => void decide("approved")}>
-                <KeyWord onPrimary>Approve</KeyWord>
+                <Keyed keys="a" onPrimary>Approve</Keyed>
               </Button>
             )}
           </>

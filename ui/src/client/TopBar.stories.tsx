@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ComponentProps, ReactNode } from "react";
 import { expect } from "storybook/test";
 import type { ListedStory, RenderRow } from "../shared/api.ts";
-import { KeyWord } from "./Keys.tsx";
+import { Keyed } from "./Keys.tsx";
 import { navigationThrough, undecidedIn } from "./filter.ts";
 import { NOTHING_REJECTED, RejectedContext } from "./rejected.ts";
 import { approved, batchOf, PULL_REQUEST, rows, SHA, viewOf } from "./stories/fixtures.ts";
@@ -62,10 +62,10 @@ function OnStory({ differing, at, context = CONTEXT, batch = BATCH }: { differin
       />
       <InTopBar slot="actions">
         <Button variant="danger" leadingVisual={XIcon}>
-          <KeyWord>Reject</KeyWord>
+          <Keyed keys="r">Reject</Keyed>
         </Button>
         <Button variant="primary" leadingVisual={CheckIcon}>
-          <KeyWord onPrimary>Approve</KeyWord>
+          <Keyed keys="a" onPrimary>Approve</Keyed>
         </Button>
       </InTopBar>
     </RejectedContext.Provider>

@@ -12,7 +12,7 @@ import { matchingStories, navigationThrough, parseFilter, type StoryNavigation }
 import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useRejecting, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
 import { useFeedback, type FeedbackState } from "./keptNotes.ts";
 import { useSession } from "./kept.ts";
-import { Keys, KeyWord } from "./Keys.tsx";
+import { Keys, Keyed } from "./Keys.tsx";
 import { InTopBar, StoryBar, StorybookFacts, Subject } from "./TopBar.tsx";
 import { RejectedContext } from "./rejected.ts";
 import { OpenInStorybook, StoryFrame, storyFrameUrl } from "./LiveStories.tsx";
@@ -211,11 +211,11 @@ export function UnrenderedStory({ view, story, navigation, renders, onWriteNote 
     <Stack gap="condensed">
       {renders.can && (
         <InTopBar slot="actions">
-          <Button disabled={renders.rendering > 0} onClick={renderNow} trailingVisual={() => <Keys keys="c" />}>
-            Render it
+          <Button disabled={renders.rendering > 0} onClick={renderNow}>
+            <Keyed keys="c">Render it</Keyed>
           </Button>
           <Button variant="primary" disabled={renders.rendering > 0} onClick={writeNote}>
-            <KeyWord onPrimary>Reject this</KeyWord>
+            <Keyed keys="r" onPrimary>Reject this</Keyed>
           </Button>
         </InTopBar>
       )}
