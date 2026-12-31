@@ -30,7 +30,7 @@ function Screen({ view, state, search = "", crosscuts = crosscutsOf(), pullReque
   const shown = stateOf(view, state);
   return (
     <RejectedContext.Provider value={new Set(rejected)}>
-      <BatchFrame view={view} state={shown} search={search}>
+      <BatchFrame view={view} state={shown} search={search} pullRequest={pullRequest}>
         {() => <BatchScreen state={shown} view={view} search={search} returningFrom={returningFrom} crosscuts={{ ...crosscuts, lookingThrough, lookThrough }} pullRequest={pullRequest ?? null} />}
       </BatchFrame>
       <ShownUnrecorded failures={unrecorded} />

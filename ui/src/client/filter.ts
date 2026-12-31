@@ -3,7 +3,6 @@ import { isApproved, isDecidable, isUndecided } from "selfie-store";
 import type { BatchState } from "./hooks.ts";
 import type { DecisionTarget, PixelDiff, RenderRow, SinceBaseRow } from "../shared/api.ts";
 import { isLayoutOnly } from "../shared/hunks.ts";
-import { plural } from "../shared/plural.ts";
 import { NOTHING_REJECTED } from "./rejected.ts";
 import { nameFromId, type namesOf } from "./storyTree.ts";
 
@@ -133,14 +132,13 @@ export function inheritedFrom({ base, rows: since }: { readonly base: unknown; r
 export const targetsOf = (rows: readonly RenderRow[]): DecisionTarget[] =>
   rows.map(({ story, imageHash, goldenHash }) => ({ story, imageHash, goldenHash }));
 
-/** Where the keys go from a story, and how far along it is. */
+/** Where the keys go from a story. */
 export interface StoryNavigation {
   readonly previous: string | null;
   readonly next: string | null;
   /** The story `next` goes to, to have its images ready if this page knows them. */
   readonly nextStory: string | null;
   readonly list: string;
-  readonly position: string;
 }
 
 /**
@@ -167,13 +165,11 @@ export function navigationThrough<Row extends { readonly story: string }>(
       break;
     }
   }
-  const shownAt = shown.findIndex((row) => row.story === story);
   return {
     previous: previous === null ? null : hrefOf(previous),
     next: next === null ? null : hrefOf(next),
     nextStory: next,
     list,
-    position: shownAt === -1 ? `Not in this filter, which shows ${plural(shown.length, "other")}` : `${shownAt + 1} of ${shown.length}`,
   };
 }
 

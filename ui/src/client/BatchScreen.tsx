@@ -8,12 +8,15 @@ import {
   FormControl,
   Heading,
   Link,
+  LinkButton,
   RelativeTime,
   Select,
   Stack,
   Text,
   useDetails,
+  VisuallyHidden,
 } from "@primer/react";
+import { GitPullRequestIcon } from "@primer/octicons-react";
 import { Blankslate } from "@primer/react/experimental";
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import type { ApprovedSinceView, BlockerReason, BatchView, OpenPullRequest, RenderBatch, RenderRow, SinceBaseView } from "../shared/api.ts";
@@ -25,9 +28,10 @@ import { applyFilter, undecidedIn, diffOfFor, NO_ROWS, filterQuery, inheritedFro
 import { useStoryFocusKeys, useTitle, type BatchState } from "./hooks.ts";
 import { useRowDiffs } from "./records.ts";
 import { Keys } from "./Keys.tsx";
-import { AppLink, AppLinkButton, navigate, batchPath, storiesPath, storyPath } from "./router.tsx";
+import { AppLink, AppLinkButton, navigate, batchPath, storyPath } from "./router.tsx";
 import { ActionFailure } from "./ActionFailure.tsx";
-import { ReviewUndecided, useUndecided, type Undecided } from "./ReviewUndecided.tsx";
+import { ReviewUndecided, useUndecided } from "./ReviewUndecided.tsx";
+import { InTopBar } from "./TopBar.tsx";
 import { StoryLinks } from "./StoryLinks.tsx";
 import { namesOf } from "./storyTree.ts";
 import { plural } from "../shared/plural.ts";
@@ -212,27 +216,8 @@ function Blockers({ view, onShow, pullRequest }: { view: BatchView; onShow: (sho
 
 interface PendingBulk {
   readonly rows: readonly RenderRow[];
-  /** All of the batch, as opposed to what a filter is showing. */
-  readonly scope: "all" | "shown";
-}
-
-function BulkButton({
-  scope,
-  rows,
-  busy,
-  onPick,
-}: {
-  scope: PendingBulk["scope"];
-  rows: readonly RenderRow[];
-  busy: boolean;
-  onPick: (pending: PendingBulk) => void;
-}) {
-  const count = rows.length.toLocaleString();
-  return (
-    <Button disabled={busy} onClick={() => onPick({ rows, scope })}>
-      {scope === "all" ? `Approve all (${count})` : `Approve ${count} shown`}
-    </Button>
-  );
+  /** What the dialog says they are. */
+  readonly why: string;
 }
 
 function Differences({
@@ -240,16 +225,14 @@ function Differences({
   view,
   filter,
   setFilter,
-  undecided,
+  onApproveShown,
 }: {
   state: BatchState;
   view: BatchView;
   filter: RowFilter;
   setFilter: (filter: RowFilter, replace?: boolean) => void;
-  undecided: Undecided;
+  onApproveShown: (rows: readonly RenderRow[]) => void;
 }) {
-  const [pending, setPending] = useState<PendingBulk | null>(null);
-
   const { unchanged, loadUnchanged } = state;
   const wantsUnchanged = filter.show === "unchanged";
   useEffect(() => {
@@ -261,18 +244,14 @@ function Differences({
   const rejected = useRejected();
   const names = useMemo(() => namesOf(view.storyNames), [view.storyNames]);
   const shown = useMemo(() => applyFilter(source ?? NO_ROWS, filter, { diffOf, rejected, names }), [source, filter, diffOf, rejected, names]);
-  const allUndecided = useMemo(() => undecidedIn(view.rows, rejected), [view.rows, rejected]);
   const shownUndecided = useMemo(() => undecidedIn(shown, rejected), [shown, rejected]);
   const isFiltered = filter.text !== "" || filter.show !== "all";
 
   return (
     <Stack as="section" aria-labelledby="differences-heading" gap="condensed">
-      <Stack direction="horizontal" align="center" justify="space-between" wrap="wrap" gap="condensed">
-        <Heading as="h3" id="differences-heading" variant="small">
-          Differences
-        </Heading>
-        <ReviewUndecided undecided={undecided} />
-      </Stack>
+      <Heading as="h3" id="differences-heading" variant="small">
+        Differences
+      </Heading>
       <Stack direction="horizontal" wrap="wrap" align="end" gap="normal">
         <FormControl>
           <FormControl.Label>Show</FormControl.Label>
@@ -284,11 +263,10 @@ function Differences({
             ))}
           </Select>
         </FormControl>
-        {canDecide(view) && allUndecided.length > 0 && (
-          <Stack direction="horizontal" wrap="wrap" gap="condensed" className="selfie-bulk" role="group" aria-label="Approve many images">
-            {isFiltered && source === view.rows && shownUndecided.length > 0 && <BulkButton scope="shown" rows={shownUndecided} busy={state.busy} onPick={setPending} />}
-            <BulkButton scope="all" rows={allUndecided} busy={state.busy} onPick={setPending} />
-          </Stack>
+        {canDecide(view) && isFiltered && source === view.rows && shownUndecided.length > 0 && (
+          <Button className="selfie-bulk" disabled={state.busy} onClick={() => onApproveShown(shownUndecided)}>
+            {`Approve ${shownUndecided.length.toLocaleString()} shown`}
+          </Button>
         )}
       </Stack>
       <Text as="p" className="selfie-muted" role="status">
@@ -325,16 +303,6 @@ function Differences({
           )}
         </Blankslate>
       )}
-      {pending !== null && (
-        <BulkDialog
-          rows={pending.rows}
-          why={pending.scope === "all" ? "This approves every image in this batch that has a decision to make." : "This approves exactly the images the current filter shows."}
-          onClose={(confirmed) => {
-            setPending(null);
-            if (confirmed) void state.decide("approved", targetsOf(pending.rows));
-          }}
-        />
-      )}
     </Stack>
   );
 }
@@ -358,6 +326,7 @@ export function BatchScreen({
   const { batch, counts, outsideFilter } = view;
   const filter = useMemo(() => parseFilter(search), [search]);
   const undecided = useUndecided(view);
+  const [pending, setPending] = useState<PendingBulk | null>(null);
   const setFilter = (next: RowFilter, replace = false) => navigate(batchPath(batch.id, filterQuery(next)), { replace });
   const showInList = (show: Show) => setFilter({ ...NO_FILTER, show });
 
@@ -378,12 +347,22 @@ export function BatchScreen({
 
   return (
     <Stack gap="normal">
-      <Stack direction="horizontal" align="center" justify="space-between" wrap="wrap" gap="condensed">
-        <Heading as="h2" variant="medium">
-          Batch at <Sha sha={batch.gitSha} />
-        </Heading>
-        <AppLink href={storiesPath()}>Every story</AppLink>
-      </Stack>
+      <InTopBar slot="actions">
+        {canDecide(view) && undecided.rows.length > 0 && (
+          <Button disabled={state.busy} onClick={() => setPending({ rows: undecided.rows, why: "This approves every image in this batch that has a decision to make." })}>
+            {`Approve all (${undecided.rows.length.toLocaleString()})`}
+          </Button>
+        )}
+        <ReviewUndecided undecided={undecided} />
+        {undecided.href === null && pullRequest !== null && (
+          <LinkButton variant={view.blockers.length === 0 ? "primary" : "default"} leadingVisual={GitPullRequestIcon} href={pullRequest.url}>
+            Back to #{pullRequest.number}
+          </LinkButton>
+        )}
+      </InTopBar>
+      <VisuallyHidden>
+        <h2>Batch at {shortSha(batch.gitSha)}</h2>
+      </VisuallyHidden>
       <ActionFailure state={state} />
       {canDecide(view) && <CrosscutOffers crosscuts={crosscuts} state={state} batchId={batch.id} undecided={undecided} />}
       {newest !== undefined && newest.id !== batch.id && (
@@ -429,7 +408,17 @@ export function BatchScreen({
         />
       )}
       <Blockers view={view} onShow={showInList} pullRequest={pullRequest} />
-      <Differences state={state} view={view} filter={filter} setFilter={setFilter} undecided={undecided} />
+      <Differences state={state} view={view} filter={filter} setFilter={setFilter} onApproveShown={(shown) => setPending({ rows: shown, why: "This approves exactly the images the current filter shows." })} />
+      {pending !== null && (
+        <BulkDialog
+          rows={pending.rows}
+          why={pending.why}
+          onClose={(confirmed) => {
+            setPending(null);
+            if (confirmed) void state.decide("approved", targetsOf(pending.rows));
+          }}
+        />
+      )}
     </Stack>
   );
 }

@@ -184,7 +184,7 @@ const unrenderedStory = (canRender: boolean) => {
   const shown = canRender ? MIXED : { ...MIXED, canRender: false };
   const story = "pages-home--default";
   return (
-    <StoriesLayout view={shown} stale={null} notes={[]} story={story} search="">
+    <StoriesLayout view={shown} stale={null} notes={[]} story={story} search="" navigation={navigationIn(shown, story, "")}>
       <UnrenderedStory view={shown} story={story} navigation={navigationIn(shown, story, "")} renders={rendering({ can: canRender })} onWriteNote={() => undefined} />
     </StoriesLayout>
   );
@@ -203,7 +203,7 @@ export const RejectedAmongEveryStory: Story = {
   render: () => {
     const batch = viewOf([BUTTON], { batch: { startedAt: LISTED_AT, finishedAt: LISTED_AT + 90_000 } });
     return (
-      <StoriesLayout view={LISTED} stale={null} notes={REJECTED_NOTES} story={BUTTON.story} search="">
+      <StoriesLayout view={LISTED} stale={null} notes={REJECTED_NOTES} story={BUTTON.story} search="" navigation={navigationIn(LISTED, BUTTON.story, "")}>
         <RenderedStory
           state={stateOf(batch)}
           view={batch}

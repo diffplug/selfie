@@ -1,5 +1,3 @@
-import { Heading } from "@primer/react";
-import logo from "../../../branding/logo-icon.svg";
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { pendingNotes, rejectedStories } from "../shared/notes.ts";
 import { fetchBatchContext } from "./api.ts";
@@ -12,8 +10,8 @@ import { useFetched, useBatch } from "./hooks.ts";
 import { useFeedback } from "./keptNotes.ts";
 import { useSession } from "./kept.ts";
 import { StoriesRoutes } from "./StoriesScreen.tsx";
-import { AppLink, parseRoute, storyPath, useLocation, type Route, storiesPath } from "./router.tsx";
-import { PageFactsLine, PageFactsProvider } from "./PageFacts.tsx";
+import { parseRoute, storyPath, useLocation, type Route } from "./router.tsx";
+import { TopBar } from "./TopBar.tsx";
 import { BatchLayout, useBatchTree } from "./BatchLayout.tsx";
 import { BatchScreen } from "./BatchScreen.tsx";
 import { LoadFailure, Loading, NotFound } from "./Status.tsx";
@@ -70,27 +68,10 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
 export function Page({ children }: { readonly children: ReactNode }) {
   return (
     <div className="selfie-page">
-      <PageFactsProvider>
-        {(facts) => (
-          <>
-            <header className="selfie-header">
-              <Heading as="h1" className="selfie-brand">
-                <AppLink href={storiesPath()} muted>
-                  <img src={logo} width={32} height={32} alt="" />
-                  Selfie
-                </AppLink>
-              </Heading>
-              {facts !== null && (
-                <span className="selfie-header-facts">
-                  <PageFactsLine facts={facts} />
-                </span>
-              )}
-            </header>
-            <main className="selfie-main">{children}</main>
-            <UnrecordedDecisions />
-          </>
-        )}
-      </PageFactsProvider>
+      <TopBar>
+        <main className="selfie-main">{children}</main>
+        <UnrecordedDecisions />
+      </TopBar>
     </div>
   );
 }

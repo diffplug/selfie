@@ -184,7 +184,7 @@ export function StoryNavLayout({ children, emptyWords = "No stories yet.", ...tr
   return (
     <div className="selfie-stories">
       <PageLayout containerWidth="full" padding="none" columnGap="none" rowGap="none">
-        <PageLayout.Pane position="start" sticky resizable width={PANE_WIDTH} divider="line" widthStorageKey="selfie-story-nav" aria-label="Stories">
+        <PageLayout.Pane className="selfie-stories-pane" position="start" sticky offsetHeader="var(--selfie-bar-height)" resizable width={PANE_WIDTH} divider="line" widthStorageKey="selfie-story-nav" aria-label="Stories">
           <StorySidebar {...tree} emptyWords={emptyWords} />
         </PageLayout.Pane>
         <PageLayout.Content padding="normal" width="full">
