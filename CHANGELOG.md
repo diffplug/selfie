@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
+### Changed
+
+- The review page's top bar stays in view, and says what's being reviewed on every page of a batch: the pull request, with a link to it, or on your own machine the branch, and what its images are compared with. On a story it also has Approve, Reject, and every story that differs, each a square to click, or a line over all of them when there are too many. On the batch's page it has Approve all.
+
+### Fixed
+
+- A long story name no longer pushes its state out of the list beside a batch.
+
 ## [0.7.0] - 2026-12-29
 
 ### Changed
