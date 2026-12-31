@@ -1,10 +1,10 @@
-import { CheckIcon, QuestionIcon, XIcon } from "@primer/octicons-react";
-import { Button, IconButton } from "@primer/react";
+import { CheckIcon, XIcon } from "@primer/octicons-react";
+import { Button } from "@primer/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ComponentProps, ReactNode } from "react";
 import { expect } from "storybook/test";
 import type { ListedStory, RenderRow } from "../shared/api.ts";
-import { Keys } from "./Keys.tsx";
+import { KeyWord } from "./Keys.tsx";
 import { navigationThrough, undecidedIn } from "./filter.ts";
 import { NOTHING_REJECTED, RejectedContext } from "./rejected.ts";
 import { approved, batchOf, PULL_REQUEST, rows, SHA, viewOf } from "./stories/fixtures.ts";
@@ -58,16 +58,15 @@ function OnStory({ differing, at, context = CONTEXT, batch = BATCH }: { differin
         stories={stories}
         story={stories[at]!.story}
         hrefOf={hrefOf}
-        navigation={navigationThrough(stories, stories, stories[at]!.story, hrefOf, "")}
+        navigation={navigationThrough(stories, stories, stories[at]!.story, hrefOf, "#batch")}
       />
       <InTopBar slot="actions">
-        <Button variant="danger" leadingVisual={XIcon} trailingVisual={() => <Keys keys="r" />}>
-          Reject
+        <Button variant="danger" leadingVisual={XIcon}>
+          <KeyWord>Reject</KeyWord>
         </Button>
-        <Button variant="primary" leadingVisual={CheckIcon} trailingVisual={() => <Keys keys="a" onPrimary />}>
-          Approve
+        <Button variant="primary" leadingVisual={CheckIcon}>
+          <KeyWord onPrimary>Approve</KeyWord>
         </Button>
-        <IconButton variant="invisible" icon={QuestionIcon} aria-label="Keyboard shortcuts" keybindingHint="?" />
       </InTopBar>
     </RejectedContext.Provider>
   );

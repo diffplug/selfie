@@ -1,6 +1,6 @@
 // The top bar, on every page: what's being looked at, and what to do about it. A screen knows both, so it fills them in.
 import { CheckCircleFillIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, GitBranchIcon, GitPullRequestIcon, StopIcon, XIcon } from "@primer/octicons-react";
-import { Heading, IconButton, Link, type IconButtonProps } from "@primer/react";
+import { Heading, IconButton, Link } from "@primer/react";
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import logo from "../../../branding/logo-icon.svg";
@@ -171,8 +171,9 @@ interface SequenceProps {
   readonly navigation: Pick<StoryNavigation, "previous" | "next">;
 }
 
-function Step({ icon, label, keys, href }: { readonly icon: IconButtonProps["icon"]; readonly label: string; readonly keys: string; readonly href: string | null }) {
-  return <IconButton variant="invisible" size="small" icon={icon} aria-label={label} keybindingHint={keys} disabled={href === null} onClick={() => go(href)} />;
+function Step({ to, href }: { readonly to: "previous" | "next"; readonly href: string | null }) {
+  const [icon, label, key] = to === "previous" ? ([ChevronLeftIcon, "Previous story", "k"] as const) : ([ChevronRightIcon, "Next story", "j"] as const);
+  return <IconButton variant="invisible" size="small" icon={icon} aria-label={label} keybindingHint={key} disabled={href === null} onClick={() => go(href)} />;
 }
 
 /**
@@ -211,7 +212,7 @@ function Sequence({ stories, at, hrefOf, navigation: { previous, next } }: Seque
         </span>
       )}
       <span className="selfie-strip-row">
-        <Step icon={ChevronLeftIcon} label="Previous story" keys="k" href={previous} />
+        <Step to="previous" href={previous} />
         <span className="selfie-strip-squares" aria-hidden>
           {(width > 0 ? stories.slice(start, end) : []).map(({ story }, index) => (
             <a key={story} tabIndex={-1} href={hrefOf(story)} data-standing={standings[start + index]} aria-current={start + index === at ? "page" : undefined} title={saying(start + index)} onClick={(event) => followLink(event, hrefOf(story))}>
@@ -219,7 +220,7 @@ function Sequence({ stories, at, hrefOf, navigation: { previous, next } }: Seque
             </a>
           ))}
         </span>
-        <Step icon={ChevronRightIcon} label="Next story" keys="j" href={next} />
+        <Step to="next" href={next} />
       </span>
     </span>
   );
@@ -244,7 +245,7 @@ export function StoryBar({
   readonly stories: readonly ListedStory[];
   readonly story: string;
   readonly hrefOf: (story: string) => string;
-  readonly navigation: Pick<StoryNavigation, "previous" | "next">;
+  readonly navigation: Pick<StoryNavigation, "previous" | "next" | "list">;
 }) {
   const at = stories.findIndex((entry) => entry.story === story);
   return (
@@ -259,7 +260,9 @@ export function StoryBar({
           <Heading as="h2" className="selfie-bar-story" title={story}>
             {story}
           </Heading>
-          <span className="selfie-muted">{at === -1 ? `Not one of these ${stories.length.toLocaleString()}` : `${(at + 1).toLocaleString()} of ${stories.length.toLocaleString()}`}</span>
+          <AppLink muted href={navigation.list} title="Up to the list (U)">
+            {at === -1 ? `Not one of these ${stories.length.toLocaleString()}` : `${(at + 1).toLocaleString()} of ${stories.length.toLocaleString()}`}
+          </AppLink>
           {left}
         </span>
       </div>

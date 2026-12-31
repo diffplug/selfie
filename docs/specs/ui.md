@@ -171,7 +171,7 @@ Source of truth: `ui/src/client/`.
 - **Must say on every page of a batch what's being compared:** the open pull request from its branch, linked to GitHub, or with none known its branch; its commit, and whether it was dirty; and what that's compared with, which is what's approved, or a base while that's what's shown.
 - **Must say on the batch's page, where there's room, how many stories changed, were added, were removed, and failed, and on all of a batch's pages how many are undecided**, leaving out what's rejected, or that nothing blocks it.
 - **Must offer on the batch's page to approve all that's undecided, and to review it from the first**, and once nothing's undecided, the way back to the pull request.
-- **Must have, on a story, its name, its place among the stories, previous and next, and its decision**, which is Approve, Reject, or Undo approval ([One render](#screens)), or rendering it if it has no render. **Must keep the decision's buttons where they are from story to story.**
+- **Must have, on a story, its name, its place among the stories, previous and next, the way up to the list it's from, and its decision**, which is Approve, Reject, or Undo approval ([One render](#screens)), or rendering it if it has no render. **Must keep the decision's buttons where they are from story to story.**
 - **Must say on every story, and on each one's page, the built Storybook, its commit and branch, and whether it's clean.**
 
 **The strip** is the stories a story is one of, in the top bar, each a square in the list's order: every one that differs, on a batch's pages, or whatever else Show picks from, and every story, on every story's.
@@ -316,7 +316,7 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 | `u` | A render | Back to the list, with focus on that story |
 | `?` | A render | Lists these |
 
-- **Must show each key on screen beside what it does**, or in the tooltip of a button that's only an icon.
+- **Must show each key where it acts, on screen or on hover**, but for `?`, which lists them all.
 - **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s` and `f`, with no diff `d`, with no hunks `c`, `n`, `p`, and `x`, with no image when noted `w`, and with no image at all `z` too. With one image, `z` starts from fit.
 - **Must ignore a key while someone is typing, a dialog is open, or a modifier is held, and ignore a held key's repeats**, so holding `a` can't approve one image after another unseen (rationale). A focused checkbox isn't typing.
 

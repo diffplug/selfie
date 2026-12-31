@@ -1,6 +1,6 @@
 // One render: its images, its numbers, and its decision, with the keyboard doing most of the work.
-import { CheckIcon, QuestionIcon, UndoIcon, XIcon } from "@primer/octicons-react";
-import { Banner, Button, Dialog, IconButton, RelativeTime, Stack, Text, LinkButton } from "@primer/react";
+import { CheckIcon, UndoIcon, XIcon } from "@primer/octicons-react";
+import { Banner, Button, Dialog, RelativeTime, Stack, Text, LinkButton } from "@primer/react";
 import { AriaStatus } from "@primer/react/experimental";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findRenames } from "../shared/renames.ts";
@@ -15,7 +15,7 @@ import { decisionRowOf, parseFilter, readErrorFor, rowsFor, targetsOf, type Stor
 import { useHotkeys, useHunkSelection, useRejecting, useTitle, type BatchState } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { imagesOf, ImageCompare } from "./ImageCompare.tsx";
-import { Keys } from "./Keys.tsx";
+import { Keys, KeyWord } from "./Keys.tsx";
 import { AppLink, batchPath, go, here, navigate, storyPath } from "./router.tsx";
 import { ActionFailure, ErrorText } from "./ActionFailure.tsx";
 import { LiveStories, StorybookLinkTo, type LiveControl } from "./LiveStories.tsx";
@@ -328,8 +328,8 @@ export function DetailScreen({
               </span>
             ) : (
               // Rejecting stays in this browser until it's copied, so it needs nobody signed in.
-              <Button variant="danger" leadingVisual={XIcon} onClick={reject} trailingVisual={() => <Keys keys="r" />}>
-                Reject
+              <Button variant="danger" leadingVisual={XIcon} onClick={reject}>
+                <KeyWord>Reject</KeyWord>
               </Button>
             )}
             {!mayDecide ? (
@@ -339,13 +339,12 @@ export function DetailScreen({
                 Undo approval
               </Button>
             ) : (
-              <Button variant="primary" leadingVisual={CheckIcon} onClick={() => void decide("approved")} trailingVisual={() => <Keys keys="a" onPrimary />}>
-                Approve
+              <Button variant="primary" leadingVisual={CheckIcon} onClick={() => void decide("approved")}>
+                <KeyWord onPrimary>Approve</KeyWord>
               </Button>
             )}
           </>
         )}
-        <IconButton variant="invisible" icon={QuestionIcon} aria-label="Keyboard shortcuts" keybindingHint="?" onClick={() => setHelpOpen(true)} />
       </InTopBar>
 
       <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">

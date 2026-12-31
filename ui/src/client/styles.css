@@ -118,9 +118,9 @@ body {
   display: none;
 }
 
-/* As wide as Reject, Approve, and the shortcuts, whatever it says, so nothing beside it moves from story to story. */
+/* As wide as the widest of what it says, so nothing beside it moves from story to story. */
 .selfie-header:has(.selfie-strip) .selfie-bar-actions {
-  min-width: 288px;
+  min-width: 240px;
 }
 
 .selfie-bar-approved {
@@ -220,6 +220,11 @@ a.selfie-bar-subject svg {
   line-height: inherit;
 }
 
+.selfie-key-word {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* The way through the stories, in whatever room the rest leaves. */
 .selfie-bar-facts > .selfie-strip {
   flex: 1 1 0;
@@ -243,7 +248,7 @@ a.selfie-bar-subject svg {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: calc(var(--strip-button) - 24px);
+  gap: var(--base-size-4);
 }
 
 /* With room to spare, against the decision, and the previous button is beside the first square. */
@@ -253,7 +258,7 @@ a.selfie-bar-subject svg {
 
 /* Short enough to fit under the line. */
 .selfie-strip-row button {
-  width: 24px;
+  width: calc(var(--strip-button) - var(--base-size-4));
   height: 20px;
   flex-shrink: 0;
 }
