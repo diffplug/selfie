@@ -6,6 +6,8 @@ import {
   type Comparable,
   type Crosscut,
   acceptedCrosscuts,
+  bundledCrosscuts,
+  bundlesIn,
   canApply,
   cropOf,
   finishedBy,
@@ -103,6 +105,73 @@ describe("offeredCrosscuts", () => {
 
   test("never offers a hunk that can't be applied", () => {
     expect(offeredCrosscuts([scan("a", [null]), scan("b", [null]), scan("c", [null])], new Set())).toEqual([]);
+  });
+});
+
+describe("bundledCrosscuts", () => {
+  type Placed = readonly [key: string, x: number, y: number, width: number, height: number];
+  const placed = (story: string, ...hunks: readonly Placed[]): ScannedRow => ({
+    ...scan(story, hunks.map(([key]) => key)),
+    diff: diffOf(hunks.map(([, x, y, width, height]) => hunk(box(x, y, width, height), box(x, y, width, height)))),
+  });
+  const bundled = (scans: readonly ScannedRow[], distance = 12) => bundledCrosscuts(offeredCrosscuts(scans, new Set()), bundlesIn(scans, distance));
+  const keysIn = (crosscuts: readonly Crosscut[]) => crosscuts.map(({ keys }) => keys);
+
+  /** A home button added to a toolbar: a hunk for the icon it replaced, and 12 pixels on, one for the address bar it pushed along. */
+  const toolbar = (story: string, y = 39) => placed(story, ["bar", 744, y, 136, 30], ["icon", 719, y + 8, 13, 12]);
+
+  test("makes one of two hunks that are in the same stories, near each other, the same way apart", () => {
+    const [bundle, ...rest] = bundled([toolbar("a"), toolbar("b"), toolbar("c", 80)]);
+    expect(rest).toEqual([]);
+    expect(bundle).toMatchObject({ key: "bar", keys: ["bar", "icon"], kind: "changed" });
+    expect(bundle?.examples.map(({ story, golden, current }) => [story, golden.boxes, current.boxes])).toEqual([
+      ["a", [box(719, 39, 161, 30)], [box(719, 39, 161, 30)]],
+      ["b", [box(719, 39, 161, 30)], [box(719, 39, 161, 30)]],
+      ["c", [box(719, 80, 161, 30)], [box(719, 80, 161, 30)]],
+    ]);
+  });
+
+  test("keeps them apart when a story has only one, or they're further apart", () => {
+    expect(keysIn(bundled([toolbar("a"), toolbar("b"), placed("c", ["bar", 744, 39, 136, 30])]))).toEqual([["bar"], ["icon"]]);
+    expect(keysIn(bundled([toolbar("a"), toolbar("b")], 11))).toEqual([["bar"], ["icon"]]);
+  });
+
+  test("keeps them apart when they're another way apart in one story, on either side", () => {
+    const shifted = placed("b", ["bar", 744, 39, 136, 30], ["icon", 720, 47, 13, 12]);
+    expect(keysIn(bundled([toolbar("a"), shifted]))).toEqual([["bar"], ["icon"]]);
+    const { hunks } = toolbar("b").diff;
+    const before: ScannedRow = { ...toolbar("b"), diff: diffOf([hunks[0]!, hunk(box(700, 47, 13, 12), hunks[1]!.current)]) };
+    expect(keysIn(bundled([toolbar("a"), before]))).toEqual([["bar"], ["icon"]]);
+  });
+
+  test("counts a decided story, so what's offered as one is accepted as one, and approving an image splits nothing", () => {
+    const decided = (scanned: ScannedRow): ScannedRow => ({ ...scanned, row: { ...scanned.row, decision: approved } });
+    const only = decided(placed("c", ["bar", 744, 39, 136, 30]));
+    expect(keysIn(bundled([toolbar("a"), toolbar("b"), only]))).toEqual([["bar"], ["icon"]]);
+    const scans = [toolbar("a"), toolbar("b"), decided(toolbar("c"))];
+    expect(keysIn(bundled(scans))).toEqual([["bar", "icon"]]);
+    expect(keysIn(bundledCrosscuts(acceptedCrosscuts(scans, new Set(["bar", "icon"])), bundlesIn(scans, 12)))).toEqual([["bar", "icon"]]);
+  });
+
+  test("joins a chain of them, whichever order they come in", () => {
+    const chain = (story: string) => placed(story, ["left", 0, 0, 30, 4], ["right", 54, 0, 30, 4], ["middle", 40, 0, 4, 4]);
+    expect(keysIn(bundled([chain("a"), chain("b")]))).toEqual([["left", "right", "middle"]]);
+  });
+
+  test("gives every place, and only bundles two that are in as many", () => {
+    const twice = (story: string) => placed(story, ["x", 0, 0, 4, 4], ["y", 8, 0, 4, 4], ["x", 0, 90, 4, 4], ["y", 8, 90, 4, 4]);
+    const [bundle] = bundled([twice("a"), twice("b")]);
+    expect(bundle?.examples[0]?.current.boxes).toEqual([box(0, 0, 12, 4), box(0, 90, 12, 4)]);
+    const more = (story: string) => placed(story, ["x", 0, 0, 4, 4], ["y", 8, 0, 4, 4], ["x", 0, 90, 4, 4]);
+    expect(keysIn(bundled([more("a"), more("b")]))).toEqual([["x"], ["y"]]);
+  });
+
+  test("says a story only fits when any part of it does, and lists it last", () => {
+    const scans = [{ ...toolbar("a"), near: [false, true] }, toolbar("b")];
+    expect(bundled(scans)[0]?.examples.map(({ story, near }) => [story, near])).toEqual([
+      ["b", false],
+      ["a", true],
+    ]);
   });
 });
 
@@ -225,9 +294,10 @@ describe("growing a crosscut", () => {
   test("accepting a crosscut holds the keys of what's joined it, so it finishes and redraws them", () => {
     const joins = new Map([["x2", "x"]]);
     const joined = joinedScans([sized("a", "x"), sized("b", "x2"), scan("c", ["x2", "y"])], joins);
-    const accepted = new Set(keysOf({ key: "x" }, joins));
+    const accepted = new Set(keysOf({ keys: ["x"] }, joins));
     expect(accepted).toEqual(new Set(["x", "x2"]));
-    expect(keysOf({ key: "y" }, joins)).toEqual(["y"]);
+    expect(keysOf({ keys: ["y"] }, joins)).toEqual(["y"]);
+    expect(keysOf({ keys: ["y", "x"] }, joins)).toEqual(["y", "x", "x2"]);
     expect(finishedBy(joined, accepted).map(({ story }) => story)).toEqual(["a", "b"]);
     expect(hunksAccepted(["x2", "y"], accepted)).toEqual([0]);
   });

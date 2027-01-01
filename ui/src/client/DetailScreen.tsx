@@ -23,7 +23,7 @@ import { LiveStories, StorybookLinkTo, type LiveControl } from "./LiveStories.ts
 import { LoadFailure, Loading } from "./Status.tsx";
 import { InTopBar } from "./TopBar.tsx";
 import type { Crosscut } from "../shared/crosscuts.ts";
-import { describeBox, groupHunks, isLayoutOnly } from "../shared/hunks.ts";
+import { describeBox, groupHunks, isLayoutOnly, mergeDistanceOf } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 import { comparedImage, newestNotedImage } from "../shared/notes.ts";
 import { BackToPullRequest, DecisionLabel, describePixels, Sha, sizeChanged, StateLabel } from "./words.tsx";
@@ -250,7 +250,7 @@ export function DetailScreen({
   const [crosscutsShown, setCrosscutsShown] = useState(true);
   const applied = crosscutsShown ? patched : null;
   const diff = applied?.diff ?? recordedDiff;
-  const mergeDistance = view.hunkMergeDistance * view.batch.scale;
+  const mergeDistance = mergeDistanceOf(view);
   const groups = useMemo(() => (diff === null ? [] : groupHunks(diff.hunks, mergeDistance)), [diff, mergeDistance]);
   const selection = useHunkSelection(story, groups);
 

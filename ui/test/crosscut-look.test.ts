@@ -31,14 +31,14 @@ vi.mock("../src/client/pixels.ts", async (original) => ({
 }));
 
 const SIZE = 60;
-/** A gray page, with a 6×6 square of one level on it. */
-function page(square: { readonly x: number; readonly y: number; readonly level: number } | null): RawImage {
+/** A gray page, with a 6×6 square of one level for each of these. */
+function page(...squares: readonly { readonly x: number; readonly y: number; readonly level: number }[]): RawImage {
   const pixels = new Uint8Array(SIZE * SIZE * 3).fill(200);
-  if (square !== null) for (let y = square.y; y < square.y + 6; y++) pixels.fill(square.level, (y * SIZE + square.x) * 3, (y * SIZE + square.x + 6) * 3);
+  for (const { x, y: top, level } of squares) for (let y = top; y < top + 6; y++) pixels.fill(level, (y * SIZE + x) * 3, (y * SIZE + x + 6) * 3);
   return { width: SIZE, height: SIZE, pixels };
 }
 
-const golden = page(null);
+const golden = page();
 
 /** A changed story, and the record of its pair. */
 async function changed(story: string, current: RawImage) {
@@ -55,7 +55,7 @@ function hookOf(rows: readonly RenderRow[], batchId = "batch") {
   const root = createRoot({ nodeType: 9, addEventListener: () => undefined } as unknown as Document);
   let state!: CrosscutState;
   const Probe = ({ rows }: { readonly rows: readonly RenderRow[] }) => {
-    state = useCrosscuts(batchId, rows, true, true);
+    state = useCrosscuts(batchId, rows, true, true, 12);
     return null;
   };
   const render = (next: readonly RenderRow[]) => root.render(createElement(Probe, { rows: next }));
@@ -100,6 +100,28 @@ test("what's offered is what one finished look found, and a record that comes la
   const [offer] = hook.now().offers;
   hook.now().accept(offer!);
   expect(JSON.parse(kept.get("selfie:accepted-deltas:batch")!)).toEqual([a.record.keys[0], fits.record.keys[0]]);
+});
+
+test("two hunks that go together in every story are one offer, accepted and undone as one", async () => {
+  // Two squares 12 pixels apart, which is as close as the differ still cuts, and where they are differs by story.
+  const pair = (x: number, y: number) => page({ x, y, level: 130 }, { x: x + 18, y, level: 140 });
+  const a = await changed("a", pair(5, 5));
+  const b = await changed("b", pair(20, 30));
+  expect(a.record.keys).toHaveLength(2);
+  for (const { row, record } of [a, b]) records.hold(pairOfRow(row), record);
+  const hook = hookOf([a.row, b.row], "bundled");
+  await vi.waitFor(() => expect(offered(hook.now())).toEqual([["a", "b"]]));
+
+  const [offer] = hook.now().offers;
+  expect(hook.now().finishes(offer!).map(({ story }) => story)).toEqual(["a", "b"]);
+  hook.now().accept(offer!);
+  await vi.waitFor(() => expect(hook.now().offers).toEqual([]));
+  expect(new Set(JSON.parse(kept.get("selfie:accepted-deltas:bundled")!))).toEqual(new Set(a.record.keys));
+  expect(hook.now().taken).toHaveLength(1);
+
+  hook.now().undo(hook.now().taken[0]!);
+  await vi.waitFor(() => expect(offered(hook.now())).toEqual([["a", "b"]]));
+  expect(hook.now().taken).toEqual([]);
 });
 
 test("a record that comes while a look runs waits for it to finish, and is looked at then", async () => {

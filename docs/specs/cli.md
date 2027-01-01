@@ -115,7 +115,7 @@ A review of a named batch starts at step 6. `selfie render` is steps 1 to 5, alw
 - **Must report what changed as hunks:** rectangles of each image that correspond and differ, with everything outside them matching once what's between them is lined up, found by a recursive 9-slice in `ui/src/shared/differ/hunks.ts` (rationale).
 - **Must make hunks depend on the two images alone**, so the same pair always gives the same hunks, and a decision or a cache can rely on it.
 - **Must treat rows, and blocks of content, as the same only if their pixels are identical**, so the hash that finds candidates can never change a hunk or a kind (rationale).
-- **Must keep `hunkMergeDistance` to grouping what's shown**, as `hunkGroups` in the document, and never let it change a comparison, a diff image, or what a decision is on (rationale).
+- **Must keep `hunkMergeDistance` to grouping what's shown**, as `hunkGroups` in the document, and to which crosscuts the review page offers as one (`docs/specs/ui.md` → Screens), and never let it change a comparison, a diff image, or what a decision is on (rationale).
 - **Must say what each hunk's difference is, as its `kind`: `moved`, `spacing`, or else `changed`**, worked out in `ui/src/shared/differ/explain.ts` from the two images alone (rationale).
 - **Must call content moved only if an identical block of it is in the golden, at least 9 pixels of it, each block used once, wherever in the image it was**, since what went sideways is two hunks: one that lost it, and one that gained it (rationale).
 - **Must call rows spacing only if they're one color all the way across, that color is the image's background or the row just outside the hunk, and there are no more of them than the hunk's two sides differ in height by**, so a new solid banner is `changed` (rationale).
@@ -342,7 +342,7 @@ Source of truth: `cli/src/config.ts`.
 | `buildCommand` | Required. How this project builds its Storybook, run from the Git top level |
 | `settleMs` | How long to wait after the network, images, and fonts, before a screenshot. Default 100. Changing it renders again. Its range is in `docs/specs/render.md` → Render |
 | `storyTimeoutMs` | The bound on one story, from opening its context to its screenshot. Default 60000. Its range is in `docs/specs/render.md` → Render |
-| `hunkMergeDistance` | How close changed hunks group for showing, in CSS pixels, multiplied by the batch's scale. Default 12 |
+| `hunkMergeDistance` | How close changed hunks group for showing, and crosscuts are offered as one on the review page, in CSS pixels, multiplied by the batch's scale. Default 12 |
 
 - **Must refuse, with exit 2, a repository with no config, or one missing a required key**, and show what to write, and that `npx selfie.dev skill quickstart` is a guide for a coding agent (rationale).
 - **Must refuse a config that's there but can't be read with `bad-config`, saying why, never `no-config`.**

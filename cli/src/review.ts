@@ -32,6 +32,7 @@ import {
   type BuiltStorybookFile,
 } from "selfie-store";
 import { SELFIE } from "selfie-ui/command";
+import { mergeDistanceOf } from "selfie-ui/hunks";
 import { resolveRenderSettings, resolveHunkMergeDistance, type RenderSettings } from "./config.ts";
 import { diffToPng, keptRecord, type PixelDiff } from "./diff.ts";
 import { SelfieError } from "./errors.ts";
@@ -594,7 +595,7 @@ export async function review(project: Project, options: ReviewOptions): Promise<
     comparison,
     dirtyPaths: recorded.dirtyPaths,
     given,
-    hunkMergeDistance: hunkMergeDistance * batch.scale,
+    hunkMergeDistance: mergeDistanceOf({ hunkMergeDistance, batch }),
     differences,
     failures,
     warnings: recorded.warnings,
