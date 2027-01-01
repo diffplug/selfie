@@ -30,4 +30,4 @@ await run("GRANT EXECUTE ON FUNCTION forget_account(bigint) TO selfie_app");
 await run("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO selfie_app");
 await run("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO selfie_app");
 await run("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO selfie_app");
-console.log(`${exists ? "Updated" : "Created"} selfie_app, with DML on sign-in's tables, and only reading and adding to projects, invitations, and deletions.`);
+console.log(`${exists ? "Updated" : "Created"} selfie_app, with DML on sign-in's tables, and only reading and adding to projects, invitations, and deletions, and renaming a project.`);

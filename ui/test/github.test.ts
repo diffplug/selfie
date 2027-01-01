@@ -180,13 +180,13 @@ describe("what a repository is called now", () => {
     expect(bodies).toEqual([{ permissions: { metadata: "read" }, repository_ids: [42] }]);
   });
 
-  test("isn't known where the App isn't installed on it, and throws when GitHub won't say, naming it only by its ID", async () => {
+  test("isn't known where the App isn't installed on it, and throws when GitHub won't say, never naming it", async () => {
     expect(await ask({}, [{ ...named, id: 43 }]).said).toBeNull();
     expect(await ask({ installation: 404 }).said).toBeNull();
     for (const token of [403, 404, 422]) expect(await ask({ token }).said).toBeNull();
     for (const refused of [{ installation: 503 }, { token: 500 }, { listed: 500 }]) {
       const error = await ask(refused).said.then(() => null, (thrown: Error) => thrown);
-      expect(error?.message).toMatch(/42.*50/);
+      expect(error?.message).toMatch(/^GitHub wouldn't .*: 50\d$/);
       expect(error?.message).not.toMatch(/play|castle/i);
     }
   });

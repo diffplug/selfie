@@ -359,7 +359,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       // A token from just before the rename says the old name, which is no reason to write the new one again.
       if (current !== null && !isKept(current) && (await isRenamed(current))) await rename(current);
     } catch (error) {
-      console.error(error);
+      console.error(`Whether project ${id} was renamed isn't known:`, error);
     }
     return true;
   };
