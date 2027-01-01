@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { encodePam, sha256, toHex, truncateHash } from "../src/core/index.ts";
 import { imageHashOf } from "../src/core/index.ts";
+import { truncateHexHash } from "../src/core/image-hash.ts";
 
 const hashOf = (width: number, height: number, pixels: Uint8Array) =>
   imageHashOf({ width, height, pixels });
@@ -89,6 +90,42 @@ describe("truncateHash", () => {
     for (let i = 0; i < 200; i++) {
       const bytes = await sha256(new Uint8Array([i]));
       expect(BigInt(truncateHash(bytes))).toBe(BigInt(`0x${toHex(bytes)}`) >> 203n);
+    }
+  });
+});
+
+// Every image key is computed from the hex form, so it must agree with `truncateHash` bit for bit.
+describe("truncateHexHash", () => {
+  const hexOf = (...prefix: number[]) => {
+    const bytes = new Uint8Array(32);
+    bytes.set(prefix);
+    return toHex(bytes);
+  };
+
+  it("spans the whole range", () => {
+    expect(truncateHexHash("f".repeat(64))).toBe(Number.MAX_SAFE_INTEGER);
+    expect(truncateHexHash("0".repeat(64))).toBe(0);
+  });
+
+  it("takes the lowest bit from the top of the fourteenth digit", () => {
+    expect(truncateHexHash(hexOf(0, 0, 0, 0, 0, 0, 0b0000_1000))).toBe(1);
+    expect(truncateHexHash(hexOf(0, 0, 0, 0, 0, 0, 0b0000_0111))).toBe(0);
+  });
+
+  it("reads the first digit as the highest", () => {
+    expect(truncateHexHash(hexOf(0x80))).toBe(2 ** 52);
+  });
+
+  it("ignores everything after the first 53 bits", () => {
+    expect(truncateHexHash(`${"f".repeat(13)}8${"f".repeat(50)}`)).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it("agrees with truncateHash and with BigInt arithmetic", async () => {
+    for (let i = 0; i < 200; i++) {
+      const bytes = await sha256(new Uint8Array([i]));
+      const hex = toHex(bytes);
+      expect(truncateHexHash(hex)).toBe(truncateHash(bytes));
+      expect(BigInt(truncateHexHash(hex))).toBe(BigInt(`0x${hex}`) >> 203n);
     }
   });
 });
