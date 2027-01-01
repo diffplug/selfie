@@ -130,13 +130,14 @@ flowchart LR
   subgraph crosscuts["Crosscuts: exact in Node and browser"]
     same["Same size and pixels in 2 or more stories"]
     fit["Stragglers within a level join"]
+    bundle["Those that go together, within hunkMergeDistance, are one"]
   end
 
   diff --> near
   record --> near
   near --> json(["JSON of selfie review: hunkGroups"])
   near --> story(["Story page: hunk list and outlines"])
-  record --> same --> fit --> offered(["Batch page: repeated changes"])
+  record --> same --> fit --> bundle --> offered(["Batch page: repeated changes"])
   same --> compact(["selfie review --compact"])
   both --> fit
 ```
@@ -145,7 +146,7 @@ flowchart LR
 |---|---|---|---|
 | Exact crosscuts in `selfie review --compact` (`docs/specs/cli.md` → Compact review) | Node | A pair's diff record | Only in the output |
 | Hunk groups: a pair's hunks within `hunkMergeDistance` of each other (`docs/specs/cli.md` → Review) | Node, for `hunkGroups` in `selfie review`'s JSON. A browser, for a story's page | A pair's `PixelDiff` alone, a browser's from its record. The distance is the project's, or 12 in the cloud (`docs/specs/cloud.md` → Future), times the batch's scale | Nowhere |
-| Crosscuts: one change repeated across stories (`docs/specs/ui.md` → Screens, Repeated changes) | A browser, on a batch's page, for someone who may decide | Every changed pair's record, with each hunk's key, read together locally or worked out in the Web Worker. Then the images of each straggler and of each crosscut it could join, decoded on the page, to fit it within a level | What's found, in memory, for the tab. What's accepted, in `localStorage`, by batch |
+| Crosscuts: one change repeated across stories (`docs/specs/ui.md` → Screens, Repeated changes) | A browser, on a batch's page, for someone who may decide | Every changed pair's record, with each hunk's key, read together locally or worked out in the Web Worker. Then the images of each straggler and of each crosscut it could join, decoded on the page, to fit it within a level. Then the distance hunk groups take, to offer those that go together as one | What's found, in memory, for the tab. What's accepted, in `localStorage`, by batch |
 
 - What a key fits is worked out only in a browser, and kept nowhere.
 - Accepting a crosscut redraws a story's golden and diff image in the browser, from both images, with the hunks left explained again in the Web Worker against the redrawn golden, which gives the diff image and its `PixelDiff` (`docs/specs/ui.md` → Screens, Repeated changes).
@@ -171,7 +172,7 @@ Comparing any two batches, as `docs/plans/diffs.md` step 7 says: one route, batc
 
 ### Composite hunks
 
-Two merges join changes now. The differ cuts a pair only at an identical span of 12 rows or columns (`MIN_GAP`), so changes closer than that are one hunk, and nothing keeps its pieces. A hunk group joins hunks for showing, and keeps them. So a logo change 8 pixels from something else in one story is a hunk no other story shares, and is in no crosscut.
+Three merges join changes now. The differ cuts a pair only at an identical span of 12 rows or columns (`MIN_GAP`), so changes closer than that are one hunk, and nothing keeps its pieces. A hunk group joins hunks for showing, and keeps them. So a logo change 8 pixels from something else in one story is a hunk no other story shares, and is in no crosscut. And crosscuts near each other in all the same stories are offered as one (`docs/specs/ui.md` → Screens, Repeated changes), which joins hunks the differ cut, and can't cut one it didn't.
 
 A composite hunk would be the one merge: the differ cuts down to raw hunks, and joins those near each other into a composite that keeps its pieces. A crosscut would be agnostic to which it holds, a raw hunk or a composite: a composite that's in no crosscut could be broken back into its pieces wherever one of them is. It changes the record, so it takes a new tag. Not scheduled.
 

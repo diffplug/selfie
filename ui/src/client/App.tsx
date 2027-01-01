@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { mergeDistanceOf } from "../shared/hunks.ts";
 import { pendingNotes, rejectedStories } from "../shared/notes.ts";
 import { fetchBatchContext } from "./api.ts";
 import { canDecide } from "./base.ts";
@@ -39,7 +40,7 @@ function BatchRoutes({ batchId, route, search }: { batchId: string; route: Route
   }, [needsUnchanged, loadUnchanged]);
   const pending = useMemo(() => pendingNotes(notes, batch, (story) => images.get(story)), [notes, batch, images]);
   const tree = useBatchTree(view, state, search, story, rejected);
-  const crosscuts = useCrosscuts(batchId, rows, view !== null && canDecide(view), route.kind === "batch");
+  const crosscuts = useCrosscuts(batchId, rows, view !== null && canDecide(view), route.kind === "batch", view === null ? 0 : mergeDistanceOf(view));
   // Where to put focus on coming back to the list.
   const lastStory = useRef<string | null>(null);
   if (view === null) {

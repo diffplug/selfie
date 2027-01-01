@@ -6,6 +6,8 @@ import { kept, useKept } from "./kept.ts";
 import type { BoundingBox, PixelDiff, RenderRow } from "../shared/api.ts";
 import {
   acceptedCrosscuts,
+  bundledCrosscuts,
+  bundlesIn,
   cropOf,
   finishedBy,
   fitsWithin,
@@ -227,9 +229,9 @@ const scansOf = (pairs: readonly Comparable[]) =>
  * Every changed story's hunks and what's in them. `looking` is whether to go on finding that, which every
  * page of a batch does for someone who may decide, so a story's page can say its change is offered. What's
  * found stays. `showing` is whether the page shows how far along it is, which only the batch's own does, so
- * no other page draws again for each percent.
+ * no other page draws again for each percent. Crosscuts that go together within `mergeDistance`, in image pixels, are one.
  */
-export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean, showing: boolean): CrosscutState {
+export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undefined, looking: boolean, showing: boolean, mergeDistance: number): CrosscutState {
   // Which crosscuts are accepted on this batch, kept for the page, and the same in all its tabs. A change is to what's
   // kept as it's made, since an accept waits on its approval, and an undo or another tab may have changed it by then.
   // The key still says deltas, their old name, so a browser keeps what it accepted before the rename.
@@ -326,8 +328,9 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
   const joins = found?.joins ?? NO_JOINS;
   // Of the pairs the look went through and no others, whatever records have come since, so every join is of a scan here.
   const scans = useMemo(() => (found === null ? [] : joinedScans(scansOf(pairs.filter((row) => found.looked.has(pairOf(row)))), found.joins)), [pairs, found]);
-  const offers = useMemo(() => offeredCrosscuts(scans, accepted), [scans, accepted]);
-  const taken = useMemo(() => acceptedCrosscuts(scans, accepted), [scans, accepted]);
+  const bundles = useMemo(() => bundlesIn(scans, mergeDistance), [scans, mergeDistance]);
+  const offers = useMemo(() => bundledCrosscuts(offeredCrosscuts(scans, accepted), bundles), [scans, accepted, bundles]);
+  const taken = useMemo(() => bundledCrosscuts(acceptedCrosscuts(scans, accepted), bundles), [scans, accepted, bundles]);
   return {
     progress,
     missed: found?.missed ?? 0,
@@ -335,7 +338,7 @@ export function useCrosscuts(batchId: string, rows: readonly RenderRow[] | undef
     accepted,
     offers,
     taken,
-    finishes: ({ key }) => finishedBy(scans, new Set([...accepted, key])),
+    finishes: ({ keys }) => finishedBy(scans, new Set([...accepted, ...keys])),
     accept: (crosscut) => {
       const keys = keysOf(crosscut, joins);
       changeAccepted((now) => new Set([...now, ...keys]));

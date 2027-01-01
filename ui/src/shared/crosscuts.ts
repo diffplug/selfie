@@ -4,7 +4,7 @@
 // smaller. Pure, so a test needs no browser.
 import { isUndecided, sha256, toHex, type RawImage } from "selfie-store";
 import type { BoundingBox, BoxPair, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
-import { isEmptyBox } from "./hunks.ts";
+import { hull, isEmptyBox, mostOf, within } from "./hunks.ts";
 
 /** The fewest stories a crosscut is offered in (`docs/specs/ui.rationale.md` → Why two stories). */
 export const MIN_AFFECTED = 2;
@@ -47,8 +47,10 @@ export interface CrosscutExample {
 }
 
 export interface Crosscut {
-  /** Its own pixels' key, which is what accepting it holds. */
+  /** Its own pixels' key, or the first of `keys` for a bundle, which is what it's told apart by. */
   readonly key: string;
+  /** Each crosscut's key that accepting it holds: its own, or every one bundled in it (`bundlesIn`). */
+  readonly keys: readonly string[];
   readonly kind: ChangedHunk["kind"];
   /** Each story once, in the order they're listed, but with those that are exactly its pixels first. */
   readonly examples: readonly CrosscutExample[];
@@ -160,8 +162,13 @@ export const joinedScans = (scans: readonly ScannedRow[], joins: Joins): readonl
           : scan,
       );
 
-/** Every key accepting a crosscut holds: its own, and each that joined it, so a story's page redraws them all wherever it's opened. */
-export const keysOf = ({ key }: Pick<Crosscut, "key">, joins: Joins): readonly string[] => [key, ...[...joins].flatMap(([own, crosscut]) => (crosscut === key ? [own] : []))];
+/** Every key accepting a crosscut holds: its own, and each that joined one of those, so a story's page redraws them all wherever it's opened. */
+export const keysOf = ({ keys }: Pick<Crosscut, "keys">, joins: Joins): readonly string[] => [...keys, ...[...joins].flatMap(([own, crosscut]) => (keys.includes(crosscut) ? [own] : []))];
+
+const exactFirst = (p: CrosscutExample, q: CrosscutExample) => Number(p.near) - Number(q.near);
+
+const rankOf = ({ key, examples }: Crosscut): Ranked => ({ key, stories: examples.length, area: areaOf(examples[0]!.golden.boxes[0]!) + areaOf(examples[0]!.current.boxes[0]!) });
+const byRank = (p: Crosscut, q: Crosscut) => mostStoriesFirst(rankOf(p), rankOf(q));
 
 function crosscutsIn(scans: readonly ScannedRow[], wanted: (key: string) => boolean): Crosscut[] {
   const found = new Map<string, { readonly kind: Crosscut["kind"]; readonly examples: Map<string, CrosscutExample> }>();
@@ -179,11 +186,60 @@ function crosscutsIn(scans: readonly ScannedRow[], wanted: (key: string) => bool
       });
     });
   }
-  const rank = ({ key, examples: [first, ...rest] }: Crosscut): Ranked => ({ key, stories: rest.length + 1, area: areaOf(first!.golden.boxes[0]!) + areaOf(first!.current.boxes[0]!) });
-  return [...found]
-    .map(([key, { kind, examples }]): Crosscut => ({ key, kind, examples: [...examples.values()].sort((p, q) => Number(p.near) - Number(q.near)) }))
-    .sort((p, q) => mostStoriesFirst(rank(p), rank(q)));
+  return [...found].map(([key, { kind, examples }]): Crosscut => ({ key, keys: [key], kind, examples: [...examples.values()].sort(exactFirst) })).sort(byRank);
 }
+
+/** Whether two crosscuts, by their examples in the same stories in the same order, are one change: close together, and the same way apart on both sides in every place. */
+function goTogether(p: readonly CrosscutExample[], q: readonly CrosscutExample[], distance: number): boolean {
+  // A crosscut's hunks are all one size, so two that are the same way apart everywhere are as close everywhere as in the first.
+  if (!within(p[0]!.current.boxes[0]!, q[0]!.current.boxes[0]!, distance)) return false;
+  if (p.some(({ current }, at) => current.boxes.length !== q[at]!.current.boxes.length)) return false;
+  const apart = (from: CrosscutSide, to: CrosscutSide) => from.boxes.map(({ x, y }, place) => `${to.boxes[place]!.x - x},${to.boxes[place]!.y - y}`);
+  const same = (side: "golden" | "current") => new Set(p.flatMap((example, at) => apart(example[side], q[at]![side]))).size === 1;
+  return same("current") && same("golden");
+}
+
+/** Which bundle each key is in, by the key of one in it. A key that's left out is on its own. */
+export type Bundles = ReadonlyMap<string, string>;
+
+/**
+ * Which crosscuts are really one change: in exactly the same stories, `distance` or less apart, and the same way
+ * apart in every place. An icon added to a toolbar is two hunks when what it pushed along is far enough from it, and
+ * nobody would accept one and not the other. Every story counts here, whatever's decided, so what's bundled doesn't
+ * change when an image is approved.
+ */
+export function bundlesIn(scans: readonly ScannedRow[], distance: number): Bundles {
+  const all = crosscutsIn(scans, () => true)
+    .filter(({ examples }) => examples.length >= MIN_AFFECTED)
+    .map(({ key, examples }) => ({ key, examples: examples.toSorted((p, q) => (p.story < q.story ? -1 : 1)) }));
+  const found = new Map<string, string>();
+  for (const sharing of Map.groupBy(all, ({ examples }) => JSON.stringify(examples.map(({ story }) => story))).values()) {
+    let bundles: (typeof sharing)[] = [];
+    for (const crosscut of sharing) {
+      // It may be what links some that weren't together, so all of those become one.
+      const linked = Map.groupBy(bundles, (bundle) => bundle.some(({ examples }) => goTogether(examples, crosscut.examples, distance)));
+      bundles = [...(linked.get(false) ?? []), [...(linked.get(true) ?? []).flat(), crosscut]];
+    }
+    for (const bundle of bundles) for (const { key } of bundle) found.set(key, bundle[0]!.key);
+  }
+  return found;
+}
+
+function bundleOf(members: readonly Crosscut[]): Crosscut {
+  const [first] = members;
+  if (members.length === 1) return first!;
+  const byStory = members.map(({ examples }) => new Map(examples.map((example) => [example.story, example])));
+  const around = (sides: readonly CrosscutSide[]): CrosscutSide => ({ ...sides[0]!, boxes: sides[0]!.boxes.map((_, at) => sides.map(({ boxes }) => boxes[at]!).reduce(hull)) });
+  const examples = first!.examples.map(({ story }): CrosscutExample => {
+    const parts = byStory.map((examples) => examples.get(story)!);
+    return { story, golden: around(parts.map(({ golden }) => golden)), current: around(parts.map(({ current }) => current)), near: parts.some(({ near }) => near) };
+  });
+  return { key: first!.key, keys: members.flatMap(({ keys }) => keys), kind: members.map(({ kind }) => kind).reduce(mostOf), examples: examples.sort(exactFirst) };
+}
+
+/** These crosscuts with each bundle as one, whose boxes are around all of its hunks. What's between them isn't part of it. */
+export const bundledCrosscuts = (crosscuts: readonly Crosscut[], bundles: Bundles): readonly Crosscut[] =>
+  [...Map.groupBy(crosscuts, ({ key }) => bundles.get(key) ?? key).values()].map(bundleOf).sort(byRank);
 
 const undecidedScan = ({ row }: ScannedRow) => isUndecided(row);
 

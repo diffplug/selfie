@@ -5,7 +5,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "lib": ["ES2023", "WebWorker"],
+    "lib": ["ES2024", "WebWorker"],
     "types": []
   },
   "include": ["src/shared/differ", "src/shared/diff-image.ts", "src/shared/derived.ts", "src/client/differ.worker.ts"],

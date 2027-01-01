@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- Changes near each other that repeat across all the same stories are offered as one crosscut, where a button that pushed its toolbar along was two to accept.
 - Clicking a square in the top bar's strip leaves it where it is, or slides the strip along when it's near an end, where the strip used to jump. Pointing at a square or the line names its story right away, a square shows when it's pressed, and the story on screen has a clearer outline.
 - A story reads as approved as soon as Approve moves on from it, without waiting for the server, and as undecided again if that didn't go through.
 

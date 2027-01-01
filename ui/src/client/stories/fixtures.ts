@@ -205,7 +205,7 @@ export function crosscutFrom(pair: keyof typeof RECORDS, stories: readonly strin
     current: { hash: current, boxes: [currentBox], image: diff.current },
     near: near.includes(story),
   }));
-  return { key: pair, kind, examples };
+  return { key: pair, keys: [pair], kind, examples };
 }
 
 /** Nothing found, with actions that are recorded but change nothing. */

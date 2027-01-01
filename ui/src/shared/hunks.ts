@@ -25,18 +25,27 @@ export function hull(p: BoundingBox, q: BoundingBox): BoundingBox {
   return { x, y, width: Math.max(p.x + p.width, q.x + q.width) - x, height: Math.max(p.y + p.height, q.y + q.height) - y };
 }
 
+/** Whether two boxes are no more than `distance` pixels apart, both across and down. */
+export function within(p: BoundingBox, q: BoundingBox, distance: number): boolean {
+  const across = Math.max(p.x, q.x) - Math.min(p.x + p.width, q.x + q.width);
+  const down = Math.max(p.y, q.y) - Math.min(p.y + p.height, q.y + q.height);
+  return across <= distance && down <= distance;
+}
+
+/** The most that either is: changed, then moved, then spacing. */
+export const mostOf = (p: HunkKind, q: HunkKind): HunkKind => (p === "changed" || q === "changed" ? "changed" : p === "moved" || q === "moved" ? "moved" : "spacing");
+
 function closePair(groups: readonly HunkGroup[], distance: number): readonly [number, number] | null {
   for (let i = 0; i < groups.length; i++) {
     for (let j = i + 1; j < groups.length; j++) {
-      const p = groups[i]!.current;
-      const q = groups[j]!.current;
-      const across = Math.max(p.x, q.x) - Math.min(p.x + p.width, q.x + q.width);
-      const down = Math.max(p.y, q.y) - Math.min(p.y + p.height, q.y + q.height);
-      if (across <= distance && down <= distance) return [i, j];
+      if (within(groups[i]!.current, groups[j]!.current, distance)) return [i, j];
     }
   }
   return null;
 }
+
+/** How near hunks are to go together, in a batch's image pixels. */
+export const mergeDistanceOf = ({ hunkMergeDistance, batch }: { readonly hunkMergeDistance: number; readonly batch: { readonly scale: number } }) => hunkMergeDistance * batch.scale;
 
 /** Joins hunks until no two groups are within `distance` image pixels of each other. In reading order. */
 export function groupHunks(hunks: readonly ChangedHunk[], distance: number): readonly HunkGroup[] {
@@ -47,7 +56,7 @@ export function groupHunks(hunks: readonly ChangedHunk[], distance: number): rea
     groups[i] = {
       current: hull(p.current, q.current),
       golden: hull(p.golden, q.golden),
-      kind: p.kind === "changed" || q.kind === "changed" ? "changed" : p.kind === "moved" || q.kind === "moved" ? "moved" : "spacing",
+      kind: mostOf(p.kind, q.kind),
       hunks: [...p.hunks, ...q.hunks],
     };
     groups.splice(j, 1);
