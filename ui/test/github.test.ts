@@ -155,6 +155,43 @@ describe("the GitHub App", () => {
   });
 });
 
+describe("what a repository is called now", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  const named = { id: 42, name: "castle", owner: { login: "Play" } };
+  const ask = (statuses: { installation?: number; token?: number; listed?: number } = {}, repositories: readonly unknown[] = [named]) => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      const { pathname } = new URL(url);
+      if (pathname === "/repos/play/castle/installation") return Response.json({ id: 1 }, { status: statuses.installation ?? 200 });
+      if (pathname === "/app/installations/1/access_tokens") {
+        bodies.push(JSON.parse(init.body as string));
+        return Response.json({ token: "t" }, { status: statuses.token ?? 201 });
+      }
+      if (pathname === "/installation/repositories") return Response.json({ total_count: repositories.length, repositories }, { status: statuses.listed ?? 200 });
+      return new Response(null, { status: 404 });
+    });
+    return { bodies, said: githubApp({ appId: "1", privateKey }).namedNow({ id: "42", owner: "play", name: "castle" }) };
+  };
+
+  test("is what GitHub calls the one with its ID, with a token that reads only that one's metadata", async () => {
+    const { bodies, said } = ask();
+    expect(await said).toEqual({ id: "42", owner: "Play", name: "castle" });
+    expect(bodies).toEqual([{ permissions: { metadata: "read" }, repository_ids: [42] }]);
+  });
+
+  test("isn't known where the App isn't installed on it, and throws when GitHub won't say, naming it only by its ID", async () => {
+    expect(await ask({}, [{ ...named, id: 43 }]).said).toBeNull();
+    expect(await ask({ installation: 404 }).said).toBeNull();
+    for (const token of [403, 404, 422]) expect(await ask({ token }).said).toBeNull();
+    for (const refused of [{ installation: 503 }, { token: 500 }, { listed: 500 }]) {
+      const error = await ask(refused).said.then(() => null, (thrown: Error) => thrown);
+      expect(error?.message).toMatch(/42.*50/);
+      expect(error?.message).not.toMatch(/play|castle/i);
+    }
+  });
+});
+
 describe("what someone may add", () => {
   afterEach(() => void vi.unstubAllGlobals());
 

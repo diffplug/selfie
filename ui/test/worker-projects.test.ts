@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createSyncApi } from "../src/server/sync.ts";
 import { sameSecret } from "../src/worker/auth.ts";
 import { passes } from "../src/worker/passes.ts";
-import { allProjects, projects, writtenDown } from "../src/worker/projects.ts";
+import { allProjects, projectNamed, projects, writtenDown } from "../src/worker/projects.ts";
 import { isStorybookOrigin, storybookOriginOf } from "../src/worker/storybook-origins.ts";
 
 afterEach(() => void vi.restoreAllMocks());
@@ -31,6 +31,12 @@ it("hosts only the public projects when the secret can't be read, and never logs
     expect(allProjects(secret), secret).toEqual(projects.slice(1));
   }
   expect(JSON.stringify(logged.mock.calls)).not.toContain("hidden");
+});
+
+it("finds a project by a name it had under the same owner or another, in any capitals", () => {
+  const moved = { owner: "New", name: "now", formerNames: ["before", "Old/now"] };
+  for (const [owner, name] of [["new", "NOW"], ["new", "before"], ["old", "now"]]) expect(projectNamed([moved], owner, name)).toBe(moved);
+  for (const [owner, name] of [["old", "before"], ["new", "old/now"], ["new", undefined], [undefined, "now"]]) expect(projectNamed([moved], owner, name)).toBeUndefined();
 });
 
 it("uses no registry row for a repository the code or the secret names, even a secret that can't be read", () => {

@@ -58,9 +58,17 @@
 
 **The whole list.** It's small, so reading all of it costs about what reading one row does. Looked up by name, every made-up one would reach Postgres, or need remembering, and one that's there would answer at another speed.
 
-**The newest row has a name.** GitHub gives a name to one repository at a time, and says who has it when a project is added, so an older project listed under it was renamed or deleted since. Refusing the new one would leave its owner stuck until the operator cleaned up, over a project that isn't theirs. The Worker's own code still comes first, since its projects are found without asking Postgres.
+**The newest row has a name.** GitHub gives a name to one repository at a time, and says who has it when a project is added, or renamed, so another project listed under it was renamed or deleted since. Refusing the new one would leave its owner stuck until the operator cleaned up, over a project that isn't theirs. The Worker's own code still comes first, since its projects are found without asking Postgres.
 
 **Private names in Neon.** It does mean that Neon holds the names of private repositories, which it didn't.
+
+## Following a rename
+
+**The token is only a hint.** It holds the name its repository had when it was made, signed by GitHub, so it's true of a few minutes ago. A job that was running when its repository was renamed would put the old name back. Asking GitHub costs three requests, once for each rename.
+
+**No webhook.** The App has none, and GitHub's for a transfer goes only to where the App is installed after it. A push comes soon after any rename that matters, and says the same.
+
+**Found by CI, in production.** In 2027-01 a hosted repository's organization was renamed. Every push then failed as if there were no such project, its old page was 404 too, and only the operator could put it right, in SQL.
 
 ## Adding a project
 

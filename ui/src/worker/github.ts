@@ -46,6 +46,11 @@ export interface GitHub {
    * those of an installation, the most recently pushed first, up to `MAX_ADDABLE`. None says nothing of why. Throws if GitHub won't say.
    */
   administered(where: { readonly owner: string; readonly name: string } | { readonly installation: string }, accountId: string): Promise<readonly Addable[]>;
+  /**
+   * What the repository with this numeric ID is called now, found through the App's installation where it may be, or null
+   * if the App isn't installed on it there. Throws if GitHub won't say.
+   */
+  namedNow(mayBe: Repository): Promise<Repository | null>;
   hasCommit(repository: Repository, sha: string): Promise<boolean>;
   postStatus(repository: Repository, sha: string, status: PostedStatus, targetUrl: string): Promise<void>;
   /** The newest updated first, up to `MAX_PULL_REQUESTS`. */
@@ -59,6 +64,8 @@ const PAGE_TIMEOUT_MS = 5000;
 /** Less, since everyone refused is made to wait longer than these take (`REFUSAL_MS` in `app.ts`), and an answer held from before is used only once these run out. */
 const VISIBILITY_TIMEOUT_MS = 2500;
 const PERSON_TIMEOUT_MS = 2500;
+/** Less too, leaving time to write down what it's called. */
+const NAME_TIMEOUT_MS = 2000;
 /** Less than the wait of someone refused with a session (`REFUSAL_MS` in `app.ts`), for all it takes to list what they could add. */
 const ADDABLE_TIMEOUT_MS = 5500;
 /** An installation can have thousands, and each is a question about whoever asked. */
@@ -244,6 +251,28 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
           if (admin[index]) administered.push({ id: String(id), owner: owner.login, name, defaultBranch: default_branch, isPrivate: isPrivate !== false });
       }
       return administered;
+    },
+    async namedNow({ id, owner, name }) {
+      const signal = AbortSignal.timeout(NAME_TIMEOUT_MS);
+      const jwt = await appToken();
+      const installed = await ask(`/repos/${owner}/${name}/installation`, jwt, { signal });
+      if (installed.status === 404) return null;
+      if (!installed.ok) throw new Error(`GitHub wouldn't say whether the App is installed on ${id}: ${installed.status}`);
+      const installation = (await jsonOf<{ id: number }>(installed)).id;
+      // For that one repository, so it's the only one the installation then lists, by whatever name.
+      const created = await ask(`/app/installations/${installation}/access_tokens`, jwt, {
+        method: "POST",
+        body: JSON.stringify({ permissions: { metadata: "read" }, repository_ids: [Number(id)] }),
+        signal,
+      });
+      if ([403, 404, 422].includes(created.status)) return null;
+      if (!created.ok) throw new Error(`GitHub wouldn't give a token to read what ${id} is called: ${created.status}`);
+      const { token } = await jsonOf<{ token: string }>(created);
+      const listed = await ask("/installation/repositories", token, { signal });
+      if (!listed.ok) throw new Error(`GitHub wouldn't say what ${id} is called: ${listed.status}`);
+      const { repositories } = await jsonOf<{ readonly repositories: readonly GitHubRepository[] }>(listed);
+      const found = repositories.find((repository) => String(repository.id) === id);
+      return found === undefined ? null : { id, owner: found.owner.login, name: found.name };
     },
     async hasCommit(repository, sha) {
       const response = await askAbout(repository, `/commits/${sha}`);

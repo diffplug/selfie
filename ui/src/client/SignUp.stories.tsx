@@ -15,6 +15,7 @@ type Story = StoryObj<typeof meta>;
 const FROM_GITHUB = [
   { owner: "octocat", name: "hello-world", isPrivate: false, isHosted: false },
   { owner: "octocat", name: "already-here", isPrivate: false, isHosted: true },
+  { owner: "octocat", name: "renamed", isPrivate: false, isHosted: true, isRenamed: true },
   { owner: "octocat", name: "a-design-system-with-a-name-that-goes-on-for-longer-than-most", isPrivate: false, isHosted: false },
   { owner: "octocat", name: "secret-plans", isPrivate: true, isHosted: false },
 ];

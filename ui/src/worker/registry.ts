@@ -27,7 +27,7 @@ export const loadProjects = (url: string): Promise<HostedListing[]> =>
   queryDatabase<{ id: string; owner: string; name: string; formerNames: string[]; defaultBranch: string; listedPrivate: boolean; addedAt: string; uploadsPaused: boolean; limits: Partial<Limits> }>(
     url,
     `SELECT id::text, owner, name, former_names AS "formerNames", default_branch AS "defaultBranch", listed_private AS "listedPrivate", added_at::text AS "addedAt", uploads_paused AS "uploadsPaused",
-      json_strip_nulls(json_build_object('rendersPerMonth', renders_per_month, 'filesPerMonth', files_per_month, 'storedBytes', stored_bytes, 'fileBytes', file_bytes)) AS limits FROM projects WHERE ${HOSTED} ORDER BY added_at, id`,
+      json_strip_nulls(json_build_object('rendersPerMonth', renders_per_month, 'filesPerMonth', files_per_month, 'storedBytes', stored_bytes, 'fileBytes', file_bytes)) AS limits FROM projects WHERE ${HOSTED} ORDER BY named_at, id`,
   );
 
 /** When the latest night's copies were done, and how many projects' weren't, or null if there's been no night. */

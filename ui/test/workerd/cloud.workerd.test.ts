@@ -11,7 +11,7 @@ import { eraseDue } from "../../src/worker/deletions.ts";
 import type { HostedListing } from "../../src/worker/projects.ts";
 import { registry, type LastCopies } from "../../src/worker/registry.ts";
 import type { RewindableObject } from "../../src/worker/rewind.ts";
-import type { Addable, PersonAccess, PostedStatus } from "../../src/worker/github.ts";
+import type { Addable, PersonAccess, PostedStatus, Repository } from "../../src/worker/github.ts";
 import { pgstencilLogin, type AuthFetch } from "../../src/worker/login.ts";
 import { storybookOriginOf } from "../../src/worker/storybook-origins.ts";
 import type { BatchContext, OpenPullRequest, ReviewsView } from "../../src/shared/api.ts";
@@ -76,6 +76,9 @@ let deletionIsLate: boolean | Error = false;
 /** What the App is installed on, by who administers it, or that GitHub won't say. */
 let installed: readonly (Addable & { readonly admin: string; readonly installation: string })[] | Error = [];
 let addableAsked = 0;
+/** What GitHub says each repository is called now, by its ID, or that it won't say. The App is installed on no other. */
+let called: Readonly<Record<string, Repository>> | Error = {};
+let namesAsked = 0;
 /** What Postgres says of the latest night's copies, or that it won't say. */
 let copies: LastCopies | null | Error = null;
 /** The service's clock, which only the pull requests' test moves. */
@@ -214,6 +217,13 @@ beforeAll(() => {
         // As the table's two unique indexes do.
         if (!rows.some((row) => row.id === id)) rows = [...rows, { id, owner, name, defaultBranch, formerNames: [], listedPrivate: isPrivate }];
       },
+      // As `rename_project` does, with the last to take a name last.
+      rename: async ({ id, owner, name }) => {
+        if (rows instanceof Error) throw rows;
+        const row = rows.find((one) => one.id === id)!;
+        const formerNames = [...(row.formerNames ?? []).map((former) => (former.includes("/") ? former : `${row.owner}/${former}`)), `${row.owner}/${row.name}`];
+        rows = [...rows.filter((one) => one !== row), { ...row, owner, name, formerNames: formerNames.filter((former) => former.toLowerCase() !== `${owner}/${name}`.toLowerCase()) }];
+      },
     },
     registeredObject: (id) => env.PROJECTS.getByName(id) as unknown as RewindableObject,
     lastCopies: async () => {
@@ -232,7 +242,8 @@ beforeAll(() => {
     actions: {
       repositoryOf: async (token) => {
         if (token === "job-unchecked") throw new Error("GitHub's keys can't be read");
-        return /^job-of-(\d+)$/.exec(token)?.[1] ?? null;
+        const [, id, owner, name] = /^job-of-(\d+)(?:-in-([^/]+)\/(.+))?$/.exec(token) ?? [];
+        return id === undefined ? null : { id, named: owner === undefined || name === undefined ? null : { owner, name } };
       },
     },
     passSecret: "the-auth-secret",
@@ -261,6 +272,11 @@ beforeAll(() => {
         return installed
           .filter(({ admin, installation, owner, name }) => admin === account && ("installation" in where ? installation === where.installation : owner.toLowerCase() === where.owner.toLowerCase() && name.toLowerCase() === where.name.toLowerCase()))
           .map(({ id, owner, name, defaultBranch, isPrivate }) => ({ id, owner, name, defaultBranch, isPrivate }));
+      },
+      namedNow: async ({ id }) => {
+        namesAsked++;
+        if (called instanceof Error) throw called;
+        return called[id] ?? null;
       },
       hasCommit: async (_repository, sha) => sha !== UNPUSHED,
       postStatus: async (_repository, sha, status, url) => {
@@ -1740,6 +1756,92 @@ describe("a visit another site sent", () => {
   });
 });
 
+describe("a push from a repository that was renamed", () => {
+  const before: HostedListing = { id: "85", owner: "getcastle", name: "castle", formerNames: [], defaultBranch: "main", listedPrivate: false };
+  const NOW = { id: "85", owner: "playcastle", name: "castle" };
+  const JOB = "job-of-85-in-playcastle/castle";
+  const find = async (name: string, token = JOB) => {
+    const response = await app.request(`${ORIGIN}/api/repositories/${name}`, { headers: { authorization: `Bearer ${token}` } });
+    return response.status === 200 ? ((await response.json()) as { project: string }).project : response.status;
+  };
+  const renamed = (work: () => Promise<void>, listed: readonly HostedListing[] = [before]) =>
+    withRows(listed, async () => {
+      called = { "85": NOW };
+      namesAsked = 0;
+      try {
+        await work();
+      } finally {
+        called = {};
+      }
+    });
+
+  it("is taken, keeps all the project had, and sends old links to the new name", () =>
+    renamed(async () => {
+      const there = projectApi("85");
+      expect((await there("PUT", `/images/${hash}`, "job-of-85-in-getcastle/castle", png)).status).toBe(200);
+      expect(namesAsked).toBe(0);
+      expect(await find("playcastle/castle")).toBe("85");
+      expect((await there("PUT", `/batches/${FIRST}`, JOB, facts(FIRST_SHA))).status).toBe(200);
+      expect((await there("POST", `/batches/${FIRST}/renders`, JOB, { renders: [{ story: "a", imageHash: hash }] })).status).toBe(200);
+      expect((await there("POST", `/batches/${FIRST}/finish`, JOB, { count: 1, finishedAt: 600 })).status).toBe(200);
+      expect((await there("POST", `/batches/${FIRST}/status`, JOB, {})).status).toBe(200);
+      expect(statuses.at(-1)?.url).toBe(`${ORIGIN}/playcastle/castle/batches/${FIRST}`);
+      // GitHub was asked once, for all of that.
+      expect(namesAsked).toBe(1);
+      expect(rows).toEqual([{ ...before, owner: "playcastle", formerNames: ["getcastle/castle"] }]);
+      const old = await app.request(`${ORIGIN}/getcastle/castle/batches/${FIRST}?a=1`);
+      expect([old.status, old.headers.get("location")]).toEqual([308, `/playcastle/castle/batches/${FIRST}?a=1`]);
+      expect(await find("getcastle/castle", "")).toBe("85");
+    }));
+
+  it("is taken by a Worker whose list is from before another one followed it, at any route, without asking GitHub", () =>
+    renamed(async () => {
+      expect(await find("getcastle/castle", "")).toBe("85");
+      rows = [{ ...before, owner: "playcastle", formerNames: ["getcastle/castle"] }];
+      expect((await projectApi("85")("PUT", `/images/${hash}`, JOB, png)).status).toBe(200);
+      expect((await app.request(`${ORIGIN}/playcastle/castle`)).status).toBe(200);
+      expect(namesAsked).toBe(0);
+    }));
+
+  it("is taken under a name another project had, which goes on with its own", () =>
+    renamed(async () => {
+      expect(await find("playcastle/castle")).toBe("85");
+      expect((await projectApi("86")("GET", "", "job-of-86")).status).toBe(200);
+      // And the one that had it is found again once its own CI says what it's called.
+      called = { "86": { id: "86", owner: "playcastle", name: "older" } };
+      expect(await find("playcastle/older", "job-of-86-in-playcastle/older")).toBe("86");
+      expect(await find("playcastle/castle")).toBe("85");
+    }, [before, { ...before, id: "86", owner: "playcastle" }]));
+
+  it("changes nothing unless GitHub says so, of a registered project, to that repository's own job", () =>
+    renamed(async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        // No job's, another repository's, one that doesn't say its name, and one whose project isn't here.
+        for (const token of ["", WRITER_TOKEN, "job-of-43-in-playcastle/castle", "job-of-85", "job-of-999-in-playcastle/castle"]) expect(await find("playcastle/castle", token), token).toBe(404);
+        // Nor does one take a name the Worker's own code keeps.
+        expect(await find("diffplug/selfie", "job-of-85-in-diffplug/selfie")).toBe("42");
+        expect(namesAsked).toBe(0);
+        // The App isn't installed where it is now.
+        called = {};
+        expect(await find("playcastle/castle")).toBe(404);
+        clock += 10_000;
+        called = new Error("down");
+        expect(await find("playcastle/castle")).toBe(404);
+        called = { "85": { id: "85", owner: "diffplug", name: "selfie-hackathon" } };
+        expect(await find("playcastle/castle")).toBe(404);
+        // The name is what GitHub says, and never what the token does.
+        clock += 10_000;
+        called = { "85": { id: "85", owner: "getcastle", name: "castle" } };
+        expect(await find("playcastle/castle")).toBe(404);
+        expect(rows).toEqual([before]);
+        expect(namesAsked).toBe(4);
+      } finally {
+        logged.mockRestore();
+      }
+    }));
+});
+
 describe("adding a repository", () => {
   const WRITER = "2924992";
   const as = (session: string | null): Record<string, string> => (session === null ? {} : { cookie: `__Host-pgstencil.session_token=${session}` });
@@ -1868,6 +1970,28 @@ describe("adding a repository", () => {
         expect((await projectApi(String(90 + i))("PUT", `/images/${hash}`, `job-of-${90 + i}`, png)).status, name).toBe(200);
       }
       expect(rows).toHaveLength(6);
+    }));
+
+  it("has one that was renamed answer to its new name, and its old one send there, for its admin alone", () =>
+    withInstalled([{ ...repository("80", "mine"), owner: "Renamed" }, { ...repository("81", "theirs", { admin: "1" }), owner: "Renamed" }], async () => {
+      const row = (id: string, name: string): HostedListing => ({ id, owner: "Someone", name, formerNames: [`${name}-before`], defaultBranch: "main", listedPrivate: false });
+      rows = [row("80", "mine"), row("81", "theirs")];
+      const listed = await (await get("/new?installation_id=9")).text();
+      expect(listed).toContain('aria-label="Update the name of Renamed/mine"');
+      expect(listed).not.toContain('href="/Renamed/mine"');
+      expect((await post({ repository: "renamed/theirs" })).status).toBe(422);
+      expect(rows).toEqual([row("80", "mine"), row("81", "theirs")]);
+
+      const renamed = await post({ repository: "renamed/mine" });
+      expect([renamed.status, renamed.headers.get("location")]).toEqual([303, "/Renamed/mine"]);
+      expect(renamed.headers.getSetCookie()[0]).toMatch(/^__Host-selfie-added=/);
+      expect((await get("/Renamed/mine", null)).status).toBe(200);
+      for (const former of ["/someone/mine", "/Someone/mine-before"]) expect((await get(`${former}/tree?a=1`, null)).headers.get("location")).toBe("/Renamed/mine/tree?a=1");
+      // Giving it again only opens it.
+      const before = rows;
+      expect((await post({ repository: "renamed/mine" })).headers.getSetCookie()).toEqual([]);
+      expect(rows).toBe(before);
+      expect(await (await get("/new?installation_id=9")).text()).toContain('href="/Renamed/mine"');
     }));
 
   it("says the same when GitHub won't say, and adds nothing", async () => {

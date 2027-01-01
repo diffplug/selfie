@@ -123,6 +123,7 @@ export const noProjectPage = (next: string, code: string) => html`<!doctype html
         ${MARK}
         <h1>No such project, or you can’t see it</h1>
         <p class="about"><a href="/sign-in?next=${encodeURIComponent(next)}">Sign in</a> if it’s private.</p>
+        <p class="about">Was its repository renamed or moved? An admin of it can <a href="/new">update it</a>.</p>
         <p class="about">Error code: ${code}</p>
       </main>
     </body>

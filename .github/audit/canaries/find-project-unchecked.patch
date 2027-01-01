@@ -11,9 +11,9 @@ diff --git a/ui/src/worker/app.ts b/ui/src/worker/app.ts
        },
        async findProject(owner, name, token) {
          const job = await jobOf(token);
--        return (await seenWith(await byName(owner, name), token, job))?.found.project.id ?? null;
+-        return (await seenWith(() => byName(owner, name), token, job))?.found.project.id ?? null;
 +        const found = await byName(owner, name);
-+        return (await seenWith(found, token, job))?.found.project.id ?? found?.project.id ?? null;
++        return (await seenWith(async () => found, token, job))?.found.project.id ?? found?.project.id ?? null;
        },
      }),
    );

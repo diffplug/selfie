@@ -279,6 +279,12 @@ Whoever administers a public repository adds it at `https://app.selfie.dev/new`,
 
 Whoever administers it deletes it at `https://app.selfie.dev/<owner>/<name>/delete` (`docs/specs/cloud.md` → Deleting a project). To do it for them, as the migration role: `INSERT INTO deletions (project, asked_by) VALUES (<repository id>, 2924992);`. Never delete its row in `projects` by hand, which leaves its database and its R2 objects behind.
 
+### Renaming a project
+
+A registered project follows its repository's new name or owner by itself (`docs/specs/cloud.md` → Following a rename). If its CI has nothing to push, rerun its last Selfie job, or its admin gives the new name at `https://app.selfie.dev/new`. After a transfer, they first install the GitHub App where the repository is now. To do it for them, as the migration role: `SELECT rename_project(<repository id>, '<owner>', '<name>');`, with what GitHub says both are.
+
+One listed in `ui/src/worker/projects.ts` or `PRIVATE_PROJECTS` takes the new name there, with the old one in its `formerNames`, as `owner/name` if its owner changed.
+
 ### Bringing back a deleted project
 
 For 5 days after it was asked for, as the migration role, in Neon's SQL editor:
@@ -366,7 +372,7 @@ Done once, in this order.
 
 1. Create a project `selfie` on PostgreSQL 18, with a database `selfie`, and turn on point-in-time restore. Keep it apart from Dormouse's.
 2. Its owner role is the migration role: put its direct URL in `DATABASE_URL`, then apply the schema once: `DATABASE_URL=… pnpm --dir ui db:migrate`, and `db:validate`.
-3. Create the runtime role, `selfie_app`, with only the DML sign-in's tables need, and only reading and adding to the registry, the invitations, and the deletions, by `ui/scripts/runtime-role.mjs` as the owner. It runs SQL over the encrypted connection, since Neon's console would give the role `neon_superuser`. It takes both values from the environment, and running it again sets a new password:
+3. Create the runtime role, `selfie_app`, with only the DML sign-in's tables need, and only reading and adding to the registry, the invitations, and the deletions, and renaming a project, by `ui/scripts/runtime-role.mjs` as the owner. It runs SQL over the encrypted connection, since Neon's console would give the role `neon_superuser`. It takes both values from the environment, and running it again sets a new password:
 
    ```sh
    DATABASE_URL=… SELFIE_APP_PASSWORD="$(openssl rand -hex 24)" node ui/scripts/runtime-role.mjs
