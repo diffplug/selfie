@@ -162,19 +162,23 @@ export const GoingAlong: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector(".selfie-strip-squares [aria-current]")).not.toBeNull());
     const here = () => canvasElement.querySelector<HTMLElement>(".selfie-strip-squares [aria-current]")!;
+    // A built Storybook draws a little after the event.
+    const opens = async (square: HTMLElement) => {
+      fireEvent.click(square);
+      await waitFor(() => expect(here()).toBe(square));
+    };
     const beside = here().nextElementSibling as HTMLElement;
     const before = beside.getBoundingClientRect().left;
-    fireEvent.click(beside);
-    await expect(here()).toBe(beside);
+    await opens(beside);
     await expect(beside.getBoundingClientRect().left).toBe(before);
     // Pointing at one names it, and going to another story leaves that to the bar.
     const label = () => canvasElement.querySelector(".selfie-strip-label");
     const past = beside.nextElementSibling as HTMLElement;
     fireEvent.mouseMove(past, { movementX: 1 });
-    await expect(label()).toHaveTextContent(past.getAttribute("href")!.slice(1));
-    fireEvent.click(past);
+    await waitFor(() => expect(label()).toHaveTextContent(past.getAttribute("href")!.slice(1)));
+    await opens(past);
     await expect(label()).toBeNull();
-    fireEvent.click(beside);
+    await opens(beside);
     // Whatever had focus loses it, and a pressed square doesn't take it, which would cost it its ring.
     canvasElement.querySelector<HTMLElement>(".selfie-strip-row > button:not(:disabled)")!.focus();
     await expect(fireEvent.mouseDown(beside)).toBe(false);
@@ -182,8 +186,7 @@ export const GoingAlong: Story = {
     // One with no buttons beside it, which leaves the strip as wide as it was.
     const failed = canvasElement.querySelector<HTMLElement>('.selfie-strip-squares [data-standing="failed"]')!;
     const width = canvasElement.querySelector(".selfie-strip")!.clientWidth;
-    fireEvent.click(failed);
-    await expect(here()).toBe(failed);
+    await opens(failed);
     await expect(canvasElement.querySelector(".selfie-strip")!.clientWidth).toBe(width);
   },
 };
