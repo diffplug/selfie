@@ -58,6 +58,7 @@ A registered project whose repository, or its owner, is renamed, or that's trans
 - **Must follow on any sync route a job asks**, since each running Worker holds a list of its own, and **must read the registry again before asking GitHub**, which is asked at most once every 10 seconds for a repository once it has answered.
 - **Must do it within the time a refusal takes** (`docs/specs/access.md` → Private projects), **and answer a job it can't follow as it would have been.**
 - **Must keep each former name as `owner/name`**, so an old link, and a checkout whose `origin` still has it, goes on working until another project has that name. Of several projects that had one, the last to be renamed or added answers to it.
+- **Must record when it took the name, always as the moment it's renamed**, which is what says who was last to take one ([The registry](#the-registry)).
 - **Must change nothing else of a project**, its default branch and whether it's listed as private included.
 - **Never rename one listed in the Worker's code or `PRIVATE_PROJECTS`**, which takes a release or a new secret, **nor give one a name that the Worker's code holds for another.**
 - **Must offer the new name at `/new` beside a repository that's here under an old one**, and say on the page for a project that isn't found that its admin can update it, whether or not there is one.
