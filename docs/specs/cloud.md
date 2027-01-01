@@ -11,7 +11,7 @@ Source of truth: `ui/src/worker/projects.ts`, `ui/src/worker/index.ts`, `ui/src/
 
 - **Must list the projects it hosts in the Worker's own code, or, for a repository whose name is private, in the Worker secret `PRIVATE_PROJECTS`**, a JSON list of the same shape, each with its repository's numeric ID, owner, name, default branch, and D1 binding (rationale), and its upload token (`docs/specs/access.md` → Who can do what). A repository in neither, nor in [the registry](#the-registry), is 404, whatever the GitHub App can reach. One in that secret is always private, and GitHub says whether one in the code is (`docs/specs/access.md` → Private projects).
 - **Must host the other projects when that secret can't be read, or a project's D1 isn't bound**, but none whose ID an unreadable secret holds, even one listed in the code too, and log so without saying what the secret holds. `ui/wrangler.toml` binds a private project's D1 by its repository's ID alone.
-- **Must answer a project's former names, listed with it, and its owner and name in any capitals, as GitHub does**, a page or review route whose path spells them any way but as listed, escapes included, with a 308 to the same path under its owner and name as listed, and `/api/repositories/:owner/:name` with the project, so a checkout whose `origin` still has the old name still pushes, and so does one for a project listed in capitals, since `selfie push` asks in lowercase (`docs/specs/sync.md` → Commands).
+- **Must answer a project's former names, listed with it, each under the owner it has or as `owner/name` under another, and its owner and name in any capitals, as GitHub does**, a page or review route whose path spells them any way but as listed, escapes included, with a 308 to the same path under its owner and name as listed, and `/api/repositories/:owner/:name` with the project, so a checkout whose `origin` still has the old name still pushes, and so does one for a project listed in capitals, since `selfie push` asks in lowercase (`docs/specs/sync.md` → Commands).
 - **Must give each project listed here a D1 database of its own, through a Worker binding, named `selfie-project-<id>`**, and its blobs a prefix of its own in one R2 bucket (`docs/specs/store.md` → R2 adapter).
 - **Must set up a project's schema on its first request in a Worker's life.**
 - **Never share work still under way from one request to another**, only what's finished, such as a kept built Storybook's stories once read, or knowing a schema is set up. A Worker's I/O belongs to the request that started it, so if that request is canceled, as a browser does on navigating away, anything else waiting on it hangs until the runtime gives up with a 503.
@@ -22,13 +22,13 @@ Source of truth: `ui/src/worker/registry.ts`, `find` in `ui/src/worker/app.ts`, 
 
 Projects can also be rows in Postgres, so adding one needs no release. Whoever administers a repository adds it ([Adding a project](#adding-a-project)), or the operator does by hand (`OPERATIONS.md` → Adding a project).
 
-- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it and add to it, and never change a row, or delete one but by `forget_project`** ([Deleting a project](#deleting-a-project)), though it writes sign-in's tables.
+- **Must keep them in the Postgres that signing in uses, in a table of its own**, reached through the same Hyperdrive (rationale). **Must let the Worker's role only read it and add to it, and never change a row but by `rename_project`** ([Following a rename](#following-a-rename))**, or delete one but by `forget_project`** ([Deleting a project](#deleting-a-project)), though it writes sign-in's tables.
 - **Must hold for each its repository's numeric ID, owner, name, former names, default branch, whether it's listed as private, which GitHub account added it, by numeric ID, and whether its uploads are paused and any [limits](#limits) of its own**, and no render metadata.
 - **Must treat one listed as private as `docs/specs/access.md` → Private projects treats one in `PRIVATE_PROJECTS`**, and take whether any other is public from GitHub. **Must list a private repository as private**, so nothing GitHub says shows it.
-- **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale). For 2 minutes after someone adds or deletes a project, **must read it again for any request from that browser if it's from before then**, by a signed cookie that says only when, since each running Worker holds a list of its own.
+- **Must read the whole list at once, at most once a minute, whatever was asked for**, so neither what's sent to Postgres nor how long it takes says whether a name is there (rationale). For 2 minutes after someone adds, renames, or deletes a project, **must read it again for any request from that browser if it's from before then**, by a signed cookie that says only when, since each running Worker holds a list of its own.
 - **Must go on using a list for up to an hour while Postgres can't answer**, asking again at most every 5 seconds, and giving up on each answer after 5 (rationale).
 - **Must answer every name and ID with the same error when there's no list to use**, a project in `PRIVATE_PROJECTS` included, and none that the Worker's own code lists.
-- **Must take what's listed in the Worker's code over a row with the same name.** Otherwise **must take the row last added under a name over any other project that has or had it**, one in `PRIVATE_PROJECTS` included (rationale).
+- **Must take what's listed in the Worker's code over a row with the same name.** Otherwise **must take the row that last took a name, by being added or renamed, over any other project that has or had it**, one in `PRIVATE_PROJECTS` included (rationale).
 - **Never use a row whose ID the Worker's code or `PRIVATE_PROJECTS` holds**, even if that secret can't be read or that project's D1 isn't bound.
 - **Must keep each one's database in a Durable Object named by its repository's numeric ID** (`docs/specs/store.md` → Durable Object adapter), as its R2 prefix is, **and name that object only for a project found here**, since naming one makes it.
 - Has no upload token, so its CI uploads with its job's own (`docs/specs/access.md` → CI uploads).
@@ -46,6 +46,21 @@ A person adds their own public repository at `/new`: they sign in, install the G
 - **Must refuse a private repository, for now.** One that's here already only opens.
 - **Must add a repository whatever other project has or had its name**, and it answers to that name from then on ([The registry](#the-registry)). One whose name belongs to another project in the Worker's code is refused like one that isn't there.
 - **Must show a project with no batches what to do next**, with one line to give a coding agent, which needs no secret.
+
+## Following a rename
+
+Source of truth: `follow` and the `/new` routes in `ui/src/worker/app.ts`, `namedNow` in `ui/src/worker/github.ts`, `ui/migrations/008_rename_project.sql`; tests in `ui/test/github.test.ts` and `ui/test/workerd/cloud.workerd.test.ts`.
+
+A registered project whose repository, or its owner, is renamed, or that's transferred, is found under its new name from its CI's next push, with everything it had. An admin can also give the new name at `/new`, as in [adding one](#adding-a-project). After a transfer, either needs the GitHub App installed where the repository is now.
+
+- **Must follow only by the repository's numeric ID**: a job's, from its checked token (`docs/specs/access.md` → CI uploads), or that of a repository GitHub says whoever is at `/new` administers.
+- **Must take the new name only from GitHub, and a job's token as only a hint that there is one** (rationale).
+- **Must follow on any sync route a job asks**, since each running Worker holds a list of its own, and **must read the registry again before asking GitHub**, which is asked at most once every 10 seconds for a repository once it has answered.
+- **Must do it within the time a refusal takes** (`docs/specs/access.md` → Private projects), **and answer a job it can't follow as it would have been.**
+- **Must keep each former name as `owner/name`**, so an old link, and a checkout whose `origin` still has it, goes on working until another project has that name. Of several projects that had one, the last to be renamed or added answers to it.
+- **Must change nothing else of a project**, its default branch and whether it's listed as private included.
+- **Never rename one listed in the Worker's code or `PRIVATE_PROJECTS`**, which takes a release or a new secret, **nor give one a name that the Worker's code holds for another.**
+- **Must offer the new name at `/new` beside a repository that's here under an old one**, and say on the page for a project that isn't found that its admin can update it, whether or not there is one.
 
 ## Limits
 
@@ -200,7 +215,6 @@ Source of truth: `.github/workflows/app-production.yml`, `ui/scripts/production.
 
 **Scope: project-registry** — [The registry](#the-registry) is built.
 
-- **Must follow a rename or a transfer by the repository's ID.**
 - **Must count a registered project's usage as its own**, which is shared for now, since the Tail Worker doesn't read the registry ([Hosting usage](#hosting-usage)).
 - `PRIVATE_PROJECTS` and the list in the Worker's code go once their projects are here.
 

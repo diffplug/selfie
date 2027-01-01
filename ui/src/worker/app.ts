@@ -12,12 +12,12 @@ import { afterResponse, boundedBody, boundedJson, errorCodes, errorId, failure, 
 import { keptStorybookRoutes, storybookHeaders } from "../server/storybook.ts";
 import { createSyncApi, type SyncAccess, type SyncProject, type UploadLimits } from "../server/sync.ts";
 import { accountDeletedPage, accountPage } from "./account-page.ts";
-import type { ActionsTokens } from "./actions-tokens.ts";
+import type { ActionsTokens, JobRepository } from "./actions-tokens.ts";
 import { sameSecret, WRITER } from "./auth.ts";
 import { keptStorybookPath, type OpenPullRequest } from "../shared/api.ts";
 import { deletedPage, deletePage, notAdminPage } from "./delete-page.ts";
 import type { Deletions } from "./deletions.ts";
-import type { GitHub, PersonAccess } from "./github.ts";
+import type { GitHub, PersonAccess, Repository } from "./github.ts";
 import { holding, type Held } from "./held.ts";
 import { LIMITS, whyFull, whyPaused, type Limits } from "./limits.ts";
 import { limitsPage } from "./limits-page.ts";
@@ -36,7 +36,7 @@ export interface CloudProject {
   readonly id: string;
   readonly owner: string;
   readonly name: string;
-  /** What the repository was called before, each answered with a redirect to its name now. */
+  /** What the repository was called before, as a name under the same owner or `owner/name`, each answered with a redirect to its name now. */
   readonly formerNames?: readonly string[];
   readonly defaultBranch: string;
   /** It's private whatever GitHub says, which is never asked whether it is. */
@@ -55,7 +55,7 @@ export interface CloudConfig {
   readonly projects: readonly CloudProject[];
   /** Those added since. */
   readonly registry: Registry;
-  /** Who may add one, adding it, and forgetting who they are. */
+  /** Who may add one, adding it, renaming it, and forgetting who they are. */
   readonly signUps: SignUps;
   /** Asking for one to be deleted. `eraseDue` does the rest. */
   readonly deletions: Pick<Deletions, "ask" | "isAsked" | "isLate">;
@@ -108,8 +108,10 @@ const STORYBOOK_PASS_MS = 60 * 60 * 1000;
  * session, since the auth adapter and GitHub are asked about them too.
  */
 const REFUSAL_MS = { anyone: 3000, session: 6000 } as const;
-/** How long after someone adds or deletes a project their browser has the registry read again wherever it lands, which is longer than any Worker uses an old list for. */
+/** How long after someone adds, renames, or deletes a project their browser has the registry read again wherever it lands, which is longer than any Worker uses an old list for. */
 const CHANGED_MS = 2 * 60 * 1000;
+/** How long after GitHub says what a job's repository is called it isn't asked again, since every request of a push has the same token. */
+const NAME_ASKED_MS = 10 * 1000;
 /** Says on a request's context whether it was let in because the project is public, and not for who sent it. */
 const SEEN_AS_PUBLIC = "seenAsPublic";
 /** The project a request was let into, on its context, so that nothing past there looks it up again. */
@@ -316,21 +318,71 @@ export function createCloudApp(config: CloudConfig): Hono {
    * and fails the same way, whether or not there is one.
    */
   const jobOf = async (token: string | null) => (token === null ? null : config.actions.repositoryOf(token));
-  const accessOf = async ({ project, isPublic }: Opened, token: string | null, job: string | null): Promise<SyncAccess> => {
+
+  /** Whether the Worker's own code keeps this name, a former one included, for another repository. */
+  const isKept = ({ id, owner, name }: Repository) => {
+    const written = projectNamed(projects, owner, name);
+    return written !== undefined && written.listedPrivate !== true && written.id !== id;
+  };
+  /** Whether a repository's project is found under its name, and listed just as it's spelled. */
+  const answersTo = async ({ id, owner, name }: Repository) => {
+    const project = (await byName(owner, name))?.project;
+    return project?.id === id && project.owner === owner && project.name === name;
+  };
+  /** Whether a repository has a project that doesn't answer to its name, and can: one written down with the Worker changes only by a release. */
+  const isRenamed = async (repository: Repository, since?: number) =>
+    !projects.some(({ id }) => id === repository.id) && (await byId(repository.id, since)) !== undefined && !(await answersTo(repository));
+  /** Has a registered project answer to what GitHub says its repository is called now. */
+  const rename = async (repository: Repository) => {
+    const at = now();
+    await config.signUps.rename(repository);
+    await byId(repository.id, at);
+  };
+  /** When each repository's name was last asked for, for those that are registered. */
+  const nameAsked = new Map<string, number>();
+  /**
+   * Has a job's project answer to what its repository is called now, if it was renamed or transferred, and says whether
+   * the registry has been read again. The token only says there may be a new name, and GitHub what it is. Never throws,
+   * since a job whose project can't follow is answered as it would have been.
+   */
+  const follow = async (job: JobRepository | null): Promise<boolean> => {
+    if (job === null || job.named === null) return false;
+    const { id } = job;
+    const said = { id, ...job.named };
+    try {
+      if (isKept(said) || !(await isRenamed(said))) return false;
+      if (now() - (nameAsked.get(id) ?? -Infinity) < NAME_ASKED_MS) return false;
+      // Another Worker may have followed it since this one read the list.
+      if (!(await isRenamed(said, now()))) return true;
+      const current = await github.namedNow(said);
+      nameAsked.set(id, now());
+      // A token from just before the rename says the old name, which is no reason to write the new one again.
+      if (current !== null && !isKept(current) && (await isRenamed(current))) await rename(current);
+    } catch (error) {
+      console.error(`Whether project ${id} was renamed isn't known:`, error);
+    }
+    return true;
+  };
+
+  const accessOf = async ({ project, isPublic }: Opened, token: string | null, job: JobRepository | null): Promise<SyncAccess> => {
     const { id, uploadToken } = project;
     // Never in one that was added since, which may be someone else's.
     if (token !== null && projects.includes(project) && (await sameSecret(token, writerToken))) return { view: true, upload: true, decider: WRITER };
     if (token !== null && uploadToken && (await sameSecret(token, uploadToken))) return { view: true, upload: true, decider: null };
-    if (job === id) return { view: true, upload: true, decider: null };
+    if (job?.id === id) return { view: true, upload: true, decider: null };
     return { view: await isPublic(), upload: false, decider: null };
   };
 
-  /** What a token may do in a project, if it may see it. */
-  const seenWith = (found: Opened | undefined, token: string | null, job: string | null) =>
-    orRefused(refusalMs.anyone, (async () => {
+  /** What a token may do in the project `find` finds, if it may see it. */
+  const seenWith = async (find: () => Promise<Opened | undefined>, token: string | null, job: JobRepository | null) => {
+    const before = await find();
+    return orRefused(refusalMs.anyone, (async () => {
+      // In the time a refusal takes, so that what GitHub was asked shows in nothing.
+      const found = (await follow(job)) ? await find() : before;
       const access = found === undefined ? null : await accessOf(found, token, job);
       return found !== undefined && access?.view ? { found, access } : null;
     })());
+  };
 
   // A built Storybook is the code of whatever branch was built, so it never shares an origin with what can approve,
   // nor with any other build, whose link and storage its code could then read.
@@ -415,7 +467,7 @@ export function createCloudApp(config: CloudConfig): Hono {
   const secure = reviewSite.startsWith("https:");
   const addedCookie = secure ? "__Host-selfie-added" : "selfie-added";
   const addedPasses = passes(config.passSecret, "added");
-  /** When this browser last added or deleted a project, if it's just now, so that a Worker whose list is from before then reads it again, whatever is asked for. */
+  /** When this browser last added, renamed, or deleted a project, if it's just now, so that a Worker whose list is from before then reads it again, whatever is asked for. */
   const changedAt = async (context: Context): Promise<number | undefined> => {
     const pass = getCookie(context, addedCookie);
     return pass !== undefined && (await addedPasses.check(pass, "", now())) === "good" ? Number(pass.split("-")[0]) - CHANGED_MS : undefined;
@@ -430,10 +482,7 @@ export function createCloudApp(config: CloudConfig): Hono {
     orRefused(refusalMs.session, (async () => {
       try {
         // The Worker's own code keeps its projects' names, former ones included, so another repository can't have one.
-        const found = (await github.administered(where, account)).filter(({ id, owner, name }) => {
-          const written = projectNamed(projects, owner, name);
-          return written === undefined || written.listedPrivate === true || written.id === id;
-        });
+        const found = (await github.administered(where, account)).filter((repository) => !isKept(repository));
         return found.length > 0 ? found : null;
       } catch (error) {
         console.error(error);
@@ -456,7 +505,10 @@ export function createCloudApp(config: CloudConfig): Hono {
     const since = await changedAt(context);
     const listed: AddingView["repositories"][number][] = [];
     // One at a time, so that the first reads the registry and the rest use what it read.
-    for (const repository of repositories) listed.push({ ...repository, isHosted: (await byId(repository.id, since)) !== undefined });
+    for (const repository of repositories) {
+      const isHosted = (await byId(repository.id, since)) !== undefined;
+      listed.push({ ...repository, isHosted, isRenamed: await isRenamed(repository) });
+    }
     return addingView(context, { problem: null, repositories: listed });
   });
   app.post("/new", signInPolicy, noStoreByDefault, sameOrigin(() => reviewOrigin), async (context) => {
@@ -475,7 +527,15 @@ export function createCloudApp(config: CloudConfig): Hono {
     if (repository === undefined) return addingView(context, { problem: "not-yours", given });
     const itsPage = `/${repository.owner}/${repository.name}`;
     // Its own page says whether they may see it, as it says to anyone.
-    if ((await byId(repository.id)) !== undefined) return context.redirect(itsPage, 303);
+    if ((await byId(repository.id)) !== undefined) {
+      // GitHub has just said what it's called, and that they administer it.
+      if (await isRenamed(repository)) {
+        const renamed = now();
+        await rename(repository);
+        await setChanged(context, renamed);
+      }
+      return context.redirect(itsPage, 303);
+    }
     if (await config.deletions.isAsked(repository.id)) return addingView(context, { problem: "deleted", given });
     if (repository.isPrivate) return addingView(context, { problem: "private", given });
     const added = now();
@@ -555,7 +615,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       async open(id, token) {
         const job = await jobOf(token);
         // Before its database is touched, so failing there never tells someone it's here.
-        const seen = await seenWith(await byId(id), token, job);
+        const seen = await seenWith(() => byId(id), token, job);
         if (seen === null) return null;
         const { found, access } = seen;
         await found.ready();
@@ -575,7 +635,7 @@ export function createCloudApp(config: CloudConfig): Hono {
       },
       async findProject(owner, name, token) {
         const job = await jobOf(token);
-        return (await seenWith(await byName(owner, name), token, job))?.found.project.id ?? null;
+        return (await seenWith(() => byName(owner, name), token, job))?.found.project.id ?? null;
       },
     }),
   );

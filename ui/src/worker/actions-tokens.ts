@@ -10,12 +10,20 @@ const KEYS_KEPT_MS = 60 * 60 * 1000;
 const KEYS_AGAIN_MS = 60 * 1000;
 const TIMEOUT_MS = 5000;
 
+/** The repository a job is in. */
+export interface JobRepository {
+  /** Its numeric ID. */
+  readonly id: string;
+  /** What it was called when the token was made, or null if the token doesn't say. */
+  readonly named: { readonly owner: string; readonly name: string } | null;
+}
+
 export interface ActionsTokens {
   /**
-   * The numeric ID of the repository whose job this token is, or null if it's no such token, or not one an upload may
+   * The repository whose job this token is, or null if it's no such token, or not one an upload may
    * use. Throws if GitHub's keys can't be read, which says nothing of the token.
    */
-  repositoryOf(token: string): Promise<string | null>;
+  repositoryOf(token: string): Promise<JobRepository | null>;
 }
 
 /** Of tokens made for `audience` alone, since one a job made for another service is that service's to take, and not ours. */
@@ -54,11 +62,13 @@ export function actionsTokens(audience: string, now: () => number = Date.now): A
         // Never what it threw, which has the token in it.
         return null;
       }
-      const { aud, exp, nbf, repository_id: repository, event_name: event } = claims;
+      const { aud, exp, nbf, repository_id: id, repository, event_name: event } = claims;
       const seconds = now() / 1000;
       if (aud !== audience || typeof exp !== "number" || exp <= seconds || typeof nbf !== "number" || nbf > seconds) return null;
-      if (typeof repository !== "string" || !/^\d+$/.test(repository)) return null;
-      return UPLOAD_EVENTS.some((name) => name === event) ? repository : null;
+      if (typeof id !== "string" || !/^\d+$/.test(id) || !UPLOAD_EVENTS.some((name) => name === event)) return null;
+      // Each part goes in an address GitHub is asked at, so it's nothing but what GitHub lets a name be.
+      const [, owner, name] = (typeof repository === "string" && /^([\w-]+)\/(?!\.{1,2}$)([\w.-]+)$/.exec(repository)) || [];
+      return { id, named: owner === undefined || name === undefined ? null : { owner, name } };
     },
   };
 }

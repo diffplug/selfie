@@ -11,7 +11,8 @@ const pair = (kid: string) => {
   return { secret: jwk(privateKey), published: jwk(publicKey) };
 };
 const [first, second, stranger] = [pair("first"), pair("second"), pair("first")];
-const CLAIMS = { iss: "https://token.actions.githubusercontent.com", aud: AUDIENCE, iat: START, nbf: START - 300, exp: START + 300, repository_id: "42", event_name: "push" };
+const CLAIMS = { iss: "https://token.actions.githubusercontent.com", aud: AUDIENCE, iat: START, nbf: START - 300, exp: START + 300, repository_id: "42", repository: "diffplug/selfie", event_name: "push" };
+const OURS = { id: "42", named: { owner: "diffplug", name: "selfie" } };
 const tokenWith = (claims: Record<string, unknown> = {}, { secret } = first) => sign(JSON.parse(JSON.stringify({ ...CLAIMS, ...claims })) as typeof CLAIMS, secret as unknown as string);
 
 let published: unknown[] | null;
@@ -31,10 +32,10 @@ const checking = () => actionsTokens(AUDIENCE, () => clock);
 
 it("says which repository's job a token is, reading GitHub's keys once an hour", async () => {
   const tokens = checking();
-  for (const event_name of ["push", "workflow_dispatch", "schedule", "merge_group"]) expect(await tokens.repositoryOf(await tokenWith({ event_name }))).toBe("42");
+  for (const event_name of ["push", "workflow_dispatch", "schedule", "merge_group"]) expect(await tokens.repositoryOf(await tokenWith({ event_name }))).toEqual(OURS);
   expect(asked).toEqual(["https://token.actions.githubusercontent.com/.well-known/jwks"]);
   clock += 60 * 60_000;
-  expect(await tokens.repositoryOf(await tokenWith({ exp: START + 4000 }))).toBe("42");
+  expect(await tokens.repositoryOf(await tokenWith({ exp: START + 4000 }))).toEqual(OURS);
   expect(asked).toHaveLength(2);
 });
 
@@ -57,6 +58,11 @@ it.each([
   expect(await checking().repositoryOf(await tokenWith(claims))).toBeNull();
 });
 
+it("takes a name only if it's one GitHub could have given, and the token without it", async () => {
+  for (const repository of [undefined, 42, "selfie", "a/b/c", "a/..", "../a", "a/b?c", "a/b%2f", "a b/c"]) expect(await checking().repositoryOf(await tokenWith({ repository })), String(repository)).toEqual({ id: "42", named: null });
+  expect(await checking().repositoryOf(await tokenWith({ repository: "Some-one/.a_b.c" }))).toEqual({ id: "42", named: { owner: "Some-one", name: ".a_b.c" } });
+});
+
 it("refuses a token GitHub didn't sign, however it's put together", async () => {
   const tokens = checking();
   const good = await tokenWith();
@@ -75,18 +81,18 @@ it("refuses a token GitHub didn't sign, however it's put together", async () => 
     "",
   ];
   for (const token of forged) expect(await tokens.repositoryOf(token), token).toBeNull();
-  expect(await tokens.repositoryOf(good)).toBe("42");
+  expect(await tokens.repositoryOf(good)).toEqual(OURS);
 });
 
 it("finds a key GitHub has added, but asks for one nobody published at most once a minute", async () => {
   const tokens = checking();
-  expect(await tokens.repositoryOf(await tokenWith())).toBe("42");
+  expect(await tokens.repositoryOf(await tokenWith())).toEqual(OURS);
   const later = await tokenWith({}, second);
   for (let times = 0; times < 3; times++) expect(await tokens.repositoryOf(later)).toBeNull();
   expect(asked).toHaveLength(1);
   published = [first.published, second.published];
   clock += 60_000;
-  expect(await tokens.repositoryOf(later)).toBe("42");
+  expect(await tokens.repositoryOf(later)).toEqual(OURS);
   // And one it has dropped is good for no more than the hour.
   published = [second.published];
   clock += 60 * 60_000;
@@ -101,5 +107,5 @@ it("fails, and refuses nobody, when GitHub's keys can't be read, and asks about 
   const token = await tokenWith();
   await expect(tokens.repositoryOf(token)).rejects.toThrow("503");
   published = [first.published];
-  expect(await tokens.repositoryOf(token)).toBe("42");
+  expect(await tokens.repositoryOf(token)).toEqual(OURS);
 });

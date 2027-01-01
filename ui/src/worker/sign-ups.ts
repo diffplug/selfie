@@ -1,6 +1,6 @@
 // Who may add a repository, and adding one, in the Postgres that signing in uses. Its role there can record that someone
-// asked, but not invite them, and add a project, but not change one. See docs/specs/cloud.md -> Adding a project.
-import type { Addable } from "./github.ts";
+// asked, but not invite them, and add a project, but change nothing of one but its name. See docs/specs/cloud.md -> Adding a project.
+import type { Addable, Repository } from "./github.ts";
 import { quietQuery } from "./quiet-query.ts";
 
 export interface SignUps {
@@ -10,6 +10,8 @@ export interface SignUps {
   ask(accountId: string): Promise<void>;
   /** Adds a project to the registry, unless one with its ID is there. */
   add(repository: Addable, accountId: string): Promise<void>;
+  /** Says what a project's repository is called now, keeping what it was called before. */
+  rename(repository: Repository): Promise<void>;
   /** Deletes all that's kept of an account, its sessions and invitation included, and none of the projects it added. */
   forget(accountId: string): Promise<void>;
 }
@@ -26,6 +28,9 @@ export function signUps(url: string): SignUps {
     },
     async add({ id, owner, name, defaultBranch, isPrivate }, accountId) {
       await query("INSERT INTO projects (id, owner, name, default_branch, listed_private, added_by) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING", [id, owner, name, defaultBranch, isPrivate, accountId]);
+    },
+    async rename({ id, owner, name }) {
+      await query("SELECT rename_project($1, $2, $3)", [id, owner, name]);
     },
     async forget(accountId) {
       await query("SELECT forget_account($1)", [accountId]);

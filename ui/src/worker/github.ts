@@ -46,6 +46,11 @@ export interface GitHub {
    * those of an installation, the most recently pushed first, up to `MAX_ADDABLE`. None says nothing of why. Throws if GitHub won't say.
    */
   administered(where: { readonly owner: string; readonly name: string } | { readonly installation: string }, accountId: string): Promise<readonly Addable[]>;
+  /**
+   * What the repository with this numeric ID is called now, found through the App's installation where it may be, or null
+   * if the App isn't installed on it there. Throws if GitHub won't say.
+   */
+  namedNow(mayBe: Repository): Promise<Repository | null>;
   hasCommit(repository: Repository, sha: string): Promise<boolean>;
   postStatus(repository: Repository, sha: string, status: PostedStatus, targetUrl: string): Promise<void>;
   /** The newest updated first, up to `MAX_PULL_REQUESTS`. */
@@ -59,6 +64,8 @@ const PAGE_TIMEOUT_MS = 5000;
 /** Less, since everyone refused is made to wait longer than these take (`REFUSAL_MS` in `app.ts`), and an answer held from before is used only once these run out. */
 const VISIBILITY_TIMEOUT_MS = 2500;
 const PERSON_TIMEOUT_MS = 2500;
+/** Less too, leaving time to write down what it's called. */
+const NAME_TIMEOUT_MS = 2000;
 /** Less than the wait of someone refused with a session (`REFUSAL_MS` in `app.ts`), for all it takes to list what they could add. */
 const ADDABLE_TIMEOUT_MS = 5500;
 /** An installation can have thousands, and each is a question about whoever asked. */
@@ -118,6 +125,24 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
     const now = Math.floor(Date.now() / 1000);
     // A little in the past, since GitHub's clock may be behind this one.
     return sign({ iat: now - 30, exp: now + 300, iss: appId }, privateKey, "RS256");
+  };
+
+  /** The App's installation where a repository may be, or null if there's none there. Throws if GitHub won't say. */
+  const installationAt = async ({ owner, name }: { readonly owner: string; readonly name: string }, jwt: string, signal: AbortSignal): Promise<string | null> => {
+    const installed = await ask(`/repos/${owner}/${name}/installation`, jwt, { signal });
+    if (installed.status === 404) return null;
+    if (!installed.ok) throw new Error(`GitHub wouldn't say whether the App is installed: ${installed.status}`);
+    return String((await jsonOf<{ id: number }>(installed)).id);
+  };
+  /**
+   * A token that reads only the metadata of an installation's repositories, or of those given, which is never kept. Null
+   * if there's no such installation, it's suspended, or it doesn't have them. Throws if GitHub won't say.
+   */
+  const readingToken = async (installation: string, only: { readonly repositories?: readonly string[]; readonly repository_ids?: readonly number[] }, jwt: string, signal: AbortSignal): Promise<string | null> => {
+    const created = await ask(`/app/installations/${installation}/access_tokens`, jwt, { method: "POST", body: JSON.stringify({ permissions: { metadata: "read" }, ...only }), signal });
+    if ([403, 404, 422].includes(created.status)) return null;
+    if (!created.ok) throw new Error(`GitHub wouldn't give a token to list repositories with: ${created.status}`);
+    return (await jsonOf<{ token: string }>(created)).token;
   };
 
   // No error names a repository but by its ID, since each is logged, and a private one's name is private.
@@ -194,21 +219,13 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
         if (!/^\d{1,15}$/.test(where.installation)) return [];
         installation = where.installation;
       } else {
-        const installed = await ask(`/repos/${where.owner}/${where.name}/installation`, jwt, { signal });
-        if (installed.status === 404) return [];
-        if (!installed.ok) throw new Error(`GitHub wouldn't say whether the App is installed: ${installed.status}`);
-        installation = String((await jsonOf<{ id: number }>(installed)).id);
+        const installed = await installationAt(where, jwt, signal);
+        if (installed === null) return [];
+        installation = installed;
       }
       // Never kept, and good for nothing but this, since whoever asked may have named someone else's.
-      const created = await ask(`/app/installations/${installation}/access_tokens`, jwt, {
-        method: "POST",
-        body: JSON.stringify({ permissions: { metadata: "read" }, ...("name" in where ? { repositories: [where.name] } : {}) }),
-        signal,
-      });
-      // No such installation, one that's suspended, or one that no longer has that repository.
-      if ([403, 404, 422].includes(created.status)) return [];
-      if (!created.ok) throw new Error(`GitHub wouldn't give a token to list repositories with: ${created.status}`);
-      const { token } = await jsonOf<{ token: string }>(created);
+      const token = await readingToken(installation, "name" in where ? { repositories: [where.name] } : {}, jwt, signal);
+      if (token === null) return [];
       const [account, listed] = await Promise.all([
         ask(`/user/${accountId}`, token, { signal }),
         ask("name" in where ? `/repos/${where.owner}/${where.name}` : "/installation/repositories?per_page=100&page=1", token, { signal }),
@@ -244,6 +261,20 @@ export function githubApp({ appId, privateKey }: { readonly appId: string; reado
           if (admin[index]) administered.push({ id: String(id), owner: owner.login, name, defaultBranch: default_branch, isPrivate: isPrivate !== false });
       }
       return administered;
+    },
+    async namedNow({ id, owner, name }) {
+      const signal = AbortSignal.timeout(NAME_TIMEOUT_MS);
+      const jwt = await appToken();
+      const installation = await installationAt({ owner, name }, jwt, signal);
+      if (installation === null) return null;
+      // For that one repository, so it's the only one the installation then lists, by whatever name.
+      const token = await readingToken(installation, { repository_ids: [Number(id)] }, jwt, signal);
+      if (token === null) return null;
+      const listed = await ask("/installation/repositories", token, { signal });
+      if (!listed.ok) throw new Error(`GitHub wouldn't say what ${id} is called: ${listed.status}`);
+      const { repositories } = await jsonOf<{ readonly repositories: readonly GitHubRepository[] }>(listed);
+      const found = repositories.find((repository) => String(repository.id) === id);
+      return found === undefined ? null : { id, owner: found.owner.login, name: found.name };
     },
     async hasCommit(repository, sha) {
       const response = await askAbout(repository, `/commits/${sha}`);

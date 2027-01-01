@@ -45,8 +45,8 @@ const PROBLEMS: Record<AddingProblem, string> = {
 };
 
 export interface AddingView {
-  /** Those of the installation someone has just come from, that they administer. */
-  readonly repositories: readonly { readonly owner: string; readonly name: string; readonly isPrivate: boolean; readonly isHosted: boolean }[];
+  /** Those of the installation someone has just come from, that they administer. One that's renamed is hosted, under a name it no longer has. */
+  readonly repositories: readonly { readonly owner: string; readonly name: string; readonly isPrivate: boolean; readonly isHosted: boolean; readonly isRenamed?: boolean }[];
   readonly problem: AddingProblem | null;
   /** What they gave, to put right. */
   readonly given: string;
@@ -79,9 +79,11 @@ export const addingPage = ({ repositories, problem, given }: AddingView) =>
             <h2>Your repositories</h2>
             <ul>
               ${repositories.map(
-                ({ owner, name, isPrivate, isHosted }) => html`<li>
+                ({ owner, name, isPrivate, isHosted, isRenamed }) => html`<li>
                   <span>${owner}/${name}</span>
-                  ${isHosted
+                  ${isRenamed
+                    ? html`<form method="post" action="/new"><button name="repository" value="${owner}/${name}" aria-label="Update the name of ${owner}/${name}">Update name</button></form>`
+                    : isHosted
                     ? html`<a href="/${owner}/${name}" aria-label="Open ${owner}/${name}">Open</a>`
                     : isPrivate
                       ? html`<span class="muted">Private, not yet</span>`
@@ -97,7 +99,7 @@ export const addingPage = ({ repositories, problem, given }: AddingView) =>
       </section>
       <section>
         <h2><label for="repository">${repositories.length === 0 ? "2. Add the repository" : "Or add one by name"}</label></h2>
-        <p class="muted">You need to be an admin of it. Anyone can see what’s rendered from a public repository.</p>
+        <p class="muted">You need to be an admin of it. Anyone can see what’s rendered from a public repository. If one that’s here was renamed or moved, give its new name, and it keeps everything it has.</p>
         <form method="post" action="/new" class="named">
           <input id="repository" name="repository" value="${given}" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required />
           <button>Add</button>

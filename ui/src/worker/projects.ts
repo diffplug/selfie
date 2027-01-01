@@ -7,6 +7,7 @@ export interface ListedProject {
   readonly owner: string;
   readonly name: string;
   readonly defaultBranch: string;
+  /** What it was called before, each a name under the same owner, or `owner/name`. */
   readonly formerNames?: readonly string[];
 }
 
@@ -67,11 +68,11 @@ export function allProjects(secret: string | undefined): readonly WrittenListing
 }
 
 /**
- * The project last added under a name, as its name now. GitHub gives a name to one repository at a time, and said that
- * this one had it when it was added, so any other listed under it has been renamed or deleted since.
+ * The project that last took a name, as its name now. GitHub gives a name to one repository at a time, and said that
+ * this one had it then, so any other listed under it has been renamed or deleted since.
  */
-export const newestNamed = <T extends { owner: string; name: string }>(oldestFirst: readonly T[], owner: string | undefined, name: string | undefined): T | undefined =>
-  oldestFirst.findLast((project) => project.owner.toLowerCase() === owner?.toLowerCase() && project.name.toLowerCase() === name?.toLowerCase());
+export const newestNamed = <T extends { owner: string; name: string }>(longestNamedFirst: readonly T[], owner: string | undefined, name: string | undefined): T | undefined =>
+  longestNamedFirst.findLast((project) => project.owner.toLowerCase() === owner?.toLowerCase() && project.name.toLowerCase() === name?.toLowerCase());
 
 /**
  * Whether a repository's ID is written down with the Worker: above, or anywhere in the secret, even one that can't be
@@ -84,6 +85,7 @@ export function writtenDown(secret: string | undefined, id: string): boolean {
 export function projectNamed<T extends { owner: string; name: string; formerNames?: readonly string[] }>(
   listed: readonly T[], owner?: string, name?: string,
 ): T | undefined {
-  return listed.find((p) => p.owner.toLowerCase() === owner?.toLowerCase() &&
-    [p.name, ...(p.formerNames ?? [])].some((n) => n.toLowerCase() === name?.toLowerCase()));
+  const asked = `${owner}/${name}`.toLowerCase();
+  // The last, as the one that had a name most recently, which is where GitHub sends a former one too.
+  return listed.findLast((p) => [p.name, ...(p.formerNames ?? [])].some((n) => (n.includes("/") ? n : `${p.owner}/${n}`).toLowerCase() === asked));
 }
