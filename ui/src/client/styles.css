@@ -118,8 +118,9 @@ body {
   display: none;
 }
 
-/* As wide as the widest of what it says, so nothing beside it moves from story to story. */
+/* As wide as the widest of what it says, even while it says nothing, so nothing beside it moves from story to story. */
 .selfie-header:has(.selfie-strip) .selfie-bar-actions {
+  display: flex;
   min-width: 247px;
 }
 
@@ -238,6 +239,7 @@ a.selfie-bar-subject svg {
 }
 
 .selfie-strip-sequence {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -285,12 +287,25 @@ a.selfie-bar-subject svg {
   pointer-events: none;
 }
 
+/* Shows the squares in its width, and hides those on either side. The padding is for the outline of one at an edge. */
 .selfie-strip-squares {
-  display: inline-flex;
+  flex-shrink: 0;
+  box-sizing: content-box;
+  padding: 2px;
+  margin: -2px;
+  /* Only sideways, since the one on screen is taller than the rest. */
+  overflow-x: clip;
+}
+
+.selfie-strip-track {
+  display: flex;
+  align-items: center;
+  height: 18px;
   gap: var(--square-gap);
 }
 
 .selfie-strip-squares a {
+  flex-shrink: 0;
   width: var(--square);
   height: 18px;
   display: grid;
@@ -317,8 +332,57 @@ a.selfie-bar-subject svg {
   background: var(--bgColor-neutral-emphasis);
 }
 
-.selfie-strip-squares a[aria-current] {
+/* The one on screen: taller, in a ring of its own, and still the color of its standing. One pointed at is the same in gray, until it's pressed. */
+.selfie-strip-squares a:is([aria-current], :hover, :active) {
+  height: 22px;
   outline: 2px solid var(--borderColor-accent-emphasis);
+  box-shadow: inset 0 0 0 2px var(--bgColor-default);
+}
+
+.selfie-strip-squares a:hover:not([aria-current], :active) {
+  outline-color: color-mix(in srgb, var(--borderColor-emphasis) 50%, transparent);
+}
+
+/* Names what's pointed at, under it, and no further to either side than the strip. */
+.selfie-strip-label {
+  position: absolute;
+  top: calc(100% + var(--base-size-4));
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  translate: clamp(0px, var(--at) - 50%, var(--strip) - 100%);
+  display: flex;
+  flex-direction: column;
+  padding: var(--base-size-4) var(--base-size-8);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background: var(--overlay-bgColor);
+  box-shadow: var(--shadow-floating-small);
+  font-size: var(--text-body-size-small);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  /* Waits only for the first, so a pointer on its way across the bar shows none, and one going along the strip has each at once. */
+  animation: selfie-strip-label 80ms 120ms backwards;
+}
+
+@keyframes selfie-strip-label {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .selfie-strip-squares a:active {
+    transform: scale(0.88);
+  }
+
+  /* Along with the squares, which `useSlide` in `TopBar.tsx` moves. */
+  .selfie-strip-lens {
+    transition: translate var(--strip-slide);
+  }
 }
 
 /* With less room, what the page says too goes first. */
@@ -359,6 +423,10 @@ a.selfie-bar-subject svg {
 
   .selfie-header:has(.selfie-strip) .selfie-bar-actions {
     min-width: 0;
+  }
+
+  .selfie-header:has(.selfie-strip) .selfie-bar-actions:empty {
+    display: none;
   }
 }
 

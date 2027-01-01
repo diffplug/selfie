@@ -8,7 +8,7 @@ import type { BatchContext, BatchView, ListedStory, OpenPullRequest, RenderBatch
 import type { StoryNavigation } from "./filter.ts";
 import { useRejected } from "./rejected.ts";
 import { AppLink, followLink, go, navigate, storiesPath } from "./router.tsx";
-import { BUTTON, LEAST_SQUARES, lineOf, SQUARE, SQUARE_GAP, standingOf, windowAround, type Standing } from "./strip.ts";
+import { BUTTON, LEAST_SQUARES, lineOf, SQUARE, SQUARE_GAP, standingOf, windowAround, windowKeeping, type Standing } from "./strip.ts";
 import { Sha, StateMark } from "./words.tsx";
 
 interface Slots {
@@ -176,6 +176,38 @@ function Step({ to, href }: { readonly to: "previous" | "next"; readonly href: s
   return <IconButton variant="invisible" size="small" icon={icon} aria-label={label} keybindingHint={key} disabled={href === null} onClick={() => go(href)} />;
 }
 
+const PITCH = SQUARE + SQUARE_GAP;
+
+/** How the squares slide, and with them the mark on the line, in `styles.css`. */
+const SLIDE = { duration: 250, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+
+/** Slides the squares from where they were to where they are, so it's seen which way they went, and how far. Null is before they're anywhere. */
+function useSlide(start: number | null, count: number) {
+  const track = useRef<HTMLSpanElement>(null);
+  const was = useRef(start);
+  const sliding = useRef<Animation | null>(null);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = start;
+    if (before === null || start === null || before === start || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // From wherever a slide still going has got to, and from no further than there are squares drawn to slide past.
+    const going = parseFloat(getComputedStyle(track.current!).translate) || 0;
+    const from = Math.max(-count, Math.min(count, start - before + going / PITCH)) * PITCH;
+    sliding.current?.cancel();
+    sliding.current = track.current!.animate([{ translate: `${from}px` }, { translate: "0px" }], SLIDE);
+  }, [start, count]);
+  return track;
+}
+
+/**
+ * Keeps a press on a square from focusing it, since Primer takes the outline and shadow off what a pointer focused, and
+ * those say which square is selected. Focus leaves wherever it was, as any press elsewhere has it, so the page's keys work.
+ */
+function pressUnfocused(event: MouseEvent): void {
+  event.preventDefault();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
 /**
  * A square for every story if there's room, or else a line over all of them, with the squares around this one under it.
  * All but the buttons is for a pointer only: the list beside the page has the same stories, in words, for a keyboard and a screen reader.
@@ -195,39 +227,67 @@ function Sequence({ stories, at, hrefOf, navigation: { previous, next } }: Seque
   }, []);
   const total = stories.length;
   const room = Math.max(0, width - 2 * BUTTON);
-  const fits = total * (SQUARE + SQUARE_GAP) <= room;
+  const fits = total * PITCH <= room;
   const line = useMemo(() => (fits ? null : drawn(standings, width)), [fits, standings, width]);
-  const [start, end] = windowAround(at, Math.max(LEAST_SQUARES, Math.floor(room / (SQUARE + SQUARE_GAP))), total);
-  const saying = (index: number) => `${stories[index]!.story}: ${stories[index]!.render?.state ?? "not rendered"}, ${STANDING_WORDS[standings[index]!]}`;
+  const count = Math.min(total, Math.max(LEAST_SQUARES, Math.floor(room / PITCH)));
+  // Held from story to story, once there's a width to say how many fit.
+  const [held, setHeld] = useState<number | null>(null);
+  const start = held === null ? windowAround(at, count, total) : windowKeeping(held, at, count, total);
+  if (width > 0 && held !== start) setHeld(start);
+  const track = useSlide(width > 0 ? start : null, count);
+  // As many again on each side, out of sight, for a slide to bring in.
+  const first = Math.max(0, start - count);
+  // What the pointer is on, and how far along the strip, until the page goes to another story, which may slide the squares.
+  const [pointed, setPointed] = useState<{ readonly index: number; readonly x: number; readonly from: number } | null>(null);
+  const point = (event: MouseEvent<HTMLElement>, index: number, x: number) => {
+    // A browser says the pointer moved when what's under it did, as in a slide.
+    if (event.movementX === 0 && event.movementY === 0) return;
+    if (pointed?.index !== index || pointed.x !== x || pointed.from !== at) setPointed({ index, x, from: at });
+  };
+  const middleOf = (square: HTMLElement) => {
+    const { left, width: wide } = square.getBoundingClientRect();
+    return Math.round(left + wide / 2 - strip.current!.getBoundingClientRect().left);
+  };
+  const unpoint = () => setPointed(null);
   const under = (event: MouseEvent<HTMLElement>) => {
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
     return Math.min(total - 1, Math.max(0, Math.floor((x / width) * total)));
   };
-  const lens = Math.max(6, Math.round((width * (end - start)) / total));
+  const lens = Math.max(6, Math.round((width * count) / total));
   return (
     <span className="selfie-strip-sequence" ref={strip} data-fits={fits || undefined}>
       {width > 0 && line !== null && (
-        <span className="selfie-strip-line" aria-hidden style={{ width, background: line }} onClick={(event) => navigate(hrefOf(stories[under(event)]!.story))} onMouseMove={(event) => (event.currentTarget.title = saying(under(event)))}>
-          <span className="selfie-strip-lens" style={{ width: lens, left: Math.round(((width - lens) * start) / (total - (end - start))) }} />
+        <span className="selfie-strip-line" aria-hidden style={{ width, background: line }} onClick={(event) => navigate(hrefOf(stories[under(event)]!.story))} onMouseMove={(event) => point(event, under(event), Math.round(((under(event) + 0.5) / total) * width))} onMouseLeave={unpoint}>
+          <span className="selfie-strip-lens" style={{ width: lens, translate: `${Math.round(((width - lens) * start) / (total - count))}px` }} />
         </span>
       )}
       <span className="selfie-strip-row">
         <Step to="previous" href={previous} />
-        <span className="selfie-strip-squares" aria-hidden>
-          {(width > 0 ? stories.slice(start, end) : []).map(({ story }, index) => (
-            <a key={story} tabIndex={-1} href={hrefOf(story)} data-standing={standings[start + index]} aria-current={start + index === at ? "page" : undefined} title={saying(start + index)} onClick={(event) => followLink(event, hrefOf(story))}>
-              {STANDING_ICONS[standings[start + index]!]}
-            </a>
-          ))}
+        <span className="selfie-strip-squares" aria-hidden onMouseDown={pressUnfocused} onMouseLeave={unpoint} style={{ width: Math.max(0, count * PITCH - SQUARE_GAP) }}>
+          <span ref={track} className="selfie-strip-track" style={{ marginLeft: (first - start) * PITCH }}>
+            {(width > 0 ? stories.slice(first, start + 2 * count) : []).map(({ story }, index) => (
+              <a key={story} tabIndex={-1} href={hrefOf(story)} data-standing={standings[first + index]} aria-current={first + index === at ? "page" : undefined} onMouseMove={(event) => point(event, first + index, middleOf(event.currentTarget))} onClick={(event) => followLink(event, hrefOf(story))}>
+                {STANDING_ICONS[standings[first + index]!]}
+              </a>
+            ))}
+          </span>
         </span>
         <Step to="next" href={next} />
       </span>
+      {pointed !== null && pointed.from === at && pointed.index < total && (
+        <span className="selfie-strip-label" aria-hidden style={{ "--at": `${pointed.x}px`, "--strip": `${width}px` } as CSSProperties}>
+          <strong>{stories[pointed.index]!.story}</strong>
+          <span className="selfie-muted">
+            {stories[pointed.index]!.render?.state ?? "not rendered"}, {STANDING_WORDS[standings[pointed.index]!]}
+          </span>
+        </span>
+      )}
     </span>
   );
 }
 
 /** The strip's sizes, for `styles.css`. */
-const STRIP_SIZES = { "--square": `${SQUARE}px`, "--square-gap": `${SQUARE_GAP}px`, "--strip-button": `${BUTTON}px` } as CSSProperties;
+const STRIP_SIZES = { "--square": `${SQUARE}px`, "--square-gap": `${SQUARE_GAP}px`, "--strip-button": `${BUTTON}px`, "--strip-slide": `${SLIDE.duration}ms ${SLIDE.easing}` } as CSSProperties;
 
 /** On a story: what's being looked at, and the way through the stories it's one of. */
 export function StoryBar({

@@ -1,11 +1,12 @@
 import { CheckIcon, XIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { ComponentProps, ReactNode } from "react";
-import { expect } from "storybook/test";
+import { useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { expect, fireEvent, waitFor } from "storybook/test";
 import type { ListedStory, RenderRow } from "../shared/api.ts";
 import { Keyed } from "./Keys.tsx";
 import { navigationThrough, undecidedIn } from "./filter.ts";
+import { NAVIGATED } from "./router.tsx";
 import { NOTHING_REJECTED, RejectedContext } from "./rejected.ts";
 import { approved, batchOf, PULL_REQUEST, rows, SHA, viewOf } from "./stories/fixtures.ts";
 import { batchLists } from "./storyTree.ts";
@@ -60,14 +61,17 @@ function OnStory({ differing, at, context = CONTEXT, batch = BATCH }: { differin
         hrefOf={hrefOf}
         navigation={navigationThrough(stories, stories, stories[at]!.story, hrefOf, "#batch")}
       />
-      <InTopBar slot="actions">
-        <Button variant="danger" leadingVisual={XIcon}>
-          <Keyed keys="r">Reject</Keyed>
-        </Button>
-        <Button variant="primary" leadingVisual={CheckIcon}>
-          <Keyed keys="a" onPrimary>Approve</Keyed>
-        </Button>
-      </InTopBar>
+      {/* As a page has it, which offers nothing on what takes no decision. */}
+      {stories[at]!.render!.state !== "failed" && (
+        <InTopBar slot="actions">
+          <Button variant="danger" leadingVisual={XIcon}>
+            <Keyed keys="r">Reject</Keyed>
+          </Button>
+          <Button variant="primary" leadingVisual={CheckIcon}>
+            <Keyed keys="a" onPrimary>Approve</Keyed>
+          </Button>
+        </InTopBar>
+      )}
     </RejectedContext.Provider>
   );
 }
@@ -133,6 +137,59 @@ export const OnAStory: Story = {
   },
 };
 export const OnAStoryDark: Story = { ...OnAStory, parameters: { colorMode: "night" } };
+
+const SCATTERED = many(240, 97);
+const onNavigated = (listener: () => void) => {
+  window.addEventListener(NAVIGATED, listener);
+  return () => window.removeEventListener(NAVIGATED, listener);
+};
+
+/** A bar whose squares, line, and buttons go where they say. */
+function Moving() {
+  const story = useSyncExternalStore(onNavigated, () => window.location.hash.slice(1));
+  const at = listOf(SCATTERED).findIndex((entry) => entry.story === story);
+  return (
+    <TopBar>
+      <OnStory differing={SCATTERED} at={at === -1 ? 97 : at} />
+    </TopBar>
+  );
+}
+
+/** To click through: a square in sight stays where it is, and one near an end slides the rest along. */
+export const GoingAlong: Story = {
+  render: () => <Moving />,
+  beforeEach: () => () => window.history.replaceState(null, "", window.location.pathname + window.location.search),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".selfie-strip-squares [aria-current]")).not.toBeNull());
+    const here = () => canvasElement.querySelector<HTMLElement>(".selfie-strip-squares [aria-current]")!;
+    // A built Storybook draws a little after the event.
+    const opens = async (square: HTMLElement) => {
+      fireEvent.click(square);
+      await waitFor(() => expect(here()).toBe(square));
+    };
+    const beside = here().nextElementSibling as HTMLElement;
+    const before = beside.getBoundingClientRect().left;
+    await opens(beside);
+    await expect(beside.getBoundingClientRect().left).toBe(before);
+    // Pointing at one names it, and going to another story leaves that to the bar.
+    const label = () => canvasElement.querySelector(".selfie-strip-label");
+    const past = beside.nextElementSibling as HTMLElement;
+    fireEvent.mouseMove(past, { movementX: 1 });
+    await waitFor(() => expect(label()).toHaveTextContent(past.getAttribute("href")!.slice(1)));
+    await opens(past);
+    await expect(label()).toBeNull();
+    await opens(beside);
+    // Whatever had focus loses it, and a pressed square doesn't take it, which would cost it its ring.
+    canvasElement.querySelector<HTMLElement>(".selfie-strip-row > button:not(:disabled)")!.focus();
+    await expect(fireEvent.mouseDown(beside)).toBe(false);
+    await expect(document.activeElement).toBe(document.body);
+    // One with no buttons beside it, which leaves the strip as wide as it was.
+    const failed = canvasElement.querySelector<HTMLElement>('.selfie-strip-squares [data-standing="failed"]')!;
+    const width = canvasElement.querySelector(".selfie-strip")!.clientWidth;
+    await opens(failed);
+    await expect(canvasElement.querySelector(".selfie-strip")!.clientWidth).toBe(width);
+  },
+};
 
 const SETUP = { storybookDir: "storybook-static", buildCommand: "npm run build-storybook", uncommitted: [], builtBeforeHead: false, staleBuild: false, usesDocker: true };
 const VIEW = { head: SHA, branch: "ui-selfie", storybookUrl: "http://127.0.0.1:1/", setup: SETUP };

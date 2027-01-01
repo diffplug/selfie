@@ -171,16 +171,18 @@ Source of truth: `ui/src/client/`.
 - **Must say on every page of a batch what's being compared:** the open pull request from its branch, linked to GitHub, or with none known its branch; its commit, and whether it was dirty; and what that's compared with, which is what's approved, or a base while that's what's shown.
 - **Must say on the batch's page, where there's room, how many stories changed, were added, were removed, and failed, and on all of a batch's pages how many are undecided**, leaving out what's rejected, or that nothing blocks it.
 - **Must offer on the batch's page to approve all that's undecided, and to review it from the first**, and once nothing's undecided, the way back to the pull request.
-- **Must have, on a story, its name, its place among the stories, previous and next, the way up to the list it's from, and its decision**, which is Approve, Reject, or Undo approval ([One render](#screens)), or rendering it if it has no render. **Must keep the decision's buttons where they are from story to story.**
+- **Must have, on a story, its name, its place among the stories, previous and next, the way up to the list it's from, and its decision**, which is Approve, Reject, or Undo approval ([One render](#screens)), or rendering it if it has no render. **Must keep the decision's buttons where they are from story to story, and their room on a story with none**, so the strip beside them never changes width.
 - **Must say on every story, and on each one's page, the built Storybook, its commit and branch, and whether it's clean.**
 
 **The strip** is the stories a story is one of, in the top bar, each a square in the list's order: every one that differs, on a batch's pages, or whatever else Show picks from, and every story, on every story's.
 
-- **Must keep a story in the strip once it's decided, or when a filter or search leaves it out of the list**, so a square never moves (rationale). Previous and next still go by the list.
-- **Must draw, when there isn't room for a square each, a line over all of the stories, and as many squares as fit, never fewer than `LEAST_SQUARES`**, around the story on screen, and mark which part of the line they are.
+- **Must keep a story in the strip once it's decided, or when a filter or search leaves it out of the list**, so a story never changes its place among them (rationale). Previous and next still go by the list.
+- **Must draw, when there isn't room for a square each, a line over all of the stories, and as many squares as fit, never fewer than `LEAST_SQUARES`**, with the story on screen among them, and mark which part of the line they are.
+- **Must move the squares no further than keeps a few beyond the story on screen, so one that's clicked stays by the pointer, and slide them there**, unless someone asked for less motion (rationale). Only a story that was out of sight is put in the middle.
 - **Must color a pixel of the line that's over several stories by the one that most needs someone:** rejected, then failed, undecided, approved, and one that needs no decision (rationale).
+- **Must make the story on screen stand out from every other square at a glance, by its size as well as its color**, whatever its standing. Only a square that's pointed at is as tall, and its ring is gray.
 - **Must tell each standing apart by more than its color**, in a square and on the line.
-- **Must open a story from its square, or from its place on the line, and name it on hover.** The strip is for a pointer only, and hidden from a screen reader, since the list has the same stories in words.
+- **Must open a story from its square, or from its place on the line, and name it, with its state and standing, as soon as it's pointed at.** The strip is for a pointer only, and hidden from a screen reader, since the list has the same stories in words.
 
 **A batch's pages** have the same list at their left, of what differs, which is what's changed, added, removed, or failed, narrowed by what Show says, and showing what's unchanged only if that's what Show asks for. Next and previous go down that list, as far as it's narrowed. The list is where a batch's stories are: there's no table of them on the right.
 
@@ -241,7 +243,9 @@ Source of truth: `ui/src/client/`.
 
 **One render** shows its state and decision, pixel stats, and images.
 
-- **Must offer Approve and Reject on an image that takes a decision here and isn't approved, and Undo approval on one that is.** Approving goes on to the next as soon as it's made, never waiting for its answer (rationale), and undoing stays, since that image is likely to be looked at again. The last image in the list waits for its answer, to say it was the last. One undone reads as "Approval undone", which is undecided, with who undid it. Rejecting is in [`docs/specs/feedback.md`](feedback.md) → Rejecting, and needs nobody signed in.
+- **Must offer Approve and Reject on an image that takes a decision here and isn't approved, and Undo approval on one that is.** Approving goes on as soon as it's made, never waiting for its answer (rationale), and undoing stays, since that image is likely to be looked at again. The last undecided image in the list waits for its answer, to say it was the last. One undone reads as "Approval undone", which is undecided, with who undid it. Rejecting is in [`docs/specs/feedback.md`](feedback.md) → Rejecting, and needs nobody signed in.
+- **Must go on from approving or rejecting to the next undecided image in the list as it's narrowed, past any that's decided, and from the end around to the start** (rationale). Going through what's `rejected`, that's the next one that isn't approved. Source of truth: `nextWaiting` in `ui/src/client/filter.ts`.
+- **Must read a story as approved from when approving it moves on, in the list, the strip, and what's next, until what the page reads says so itself or the approval turns out not to have gone through** (rationale). What the batch counts and says blocks it wait for the answer. Source of truth: `ui/src/client/approving.ts`.
 - **Must say a decision that didn't go through on every page, wherever someone is by then, naming the story it was on, or how many, and why, with a way back to the one story it was on.** It stays until it's dismissed, or a later decision on the same stories goes through. Source of truth: `ui/src/client/unrecorded.ts`.
 
 - **Must offer the images side by side and stacked whenever a story has more than one to look at**, as an added story does with a note on an older image. Stacked, switching layers costs no scroll, and the zoom starts at actual size: the image's width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display, except a golden from an environment of another scale, which is shown by the batch's too.
@@ -304,11 +308,11 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 |---|---|---|
 | `j`, `k` | The batch, a render | Next and previous, in the current filter |
 | `/` | The batch | Search |
-| `a` | A render | Approve, then go to the next |
+| `a` | A render | Approve, then go to the next undecided |
 | `s`, `f`, `d` | A render | Side by side, stacked then flip, diff |
 | `z`, `c` | A render | Next zoom, center on the hunk being looked at or else the change |
 | `l` | A render | Open or close the live stories |
-| `r` | A render | Reject, then go to the next once it's saved. Over a live story, reject it as it is |
+| `r` | A render | Reject, then go to the next undecided once it's saved. Over a live story, reject it as it is |
 | `c`, `r` | A story with no render | Render it, or render it to reject it |
 | `w` | A render | Show the image a note was written on, or go back |
 | `n`, `p` | A render | Next and previous hunk |

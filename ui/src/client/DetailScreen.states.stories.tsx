@@ -2,7 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { MIXED, rendered, rendering, view } from "./stories/everyStory.ts";
 import { batchPath, storyPath } from "./router.tsx";
-import { navigationIn, RenderedStory, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
+import { NOTHING_REJECTED } from "./rejected.ts";
+import { navigationIn, rejectedIn, RenderedStory, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
 import { approved, BATCH_ID, batchOf, crosscutFrom, failure, feedbackOf, note, OTHER_BATCH_ID, PULL_REQUEST, rows, stateOf, viewOf, undone } from "./stories/fixtures.ts";
 import { BUTTON, NEIGHBORS, StoryPage, moveRendered, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
 
@@ -75,6 +76,22 @@ export const ChangedSinceBaseNotRead: Story = {
     await expect(canvas.getByText("The server answered 503.")).toBeVisible();
     expect(canvas.queryByText(/Finding this story/)).toBeNull();
     expect(canvas.queryByText("That didn't happen")).toBeNull();
+  },
+};
+
+/** What's left after accepting crosscuts, scattered: deciding passes over what's approved and failed, and from the end goes around, where next only goes down the list. */
+export const ApprovingGoesToTheNextUndecided: Story = {
+  args: {
+    row: rows.changed("m--here"),
+    others: [rows.changed("a--approved", approved()), rows.changed("b--passed-over"), rows.changed("n--approved", approved()), rows.failed("o--failed")],
+  },
+  play: async () => {
+    const asked = window.location.href;
+    for (const [key, story] of [["a", "b--passed-over"], ["j", "n--approved"]] as const) {
+      await userEvent.keyboard(key);
+      await waitFor(() => expect(window.location.pathname).toBe(storyPath(BATCH_ID, story)));
+      window.history.replaceState(null, "", asked);
+    }
   },
 };
 
@@ -184,8 +201,8 @@ const unrenderedStory = (canRender: boolean) => {
   const shown = canRender ? MIXED : { ...MIXED, canRender: false };
   const story = "pages-home--default";
   return (
-    <StoriesLayout view={shown} stale={null} notes={[]} story={story} search="" navigation={navigationIn(shown, story, "")}>
-      <UnrenderedStory view={shown} story={story} navigation={navigationIn(shown, story, "")} renders={rendering({ can: canRender })} onWriteNote={() => undefined} />
+    <StoriesLayout view={shown} stale={null} rejected={NOTHING_REJECTED} story={story} search="" navigation={navigationIn(shown, story, "", NOTHING_REJECTED)}>
+      <UnrenderedStory view={shown} story={story} navigation={navigationIn(shown, story, "", NOTHING_REJECTED)} renders={rendering({ can: canRender })} onWriteNote={() => undefined} />
     </StoriesLayout>
   );
 };
@@ -203,19 +220,19 @@ export const RejectedAmongEveryStory: Story = {
   render: () => {
     const batch = viewOf([BUTTON], { batch: { startedAt: LISTED_AT, finishedAt: LISTED_AT + 90_000 } });
     return (
-      <StoriesLayout view={LISTED} stale={null} notes={REJECTED_NOTES} story={BUTTON.story} search="" navigation={navigationIn(LISTED, BUTTON.story, "")}>
+      <StoriesLayout view={LISTED} stale={null} rejected={rejectedIn(LISTED.stories, REJECTED_NOTES)} story={BUTTON.story} search="" navigation={navigationIn(LISTED, BUTTON.story, "", rejectedIn(LISTED.stories, REJECTED_NOTES))}>
         <RenderedStory
           state={stateOf(batch)}
           view={batch}
           story={BUTTON.story}
           feedback={feedbackOf(REJECTED_NOTES)}
-          navigation={navigationIn(LISTED, BUTTON.story, "")}
+          navigation={navigationIn(LISTED, BUTTON.story, "", rejectedIn(LISTED.stories, REJECTED_NOTES))}
           liveStories={[false, () => undefined]}
           renders={rendering()}
           entry={LISTED.stories[0]!}
           rejecting={[null, () => undefined]}
           listStale={false}
-          onDecided={() => undefined}
+          onDecided={async () => undefined}
           onRendered={() => undefined}
         />
       </StoriesLayout>

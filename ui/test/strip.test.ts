@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { RenderRow } from "../src/shared/api.ts";
-import { lineOf, standingOf, windowAround, type Standing } from "../src/client/strip.ts";
+import { lineOf, standingOf, windowAround, windowKeeping, type Standing } from "../src/client/strip.ts";
 
 const NONE: ReadonlySet<string> = new Set();
 const render = (state: RenderRow["state"], decision: RenderRow["decision"] = null) => ({ state, decision });
@@ -42,10 +42,24 @@ describe("a line", () => {
 });
 
 test("the squares keep the story on screen in the middle, except near an end", () => {
-  expect(windowAround(50, 5, 100)).toEqual([48, 53]);
-  expect(windowAround(0, 5, 100)).toEqual([0, 5]);
-  expect(windowAround(99, 5, 100)).toEqual([95, 100]);
-  expect(windowAround(1, 5, 3)).toEqual([0, 3]);
+  expect(windowAround(50, 5, 100)).toBe(48);
+  expect(windowAround(0, 5, 100)).toBe(0);
+  expect(windowAround(99, 5, 100)).toBe(95);
+  expect(windowAround(1, 3, 3)).toBe(0);
   // Not in the list, as an unchanged story opened by its address.
-  expect(windowAround(-1, 5, 100)).toEqual([0, 5]);
+  expect(windowAround(-1, 5, 100)).toBe(0);
+});
+
+test("the squares move only to keep some beyond the story on screen, and put one that was out of sight in the middle", () => {
+  const moved = (start: number, at: number) => windowKeeping(start, at, 11, 100);
+  expect(moved(40, 43)).toBe(40);
+  expect(moved(40, 47)).toBe(40);
+  expect(moved(40, 50)).toBe(43);
+  expect(moved(40, 40)).toBe(37);
+  expect(moved(40, 70)).toBe(65);
+  expect(moved(0, 0)).toBe(0);
+  expect(moved(89, 99)).toBe(89);
+  // Too few for that many beyond.
+  expect(windowKeeping(10, 14, 5, 100)).toBe(12);
+  expect(windowKeeping(0, 2, 3, 3)).toBe(0);
 });

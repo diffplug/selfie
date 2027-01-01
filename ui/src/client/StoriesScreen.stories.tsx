@@ -6,6 +6,7 @@ import { Checklist } from "./Checklist.tsx";
 import { Reviews } from "./Reviews.tsx";
 import { anyStoryPath, navigate } from "./router.tsx";
 import type { RenderingState } from "./hooks.ts";
+import { NOTHING_REJECTED } from "./rejected.ts";
 import { RenderingStatus, StoriesLayout, StoriesOverview } from "./StoriesScreen.tsx";
 import { MIXED, rendered, rendering, setupOf, unrendered, view } from "./stories/everyStory.ts";
 import { BATCH_ID, OTHER_BATCH_ID, SHA } from "./stories/fixtures.ts";
@@ -31,7 +32,7 @@ function StoriesScreen({
   reviews?: ReviewsView;
 }) {
   return (
-    <StoriesLayout view={shown} stale={stale} notes={[]} story={null} search={search} navigation={null}>
+    <StoriesLayout view={shown} stale={stale} rejected={NOTHING_REJECTED} story={null} search={search} navigation={null}>
       <RenderingStatus renders={renders} progress={progress} now={now} />
       <StoriesOverview view={shown} standing={reviews === undefined ? <Checklist view={shown} renders={renders} /> : <Reviews reviews={reviews} />} />
     </StoriesLayout>

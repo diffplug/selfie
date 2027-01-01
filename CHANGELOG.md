@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- Clicking a square in the top bar's strip leaves it where it is, or slides the strip along when it's near an end, where the strip used to jump. Pointing at a square or the line names its story right away, a square shows when it's pressed, and the story on screen has a clearer outline.
+- A story reads as approved as soon as Approve moves on from it, without waiting for the server, and as undecided again if that didn't go through.
+
+### Fixed
+
+- Approving or rejecting a story goes to the next undecided one, and from the end of the list around to any passed over, where it went to the next in the list even if that was already approved.
+
 ## [0.8.0] - 2026-12-31
 
 ### Changed
