@@ -10,10 +10,14 @@ catalog:
   vitest: ^5.0.5
 strictPeerDependencies: true
 overrides:
-  # GHSA-qxr8-q827-836c has no fix on glob 13, and glob 13 requires minimatch 10, which has
-  # no fix for GHSA-g3hv-75wg-m249 or GHSA-c859-jr93-m5j4. Remove once
-  # @joshwooding/vite-plugin-react-docgen-typescript moves off glob 13.
-  "@joshwooding/vite-plugin-react-docgen-typescript>glob": ^14.0.9
+  # GHSA-w4g8-mp59-hhc3 and GHSA-ph72-6qx5-m2gq have no fix below glob 15.0.14, and
+  # GHSA-qxr8-q827-836c none on glob 13, which the docgen plugin asks for. Remove each once
+  # its package accepts glob 15.0.14.
+  "@joshwooding/vite-plugin-react-docgen-typescript>glob": ^15.0.14
+  "node-pg-migrate>glob": ^15.0.14
+  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w:
+  # miniflare pins ws 8.23.1. Remove once miniflare depends on ws 8.23.4 or later.
+  "miniflare>ws": ^8.23.4
 minimumReleaseAge: 1440
 # Our own. pgstencil's releases are each approved with 2FA.
 minimumReleaseAgeExclude:
