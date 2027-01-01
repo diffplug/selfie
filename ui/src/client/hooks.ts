@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } fr
 import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, StoriesView, BatchView, RenderProgress, RenderRow } from "../shared/api.ts";
 import { fetchApprovedSince, fetchSinceBase, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, mightPassLater, postRender, postDecision, RequestError } from "./api.ts";
 import type { HunkGroup } from "../shared/hunks.ts";
+import { useWithApprovals, withApprovals } from "./approving.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { replacingReads } from "./replacingReads.ts";
 import { asRequestError } from "./request-error.ts";
@@ -94,7 +95,8 @@ const lastDecisions = new Map<string, Promise<unknown>>();
  * page reads again whenever it regains focus, since a CLI or another tab may have decided too.
  */
 export function useBatch(batchId: string): BatchState {
-  const [view, setView] = useState<BatchView | null>(null);
+  const [answered, setAnswered] = useState<BatchView | null>(null);
+  const view = useWithApprovals(answered, withApprovals);
   const [loadError, setLoadError] = useState<RequestError | null>(null);
   const [onItsWay, setOnItsWay] = useState(0);
   const [unchanged, setUnchanged] = useState<Read<readonly RenderRow[]>>(UNREAD);
@@ -105,7 +107,7 @@ export function useBatch(batchId: string): BatchState {
   const reading = useRef<AbortController | null>(null);
 
   const apply = useCallback((next: BatchView) => {
-    setView((previous) => (previous === null ? next : { ...next, rows: reuseRows(previous.rows, next.rows) }));
+    setAnswered((previous) => (previous === null ? next : { ...next, rows: reuseRows(previous.rows, next.rows) }));
     setLoadError(null);
   }, []);
 

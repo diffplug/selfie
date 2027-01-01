@@ -8,6 +8,7 @@ import { isActedOn, rejectedStories } from "../shared/notes.ts";
 import { describeRenderProgress, spokenStretch } from "../shared/renderProgress.ts";
 import { DetailScreen } from "./DetailScreen.tsx";
 import { Shelf } from "./Feedback.tsx";
+import { listWithApprovals, useWithApprovals } from "./approving.ts";
 import { matchingStories, navigationThrough, parseFilter, type StoryNavigation } from "./filter.ts";
 import { useRender, useRenderProgress, useHotkeys, useBatch, useStories, useStoryFocusKeys, useRejecting, useTitle, type RenderingState, type BatchState } from "./hooks.ts";
 import { useFeedback, type FeedbackState } from "./keptNotes.ts";
@@ -15,6 +16,7 @@ import { useSession } from "./kept.ts";
 import { Keys, Keyed } from "./Keys.tsx";
 import { InTopBar, StoryBar, StorybookFacts, Subject } from "./TopBar.tsx";
 import { RejectedContext } from "./rejected.ts";
+import { standingOf } from "./strip.ts";
 import { OpenInStorybook, StoryFrame, storyFrameUrl } from "./LiveStories.tsx";
 import { plural } from "../shared/plural.ts";
 import { ActionFailedBanner, OutOfDateBanner } from "./ActionFailure.tsx";
@@ -27,12 +29,14 @@ import { LiveReviews } from "./Reviews.tsx";
 import { isHosted } from "./base.ts";
 import { LoadFailure, Loading } from "./Status.tsx";
 
-/** Every story at the left and whatever's being looked at on the right, under why the list couldn't be read again, if it couldn't. The notes say which stories the list reads as rejected. */
-export function StoriesLayout({ view, stale, notes, story, search, navigation, children }: { view: StoriesView; stale: RequestError | null; notes: readonly Note[]; story: string | null; search: string; navigation: StoryNavigation | null; children: ReactNode }) {
+/** Which of the list the notes reject. It has no removed story, the only one a note on its golden rejects, so no golden is needed. */
+export const rejectedIn = (stories: readonly ListedStory[], notes: readonly Note[]) =>
+  rejectedStories(notes, stories.flatMap((entry) => (entry.render === null ? [] : { ...entry.render, story: entry.story, goldenHash: null })));
+
+/** Every story at the left and whatever's being looked at on the right, under why the list couldn't be read again, if it couldn't. */
+export function StoriesLayout({ view, stale, rejected, story, search, navigation, children }: { view: StoriesView; stale: RequestError | null; rejected: ReadonlySet<string>; story: string | null; search: string; navigation: StoryNavigation | null; children: ReactNode }) {
   const { branch, stories } = view;
   const ordered = useMemo(() => inTreeOrder(stories), [stories]);
-  // The list has no removed story, the only one a note on its golden rejects, so no golden is needed.
-  const rejected = useMemo(() => rejectedStories(notes, stories.flatMap((entry) => (entry.render === null ? [] : { ...entry.render, story: entry.story, goldenHash: null }))), [notes, stories]);
   return (
     <RejectedContext.Provider value={rejected}>
       <StoryNavLayout
@@ -125,10 +129,19 @@ export function StoriesOverview({ view, standing }: { view: StoriesView; standin
   );
 }
 
-/** Next and previous through this list, whichever batches they're from. */
-export function navigationIn(view: StoriesView, story: string, search: string): StoryNavigation {
+/** Next and previous through this list, and the next undecided in it, whichever batches they're from. */
+export function navigationIn(view: StoriesView, story: string, search: string, rejected: ReadonlySet<string>): StoryNavigation {
   const ordered = inTreeOrder(view.stories);
-  return navigationThrough(ordered, matchingStories(ordered, parseFilter(search).text), story, (name) => anyStoryPath(name, search), storiesPath(search));
+  const shown = matchingStories(ordered, parseFilter(search).text);
+  const inReach = new Set(shown);
+  return navigationThrough(
+    ordered,
+    shown,
+    story,
+    (name) => anyStoryPath(name, search),
+    storiesPath(search),
+    (entry) => inReach.has(entry) && standingOf(entry.story, entry.render, rejected) === "undecided",
+  );
 }
 
 interface RenderedStoryProps {
@@ -142,7 +155,7 @@ interface RenderedStoryProps {
   readonly rejecting: readonly [string | null, (story: string | null) => void];
   /** Whether the list couldn't be read again, which the layout says, so the page needn't say its batch couldn't either. */
   readonly listStale: boolean;
-  readonly onDecided: () => void;
+  readonly onDecided: () => Promise<void>;
   /** With the batch a "Render again" recorded, once the list has it. */
   readonly onRendered: (batchId: string) => void;
 }
@@ -162,7 +175,8 @@ export function RenderedStory({ state, view, story, feedback, navigation, liveSt
     loadError: listStale ? null : state.loadError,
     decide: async (...args) => {
       const recorded = await state.decide(...args);
-      onDecided();
+      // Read before this says it's recorded, since the list is what goes to the next undecided.
+      await onDecided();
       return recorded;
     },
   };
@@ -263,7 +277,7 @@ function OneStory({
   liveStories: readonly [boolean, (open: boolean) => void];
   renders: RenderingState;
   listStale: boolean;
-  onDecided: () => void;
+  onDecided: () => Promise<void>;
 }) {
   // The story the rejection window is open on. Here, so that asking on a story with no render opens it once that's
   // rendered, and neither a render nor going to the newest opens it again once it's closed.
@@ -314,6 +328,11 @@ function OneStory({
   );
 }
 
+const storiesWithApprovals = (view: StoriesView, onTheirWay: Parameters<typeof listWithApprovals>[1]): StoriesView => {
+  const stories = listWithApprovals(view.stories, onTheirWay);
+  return stories === view.stories ? view : { ...view, stories };
+};
+
 export function StoriesRoutes({ story, search }: { story: string | null; search: string }) {
   const stories = useStories(useSession().latestBatchId, story === null);
   const feedback = useFeedback(stories.view === null ? null : { branch: stories.view.branch, gitSha: stories.view.head });
@@ -321,7 +340,8 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
   const liveStories = useState(false);
   const renders = useRender(stories.view?.canRender ?? false, stories.reload);
   const { notes } = feedback;
-  const listed = stories.view?.stories;
+  const view = useWithApprovals(stories.view, storiesWithApprovals);
+  const listed = view?.stories;
   // The notes no story's newest render shows to be acted on.
   const pending = useMemo(() => {
     const newest = new Map((listed ?? []).map(({ story, render }) => [story, render]));
@@ -331,18 +351,18 @@ export function StoriesRoutes({ story, search }: { story: string | null; search:
     });
   }, [notes, listed]);
   // Here, so the top bar and the keys go the same way.
-  const { view } = stories;
-  const navigation = useMemo(() => (view === null || story === null ? null : navigationIn(view, story, search)), [view, story, search]);
-  if (stories.view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
+  const rejected = useMemo(() => rejectedIn(listed ?? [], notes), [listed, notes]);
+  const navigation = useMemo(() => (view === null || story === null ? null : navigationIn(view, story, search, rejected)), [view, story, search, rejected]);
+  if (view === null) return stories.error !== null ? <LoadFailure error={stories.error} /> : <Loading label="Reading every story" />;
   return (
-    <StoriesLayout view={stories.view} stale={stories.error} notes={notes} story={story} search={search} navigation={navigation}>
+    <StoriesLayout view={view} stale={stories.error} rejected={rejected} story={story} search={search} navigation={navigation}>
       <Shelf feedback={feedback} pending={pending} current={story} storyHref={(name) => anyStoryPath(name)} />
       <LiveRenderingStatus renders={renders} />
       {story === null || navigation === null ? (
-        <StoriesOverview view={stories.view} standing={isHosted ? <LiveReviews /> : <Checklist view={stories.view} renders={renders} />} />
+        <StoriesOverview view={view} standing={isHosted ? <LiveReviews /> : <Checklist view={view} renders={renders} />} />
       ) : (
         <OneStory
-          view={stories.view}
+          view={view}
           story={story}
           navigation={navigation}
           feedback={feedback}

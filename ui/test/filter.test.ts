@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { targetsOf, applyFilter, undecidedIn, filterQuery, matchingStories, navigationThrough, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
+import { targetsOf, applyFilter, undecidedIn, filterQuery, matchingStories, navigationThrough, nextWaiting, NO_FILTER, parseFilter, readErrorFor, reuseRows, rowsFor, showQuery, decisionRowOf, inheritedFrom, withDecisionsOf } from "../src/client/filter.ts";
 import { RequestError } from "../src/client/api.ts";
 import { textForAgent } from "../src/client/keptNotes.ts";
 import { batchLists, namesOf } from "../src/client/storyTree.ts";
@@ -86,6 +86,16 @@ test("neighbors skip what's filtered out, and survive the current story leaving 
   expect(neighbors("button--small")).toEqual({ previous: shown[0]!.story, next: shown[1]!.story });
   expect(neighbors("card--new")).toEqual({ previous: shown[0]!.story, next: shown[2]!.story });
   expect(neighbors("gone")).toEqual({ previous: shown[1]!.story, next: null });
+});
+
+test("deciding goes to the next story that waits, past what's decided, and around to what was passed over", () => {
+  const all = ["a", "b", "c", "d", "e"].map((story) => ({ story }));
+  const next = (story: string, ...waiting: string[]) => nextWaiting(all, story, (each) => waiting.includes(each.story));
+  expect(next("b", "a", "b", "e")).toBe("e");
+  expect(next("e", "a", "b", "e")).toBe("a");
+  // Still waiting itself, as it is until its decision is answered.
+  expect(next("b", "b")).toBe(null);
+  expect(next("not here", "c")).toBe("c");
 });
 
 test("a read keeps the objects of rows it didn't change, so only a changed row re-renders", () => {

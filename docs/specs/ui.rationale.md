@@ -64,6 +64,12 @@ Evidence and reasoning for `docs/specs/ui.md`, keyed by its headings.
 
 **Why the strip holds what's decided.** The way into a review is the `undecided` filter, and a strip of just what that lists would close up under someone's pointer on every approval, and never show progress. Holding every story that differs, squares turn green in place, and how far along the review is shows at a glance.
 
+**Why the squares stay put.** With the story on screen always in the middle, a clicked square jumped out from under the pointer and every other one changed place at once, so nothing showed that the click had landed, or that the story that opened was the one clicked.
+
+**Why deciding skips what's decided.** Accepting crosscuts approves stories all over the list, so what's left is scattered among them. Going to the next in the list landed on approved stories, one after another. It goes around the end because someone may start from any square, which leaves undecided ones behind them.
+
+**Why a story reads as approved before its answer.** Until then its square stayed gray and it stayed in the `undecided` filter, for seconds in the cloud, as if the key had done nothing, and going around the end came back to it. Every story's list is read separately after the answer, so there it's held until that read is done too.
+
 **Why the loudest story colors a pixel.** With 2,000 stories in 650 pixels, each pixel is about three. Coloring by most of them would hide one rejection among many approvals, and that one is what someone is looking for. This way green over a pixel always means nobody is needed there, at the cost of a large batch looking worse than it is.
 
 **Why approving doesn't wait.** In the cloud a decision compares the batch twice, and reading one dormouse batch, which is one of those comparisons, took 0.8 to 3.7 seconds on 2026-12-15, so every approval held the next image back by seconds, while `j` showed it in under 40 ms, since it's loaded ahead. A decision that doesn't go through is rare, and by its answer someone is on another story, so it's said on every page, with the way back. Before, `a` pressed while one was on its way approved nothing, which was the same wait again for anyone deciding faster than the server.

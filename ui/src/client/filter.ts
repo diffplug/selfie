@@ -138,13 +138,15 @@ export interface StoryNavigation {
   readonly next: string | null;
   /** The story `next` goes to, to have its images ready if this page knows them. */
   readonly nextStory: string | null;
+  /** Where deciding on this story goes, past what's decided, and around to what was passed over, or null if nothing else waits. */
+  readonly nextUndecided: { readonly story: string; readonly href: string } | null;
   readonly list: string;
 }
 
 /**
  * Through `shown`, as the list beside a story's page has it, to the shown rows on either side of `story` by position in
  * `all`. `all` is every story `shown` could hold, in the order `shown` keeps, so a story a decision just took out of the
- * filter still has neighbors.
+ * filter still has neighbors. `waits` is which of `all` deciding may go on to.
  */
 export function navigationThrough<Row extends { readonly story: string }>(
   all: readonly Row[],
@@ -152,6 +154,7 @@ export function navigationThrough<Row extends { readonly story: string }>(
   story: string,
   hrefOf: (story: string) => string,
   list: string,
+  waits: (row: Row) => boolean = () => false,
 ): StoryNavigation {
   const position = new Map(all.map((row, index) => [row.story, index]));
   const here = position.get(story) ?? -1;
@@ -165,12 +168,21 @@ export function navigationThrough<Row extends { readonly story: string }>(
       break;
     }
   }
+  const undecided = nextWaiting(all, story, waits);
   return {
     previous: previous === null ? null : hrefOf(previous),
     next: next === null ? null : hrefOf(next),
     nextStory: next,
+    nextUndecided: undecided === null ? null : { story: undecided, href: hrefOf(undecided) },
     list,
   };
+}
+
+/** The first story after this one that `waits`, going on from the end to the start, and never this one, which is being decided. */
+export function nextWaiting<Row extends { readonly story: string }>(all: readonly Row[], story: string, waits: (row: Row) => boolean): string | null {
+  const after = all.findIndex((row) => row.story === story) + 1;
+  const found = [...all.slice(after), ...all.slice(0, after)].find((row) => row.story !== story && waits(row));
+  return found?.story ?? null;
 }
 
 /**

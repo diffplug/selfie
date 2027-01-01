@@ -9,7 +9,7 @@ import { batchPath, storyPath } from "./router.tsx";
 import { StoryNavLayout } from "./StoryNav.tsx";
 import { batchLists } from "./storyTree.ts";
 import { Compared, InTopBar, Left, StoryBar, Subject, Totals } from "./TopBar.tsx";
-import { useRejected } from "./rejected.ts";
+import { NOTHING_REJECTED, useRejected } from "./rejected.ts";
 import { describePixels } from "./words.tsx";
 
 /** The tree shows what the page's Show says, and its own search does the text. Next and previous go through just that. */
@@ -23,10 +23,23 @@ export function useBatchTree(view: BatchView | null, read: Pick<BatchState, "unc
   const shownRows = useMemo(() => applyFilter(source, { ...NO_FILTER, show }, { diffOf, rejected }), [source, show, diffOf, rejected]);
   const { all, stories } = useMemo(() => (view === null ? { all: [], stories: [] } : batchLists(view, source, shownRows, renames)), [view, source, shownRows, renames]);
   const rowOf = useMemo(() => new Map(source.map((row) => [row.story, row])), [source]);
+  // By the batch's own rows, since those are what a decision goes to (`decisionRowOf`), whichever comparison is shown.
+  // What's rejected waits on the agent, unless it's what someone asked to go through.
+  const waiting = useMemo(() => new Map(undecidedIn(rows ?? [], show === "rejected" ? NOTHING_REJECTED : rejected).map((row) => [row.story, row.imageHash])), [rows, show, rejected]);
   const navigation = useMemo(() => {
     if (view === null || story === null) return null;
-    return navigationThrough(all, matchingStories(stories, text), story, (name) => storyPath(view.batch.id, name, search), batchPath(view.batch.id, search));
-  }, [view, all, stories, text, story, search]);
+    // Not `stories`, which leaves out a renamed story's old name, and that needs a decision of its own.
+    const asked = new Set(shownRows.map((row) => row.story));
+    const inReach = new Set(matchingStories(all.filter((entry) => asked.has(entry.story)), text));
+    return navigationThrough(
+      all,
+      matchingStories(stories, text),
+      story,
+      (name) => storyPath(view.batch.id, name, search),
+      batchPath(view.batch.id, search),
+      (entry) => inReach.has(entry) && waiting.get(entry.story) === entry.render?.imageHash,
+    );
+  }, [view, all, stories, shownRows, waiting, text, story, search]);
   // The base, when what's shown is what changed since it, which the top bar then names.
   const base = show === "since-base" ? (read.sinceBase?.base ?? undefined) : undefined;
   return { renames, all, stories, rowOf, navigation, base, diffs };

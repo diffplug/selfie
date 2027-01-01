@@ -11,6 +11,7 @@ import { useRecord } from "./records.ts";
 import { prepareNext, usePatchedGolden, type CrosscutState, type PatchedGolden } from "./crosscuts.ts";
 import { prepareHighlight } from "./differ.ts";
 import { canDecide, onlookerSays, signInHref } from "./base.ts";
+import { approving } from "./approving.ts";
 import { decisionRowOf, parseFilter, readErrorFor, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
 import { useHotkeys, useHunkSelection, useRejecting, useTitle, type BatchState } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
@@ -34,7 +35,7 @@ type Need = "image" | "images" | "diff" | "hunks" | "noted";
 const SHORTCUTS: readonly (readonly [string, string, Need | null])[] = [
   ["j", "Next story", null],
   ["k", "Previous story", null],
-  ["a", "Approve, then go to the next", null],
+  ["a", "Approve, then go to the next undecided", null],
   ["r", "Reject: write notes on what's wrong, for your agent, on the image, or on the live story the pointer is over, as it is", null],
   ["s", "Side by side", "images"],
   ["f", "Stacked at the current zoom, then flip between current and what it's compared with", "images"],
@@ -203,7 +204,7 @@ export function DetailScreen({
   const row = source === null ? null : (found ?? unchanged?.find((candidate) => candidate.story === story) ?? null);
   const sinceRow = state.sinceBase?.rows.find((candidate) => candidate === row);
   const approvedIn = state.approvedSince?.rows.find((candidate) => candidate === row)?.approvedIn ?? sinceRow?.approvedIn ?? undefined;
-  const { previous, next, nextStory, list: listHref } = navigation;
+  const { previous, next, nextStory, nextUndecided, list: listHref } = navigation;
 
   const [helpOpen, setHelpOpen] = useState(false);
   // Here, since the images below come and go while a story is found, and that asks for nothing.
@@ -255,18 +256,26 @@ export function DetailScreen({
 
   // The next story's images and highlight are likely wanted within seconds, so have them ready. Across many
   // batches, what comes next may not be in this one, and then it just loads when it's asked for.
-  const preloading = useMemo(() => view.rows.find((candidate) => candidate.story === nextStory) ?? null, [view.rows, nextStory]);
+  // Only where someone's likeliest to go has its pixels worked on, which is where deciding goes, while this one waits on
+  // that. The worker does one pair at a time, so another's would hold that up.
+  const following = decisionRow !== null && isUndecided(decisionRow) && nextUndecided !== null ? nextUndecided.story : nextStory;
+  const preloading = useMemo(() => view.rows.find((candidate) => candidate.story === following) ?? null, [view.rows, following]);
+  const alsoNext = useMemo(() => view.rows.find((candidate) => candidate.story === nextStory) ?? null, [view.rows, nextStory]);
+  useEffect(() => {
+    for (const hash of [preloading?.imageHash, preloading?.goldenHash, alsoNext?.imageHash, alsoNext?.goldenHash]) {
+      if (hash != null) new Image().src = imageUrl(hash);
+    }
+  }, [preloading, alsoNext]);
   useEffect(() => {
     if (preloading === null) return;
     const { imageHash, goldenHash } = preloading;
-    for (const hash of [imageHash, goldenHash]) {
-      if (hash !== null) new Image().src = imageUrl(hash);
-    }
     if (preloading.state === "changed" && imageHash !== null && goldenHash !== null) prepareHighlight(imageHash, goldenHash);
     prepareNext(preloading, accepted);
   }, [preloading, accepted]);
 
   const mayDecide = canDecide(view);
+  // There's another undecided change to go to from deciding on this one.
+  const movesOn = decidable && nextUndecided !== null;
   const decide = async (decision: DecisionKind) => {
     if (row === null) return;
     if (!mayDecide) {
@@ -277,15 +286,16 @@ export function DetailScreen({
       setMessage(approvedIn !== undefined ? "This was approved on another batch, so it takes no decision here." : row.state === "unchanged" ? "An unchanged image needs no decision." : "This story failed, so it takes no decision. Fix it and render again.");
       return;
     }
-    // On to the next at once, since in the cloud a decision's answer takes seconds, and one that doesn't go through is
+    // On to the next undecided at once, since in the cloud a decision's answer takes seconds, and one that doesn't go through is
     // said on whatever page someone's on by then. Undoing an approval stays, since it's likely to be looked at again.
-    const movesOn = decision === "approved" && next !== null;
-    if (movesOn) go(next);
+    const goesOn = decision === "approved" && movesOn;
+    const answered = goesOn ? approving(view.batch.id, row.story) : () => undefined;
+    if (goesOn) go(nextUndecided.href);
     const asked = here();
-    const recorded = await state.decide(decision, targetsOf([decisionRow!]));
+    const recorded = await state.decide(decision, targetsOf([decisionRow!])).finally(answered);
     // What it says is for the page as it was, which someone may have left while it was on its way.
     if (!recorded || here() !== asked) return;
-    setMessage(decision === "undone" ? `Undid the approval of ${row.story}.` : movesOn ? `Approved ${row.story}.` : `Approved ${row.story}. That's the last one here.`);
+    setMessage(decision === "undone" ? `Undid the approval of ${row.story}.` : goesOn ? `Approved ${row.story}.` : `Approved ${row.story}. That's the last one here.`);
   };
 
   useTitle(story);
@@ -309,11 +319,9 @@ export function DetailScreen({
   const finished = view.counts.undecided === 0 && next === null && filter.show === "undecided";
   const renamedFrom = renames.get(row.story);
 
-  // There's a next change to go to from rejecting this one.
-  const movesOn = decidable && next !== null;
   const rejected = () => {
     setMessage(movesOn ? `Rejected ${row.story}. On to the next.` : `Rejected ${row.story}.`);
-    if (decidable) go(next);
+    if (movesOn) go(nextUndecided.href);
   };
   const images = imagesOf(row, notedImage);
   return (
