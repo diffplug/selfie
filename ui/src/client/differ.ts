@@ -1,9 +1,9 @@
-// The differ, run in this browser in a Web Worker: a pair's record, and its highlight drawn from the
-// mask by `paintDiff`, from the very images on screen. No diff image comes from a server.
+// The differ, run in this browser in a Web Worker: a pair's record, how it lines up, and what lights where it
+// differs, or its highlight drawn from the mask by `paintDiff`, from the very images on screen. No diff image comes from a server.
 import type { GoldenPatch } from "../shared/crosscuts.ts";
 import type { DiffRecord } from "../shared/derived.ts";
 import { imageUrl, RequestError } from "./api.ts";
-import type { DifferFailure, DifferMessage, DifferReply, DifferRequest, Highlighted, Wanted } from "./differ.worker.ts";
+import type { DifferFailure, DifferMessage, DifferReply, DifferRequest, Highlighted, Light, LinedUpAnswer, LineupOf, Wanted } from "./differ.worker.ts";
 import { useFetched } from "./hooks.ts";
 import { Known } from "./known.ts";
 
@@ -51,9 +51,15 @@ function differ(): Worker {
 /** Absolute, since the worker's own URL is under `/assets/`. */
 const fetched = (hash: string): DifferRequest["current"] => ({ url: new URL(imageUrl(hash), location.href).href, hash });
 
-const keyOf = (current: string, golden: string, wanted: Wanted) => `${current}/${golden}:${wanted.kind === "record" ? "record" : JSON.stringify(wanted.patch)}`;
+const keyOf = (current: string, golden: string, wanted: Wanted) => `${current}/${golden}:${JSON.stringify(wanted)}`;
 
-type AnswerTo<Kind extends Wanted["kind"]> = Kind extends "record" ? { readonly record: DiffRecord } : Highlighted;
+interface Answers {
+  readonly record: { readonly record: DiffRecord };
+  readonly highlight: Highlighted;
+  readonly lineup: LinedUpAnswer;
+  readonly light: Light;
+}
+type AnswerTo<Kind extends Wanted["kind"]> = Answers[Kind];
 
 function ask<W extends Wanted>(current: string, golden: string, wanted: W, ahead: boolean): Promise<AnswerTo<W["kind"]>> {
   const id = ++asked;
@@ -90,6 +96,21 @@ export const computedRecord = async (current: string, golden: string, { ahead = 
  */
 export const highlightOf = (current: string, golden: string, { patch = null, ahead = false }: { readonly patch?: GoldenPatch | null; readonly ahead?: boolean } = {}): Promise<Highlighted> =>
   ask(current, golden, { kind: "highlight", patch }, ahead);
+
+/** Each is a few boxes, so this is plenty for a batch. */
+const LINEUPS_KEPT = 200;
+const knownLineups = new Known<LinedUpAnswer>(LINEUPS_KEPT);
+
+/** How two stored images line up. `ahead` is for a story nobody's looking at yet. */
+export function lineupOf(current: string, golden: string, { patch, mergeDistance }: LineupOf, ahead = false): Promise<LinedUpAnswer> {
+  const wanted = { kind: "lineup", patch, mergeDistance } as const;
+  if (!ahead) hurry(current, golden, wanted);
+  return knownLineups.of(keyOf(current, golden, wanted), () => ask(current, golden, wanted, ahead));
+}
+
+/** What lights where they differ, for the size they're shown at. Whoever asks closes its bitmaps. */
+export const lightOf = (current: string, golden: string, { patch, mergeDistance }: LineupOf, { ratio, halo, columns }: { readonly ratio: number; readonly halo: number; readonly columns: number }): Promise<Light> =>
+  ask(current, golden, { kind: "light", patch, mergeDistance, ratio, halo, columns }, false);
 
 const knownHighlights = new Known<string>(HIGHLIGHTS_KEPT, (url) => URL.revokeObjectURL(url));
 
