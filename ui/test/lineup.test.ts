@@ -52,7 +52,7 @@ describe("lineUp", () => {
       const [change] = lineup.changes;
       expect(change!.at.y + change!.at.height).toBeLessThanOrEqual(230);
       expect(LIGHTS).toContain(change!.color);
-      expect(litIn(paintLight(lineup, mask, 1).pixels)).toBeGreaterThan(0);
+      expect(paintLight(lineup, mask, 1).pixels.some((value) => value > 0)).toBe(true);
     }
   });
 
