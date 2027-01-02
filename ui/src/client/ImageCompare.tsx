@@ -206,7 +206,8 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
     if (scene === null) return;
     if (look.kind === "closer") return change({ look: ALL });
     const { width, height } = scene.lineup;
-    const box = scene.lineup.changes[index ?? 0]?.at;
+    // What's stepped to in either view, or else the first change.
+    const box = picked?.on != null ? linedOn(scene, picked.on.side, picked.on.box) : scene.lineup.changes[0]?.at;
     change({ look: spot.current !== null ? { kind: "closer", ...spot.current } : box === undefined ? { kind: "closer", x: width / 2, y: height / 2 } : closeTo(box) });
   };
   const leaveFlip = () => {
@@ -226,7 +227,7 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
     else openFlip({ side: "golden", cutAfter: TURN_MS });
   };
   const visit = (by: 1 | -1) => {
-    if (!filling || scene === null) return;
+    if (scene === null) return;
     const { changes } = scene.lineup;
     const next = stepped(index, changes.length, by);
     if (next === null) return;
@@ -272,8 +273,8 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
       change({ against: back ? null : "noted", picked: null });
     },
     r: onReject,
-    n: () => visit(1),
-    p: () => visit(-1),
+    // With both images, they go through its parts, which that view has the keys for.
+    ...(filling ? { n: () => visit(1), p: () => visit(-1) } : {}),
     Escape: () => {
       // The rejection window has it while that's open.
       if (rejecting) return;

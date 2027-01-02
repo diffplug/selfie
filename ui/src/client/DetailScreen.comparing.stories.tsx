@@ -109,6 +109,16 @@ export const HoldingLooksAndComesBack: Story = {
     await settled(canvasElement);
   },
 };
+/** Back from a flip, the keys go through the parts of what changed again. */
+export const PartsAfterAFlip: Story = {
+  args: { row: SEVERAL },
+  play: async ({ canvasElement }) => {
+    await pressSettled("f", "s", "n")({ canvasElement });
+    await expect(within(canvasElement).getByText(/^Part 2 of 2/)).toBeVisible();
+  },
+};
+/** From a part, closer is on that part, which is a strip at the bottom. */
+export const CloserFromAPart: Story = { args: { row: SEVERAL }, play: pressSettled("n", "z") };
 export const BackToBothImages: Story = {
   args: { row: BUTTON },
   play: async ({ canvasElement }) => {

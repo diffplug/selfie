@@ -82,8 +82,10 @@ export function useDrawnBox<On = null>({
         if (start.story !== story) return forget(start.story);
         // Decided by where the pointer is lifted, since React renders the last move a task later, so `drawn` can be
         // behind a quick release.
-        const lifted = size === undefined ? null : boxBetween(start, pointOn(event, start), size);
-        const made = lifted !== null && Math.max(lifted.width, lifted.height) * cssPixels >= MIN_DRAWN_PIXELS ? { box: lifted, on: start.on } : start.kept;
+        const end = pointOn(event, start);
+        const lifted = size === undefined ? null : boxBetween(start, end, size);
+        // By how far the pointer went, since the box is rounded out to whole pixels. One with nothing in it was off the image, or in a gap.
+        const made = lifted !== null && lifted.width > 0 && lifted.height > 0 && isDrag((end.x - start.x) * cssPixels, (end.y - start.y) * cssPixels) ? { box: lifted, on: start.on } : start.kept;
         if (made !== null) {
           setDrawnOn({ ...made, story });
           onDrawn();
