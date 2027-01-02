@@ -42,6 +42,20 @@ describe("lineUp", () => {
     expect(lineup.bands.filter(({ goldenRows, currentRows }) => goldenRows !== currentRows)).toMatchObject([{ goldenRows: 30, currentRows: 0 }]);
   });
 
+  test("opens one at the end of a page that only grew by more of its last row", () => {
+    const blank = page(200, (y) => (y < 150 ? y : null));
+    const longer = page(230, (y) => (y < 150 ? y : null));
+    for (const [current, golden] of [[longer, blank], [blank, longer]] as const) {
+      const { lineup, mask } = lined(current, golden);
+      expect(lineup).toMatchObject({ height: 230, shifted: true });
+      expect(lineup.changes).toHaveLength(1);
+      const [change] = lineup.changes;
+      expect(change!.at.y + change!.at.height).toBeLessThanOrEqual(230);
+      expect(LIGHTS).toContain(change!.color);
+      expect(litIn(paintLight(lineup, mask, 1).pixels)).toBeGreaterThan(0);
+    }
+  });
+
   test("keeps a sidebar that stood still where it is, beside what shifted", () => {
     const sidebar = (set: (x: number, y: number, color: Color) => void) => {
       for (let y = 20; y < 120; y += 9) for (let x = 10; x < 80; x++) set(x, y, [9, 105, 218]);
