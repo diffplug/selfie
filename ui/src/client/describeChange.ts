@@ -1,10 +1,8 @@
 // A change in words, from the differ's numbers alone, in place of a list of its hunks.
 import type { BoundingBox, PixelDiff } from "../shared/api.ts";
-import type { Lineup } from "../shared/lineup.ts";
+import { areaOf } from "../shared/hunks.ts";
+import { largestOf, type Lineup, type Size } from "../shared/lineup.ts";
 import { plural } from "../shared/plural.ts";
-import type { Size } from "./looking.ts";
-
-const areaOf = ({ width, height }: Size) => width * height;
 
 function placeWords({ x, y, width, height }: BoundingBox, whole: Size): string {
   const third = (at: number, of: number) => Math.min(2, Math.floor((at / of) * 3));
@@ -21,7 +19,7 @@ const FAINT = 16;
 /** Fewer changed pixels than this are easy to miss. */
 const TINY = 64;
 
-export interface ChangeWords {
+interface ChangeWords {
   readonly headline: string;
   readonly details: string;
   readonly stats: string;
@@ -33,17 +31,17 @@ export function describeChange({ golden, current, hunks, changedPixels, movedPix
   const places = lineup.changes.map(({ at }) => at);
   const most = places.reduce((sum, at) => sum + areaOf(at), 0) > MOST * areaOf(lineup);
   const [first] = places;
-  const headline =
-    changedPixels === 0
-      ? spacingPixels === 0 && movedPixels > 0 ? "Something moved, and nothing else changed" : movedPixels > 0 ? "Only where things are changed" : "Only spacing changed"
-      : most
-        ? "Most of this image changed"
-        : first !== undefined && places.length === 1
-          ? `One place changed, ${placeWords(first, lineup)}`
-          : `${plural(places.length, "place")} changed`;
+  const headlineOf = () => {
+    if (changedPixels === 0) {
+      if (movedPixels === 0) return "Only spacing changed";
+      return spacingPixels === 0 ? "Something moved, and nothing else changed" : "Only where things are changed";
+    }
+    if (most) return "Most of this image changed";
+    return first !== undefined && places.length === 1 ? `One place changed, ${placeWords(first, lineup)}` : `${plural(places.length, "place")} changed`;
+  };
   const details: string[] = [];
-  if (!most && first !== undefined) {
-    const largest = places.reduce((best, at) => (areaOf(at) > areaOf(best) ? at : best));
+  const largest = largestOf(lineup.changes)?.at;
+  if (!most && largest !== undefined) {
     const size = `${largest.width}×${largest.height}`;
     details.push(places.length === 1 ? `It's ${size}.` : `The largest is ${size}, ${placeWords(largest, lineup)}.`);
   }
@@ -63,5 +61,5 @@ export function describeChange({ golden, current, hunks, changedPixels, movedPix
     movedPixels > 0 && `${movedPixels.toLocaleString()} moved`,
     spacingPixels > 0 && `${spacingPixels.toLocaleString()} spacing`,
   ].filter((each) => each !== false);
-  return { headline, details: details.join(" "), stats: stats.join(", ") };
+  return { headline: headlineOf(), details: details.join(" "), stats: stats.join(", ") };
 }

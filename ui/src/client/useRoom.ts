@@ -1,6 +1,6 @@
 // How much room an element has, as it changes.
 import { useLayoutEffect, useState, type RefObject } from "react";
-import type { Size } from "./looking.ts";
+import type { Size } from "../shared/lineup.ts";
 
 export function useRoom(element: RefObject<HTMLElement | null>): Size | null {
   const [room, setRoom] = useState<Size | null>(null);

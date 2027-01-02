@@ -146,6 +146,17 @@ export const ABoxBelowAGapIsOnItsImagesOwnPixels: Story = {
     await expect(boxes[1]!.y - boxes[0]!.y).toBe(90);
   },
 };
+/** What was stepped to in a flip is forgotten on leaving it for the live stories, so a note is never on something out of view. */
+export const ANoteAfterLeavingAFlipIsOnTheStory: Story = {
+  args: { row: SEVERAL, add: fn(async () => undefined) },
+  play: async ({ args, canvasElement }) => {
+    await pressSettled("f", "n", "n", "l", "r")({ canvasElement });
+    const window = await rejectionWindow(canvasElement);
+    writeIn(window, "This");
+    await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
+    await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ imageHash: SEVERAL.imageHash, box: null }));
+  },
+};
 export const DrawingABox: Story = {
   args: { row: BUTTON },
   play: async ({ canvasElement }) => {

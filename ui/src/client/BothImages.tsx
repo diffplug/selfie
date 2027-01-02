@@ -1,59 +1,23 @@
 // Two images beside each other, around what changed: what kind of change it is, at a glance. Pointing at a change wipes just it to
 // the other image.
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { BoundingBox } from "../shared/api.ts";
-import { hull } from "../shared/hunks.ts";
-import type { Lineup, Side } from "../shared/lineup.ts";
+import { otherSide, type LinedChange, type Side } from "../shared/lineup.ts";
 import { useHotkeys } from "./hooks.ts";
 import { Keys } from "./Keys.tsx";
 import { LinedImage } from "./LinedImage.tsx";
-import type { Size } from "./looking.ts";
+import { partsOf, regionAround } from "./looking.ts";
 import { NoteBoxes } from "./NoteBoxes.tsx";
-import { linedOn, notesOn, sizeOn, type Noting, type Scene } from "./scene.ts";
+import { imageOn, notesOn, sizeOn, type Noting, type Scene } from "./scene.ts";
 import { stepped } from "./selection.ts";
+import { isDrag } from "./useDrawnBox.ts";
 import { useRoom } from "./useRoom.ts";
 
 const SIDES = ["golden", "current"] as const;
 const GAP = 12;
 const CAPTION = 28;
-/** Kept around what changed, in image pixels. */
-const MARGIN = 40;
-/** Everything that changed is shown at once unless that's smaller than this, as a share of its actual size. */
-const READABLE = 0.5;
 /** A box is a little way off what it's around, and never too small to see. */
 const [OFF, LEAST] = [4, 12];
-
-const fits = ({ width, height }: Size, room: Size, actual: number) => Math.min(actual, room.width / (width + 2 * MARGIN), room.height / (height + 2 * MARGIN));
-
-/** What changed, in as few parts as can each be shown large enough to read: one, for nearly every story. */
-export function partsOf({ changes }: Lineup, room: Size, actual: number): readonly BoundingBox[] {
-  const places = changes.map(({ at }) => at);
-  const [first] = places;
-  if (first === undefined) return [];
-  const all = places.reduce(hull, first);
-  if (fits(all, room, actual) >= READABLE * actual) return [all];
-  const parts: BoundingBox[] = [];
-  for (const place of [...places].sort((p, q) => p.y - q.y)) {
-    const last = parts.at(-1);
-    const both = last === undefined ? null : hull(last, place);
-    // Joined while that costs no size either would have had alone.
-    if (both !== null && fits(both, room, actual) >= Math.min(0.75 * actual, fits(last!, room, actual), fits(place, room, actual)) * 0.99) parts[parts.length - 1] = both;
-    else parts.push(place);
-  }
-  return parts;
-}
-
-/** What to show of the images: around a part, with as much beside it as fits at actual size, so a small change keeps its surroundings. */
-export function regionAround(part: BoundingBox | null, whole: Size, room: Size, actual: number): BoundingBox {
-  if (part === null) return { x: 0, y: 0, width: whole.width, height: whole.height };
-  const width = Math.min(whole.width, Math.max(part.width + 2 * MARGIN, room.width / actual));
-  // No taller than shows at the size its width has, so a long change is read from its top and not shrunk to a ribbon.
-  const scale = Math.min(actual, room.width / width);
-  const height = Math.min(whole.height, room.height / scale);
-  const inside = (at: number, length: number, most: number) => Math.min(most - length, Math.max(0, at));
-  const y = part.height + 2 * MARGIN > height ? part.y - MARGIN : part.y + part.height / 2 - height / 2;
-  return { x: inside(part.x + part.width / 2 - width / 2, width, whole.width), y: inside(y, height, whole.height), width, height };
-}
 
 interface BothImagesProps {
   readonly story: string;
@@ -68,12 +32,31 @@ interface BothImagesProps {
   readonly onOpen: (side: Side) => void;
   readonly onScale: (scale: number) => void;
   readonly noting: Noting;
-  /** Which image what's drawn is on. */
-  readonly drawnOn: Side | null;
 }
 
-export function BothImages({ story, scene, actual, part, onPart, visiting, onOpen, onScale, noting, drawnOn }: BothImagesProps) {
+/** A change, boxed on one image, which wipes to the other while it's pointed at, and only then is that drawn. `box` is around the change. */
+function Change({ scene, side, color, box, region, scale, style }: { readonly scene: Scene; readonly side: Side; readonly color: LinedChange["color"]; readonly box: BoundingBox; readonly region: BoundingBox; readonly scale: number; readonly style: CSSProperties }) {
+  const [pointed, setPointed] = useState(false);
+  // As much of it as is in view, since a change can be most of a long page.
+  const [x, y] = [Math.max(box.x, region.x), Math.max(box.y, region.y)];
+  const seen = { x, y, width: Math.min(box.x + box.width, region.x + region.width) - x, height: Math.min(box.y + box.height, region.y + region.height) - y };
+  if (seen.width <= 0 || seen.height <= 0) return null;
+  return (
+    <div className="selfie-change" style={{ ...style, borderColor: color }} onPointerEnter={() => setPointed(true)}>
+      <i>
+        {pointed && (
+          <span style={{ left: (x - box.x) * scale, top: (y - box.y) * scale }}>
+            <LinedImage image={imageOn(scene, side)} lineup={scene.lineup} side={side} region={seen} scale={scale} />
+          </span>
+        )}
+      </i>
+    </div>
+  );
+}
+
+export function BothImages({ story, scene, actual, part, onPart, visiting, onOpen, onScale, noting }: BothImagesProps) {
   const area = useRef<HTMLDivElement>(null);
+  const wentDown = useRef<{ readonly clientX: number; readonly clientY: number } | null>(null);
   const size = useRoom(area);
   const room = { width: Math.max(1, ((size?.width ?? 0) - GAP) / 2), height: Math.max(1, (size?.height ?? 0) - CAPTION) };
   const parts = scene === null || size === null ? [] : partsOf(scene.lineup, room, actual);
@@ -106,9 +89,7 @@ export function BothImages({ story, scene, actual, part, onPart, visiting, onOpe
         size !== null &&
         SIDES.map((side) => {
           const shown = scene.shown[side]!;
-          const [image, other] = side === "golden" ? [scene.golden!, scene.current] : [scene.current, scene.golden!];
           const real = sizeOn(scene, side);
-          const beside = side === "golden" ? "current" : "golden";
           return (
             <figure key={side} style={{ width: region.width * scale }}>
               <figcaption>
@@ -122,23 +103,25 @@ export function BothImages({ story, scene, actual, part, onPart, visiting, onOpe
                   </span>
                 )}
               </figcaption>
-              <div className="selfie-crop" data-side={side} style={{ width: region.width * scale, height: region.height * scale }} {...noting.handlers} onClick={() => onOpen(side)}>
-                <LinedImage image={image} lineup={scene.lineup} side={side} region={region} scale={scale} label={`${shown.words} image of ${story}`} />
+              <div
+                className="selfie-crop"
+                data-side={side}
+                style={{ width: region.width * scale, height: region.height * scale }}
+                {...noting.handlers}
+                onPointerDownCapture={({ clientX, clientY }) => {
+                  wentDown.current = { clientX, clientY };
+                }}
+                onClick={({ clientX, clientY }) => {
+                  const from = wentDown.current;
+                  if (from === null || !isDrag(clientX - from.clientX, clientY - from.clientY)) onOpen(side);
+                }}
+              >
+                <LinedImage image={imageOn(scene, side)} lineup={scene.lineup} side={side} region={region} scale={scale} label={`${shown.words} image of ${story}`} />
                 {scene.lineup.changes.map(({ at: place, color }, index) => {
                   const box = around(place);
-                  const seen = box.x < region.x + region.width && box.x + box.width > region.x && box.y < region.y + region.height && box.y + box.height > region.y;
-                  return (
-                    seen && (
-                      <div key={index} className="selfie-change" style={{ ...placed(box), borderColor: color }}>
-                        <i>
-                          <LinedImage image={other} lineup={scene.lineup} side={beside} region={box} scale={scale} />
-                        </i>
-                      </div>
-                    )
-                  );
+                  return <Change key={index} scene={scene} side={otherSide(side)} color={color} box={box} region={region} scale={scale} style={placed(box)} />;
                 })}
-                <NoteBoxes notes={notesOn(scene, side, noting.notes)} drawn={null} size={scene.lineup} place={(box) => [placed(linedOn(scene, side, box))]} />
-                {drawnOn === side && <NoteBoxes notes={[]} drawn={noting.drawn} size={scene.lineup} place={(box) => [placed(box)]} />}
+                <NoteBoxes notes={notesOn(scene, side, noting.notes)} drawn={noting.drawnOn === side ? noting.drawn : null} size={scene.lineup} place={(box) => [placed(box)]} />
               </div>
             </figure>
           );

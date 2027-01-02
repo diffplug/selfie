@@ -136,7 +136,7 @@ flowchart LR
   diff --> near
   record --> near
   near --> json(["JSON of selfie review: hunkGroups"])
-  near --> story(["Story page: hunk list and outlines"])
+  near --> story(["Story page: each change marked"])
   record --> same --> fit --> bundle --> offered(["Batch page: repeated changes"])
   same --> compact(["selfie review --compact"])
   both --> fit

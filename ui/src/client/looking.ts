@@ -1,7 +1,9 @@
-// Where an image is on screen: all of it, folded into columns if it's long, or one place on it from closer.
+// Where an image is on screen: all of it, folded into columns if it's long, one place on it from closer, or cropped to what changed.
 // Pure, so a test needs no browser.
 
-export type Size = { readonly width: number; readonly height: number };
+import type { BoundingBox } from "../shared/api.ts";
+import { hull } from "../shared/hunks.ts";
+import type { Lineup, Size } from "../shared/lineup.ts";
 
 /** All of it, or from closer, centered on a place on it. */
 export type Look = { readonly kind: "all" } | { readonly kind: "closer"; readonly x: number; readonly y: number };
@@ -78,3 +80,40 @@ export function settledAt({ width, height }: Size, room: Size, scale: number, x:
 
 /** A scale in words, where 1 is the size the page really was. */
 export const scaleWords = (scale: number) => (Math.abs(scale - 1) < 0.005 ? "1:1" : scale < 1 ? `${Math.round(scale * 100)}%` : `${Math.round(scale * 10) / 10}×`);
+
+/** Kept around what changed, in image pixels. */
+const MARGIN = 40;
+/** Everything that changed is shown at once unless that's smaller than this, as a share of its actual size. */
+const READABLE = 0.5;
+
+const fits = ({ width, height }: Size, room: Size, actual: number) => Math.min(actual, room.width / (width + 2 * MARGIN), room.height / (height + 2 * MARGIN));
+
+/** What changed, in as few parts as can each be shown large enough to read: one, for nearly every story. */
+export function partsOf({ changes }: Lineup, room: Size, actual: number): readonly BoundingBox[] {
+  const places = changes.map(({ at }) => at);
+  const [first] = places;
+  if (first === undefined) return [];
+  const all = places.reduce(hull, first);
+  if (fits(all, room, actual) >= READABLE * actual) return [all];
+  const parts: BoundingBox[] = [];
+  for (const place of [...places].sort((p, q) => p.y - q.y)) {
+    const last = parts.at(-1);
+    const both = last === undefined ? null : hull(last, place);
+    // Joined while that costs no size either would have had alone.
+    if (both !== null && fits(both, room, actual) >= Math.min(0.75 * actual, fits(last!, room, actual), fits(place, room, actual)) * 0.99) parts[parts.length - 1] = both;
+    else parts.push(place);
+  }
+  return parts;
+}
+
+/** What to show of the images: around a part, with as much beside it as fits at actual size, so a small change keeps its surroundings. */
+export function regionAround(part: BoundingBox | null, whole: Size, room: Size, actual: number): BoundingBox {
+  if (part === null) return { x: 0, y: 0, width: whole.width, height: whole.height };
+  const width = Math.min(whole.width, Math.max(part.width + 2 * MARGIN, room.width / actual));
+  // No taller than shows at the size its width has, so a long change is read from its top and not shrunk to a ribbon.
+  const scale = Math.min(actual, room.width / width);
+  const height = Math.min(whole.height, room.height / scale);
+  const inside = (at: number, length: number, most: number) => Math.min(most - length, Math.max(0, at));
+  const y = part.height + 2 * MARGIN > height ? part.y - MARGIN : part.y + part.height / 2 - height / 2;
+  return { x: inside(part.x + part.width / 2 - width / 2, width, whole.width), y: inside(y, height, whole.height), width, height };
+}

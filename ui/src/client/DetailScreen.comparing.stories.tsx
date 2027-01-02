@@ -4,7 +4,7 @@ import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { DetailScreen } from "./DetailScreen.tsx";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { feedbackOf, rows, stateOf, viewOf } from "./stories/fixtures.ts";
-import { BUTTON, flipOf, NEIGHBORS, pointAt, press, pressSettled, settled, SEVERAL, showing, StoryPage } from "./stories/storyPage.tsx";
+import { BUTTON, drawOn, flipOf, NEIGHBORS, pointAt, press, pressSettled, settled, SEVERAL, showing, StoryPage } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/Comparing", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
@@ -52,6 +52,8 @@ export const RowAddedWiped: Story = {
     await settled(canvasElement);
   },
 };
+/** A tall page with 30 rows above all of it, where only those are marked. */
+export const PushedDown: Story = { args: { row: rows.pushed("pages-settings--with-a-banner") } };
 export const RowRemoved: Story = { args: { row: rows.shorter("components-list--with-row-gone") } };
 export const RowRemovedFlipped: Story = { args: { row: rows.shorter("components-list--with-row-gone") }, play: pressSettled("f") };
 export const SpacingOnly: Story = { args: { row: rows.spaced("pages-home--with-more-space") } };
@@ -81,6 +83,17 @@ export const ClickingFlips: Story = {
     await userEvent.click(flipOf(canvasElement));
     await settled(canvasElement);
     await expect(showing(canvasElement)).toBe("Current");
+  },
+};
+/** A pointer that slips a little on its way down and up is still a click. */
+export const ASlipIsAClick: Story = {
+  args: { row: BUTTON },
+  play: async ({ canvasElement }) => {
+    await pressSettled("f")({ canvasElement });
+    await drawOn(flipOf(canvasElement), [100, 100], [103, 103]);
+    await fireEvent.click(flipOf(canvasElement));
+    await settled(canvasElement);
+    await expect(showing(canvasElement)).toBe("Golden");
   },
 };
 /** Held, the key looks at the other image only until it's let go. */

@@ -1,9 +1,9 @@
 // Seeing the change. Golden and current beside each other gives the kind of change it is, and flipping, which fills the page, gives
 // every pixel of it. How someone is looking stays the same from story to story, since this stays mounted across them.
 import { Button, Text } from "@primer/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from "react";
 import type { BoundingBox, RenderRow } from "../shared/api.ts";
-import { asTheyAre, type Side } from "../shared/lineup.ts";
+import { asTheyAre, type Lineup, type Side } from "../shared/lineup.ts";
 import { isOnImageOf } from "../shared/notes.ts";
 import { ErrorText } from "./ActionFailure.tsx";
 import { BothImages } from "./BothImages.tsx";
@@ -19,7 +19,7 @@ import { Keys } from "./Keys.tsx";
 import { ALL, scaleWords, type Look } from "./looking.ts";
 import { imageAt, readyImage } from "./painting.ts";
 import { RejectionWindow } from "./RejectionWindow.tsx";
-import { boxOnSide, linedOn, type Noting, type PointOn, type Scene } from "./scene.ts";
+import { boxOnSide, linedOn, pointOnSide, type Noting, type PointOn, type Scene } from "./scene.ts";
 import { stepped } from "./selection.ts";
 import type { Images, Layer } from "./sides.ts";
 import { useDrawnBox } from "./useDrawnBox.ts";
@@ -36,12 +36,24 @@ const TALL = 600;
 /** Both images, decoded, where one's ready already at once. */
 function useDecoded(own: string | null, other: string | null) {
   const id = own === null ? null : `${own} ${other}`;
-  const { data, error } = useFetched(id, async () => ({ own: await imageAt(own!), other: other === null ? null : await imageAt(other) }));
+  const { data, error } = useFetched(id, async () => {
+    const [first, second] = await Promise.all([imageAt(own!), other === null ? null : imageAt(other)]);
+    return { own: first, other: second };
+  });
   const ready = useMemo(() => {
     const [first, second] = [own === null ? undefined : readyImage(own), other === null ? null : readyImage(other)];
     return first === undefined || second === undefined ? null : { own: first, other: second };
   }, [id]);
-  return { decoded: data ?? ready, error };
+  // The same two are the same answer, however they came, so nothing starts over.
+  const found = data ?? ready;
+  const decoded = useMemo(() => found, [found?.own, found?.other]);
+  return { decoded, error };
+}
+
+/** A box on one of the images, in that image's own pixels, so it stays on what it's about however the two come to be lined up. */
+interface On {
+  readonly side: Side;
+  readonly box: BoundingBox;
 }
 
 /** What someone's doing with one story's images, which is forgotten on leaving it. */
@@ -50,10 +62,10 @@ interface Looking {
   readonly look: Look;
   /** What it's set beside, if that's not what it's compared with. */
   readonly against: Layer | null;
-  /** The change, or the part, stepped to, and where it is once lined up. */
-  readonly picked: { readonly index: number; readonly box: BoundingBox } | null;
+  /** The change stepped to while flipping, or with both images the part, which each view counts for itself, in one lineup. */
+  readonly picked: { readonly filling: boolean; readonly lineup: Lineup; readonly index: number; readonly on: On | null } | null;
   /** Where a note chosen elsewhere is, to show that. */
-  readonly visiting: BoundingBox | null;
+  readonly visiting: On | null;
 }
 const lookingAt = (story: string): Looking => ({ story, look: ALL, against: null, picked: null, visiting: null });
 
@@ -90,7 +102,7 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
   const looking = held.story === story ? held : lookingAt(story);
   if (looking !== held) setLooking(looking);
   const change = (to: Partial<Looking>) => setLooking((was) => ({ ...was, ...to }));
-  const { look, picked } = looking;
+  const { look, visiting } = looking;
 
   const { own } = images;
   const other = images.others.find(({ layer }) => layer === looking.against) ?? images.others[0] ?? null;
@@ -98,6 +110,9 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
   const canFlip = other !== null;
   // With one image there's nothing to set beside it, so it's all there is, and closer is all there is to do.
   const filling = flipping || !canFlip;
+  // A flip that can be left for both images.
+  const filled = flipping && canFlip;
+  const picked = looking.picked?.filling === filling ? looking.picked : null;
 
   const patch = other?.layer === "golden" ? (patched?.patch ?? null) : null;
   const of = { patch, mergeDistance };
@@ -125,25 +140,43 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
   const pointOn = useRef<PointOn>(() => ({ x: 0, y: 0 }));
 
   const boxable = (on: Side) => scene?.shown[on]?.boxable === true;
+  const sideOf = (event: PointerEvent<HTMLElement>): Side => (filling ? flip.side : event.currentTarget.dataset["side"] === "golden" ? "golden" : "current");
   const { drawn, drawnOn, clear: clearDrawn, handlers } = useDrawnBox<Side>({
     story,
     cssPixels,
     size: scene?.lineup,
     onDrawn: onReject,
-    pointOn: (event, from) => pointOn.current(event, from),
+    pointOn: (event, from) => {
+      const at = pointOn.current(event, from);
+      return scene === null ? at : pointOnSide(scene, sideOf(event), at);
+    },
     drawingOn: (event) => {
-      const on = filling ? flip.side : event.currentTarget.dataset["side"] === "golden" ? "golden" : "current";
+      const on = sideOf(event);
       return boxable(on) ? on : undefined;
     },
   });
   // What was stepped to is on the story's own image, unless it's only in the other.
-  const pickedOn = scene === null || picked === null ? null : ((["current", "golden"] as const).find((on) => boxable(on) && boxOnSide(scene, on, picked.box) !== null) ?? null);
-  const noteAbout = drawn !== null && drawnOn !== null ? { box: drawn, on: drawnOn } : picked !== null && pickedOn !== null ? { box: picked.box, on: pickedOn } : null;
+  const pick = (index: number, box: BoundingBox): Looking["picked"] => {
+    if (scene === null) return null;
+    const [on] = (["current", "golden"] as const).flatMap((side) => {
+      const there = boxable(side) ? boxOnSide(scene, side, box) : null;
+      return there === null ? [] : [{ side, box: there }];
+    });
+    return { filling, lineup: scene.lineup, index, on: on ?? null };
+  };
+  const index = picked !== null && picked.lineup === scene?.lineup ? picked.index : null;
+  const meant: On | null = drawn !== null && drawnOn !== null ? { box: drawn, side: drawnOn } : (picked?.on ?? null);
+  // Only while it can be shown, so what's written is never about somewhere else.
+  const noteAbout = meant !== null && boxable(meant.side) ? meant : null;
   // What's written about holds still, on the image it's on.
   const shownBox = drawn !== null || rejecting ? noteAbout : null;
-  flip.still = shownBox !== null;
+  const shownAt = shownBox === null || scene === null ? null : linedOn(scene, shownBox.side, shownBox.box);
+  const still = shownBox !== null;
   useLayoutEffect(() => {
-    if (rejecting && filling && shownBox !== null && drawn === null) flip.rest(shownBox.on);
+    flip.still = still;
+  }, [still]);
+  useLayoutEffect(() => {
+    if (rejecting && filling && shownBox !== null && drawn === null) flip.rest(shownBox.side);
   }, [rejecting]);
 
   // A note chosen on the shelf, which shows where it is, on the image it's on. Kept as state, since choosing one on
@@ -157,15 +190,15 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
     if (on == null) return setFlashed(null);
     if (on !== own && on !== other) {
       // Comes back here once that's what this is set beside.
-      flip.enter({ side: "golden", cutAfter: null });
+      if (filling) flip.enter({ side: "golden", cutAfter: null });
+      clearDrawn();
       return change({ against: on.layer, look: ALL, picked: null });
     }
     setFlashed(null);
     const noteSide = on === own ? "current" : "golden";
     flip.rest(noteSide);
     if (note.box === null) return;
-    const box = linedOn(scene, noteSide, note.box);
-    change({ visiting: box, ...(look.kind === "closer" ? { look: closeTo(box) } : {}) });
+    change({ visiting: { side: noteSide, box: note.box }, ...(look.kind === "closer" ? { look: closeTo(linedOn(scene, noteSide, note.box)) } : {}) });
   }, [flashed, scene]);
 
   const closeTo = ({ x, y, width, height }: BoundingBox): Look => ({ kind: "closer", x: x + width / 2, y: y + Math.min(height, TALL) / 2 });
@@ -173,7 +206,7 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
     if (scene === null) return;
     if (look.kind === "closer") return change({ look: ALL });
     const { width, height } = scene.lineup;
-    const box = picked?.box ?? scene.lineup.changes[0]?.at;
+    const box = scene.lineup.changes[index ?? 0]?.at;
     change({ look: spot.current !== null ? { kind: "closer", ...spot.current } : box === undefined ? { kind: "closer", x: width / 2, y: height / 2 } : closeTo(box) });
   };
   const leaveFlip = () => {
@@ -195,10 +228,10 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
   const visit = (by: 1 | -1) => {
     if (!filling || scene === null) return;
     const { changes } = scene.lineup;
-    const index = stepped(picked?.index ?? null, changes.length, by);
-    if (index === null) return;
-    const box = changes[index]!.at;
-    change({ picked: { index, box }, look: closeTo(box) });
+    const next = stepped(index, changes.length, by);
+    if (next === null) return;
+    const box = changes[next]!.at;
+    change({ picked: pick(next, box), look: closeTo(box) });
     flip.arrive(VISIT_MS);
   };
 
@@ -220,7 +253,7 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
       turn();
     },
     s: () => {
-      if (flipping && canFlip) leaveFlip();
+      if (filled) leaveFlip();
     },
     z: () => {
       if (!filling) {
@@ -235,6 +268,7 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
       const back = other.layer === "noted";
       if (!filling) openFlip({ side: "golden", cutAfter: null });
       else flip.enter({ side: back ? "current" : "golden", cutAfter: null });
+      clearDrawn();
       change({ against: back ? null : "noted", picked: null });
     },
     r: onReject,
@@ -244,16 +278,16 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
       // The rejection window has it while that's open.
       if (rejecting) return;
       if (look.kind === "closer") change({ look: ALL });
-      else if (flipping && canFlip) leaveFlip();
+      else if (filled) leaveFlip();
     },
   });
 
   // The notes this story's rejected with, as `rejectedStories` has it.
   const rejectedWith = storyNotes.filter((note) => isOnImageOf(note, row));
   const addNote = async (text: string) => {
-    const box = noteAbout === null || scene === null ? null : boxOnSide(scene, noteAbout.on, noteAbout.box);
     // With no box it's about the story, so on the story's own image.
-    const on = box === null ? own : scene!.shown[noteAbout!.on];
+    const on = noteAbout === null ? own : scene!.shown[noteAbout.side];
+    const box = noteAbout?.box ?? null;
     await feedback.add({ story, batchId, imageHash: on?.hash ?? null, renderedHash: imageHash, removed: row.state === "removed", box, text });
     clearDrawn();
     change({ picked: null });
@@ -263,7 +297,7 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
     clearDrawn();
   };
   // By where it's drawn, since one change can be anywhere in a folded page.
-  const pieces = shownBox === null || !filling ? [] : flip.piecesAt(shownBox.box);
+  const pieces = shownAt === null || !filling ? [] : flip.piecesAt(shownAt, "settled");
   const corner = pieces.some(({ x, width }) => x + width / 2 > flip.width / 2) ? "left" : "right";
   const rejectionWindow = rejecting && (
     <RejectionWindow
@@ -271,7 +305,7 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
       notes={rejectedWith}
       movesOn={movesOn}
       writing={writing}
-      corner={flipping && canFlip ? corner : undefined}
+      corner={filled ? corner : undefined}
       onSave={addNote}
       onNext={() => {
         stopRejecting();
@@ -293,11 +327,11 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
     );
   }
 
-  const noting: Noting = { notes: storyNotes, drawn: shownBox?.box ?? null, handlers, pointOn };
+  const noting: Noting = { notes: storyNotes, drawn: shownAt, drawnOn: shownBox?.side ?? null, handlers, pointOn };
   const words = linedUp === null ? null : describeChange(linedUp.diff, linedUp.lineup);
   const changes = scene?.lineup.changes.length ?? 0;
   return (
-    <section className="selfie-images" aria-label="Images" data-filling={(filling && canFlip) || undefined}>
+    <section className="selfie-images" aria-label="Images">
       {rejectionWindow}
       {imageError !== null && (
         <Text as="p" className="selfie-muted">
@@ -360,9 +394,9 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
                   </button>
                 ))}
               <span className="selfie-pill-scale">{scaleWords(cssPixels * scale)}</span>
-              {canFlip && picked !== null && (
+              {canFlip && index !== null && (
                 <span className="selfie-pill-scale">
-                  Change {picked.index + 1} of {changes}
+                  Change {index + 1} of {changes}
                 </span>
               )}
               {canFlip && (
@@ -396,15 +430,14 @@ export function ImageCompare({ row, images, patched, scale, mergeDistance, flipp
           story={story}
           scene={scene}
           actual={actual}
-          part={picked?.index ?? null}
-          onPart={(index, box) => change({ picked: { index, box }, visiting: null })}
-          visiting={looking.visiting}
+          part={index}
+          onPart={(part, box) => change({ picked: pick(part, box), visiting: null })}
+          visiting={visiting === null || scene === null ? null : linedOn(scene, visiting.side, visiting.box)}
           onOpen={(on) => {
             if (shownBox === null) openFlip({ side: on, cutAfter: null });
           }}
           onScale={setCssPixels}
           noting={noting}
-          drawnOn={shownBox?.on ?? null}
         />
       )}
     </section>

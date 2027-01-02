@@ -55,9 +55,7 @@ interface Answers {
   readonly lineup: LinedUpAnswer;
   readonly light: Light;
 }
-type AnswerTo<Kind extends Wanted["kind"]> = Answers[Kind];
-
-function ask<W extends Wanted>(current: string, golden: string, wanted: W, ahead: boolean): Promise<AnswerTo<W["kind"]>> {
+function ask<W extends Wanted>(current: string, golden: string, wanted: W, ahead: boolean): Promise<Answers[W["kind"]]> {
   const id = ++asked;
   if (ahead) {
     const key = keyOf(current, golden, wanted);
@@ -66,7 +64,7 @@ function ask<W extends Wanted>(current: string, golden: string, wanted: W, ahead
   }
   return new Promise((resolve, reject) => {
     // The Web Worker answers each kind of request with its own kind of answer.
-    waiting.set(id, { resolve: (reply) => resolve(reply as unknown as AnswerTo<W["kind"]>), reject });
+    waiting.set(id, { resolve: (reply) => resolve(reply as unknown as Answers[W["kind"]]), reject });
     differ().postMessage({ id, current: fetched(current), golden: fetched(golden), ahead, ...wanted } satisfies DifferRequest);
   });
 }
@@ -109,7 +107,7 @@ export function prepareLineup(current: string, golden: string, of: LineupOf): vo
 /** How long a page waits to show a pair lined up, before it shows both as they are until it's known. */
 const LATE_MS = 400;
 
-export interface LineupState {
+interface LineupState {
   readonly linedUp: LinedUpAnswer | null;
   readonly error: Error | null;
   /** It's taking long enough that nothing should wait for it. */

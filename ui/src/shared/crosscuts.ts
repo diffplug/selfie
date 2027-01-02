@@ -4,7 +4,7 @@
 // smaller. Pure, so a test needs no browser.
 import { isUndecided, sha256, toHex, type RawImage } from "selfie-store";
 import type { BoundingBox, BoxPair, ChangedHunk, PixelDiff, RenderRow } from "./api.ts";
-import { hull, isEmptyBox, mostOf, within } from "./hunks.ts";
+import { areaOf, hull, isEmptyBox, mostOf, within } from "./hunks.ts";
 
 /** The fewest stories a crosscut is offered in (`docs/specs/ui.rationale.md` → Why two stories). */
 export const MIN_AFFECTED = 2;
@@ -86,8 +86,6 @@ const digestOf = async (image: RawImage, box: BoundingBox) => (isEmptyBox(box) ?
  */
 export const hunkKeysOf = (diff: PixelDiff, current: RawImage, golden: RawImage): Promise<readonly (string | null)[]> =>
   Promise.all(diff.hunks.map(async (hunk) => (canApply(hunk, diff) ? `${sizeKey(hunk)}:${await digestOf(golden, hunk.golden)}:${await digestOf(current, hunk.current)}` : null)));
-
-const areaOf = ({ width, height }: BoundingBox) => width * height;
 
 const sideWith = (box: BoundingBox, hash: string, image: CrosscutSide["image"], known: CrosscutSide | undefined): CrosscutSide => ({ hash, image, boxes: [...(known?.boxes ?? []), box] });
 

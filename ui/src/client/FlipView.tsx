@@ -5,13 +5,12 @@ import type { Flip } from "./flip.ts";
 import { LinedImage } from "./LinedImage.tsx";
 import { cameraFor, settledAt, type Look } from "./looking.ts";
 import { NoteBoxes } from "./NoteBoxes.tsx";
-import { isOver, linedOn, notesOn, type Noting, type Scene } from "./scene.ts";
+import { imageOn, isOver, notesOn, type Noting, type Scene } from "./scene.ts";
+import { isDrag } from "./useDrawnBox.ts";
 import { useRoom } from "./useRoom.ts";
 
 export const useFlipSide = (flip: Flip) => useSyncExternalStore(flip.onSide, () => flip.side);
 
-/** What a drag has to cover to be one. */
-const DRAG_PIXELS = 4;
 /** How far an arrow key goes, in CSS pixels. */
 const STEP = 80;
 /** A map helps once there's more than this many screens of it. */
@@ -23,20 +22,16 @@ function Boxes({ scene, flip, noting }: { readonly scene: Scene; readonly flip: 
   useSyncExternalStore(flip.onFrame, flip.frameDrawn);
   const side = useFlipSide(flip);
   const styled = (pieces: readonly BoundingBox[]) => pieces.map(({ x: left, y: top, width, height }) => ({ left, top, width, height }));
-  const notes = notesOn(scene, side, noting.notes);
   const all = flip.piecesAt({ x: 0, y: 0, width: scene.lineup.width, height: scene.lineup.height });
   const [first, last] = [all[0], all.at(-1)];
   return (
-    <>
-      <NoteBoxes
-        notes={notes}
-        drawn={null}
-        size={scene.lineup}
-        place={(box) => styled(flip.piecesAt(linedOn(scene, side, box)))}
-        {...(first === undefined || last === undefined ? {} : { frame: { inset: "auto", left: first.x, top: first.y, width: last.x + last.width - first.x, height: first.height } })}
-      />
-      <NoteBoxes notes={[]} drawn={noting.drawn} size={scene.lineup} place={(box) => styled(flip.piecesAt(box))} />
-    </>
+    <NoteBoxes
+      notes={notesOn(scene, side, noting.notes)}
+      drawn={noting.drawnOn === side ? noting.drawn : null}
+      size={scene.lineup}
+      place={(box) => styled(flip.piecesAt(box))}
+      {...(first === undefined || last === undefined ? {} : { frame: { inset: "auto", left: first.x, top: first.y, width: last.x + last.width - first.x, height: first.height } })}
+    />
   );
 }
 
@@ -60,7 +55,7 @@ function PageMap({ scene, flip, height, from, shown, onGo }: { readonly scene: S
         if (event.buttons === 1) go(event);
       }}
     >
-      <LinedImage image={(side === "golden" ? scene.golden : null) ?? scene.current} lineup={lineup} side={side} region={{ x: 0, y: 0, width: lineup.width, height: lineup.height }} scale={scale} />
+      <LinedImage image={imageOn(scene, side)} lineup={lineup} side={side} region={{ x: 0, y: 0, width: lineup.width, height: lineup.height }} scale={scale} />
       {lineup.changes.map(({ at, color }, index) => (
         <i key={index} style={{ top: at.y * scale, height: Math.max(3, at.height * scale), background: color }} />
       ))}
@@ -166,13 +161,13 @@ export function FlipView({ story, scene, flip, actual, look, onLook, onClick, on
       if (event.buttons === 0) flip.point(x, y);
       return;
     }
-    if (!press.dragged && Math.hypot(x - press.x, y - press.y) >= DRAG_PIXELS) {
+    if (!press.dragged && isDrag(x - press.x, y - press.y)) {
       press.dragged = true;
       if (scene !== null && (scene.shown[flip.side]?.boxable ?? false)) flip.hold();
     }
     noting.handlers.onPointerMove(event);
   };
-  const [clickable, setClickable] = useState(true);
+  const clickable = useRef(true);
 
   const words = (scene === null ? null : scene.shown[side])?.words ?? "Current";
   const mapped = look.kind === "closer" && camera !== null && lineup !== null && room !== null && lineup.height * camera.scale > room.height * MAP_FROM;
@@ -187,7 +182,7 @@ export function FlipView({ story, scene, flip, actual, look, onLook, onClick, on
       aria-label={look.kind === "closer" ? "Closer on the image. Arrow keys pan." : "All of the image"}
       onKeyDown={onKeyDown}
       onPointerDown={(event) => {
-        setClickable(!isOver(event));
+        clickable.current = !isOver(event);
         if (isOver(event) || (pressed.current !== null && !event.isPrimary)) return;
         const { left, top } = event.currentTarget.getBoundingClientRect();
         pressed.current = { x: event.clientX - left, y: event.clientY - top, dragged: false };
@@ -197,7 +192,7 @@ export function FlipView({ story, scene, flip, actual, look, onLook, onClick, on
       onPointerUp={(event) => {
         noting.handlers.onPointerUp(event);
         flip.letDown();
-        setClickable(pressed.current !== null && !pressed.current.dragged);
+        clickable.current = pressed.current !== null && !pressed.current.dragged;
         pressed.current = null;
       }}
       onPointerCancel={(event) => {
@@ -210,7 +205,7 @@ export function FlipView({ story, scene, flip, actual, look, onLook, onClick, on
         flip.leave();
       }}
       onClick={(event) => {
-        if (clickable && !isOver(event)) onClick();
+        if (clickable.current && !isOver(event)) onClick();
       }}
     >
       <canvas ref={canvas} role="img" aria-label={`${words} image of ${story}`} />

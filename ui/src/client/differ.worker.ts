@@ -51,7 +51,7 @@ export interface DifferFailure {
 export interface Light {
   /** Exactly the pixels that differ. */
   readonly exact: ImageBitmap;
-  /** Those with a glow around them. */
+  /** A glow around those, small, to be drawn smoothed. */
   readonly glow: ImageBitmap;
   readonly edges: Edges;
 }
@@ -103,9 +103,12 @@ async function diffedPair(request: DifferRequest, patch: GoldenPatch | null): Pr
   return { ...last, golden, ...describeHunks(last.current, golden, patch.left) };
 }
 
-/** The pairs last lined up, the newest last: what's on screen, which is lit again on every zoom, and what's next. */
+/**
+ * The pairs last lined up, the newest last: what's on screen, which is lit again on every zoom, what's next, with and without
+ * its crosscuts, and what came before. Each is mostly its mask, a byte a pixel.
+ */
 const lined: { readonly id: string; readonly diff: PixelDiff; readonly linedUp: LinedUp }[] = [];
-const LINED_KEPT = 2;
+const LINED_KEPT = 4;
 
 async function linedUpPair(request: DifferRequest, { patch, mergeDistance }: LineupOf): Promise<(typeof lined)[number]> {
   const id = JSON.stringify([pairOf(request), mergeDistance, patch]);
@@ -122,21 +125,16 @@ async function linedUpPair(request: DifferRequest, { patch, mergeDistance }: Lin
   return found;
 }
 
-/** Drawn small and then large again, which blurs in every browser, where a canvas's own `filter` isn't in Safari. */
+/** Small, so that drawn large again it's blurred, which works in every browser, where a canvas's own `filter` isn't in Safari. */
 function glowOf(exact: OffscreenCanvas, halo: number): ImageBitmap {
   const { width, height } = exact;
   const small = new OffscreenCanvas(Math.max(1, Math.ceil(width / halo)), Math.max(1, Math.ceil(height / halo)));
   const shrinking = small.getContext("2d")!;
   shrinking.imageSmoothingQuality = "high";
   shrinking.drawImage(exact, 0, 0, small.width, small.height);
-  const glow = new OffscreenCanvas(width, height);
-  const context = glow.getContext("2d")!;
-  context.imageSmoothingQuality = "high";
-  // Over itself, since shrinking leaves a thin line faint.
-  for (let pass = 0; pass < 4; pass++) context.drawImage(small, 0, 0, width, height);
-  context.globalAlpha = 0.8;
-  context.drawImage(exact, 0, 0);
-  return glow.transferToImageBitmap();
+  // Over itself, since shrinking leaves a thin line faint. Twice is four of it.
+  for (let pass = 0; pass < 2; pass++) shrinking.drawImage(small, 0, 0);
+  return small.transferToImageBitmap();
 }
 
 async function lightAnswer(request: DifferRequest, { ratio, halo, columns, ...of }: Extract<Wanted, { readonly kind: "light" }>): Promise<Light> {
@@ -192,6 +190,11 @@ addEventListener("message", ({ data }: MessageEvent<DifferMessage>) => {
     const at = ahead.findIndex(({ id }) => id === data.hurry);
     if (at >= 0) onScreen.push(...ahead.splice(at, 1).map((request) => ({ ...request, ahead: false })));
     return;
+  }
+  // Only the newest light is wanted, as on going quickly through stories.
+  if (data.kind === "light") {
+    for (const { id } of onScreen.filter(({ kind }) => kind === "light")) postMessage({ id, error: "Another light was asked for since." } satisfies DifferFailure);
+    onScreen.splice(0, onScreen.length, ...onScreen.filter(({ kind }) => kind !== "light"));
   }
   (data.ahead ? ahead : onScreen).push(data);
   if (!working) void work();

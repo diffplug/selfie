@@ -1,10 +1,12 @@
 // Lining a pair up: a gap wherever one image has rows the other hasn't, so what only shifted is level in
-// both, and what's left to light is what changed. For showing only. What a decision is on, and every
-// number a page says, comes from the differ on the images as they are.
+// both, and what's left to light is what changed. For showing only. What a decision is on, and
+// how many pixels differ, come from the differ on the images as they are. Which places changed, and how large they are, come from here.
 import type { RawImage } from "selfie-store";
 import type { BoundingBox, BoxPair, PixelDiff } from "./api.ts";
 import { diffImages } from "./differ/diff.ts";
-import { groupHunks, hull } from "./hunks.ts";
+import { areaOf, groupHunks, hull } from "./hunks.ts";
+
+export type Size = { readonly width: number; readonly height: number };
 
 /** Rows of one band of columns that go together: `goldenRows` of the golden became `currentRows` of the current image, and one's 0 where it has a gap. */
 export interface Band {
@@ -46,6 +48,7 @@ export interface LinedUp {
 }
 
 export type Side = "golden" | "current";
+export const otherSide = (side: Side): Side => (side === "golden" ? "current" : "golden");
 /** Bright, and far enough apart that one of them stands out from anything. */
 export const LIGHTS = ["#ff0050", "#00e5ff", "#ffe600", "#39ff14", "#ff00e5", "#ff7a00", "#2a3cff", "#9500ff", "#ff2200", "#00ffa2"] as const;
 
@@ -54,10 +57,15 @@ export const rowsOn = (band: Band, side: Side) => (side === "golden" ? band.gold
 /** How tall a band is once lined up, where only one side may have rows at all. */
 export const linedRows = ({ goldenRows, currentRows }: Band) => Math.max(goldenRows, currentRows);
 
-const bandsAt = (bands: readonly Band[], x: number) => {
+/** The bands a column is in, top to bottom, where past the right edge is the last ones. */
+export const bandsAt = <Of extends Band>(bands: readonly Of[], x: number): readonly Of[] => {
   const here = bands.filter((band) => band.x <= x && x < band.x + band.width);
   return here.length > 0 ? here : bands.filter(({ x: left }) => left === bands.at(-1)?.x);
 };
+
+/** The band a place on an image is in. */
+export const bandHolding = <Of extends Band>(bands: readonly Of[], side: Side, { x, y }: { readonly x: number; readonly y: number }): Of | undefined =>
+  bands.find((each) => each.x <= x && x < each.x + each.width && topOn(each, side) <= y && y < topOn(each, side) + rowsOn(each, side));
 
 /** The row of an image that's at a lined-up row, at a column. In a gap, where that image would carry on. */
 export function rowOn({ bands }: Lineup, side: Side, x: number, y: number): number {
@@ -74,7 +82,7 @@ export function linedRow({ bands }: Lineup, side: Side, x: number, row: number):
 }
 
 /** A lined-up box in an image's own pixels, or null where it's all in that image's gap. */
-export function boxOn(lineup: Lineup, side: Side, { x, y, width, height }: BoundingBox, size: { readonly width: number; readonly height: number }): BoundingBox | null {
+export function boxOn(lineup: Lineup, side: Side, { x, y, width, height }: BoundingBox, size: Size): BoundingBox | null {
   const middle = x + width / 2;
   const top = rowOn(lineup, side, middle, y);
   const bottom = Math.min(size.height, rowOn(lineup, side, middle, y + height - 1) + 1);
@@ -209,9 +217,12 @@ const SAMPLES = 40_000;
 /** Farther than this is far enough, so a little of an image that's alike counts for more than a lot that's very far off. */
 const FAR = 220;
 
+/** `#rrggbb` as its three channels. */
+const channelsOf = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+
 function colorFor({ x, y, width, height }: BoundingBox, mask: Uint8Array, images: readonly RawImage[]): string {
   const wide = images[0]!.width;
-  const colors = LIGHTS.map((hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)));
+  const colors = LIGHTS.map(channelsOf);
   const sums = LIGHTS.map(() => 0);
   const every = Math.max(1, Math.floor((width * height) / SAMPLES));
   for (let step = 0; step < width * height; step += every) {
@@ -240,15 +251,18 @@ export function lineUp(current: RawImage, golden: RawImage, { diff, mask }: { re
   const moves = diff.hunks
     .flatMap(({ moved }) => moved)
     .filter((move) => {
-      const band = bands.find((each) => each.x <= move.current.x && move.current.x < each.x + each.width && each.currentY <= move.current.y && move.current.y < each.currentY + each.currentRows);
+      const band = bandHolding(bands, "current", move.current);
       return move.golden.x !== move.current.x || band === undefined || move.current.y - move.golden.y !== band.currentY - band.goldenY;
     })
     .map(({ golden: from, current: to }) => ({ golden: from, current: to }));
   return { lineup: { width, height, bands, shifted, changes, moves }, mask: lit.mask };
 }
 
+/** The one that covers the most. */
+export const largestOf = (changes: readonly LinedChange[]) => changes.reduce<LinedChange | null>((most, each) => (most === null || areaOf(each.at) > areaOf(most.at) ? each : most), null);
+
 /** From one to just before another. */
-export type Run = readonly [from: number, to: number];
+type Run = readonly [from: number, to: number];
 
 function runsOf(differs: Uint8Array): readonly Run[] {
   const runs: [number, number][] = [];
@@ -291,8 +305,8 @@ export function paintLight({ width, height, changes }: Lineup, mask: Uint8Array,
   const [wide, high] = [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))];
   const pixels = new Uint8ClampedArray(wide * high * 4);
   // The smallest last, so one inside another keeps its own color.
-  for (const { at, color } of [...changes].sort((p, q) => q.at.width * q.at.height - p.at.width * p.at.height)) {
-    const [red, green, blue] = [1, 3, 5].map((from) => parseInt(color.slice(from, from + 2), 16));
+  for (const { at, color } of [...changes].sort((p, q) => areaOf(q.at) - areaOf(p.at))) {
+    const [red, green, blue] = channelsOf(color);
     for (let y = at.y; y < at.y + at.height; y++) {
       const row = Math.min(high - 1, Math.floor(y * ratio)) * wide;
       for (let x = at.x; x < at.x + at.width; x++) {
@@ -314,8 +328,6 @@ export function linedBox(lineup: Lineup, side: Side, { x, y, width, height }: Bo
   const top = linedRow(lineup, side, middle, y);
   return { x, y: top, width, height: linedRow(lineup, side, middle, y + Math.max(1, height) - 1) + 1 - top };
 }
-
-type Size = { readonly width: number; readonly height: number };
 
 /** Two images from their top left corners, for when nothing's known of how they differ. The same one twice is an image alone. */
 export function asTheyAre(golden: Size, current: Size): Lineup {

@@ -7,6 +7,8 @@ export type Point = { readonly x: number; readonly y: number; readonly column?: 
 
 /** Less than this is a click, or a slip. */
 const MIN_DRAWN_PIXELS = 4;
+/** Whether a pointer's gone far enough from where it went down to be drawing, in CSS pixels. */
+export const isDrag = (across: number, down: number) => Math.max(Math.abs(across), Math.abs(down)) >= MIN_DRAWN_PIXELS;
 
 /** The whole pixels between two points, inside an image. */
 export function boxBetween(from: Point, to: Point, size: { readonly width: number; readonly height: number }): BoundingBox {

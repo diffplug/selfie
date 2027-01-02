@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { ALL, cameraFor, GUTTER, PAD, scaleWords, settledAt } from "../src/client/looking.ts";
+import { asTheyAre } from "../src/shared/lineup.ts";
+import { ALL, cameraFor, GUTTER, PAD, partsOf, regionAround, scaleWords, settledAt } from "../src/client/looking.ts";
 
 const ROOM = { width: 1200, height: 800 };
 
@@ -39,4 +40,29 @@ describe("cameraFor", () => {
 
 test("scaleWords says a page's own size plainly", () => {
   expect([1, 0.5, 3].map(scaleWords)).toEqual(["1:1", "50%", "3×"]);
+});
+
+describe("partsOf", () => {
+  const size = { width: 1000, height: 9000 };
+  const partsFor = (...boxes: readonly (readonly [y: number, height: number])[]) =>
+    partsOf({ ...asTheyAre(size, size), changes: boxes.map(([y, height]) => ({ at: { x: 100, y, width: 300, height }, color: "#ff0050" })) }, ROOM, 1);
+
+  test("shows changes that are near each other at once, and ones far apart in turn, top to bottom", () => {
+    expect(partsFor()).toEqual([]);
+    expect(partsFor([100, 50], [400, 50])).toEqual([{ x: 100, y: 100, width: 300, height: 350 }]);
+    expect(partsFor([8000, 50], [100, 50], [300, 50]).map(({ y }) => y)).toEqual([100, 8000]);
+  });
+});
+
+describe("regionAround", () => {
+  const whole = { width: 1000, height: 9000 };
+
+  test("keeps what's around a small change, and never goes past an edge", () => {
+    expect(regionAround({ x: 10, y: 20, width: 10, height: 10 }, whole, { width: 500, height: 400 }, 1)).toEqual({ x: 0, y: 0, width: 500, height: 400 });
+    expect(regionAround({ x: 980, y: 8980, width: 10, height: 10 }, whole, { width: 500, height: 400 }, 1)).toEqual({ x: 500, y: 8600, width: 500, height: 400 });
+  });
+
+  test("starts at the top of a change that's too long to show", () => {
+    expect(regionAround({ x: 0, y: 1000, width: 1000, height: 5000 }, whole, { width: 500, height: 400 }, 1)).toEqual({ x: 0, y: 960, width: 1000, height: 800 });
+  });
 });

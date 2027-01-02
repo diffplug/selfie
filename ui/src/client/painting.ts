@@ -44,21 +44,28 @@ export function hatch(context: CanvasRenderingContext2D, x: number, y: number, w
 }
 
 /** How much of `width` columns from `x` an image really has, since one may be narrower than the other. */
-export const columnsOn = (image: HTMLImageElement, x: number, width: number) => Math.max(0, Math.min(width, image.naturalWidth - x));
+const columnsOn = (image: HTMLImageElement, x: number, width: number) => Math.max(0, Math.min(width, image.naturalWidth - x));
 
 /** Each band of columns' last, which one that opened fewer gaps reaches sooner. */
 export const lastBands = <Of extends Band>(bands: readonly Of[]): readonly Of[] => [...new Map(bands.map((band) => [band.x, band])).values()];
+
+/**
+ * Some of an image's rows across a band, `h` device pixels tall from `y`, hatched where only the wider image reaches. `X` is
+ * the device pixel a column starts at.
+ */
+export function putRows(context: CanvasRenderingContext2D, image: HTMLImageElement, band: Band, from: number, rows: number, X: (x: number) => number, y: number, h: number, ratio: number): void {
+  const real = columnsOn(image, band.x, band.width);
+  const [x, end, right] = [X(band.x), X(band.x + real), X(band.x + band.width)];
+  if (real > 0 && rows > 0) context.drawImage(image, band.x, from, real, rows, x, y, end - x, h);
+  hatch(context, end, y, right - end, h, ratio);
+}
 
 /** Part of an image with its gaps open, filling the canvas at `scale` device pixels to an image pixel. */
 export function paintLined(context: CanvasRenderingContext2D, image: HTMLImageElement, { bands, height }: Lineup, side: Side, region: BoundingBox, scale: number, ratio: number): void {
   // To whole device pixels, so pieces that meet have no crack between them.
   const X = (x: number) => Math.round((x - region.x) * scale);
   const Y = (y: number) => Math.round((y - region.y) * scale);
-  const put = (band: Band, from: number, rows: number, top: number, bottom: number) => {
-    const columns = columnsOn(image, band.x, band.width);
-    if (columns > 0 && rows > 0) context.drawImage(image, band.x, from, columns, rows, X(band.x), Y(top), X(band.x + columns) - X(band.x), Y(bottom) - Y(top));
-    if (columns < band.width) hatch(context, X(band.x + columns), Y(top), X(band.x + band.width) - X(band.x + columns), Y(bottom) - Y(top), ratio);
-  };
+  const put = (band: Band, from: number, rows: number, top: number, bottom: number) => putRows(context, image, band, from, rows, X, Y(top), Y(bottom) - Y(top), ratio);
   context.clearRect(0, 0, context.canvas.width, context.canvas.height);
   smoothFor(context, scale);
   for (const band of bands) {

@@ -338,21 +338,23 @@ export function DetailScreen({
         )}
       </InTopBar>
 
-      {filled ? <AriaStatus key={message} className="selfie-said">{message}</AriaStatus> : (
+      {filled ? (
+        <AriaStatus key={message} className="selfie-said">{message}</AriaStatus>
+      ) : (
         <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
-        <StateLabel state={row.state} />
-        <DecisionLabel row={row} />
-        {isDecidable(row.state) && row.decision !== null && (
-          <Text className="selfie-muted">
-            by {row.decision.actor}, <RelativeTime date={new Date(row.decision.at)} />.
-          </Text>
-        )}
-        {decisionRow?.state === "added" && !comparedWithNote && renamedFrom === undefined && <Text className="selfie-muted">Nothing has been approved for this story yet. Approving makes this image what later batches compare with.</Text>}
-        {decisionRow?.state === "removed" && <Text className="selfie-muted">This story was approved, and this batch doesn't have it. Approving says it's meant to be gone, so later batches stop asking.</Text>}
-        {decidable && !mayDecide && view.onlooker !== null && <Text className="selfie-muted">{onlookerSays(view)}.</Text>}
-        <StorybookLinkTo row={row} view={view} />
-        <AriaStatus className="selfie-muted">{message}</AriaStatus>
-      </Stack>
+          <StateLabel state={row.state} />
+          <DecisionLabel row={row} />
+          {isDecidable(row.state) && row.decision !== null && (
+            <Text className="selfie-muted">
+              by {row.decision.actor}, <RelativeTime date={new Date(row.decision.at)} />.
+            </Text>
+          )}
+          {decisionRow?.state === "added" && !comparedWithNote && renamedFrom === undefined && <Text className="selfie-muted">Nothing has been approved for this story yet. Approving makes this image what later batches compare with.</Text>}
+          {decisionRow?.state === "removed" && <Text className="selfie-muted">This story was approved, and this batch doesn't have it. Approving says it's meant to be gone, so later batches stop asking.</Text>}
+          {decidable && !mayDecide && view.onlooker !== null && <Text className="selfie-muted">{onlookerSays(view)}.</Text>}
+          <StorybookLinkTo row={row} view={view} />
+          <AriaStatus className="selfie-muted">{message}</AriaStatus>
+        </Stack>
       )}
 
       <ActionFailure state={state} />
@@ -376,30 +378,30 @@ export function DetailScreen({
       )}
       {!filled && (
         <>
-      {comparedWithNote ? (
-        <Banner variant="info" title="Compared with the image when noted" description="Nothing has been approved for this story yet, so what's shown is what's changed since its newest note. Approving makes this image what later batches compare with." />
-      ) : (
-        <Notes row={row} diff={diff} approvedIn={approvedIn} renamedFrom={renamedFrom} renamedTo={[...renames].find(([, from]) => from === row.story)?.[0]} />
-      )}
-      {sinceRow !== undefined && state.sinceBase?.base != null && (
-        <Text as="p" className="selfie-muted">
-          Compared with what {state.sinceBase.base.branch} rendered at <Sha sha={state.sinceBase.base.gitSha} />, where this commit started from, approved or not.
-          {decisionRow !== null && decisionRow.goldenHash !== row.goldenHash && " A decision here is on this image, as this batch compares it with what's approved."}
-        </Text>
-      )}
-      <OfferedBanner offered={offered} onLookThrough={lookThrough} />
-      {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
-      <LiveStories
-        row={row}
-        view={view}
-        open={liveOpen}
-        onToggle={() => setLiveOpen(!liveOpen)}
-        feedback={feedback}
-        control={live}
-        movesOn={movesOn}
-        onBegin={() => setRejectingStory(null)}
-        onRejected={rejected}
-      />
+          {comparedWithNote ? (
+            <Banner variant="info" title="Compared with the image when noted" description="Nothing has been approved for this story yet, so what's shown is what's changed since its newest note. Approving makes this image what later batches compare with." />
+          ) : (
+            <Notes row={row} diff={diff} approvedIn={approvedIn} renamedFrom={renamedFrom} renamedTo={[...renames].find(([, from]) => from === row.story)?.[0]} />
+          )}
+          {sinceRow !== undefined && state.sinceBase?.base != null && (
+            <Text as="p" className="selfie-muted">
+              Compared with what {state.sinceBase.base.branch} rendered at <Sha sha={state.sinceBase.base.gitSha} />, where this commit started from, approved or not.
+              {decisionRow !== null && decisionRow.goldenHash !== row.goldenHash && " A decision here is on this image, as this batch compares it with what's approved."}
+            </Text>
+          )}
+          <OfferedBanner offered={offered} onLookThrough={lookThrough} />
+          {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
+          <LiveStories
+            row={row}
+            view={view}
+            open={liveOpen}
+            onToggle={() => setLiveOpen(!liveOpen)}
+            feedback={feedback}
+            control={live}
+            movesOn={movesOn}
+            onBegin={() => setRejectingStory(null)}
+            onRejected={rejected}
+          />
         </>
       )}
       <ImageCompare

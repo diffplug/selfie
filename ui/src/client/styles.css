@@ -794,6 +794,10 @@ code {
   transition: clip-path 260ms cubic-bezier(0.3, 0.7, 0.1, 1);
 }
 
+.selfie-change i span {
+  position: absolute;
+}
+
 .selfie-change:hover i {
   clip-path: inset(0);
 }
@@ -953,10 +957,6 @@ code {
 .selfie-pane-button:focus-visible {
   outline: var(--borderWidth-thick) solid var(--focus-outlineColor);
   outline-offset: 1px;
-}
-
-.selfie-stack {
-  position: relative;
 }
 
 .selfie-outlines {
@@ -1297,6 +1297,7 @@ code {
 }
 
 .selfie-stack {
+  position: relative;
   cursor: crosshair;
   touch-action: none;
   user-select: none;

@@ -3,7 +3,7 @@
 import type { BoundingBox, BoxPair, ChangedHunk, PixelDiff, HunkKind } from "./api.ts";
 
 /** Hunks close enough to read as one change, and the box around them in each image. */
-export interface HunkGroup extends BoxPair {
+interface HunkGroup extends BoxPair {
   /** The most that any of them is: changed, then moved, then spacing. */
   readonly kind: HunkKind;
   readonly hunks: readonly ChangedHunk[];
@@ -17,6 +17,9 @@ export const describeBox = ({ x, y, width, height }: BoundingBox) => `${width}×
 /** A side of a hunk that only the other image has. */
 export const isEmptyBox = ({ width, height }: BoundingBox) => width === 0 || height === 0;
 
+export const areaOf = ({ width, height }: { readonly width: number; readonly height: number }) => width * height;
+
+/** The box around both. */
 export function hull(p: BoundingBox, q: BoundingBox): BoundingBox {
   if (isEmptyBox(p)) return q;
   if (isEmptyBox(q)) return p;

@@ -1,19 +1,19 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import type { RenderRow } from "../shared/api.ts";
 import { hunkKeysOfRow } from "./crosscuts.ts";
 import { computedRecord } from "./differ.ts";
 import { useFetched } from "./hooks.ts";
 import { rows } from "./stories/fixtures.ts";
 import { RECORDS } from "./stories/images.generated.ts";
-import { pressSettled, settled, StoryPage } from "./stories/storyPage.tsx";
+import { drawOn, moveRendered, press, pressSettled, settled, StoryPage, writeIn, type StoryPageArgs } from "./stories/storyPage.tsx";
 
 /** A story with these of its hunks accepted, whose keys are what its images really hold. */
-function Accepted({ row, hunks }: { readonly row: RenderRow; readonly hunks: readonly number[] }) {
+function Accepted({ row, hunks, add }: { readonly row: RenderRow; readonly hunks: readonly number[]; readonly add?: StoryPageArgs["add"] }) {
   const { data: keys } = useFetched(row.story, () => hunkKeysOfRow(row));
   if (keys === null) return null;
   const accepted = new Set(hunks.flatMap((hunk) => keys[hunk] ?? []));
-  return <StoryPage row={row} accepted={accepted} />;
+  return <StoryPage row={row} accepted={accepted} {...(add === undefined ? {} : { add })} />;
 }
 
 const meta = { title: "Pages/Story/Crosscuts", component: Accepted } satisfies Meta<typeof Accepted>;
@@ -71,5 +71,33 @@ export const GoldenOnRecord: Story = {
     await drawn(canvasElement);
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Show the golden on record" }));
     await expect(within(canvasElement).getByRole("button", { name: "Show with crosscuts" })).toBeVisible();
+  },
+};
+/** Going back to the golden on record opens a gap above a box that's drawn, which stays on the pixels it was drawn around. */
+export const ABoxDrawnHoldsAsTheGoldenChanges: Story = {
+  args: { row: rows.shorter("components-list--with-row-gone"), hunks: [0], add: fn(async () => undefined) },
+  play: async ({ args, canvasElement }) => {
+    await drawn(canvasElement);
+    await press("r")();
+    const rejecting = await within(canvasElement).findByRole("dialog", { name: /^Rejecting/ });
+    const drawAndSave = async (before: () => Promise<void>) => {
+      await settled(canvasElement);
+      const crop = canvasElement.querySelector<HTMLElement>('.selfie-crop[data-side="current"]')!;
+      const { height } = crop.getBoundingClientRect();
+      await drawOn(crop, [20, height * 0.8], [120, height * 0.9]);
+      await moveRendered();
+      await before();
+      writeIn(rejecting, "This");
+      await userEvent.click(within(rejecting).getByRole("button", { name: /^Save note/ }));
+      await moveRendered();
+      return (args.add as ReturnType<typeof fn>).mock.lastCall![0].box;
+    };
+    const held = await drawAndSave(async () => undefined);
+    const changed = await drawAndSave(async () => {
+      await userEvent.click(within(canvasElement).getByRole("button", { name: "Show the golden on record" }));
+      await settled(canvasElement);
+    });
+    await expect(held).not.toBeNull();
+    await expect(changed).toEqual(held);
   },
 };

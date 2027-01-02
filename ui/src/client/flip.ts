@@ -4,10 +4,10 @@
 //            the line, and fades where the line has just been.
 // It draws only while something's moving. With one image, all there is to do is look closer.
 import type { BoundingBox } from "../shared/api.ts";
-import { linedRows, rowsOn, topOn, type Band, type Lineup, type Run, type Side } from "../shared/lineup.ts";
+import { bandHolding, bandsAt, largestOf, linedRows, otherSide, rowsOn, topOn, type Band, type Lineup, type Side } from "../shared/lineup.ts";
 import type { Light } from "./differ.worker.ts";
 import { GUTTER, type Camera } from "./looking.ts";
-import { columnsOn, hatch, lastBands, smoothFor } from "./painting.ts";
+import { hatch, lastBands, putRows, smoothFor } from "./painting.ts";
 
 const GLIDE_MS = 300;
 const GAPS_MS = 220;
@@ -75,7 +75,7 @@ export interface Showing {
 }
 
 /** Which image a pair is first shown by, and how long until it cuts to the current one, if it does. */
-export interface Entry {
+interface Entry {
   readonly side: Side;
   readonly cutAfter: number | null;
 }
@@ -90,12 +90,11 @@ export interface Place {
 /** Long enough on the golden to take it in. */
 const ARRIVING: Entry = { side: "golden", cutAfter: 450 };
 
-const otherSide = (side: Side): Side => (side === "golden" ? "current" : "golden");
-const areaOf = ({ width, height }: BoundingBox) => width * height;
-
 export class Flip {
   side: Side = "current";
   private showing: Showing | null = null;
+  /** The strips have one color, since many changes can share a stretch of them: the largest one's. */
+  private stripColor = "#0000";
   private light: (Light & { readonly columns: number }) | null = null;
   /** The latest light asked for, while it's on its way. */
   private asked: symbol | null = null;
@@ -130,6 +129,8 @@ export class Flip {
   private raf = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private frame = 0;
+  /** What the last frame had everything placed by. */
+  private placing: readonly unknown[] = [];
   private readonly sides = new Set<() => void>();
   private readonly frames = new Set<() => void>();
 
@@ -138,7 +139,7 @@ export class Flip {
     return () => void this.sides.delete(hear);
   };
 
-  /** Hears every frame, for whatever's laid over the images. */
+  /** Hears each frame that puts the images anywhere new, for whatever's laid over them. */
   readonly onFrame = (hear: () => void) => {
     this.frames.add(hear);
     return () => void this.frames.delete(hear);
@@ -154,6 +155,8 @@ export class Flip {
       this.raf = 0;
       this.canvas = null;
       this.showing = null;
+      // It was for a pair that never came.
+      this.entry = null;
       this.dropLight();
     };
   }
@@ -174,6 +177,7 @@ export class Flip {
   show(showing: Showing, camera: Camera) {
     const same = this.showing?.id === showing.id;
     this.showing = showing;
+    this.stripColor = largestOf(showing.lineup.changes)?.color ?? "#0000";
     this.dropLight();
     this.look(camera, false);
     this.askForLight(0);
@@ -302,17 +306,17 @@ export class Flip {
     const across = (x - this.left.at(now)) / scale;
     const column = began ?? clamp(Math.floor(across / (width + GUTTER)), 0, this.camera.columns - 1);
     const inColumn = clamp(across - column * (width + GUTTER), 0, width);
-    const band = laid.filter((each) => each.x <= inColumn && (inColumn < each.x + each.width || each.x + each.width === width));
+    const band = bandsAt(laid, inColumn);
     const row = clamp((y - this.top.at(now)) / scale, 0, per) + column * per;
     const found = band.find((each) => each.tall > 0 && row < each.top + each.tall) ?? band.findLast((each) => each.tall > 0);
     if (found === undefined) return { x: inColumn, y: row, column };
     return { x: inColumn, y: found.y + clamp((row - found.top) / found.tall, 0, 1) * linedRows(found), column };
   }
 
-  /** Where a lined-up box is on screen at this moment: a piece in each page column it's in. */
-  piecesAt(box: BoundingBox): readonly BoundingBox[] {
+  /** Where a lined-up box is on screen, now or once nothing's moving: a piece in each page column it's in. */
+  piecesAt(box: BoundingBox, when: "now" | "settled" = "now"): readonly BoundingBox[] {
     if (this.showing === null) return [];
-    const now = performance.now();
+    const now = when === "now" ? performance.now() : Infinity;
     return this.piecesOf(box, this.laid(now), this.scale.at(now), this.left.at(now), this.top.at(now));
   }
 
@@ -424,8 +428,8 @@ export class Flip {
   /** A lined-up box where it is at this moment: a piece in each page column it's in. */
   private piecesOf({ x, y, width, height }: BoundingBox, laid: readonly Laid[], scale: number, left: number, top: number): BoundingBox[] {
     const middle = x + width / 2;
+    const inBand = bandsAt(laid, middle);
     const rowAt = (row: number) => {
-      const inBand = laid.filter((each) => each.x <= middle && middle < each.x + each.width);
       const found = inBand.find((each) => row < each.y + linedRows(each)) ?? inBand.at(-1);
       if (found === undefined) return row;
       return found.top + (row - found.y) * (found.tall / Math.max(1, linedRows(found)));
@@ -490,13 +494,7 @@ export class Flip {
       for (let column = 0; column < columns; column++) {
         context.save();
         clipTo(column);
-        const put = (image: HTMLImageElement, band: Band, from: number, rows: number, y: number, h: number) => {
-          const real = columnsOn(image, band.x, band.width);
-          const [x, end, right] = [X(column, band.x), X(column, band.x + real), X(column, band.x + band.width)];
-          if (real > 0 && rows > 0) context.drawImage(image, band.x, from, real, rows, x, y, end - x, h);
-          // Where only the wider one reaches.
-          hatch(context, end, y, right - end, h, ratio);
-        };
+        const put = (image: HTMLImageElement, band: Band, from: number, rows: number, y: number, h: number) => putRows(context, image, band, from, rows, (x) => X(column, x), y, h, ratio);
         for (const each of laid) {
           if (each.tall <= 0 || each.top >= (column + 1) * per || each.top + each.tall <= column * per) continue;
           const [y, h] = [Y(column, each.top), Y(column, each.top + each.tall) - Y(column, each.top)];
@@ -551,9 +549,9 @@ export class Flip {
     }
     const { light } = this;
     const lit = light === null ? 0 : 0.9 * (1 - clamp((now - this.flash) / FLASH_MS, 0, 1));
-    const shine = (onto: CanvasRenderingContext2D, glow: ImageBitmap) => {
-      const from = glow.width / lineup.width;
-      const down = glow.height / lineup.height;
+    const shine = (onto: CanvasRenderingContext2D, bitmap: ImageBitmap) => {
+      const from = bitmap.width / lineup.width;
+      const down = bitmap.height / lineup.height;
       for (const each of laid) {
         const rows = linedRows(each);
         if (rows === 0) continue;
@@ -562,14 +560,21 @@ export class Flip {
         inColumns(each.top, each.top + shown, (column) => {
           onto.save();
           if (each.tall > 0) clipTo(column, onto);
-          onto.drawImage(glow, each.x * from, each.y * down, each.width * from, rows * down, X(column, each.x), Y(column, each.top), X(column, each.x + each.width) - X(column, each.x), Y(column, each.top + shown) - Y(column, each.top));
+          onto.drawImage(bitmap, each.x * from, each.y * down, each.width * from, rows * down, X(column, each.x), Y(column, each.top), X(column, each.x + each.width) - X(column, each.x), Y(column, each.top + shown) - Y(column, each.top));
           onto.restore();
         });
       }
     };
     if (lit > 0) {
+      // Smoothed whatever the size, since the glow is small, and blurred by being drawn large.
+      const smooth = context.imageSmoothingEnabled;
+      context.imageSmoothingEnabled = true;
       context.globalAlpha = lit;
       shine(context, light!.glow);
+      context.imageSmoothingEnabled = smooth;
+      context.globalAlpha = 0.8 * lit;
+      shine(context, light!.exact);
+      context.globalAlpha = lit;
       for (const { at, color } of lineup.changes) {
         if (Math.max(at.width, at.height) * scale >= SPOT) continue;
         for (const piece of this.piecesOf(at, laid, scale, left, top)) this.spot(context, piece, ratio, color);
@@ -604,23 +609,26 @@ export class Flip {
         strip(leftOf(column), above, width * scale, STRIP);
         strip(beside(leftOf(column)), top, STRIP, (Math.min(tall, (column + 1) * per) - column * per) * scale);
       });
-      // One color, since many changes can share a stretch: the largest one's.
-      const [first] = lineup.changes;
-      context.fillStyle = first === undefined ? "#0000" : lineup.changes.reduce((most, each) => (areaOf(each.at) > areaOf(most.at) ? each : most), first).color;
+      context.fillStyle = this.stripColor;
       inColumns(0, tall, (column) => {
         for (const [from, to] of light.edges.columns[column] ?? []) strip(leftOf(column) + from * scale, above, Math.max(2, (to - from) * scale), STRIP);
       });
       // Rows go where the widest band puts them, since that's what shifts.
       const band = laid.reduce((most, each) => (each.width > most.width ? each : most));
+      const widest = laid.filter(({ x }) => x === band.x);
       for (const [from, to] of light.edges.rows) {
-        for (const piece of this.piecesOf({ x: band.x, y: from, width: band.width, height: to - from }, laid, scale, left, top)) strip(beside(piece.x - band.x * scale), piece.y, STRIP, Math.max(2, piece.height));
+        for (const piece of this.piecesOf({ x: band.x, y: from, width: band.width, height: to - from }, widest, scale, left, top)) strip(beside(piece.x - band.x * scale), piece.y, STRIP, Math.max(2, piece.height));
       }
     }
 
     const moving = [this.scale, this.left, this.top, this.rows, this.gaps, this.lag].some((each) => each.busy(now)) || this.leaving !== null || ghost || lit > 0;
     if (moving) this.wake();
-    this.frame++;
-    for (const hear of this.frames) hear();
+    const placing = [this.showing, this.camera, wide, high, scale, left, top, this.rows.at(now), this.gaps.at(now)];
+    if (placing.some((each, index) => each !== this.placing[index])) {
+      this.placing = placing;
+      this.frame++;
+      for (const hear of this.frames) hear();
+    }
     // For whoever waits for it to be done, as its stories do.
     canvas.toggleAttribute("data-pending", moving || this.asked !== null || this.timed);
   };
@@ -634,7 +642,7 @@ export class Flip {
     for (const flight of lineup.moves) {
       // Where a block is now, and the row the other image has there.
       const shown = (box: BoundingBox, side: Side) => {
-        const band = laid.find((each) => each.x <= box.x && box.x < each.x + each.width && topOn(each, side) <= box.y && box.y < topOn(each, side) + rowsOn(each, side));
+        const band = bandHolding(laid, side, box);
         return band === undefined ? { y: box.y, other: box.y } : { y: band.top + box.y - topOn(band, side), other: box.y - topOn(band, side) + topOn(band, otherSide(side)) };
       };
       const [was, is] = [shown(flight.golden, "golden"), shown(flight.current, "current")];

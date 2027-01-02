@@ -1,10 +1,8 @@
 // The boxes drawn over an image, or a live story, as shares of its size, so at any zoom.
 import type { CSSProperties } from "react";
 import type { BoundingBox, Note } from "../shared/api.ts";
+import type { Size } from "../shared/lineup.ts";
 import { NoteChip, useIsPointedAt } from "./hoveredNote.tsx";
-
-import type { Size } from "./looking.ts";
-export type { Size };
 
 export const share = (part: number, whole: number) => `${(part / whole) * 100}%`;
 export const placed = ({ x, y, width, height }: BoundingBox, size: Size) => ({
