@@ -6,9 +6,10 @@ export interface SqlStatement {
   readonly sql: string;
   readonly params?: readonly SqlParam[];
   /**
-   * Running this again, after it may already have run, returns the same rows and
-   * changes nothing further. An adapter may then resend it after a failure that
-   * leaves the outcome unknown, such as a lost response. Absent means it must not.
+   * Running the whole request this is sent in again, after it may already have run,
+   * returns the same rows and changes nothing further. An adapter may resend a
+   * request whose statements are all marked, whole, after a failure that leaves the
+   * outcome unknown, such as a lost response. Absent means it must not.
    */
   readonly idempotent?: boolean;
 }
