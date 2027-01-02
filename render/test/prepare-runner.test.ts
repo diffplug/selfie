@@ -35,13 +35,26 @@ vi.mock(import("node:child_process"), async (importOriginal) => {
 // A stand-in for the Docker CLI: `local` is the platform of the image on disk (empty if absent), and
 // `pulled` is what a pull leaves there, unless there's a `stuck`, and then a pull doesn't end. A
 // `stall-once` makes only the next pull hang, an `error` fails only the next pull with its text, and
-// an `again` fails every pull with its text. Like Docker 28, it has no `image inspect --platform`. A worker it runs keeps its job and never answers.
+// an `again` fails every pull with its text. Like Docker 28, it has no `image inspect --platform`.
+// Docker itself runs `server`, the image's platform unless there's one, and `none` stands for a CLI
+// like Podman's that can't report it. A worker it runs keeps its job and never answers, unless
+// there's a `fatal`, and then it reports that and exits, as a browser that won't launch does.
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE_DIR/calls"
 LOCAL=$(cat "$FAKE_DIR/local")
 case "$1 $2" in
-  "version --format") echo 29.0.0 ;;
+  "version --format")
+    if [ "$3" = "{{.Server.Version}}" ]; then echo 29.0.0
+    elif [ "$(cat "$FAKE_DIR/server" 2>/dev/null)" = none ]; then echo "template: can't evaluate field Arch" >&2; exit 125
+    elif [ -e "$FAKE_DIR/server" ]; then cat "$FAKE_DIR/server"; else echo linux/arm64; fi
+    ;;
   "run --rm")
+    if [ -e "$FAKE_DIR/fatal" ]; then
+      cat > /dev/null
+      printf '{"type":"fatal","message":"%s"}\n' "$(cat "$FAKE_DIR/fatal")"
+      echo "qemu: uncaught target signal 5 (Trace/breakpoint trap) - core dumped" >&2
+      exit 1
+    fi
     cat > "$FAKE_DIR/job.part" && mv "$FAKE_DIR/job.part" "$FAKE_DIR/job"
     exec sleep 30
     ;;
@@ -72,8 +85,9 @@ describe("prepareRunner with a container", () => {
   let dir: string;
   const savedPath = process.env["PATH"];
 
-  const fake = async (options: { local: string; pulled?: string; stuck?: true }) => {
+  const fake = async (options: { local: string; pulled?: string; stuck?: true; server?: string }) => {
     await writeFile(path.join(dir, "local"), options.local);
+    if (options.server) await writeFile(path.join(dir, "server"), options.server);
     await writeFile(path.join(dir, "pulled"), options.pulled ?? options.local);
     if (options.stuck) await writeFile(path.join(dir, "stuck"), "");
   };
@@ -222,5 +236,43 @@ describe("prepareRunner with a container", () => {
     await expect.poll(sent, { timeout: 30_000 }).toBeLessThan(2 ** 31);
     abort.abort();
     await expect(rendering).rejects.toThrow("Render aborted.");
+  });
+
+  const startFailure = async (server: string) => {
+    await fake({ local: runner.platform, server });
+    await writeFile(path.join(dir, "fatal"), "browser.newContext: Target page, context or browser has been closed");
+    return render({
+      storybookDir: fileURLToPath(new URL("./fixtures/storybook", import.meta.url)),
+      outDir: path.join(dir, "out"),
+      log: () => {},
+    }).then(
+      () => expect.unreachable(),
+      (error: unknown) => {
+        expect(error).toBeInstanceOf(RenderError);
+        return (error as Error).message;
+      },
+    );
+  };
+
+  test("a worker that doesn't start under emulation names the platforms and the ways around it", async () => {
+    const message = await startFailure("linux/amd64");
+    expect(message).toContain("browser.newContext: Target page, context or browser has been closed");
+    expect(message).toContain(`The image is for ${runner.platform}, but Docker here runs linux/amd64`);
+    expect(message).toContain("--native");
+    expect(message).not.toContain("qemu:");
+  });
+
+  test("a Docker that can't report its platform passes the check, and keeps a start failure's logs", async () => {
+    const message = await startFailure("none");
+    expect(message).toContain("The container worker didn't start");
+    expect(message).toContain("qemu:");
+    expect(message).not.toContain("emulation");
+  });
+
+  test("a worker that doesn't start on its own platform keeps its logs", async () => {
+    const message = await startFailure(runner.platform);
+    expect(message).toContain("The container worker didn't start");
+    expect(message).toContain("qemu:");
+    expect(message).not.toContain("emulation");
   });
 });

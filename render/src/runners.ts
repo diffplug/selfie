@@ -85,13 +85,14 @@ export async function checkImage(runner: ContainerRunner, signal?: AbortSignal):
  * must have been recorded on this machine. A container needs Docker, and the image on the
  * declared platform, which is pulled if absent and works offline after that. An abort
  * stops whichever Docker command is running, and the caller reports it, since what this throws
- * by then may say anything.
+ * by then may say anything. For a container, resolves to the platform Docker itself runs, like
+ * `linux/amd64`, when Docker reports one, so a worker that won't start under emulation can say so.
  */
 export async function prepareRunner(
   runner: RenderEnvironment["runner"],
   signal?: AbortSignal,
   log?: (line: string) => void,
-): Promise<void> {
+): Promise<string | undefined> {
   if (runner.kind === "native") {
     const here = currentNativeRunner();
     const { os, osRelease, arch } = runner;
@@ -100,12 +101,25 @@ export async function prepareRunner(
         `This native environment records ${os} ${osRelease} ${arch}, but this machine is ${here.os} ${here.osRelease} ${here.arch}.`,
       );
     }
-    return;
+    return undefined;
   }
 
-  await docker(["version", "--format", "{{.Server.Version}}"], DOCKER_QUERY_TIMEOUT_MS, signal).catch((error: Error) => {
-    throw new RenderError(`Docker is unavailable: ${error.message}`);
-  });
+  // The platform is best effort: a Docker-compatible CLI like Podman has no `.Server.Arch`, and
+  // then only `.Server.Version` decides whether Docker is there.
+  const dockerPlatform = await docker(
+    ["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"],
+    DOCKER_QUERY_TIMEOUT_MS,
+    signal,
+  ).then(
+    (out) => out.trim() || undefined,
+    () =>
+      docker(["version", "--format", "{{.Server.Version}}"], DOCKER_QUERY_TIMEOUT_MS, signal).then(
+        () => undefined,
+        (error: Error) => {
+          throw new RenderError(`Docker is unavailable: ${error.message}`);
+        },
+      ),
+  );
   const inspect = () => checkImage(runner, signal);
   await inspect()
     .catch(async () => {
@@ -115,6 +129,20 @@ export async function prepareRunner(
     .catch((error: Error) => {
       throw new RenderError(`Can't get ${runner.image} for ${runner.platform}: ${error.message}`);
     });
+  return dockerPlatform;
+}
+
+/**
+ * Why a container worker didn't start, when its image's platform isn't the one Docker runs. Docker
+ * then emulates it, and Chromium can crash before its first page. Only the first line of the
+ * cause is kept, since the browser's own logs say nothing about the platform.
+ */
+function emulatedStartError(runner: ContainerRunner, dockerPlatform: string, cause: string): string {
+  return [
+    `The container worker didn't start: ${cause.trim().split("\n")[0]}`,
+    `The image is for ${runner.platform}, but Docker here runs ${dockerPlatform}, so the image ran under emulation, where the browser may not start.`,
+    `Render with --native, or set the environment's runner in selfie.config.json to a ${dockerPlatform} image digest and "platform": "${dockerPlatform}". Either gives a different environment ID.`,
+  ].join("\n");
 }
 
 /** Everything `docker run` gets: no network, no capabilities, no host environment, one writable directory. */
@@ -181,6 +209,8 @@ export interface WorkerRun {
   job: Omit<WorkerJob, "buildDir" | "outDir">;
   buildDir: string;
   outDir: string;
+  /** What `prepareRunner` resolved to: the platform Docker runs, for a container. */
+  dockerPlatform?: string | undefined;
   signal: AbortSignal | undefined;
   onStarted: () => void;
   onStory: (result: WorkerStoryResult) => void;
@@ -267,6 +297,8 @@ export function runWorker(run: WorkerRun): Promise<WorkerOutcome> {
       run.signal?.removeEventListener("abort", stop);
       if (run.signal?.aborted) return reject(new RenderError("Render aborted."));
       if (runtime === undefined || (fatal !== undefined && results.size === 0 && !done)) {
+        if (runner.kind === "container" && run.dockerPlatform && run.dockerPlatform !== runner.platform)
+          return reject(new RenderError(emulatedStartError(runner, run.dockerPlatform, fatal ?? exit)));
         return reject(
           new RenderError(
             `The ${runner.kind} worker didn't start: ${fatal ?? exit}${stderrTail ? `\n${stderrTail.trim()}` : ""}`,
