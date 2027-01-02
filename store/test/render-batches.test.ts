@@ -24,12 +24,10 @@ import {
   replaying,
 } from "./contract/render-batches-contract.ts";
 import { pngOf } from "./support/png-builder.ts";
-import { hashOf, withParamMode } from "./support/sql-params.ts";
+import { hashOf, ON, withParamMode } from "./support/sql-params.ts";
 import { createTempStore } from "./support/temp-store.ts";
 import { sharpCodec } from "../src/adapters/sharp-codec.ts";
 import { STORE_TABLES } from "../src/core/store.ts";
-
-const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
 for (const mode of ["number", "string"] as const) {
   describeBatchContract("local SQLite", mode, async () => {
