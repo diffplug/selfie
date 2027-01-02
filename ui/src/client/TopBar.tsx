@@ -9,6 +9,7 @@ import type { StoryNavigation } from "./filter.ts";
 import { useRejected } from "./rejected.ts";
 import { AppLink, followLink, go, navigate, storiesPath } from "./router.tsx";
 import { BUTTON, LEAST_SQUARES, lineOf, SQUARE, SQUARE_GAP, standingOf, windowAround, windowKeeping, type Standing } from "./strip.ts";
+import { useRoom } from "./useRoom.ts";
 import { Sha, StateMark } from "./words.tsx";
 
 interface Slots {
@@ -216,15 +217,7 @@ function Sequence({ stories, at, hrefOf, navigation: { previous, next } }: Seque
   const rejected = useRejected();
   const standings = useMemo(() => stories.map(({ story, render }) => standingOf(story, render, rejected)), [stories, rejected]);
   const strip = useRef<HTMLSpanElement>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const row = strip.current!;
-    const measure = () => setWidth(row.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    return () => observer.disconnect();
-  }, []);
+  const width = useRoom(strip)?.width ?? 0;
   const total = stories.length;
   const room = Math.max(0, width - 2 * BUTTON);
   const fits = total * PITCH <= room;

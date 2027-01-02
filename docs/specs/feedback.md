@@ -30,8 +30,8 @@ A note is what's wrong with an image, for an agent to act on.
 | `live` | What it says of a live story, for a note written on one ([Live notes](#live-notes)), and absent for any other |
 
 - **Must let a note be on any story with any state**, not only on one that changed, since most feedback is that something looks wrong (rationale).
-- **Must put a note on the image showing: stacked, the one shown, where the diff image counts as the current one, and side by side, where every image shows, the story's own image, or with none, its golden** (rationale). A story with no image to show takes a note too, with no image.
-- **Must take a note's box from what someone drew on a stacked image, or a zoomed one where it's the story's only image, or else the box around the hunks they selected, or else all of the image**, on the image the note is on.
+- **Must put a note with a box on the image the box was drawn on, and any other on the story's own image, or with none, its golden**, whichever is showing (rationale). A story with no image to show takes a note too, with no image.
+- **Must take a note's box from what someone drew on an image, flipping or beside the other one, or else the change they went to with `n` or `p`, or else all of the image**, in that image's own pixels, however it's folded, zoomed, or lined up. A change that's only in the golden is on the golden.
 - **Must draw a note's box on the image it's about, and on no other**, since a box is only meaningful on the pixels it was drawn on. A note on all of the image is a frame around it.
 - **Must name a note the same wherever it's shown, as Note and its `id`, on its chip on the image and in every list, and show both while either is pointed at**, so each note in a list can be found on its image.
 - **Must never let a note approve, undo an approval, or block anything.** What blocks doesn't know notes exist (rationale).
@@ -44,7 +44,7 @@ A note is what's wrong with an image, for an agent to act on.
 
 Reject, or `r`, on a story's page opens the rejection window: notes on the image showing, one at a time.
 
-- **Must open the window along the top of the page, clear of the images, and let it be dragged anywhere by its title**, which stays on screen.
+- **Must open the window along the top of the page, or over a flip, which fills the page, in the corner away from what it's about, and let it be dragged anywhere by its title**, which stays on screen.
 - **Must list the notes already on the story's image in the window**, so a second isn't written by mistake.
 - **Must save a note and empty the box for another with Save note and add another, or ⌘↵**, and show it going to the shelf.
 - **Must offer one way out, greyed out while anything's written, so nothing written is lost: Cancel, or Esc, with no note on the story's image, which rejects nothing, or once there is one, Go to next change, or ⇧⌘↵**, which goes on to the next story if this one takes a decision, as approving does, and otherwise closes.
@@ -87,7 +87,7 @@ A note on a live story (`docs/specs/ui.md` → Screens), for what an image can't
 Every pending note, as a toast at the bottom right of every screen, titled "Notes to send to agent" with their count.
 
 - **Must show nothing of the shelf until there's at least one pending note, or a change to the notes that couldn't be kept**, so someone not using an agent never sees any of this.
-- **Must open to list the pending notes under their stories, each linked, with the story on screen marked, and each note with what it says and a way to delete it**, which the page keeps open or not (`docs/specs/ui.md` → Kept). Choosing a note goes to its story and shows its box, stacked on the image it's on.
+- **Must open to list the pending notes under their stories, each linked, with the story on screen marked, and each note with what it says and a way to delete it**, which the page keeps open or not (`docs/specs/ui.md` → Kept). Choosing a note goes to its story and shows its box, on the image it's on.
 - **Must say on the shelf, open or not, when a change to the notes couldn't be kept, and why, until the page has no change of them the server hasn't kept**, since the note saved or deleted is then only on this page (`docs/specs/ui.md` → Kept).
 - **Must offer one button to hand them over, Copy all**, which gives text with every pending note, under the render batch each was written on, naming each note's image by its hash and its box by its pixels.
 - **Must copy straight to the clipboard, saying so on the button, and show the text only if the browser refuses**, so copying is one click.
@@ -103,7 +103,7 @@ Every pending note, as a toast at the bottom right of every screen, titled "Note
 - **Must take as the folder's newest batch the newest finished batch recorded on its branch, or with no branch, at its commit**, which is what an agent's `selfie render` there records, and never one someone only looked at.
 - **Must say when the batch being looked at isn't the folder's newest, and offer to go there, to the same story if on one, and never switch by itself**, so an image can't change while someone is looking at it (rationale). A story's page on every story does the same with that story's newest render (`docs/specs/ui.md` → Screens).
 - **Must keep each story's diff as current against golden, or with no golden, against the image its newest note is on, and say so** (rationale). A batch's diff doesn't accumulate. That's only to look at: a decision is still on the story's new image.
-- **Must offer one more layer on a story whose newest note is on an image other than its current and golden ones: When noted**, which is that image, with the boxes of the notes on it. With a golden, it has no hunks, since those are between the current image and the golden, so a note written there can't be on selected ones. With no golden, it's what the current image is compared with, so the hunks and the diff are between those two.
+- **Must let someone see the image a story's newest note is on, when that's neither its current nor its golden one: When noted**, set beside or flipped with the story's own image in place of its golden, with the boxes of the notes on it. With no golden, it's what the current image is compared with.
 - Decisions need nothing here, since they're on image hashes (`docs/specs/renders.md` → Decisions).
 
 ## In the cloud

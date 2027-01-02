@@ -12,13 +12,12 @@ import type {
   BatchView,
   RenderRow,
 } from "../../shared/api.ts";
-import type { Comparable, Crosscut } from "../../shared/crosscuts.ts";
+import type { Crosscut } from "../../shared/crosscuts.ts";
 import type { CrosscutState } from "../crosscuts.ts";
 import type { BatchState } from "../hooks.ts";
 import type { FeedbackState } from "../keptNotes.ts";
-import type { DiffRecord } from "../../shared/derived.ts";
 import { RequestError } from "../api.ts";
-import { pairOfRow, records } from "../records.ts";
+import { records } from "../records.ts";
 import { HASHES, RECORDS } from "./images.generated.ts";
 
 export const BATCH_ID = "4f8c2a10-7d3e-4b6a-9c11-2e5f0a7b8c9d";
@@ -52,9 +51,6 @@ const pairOf = (pair: keyof typeof RECORDS) => {
 export function holdRecords(): void {
   for (const [pair, record] of Object.entries(RECORDS)) records.hold(pairOf(pair as keyof typeof RECORDS), record);
 }
-
-/** A record of these two images, which isn't what they really hold, until the next story holds every real one again. */
-export const holdRecord = (row: RenderRow, record: DiffRecord) => records.hold(pairOfRow(row as Comparable), record);
 
 /** Between the two images a generated record is named for. */
 const changedBetween = (pair: keyof typeof RECORDS) => {

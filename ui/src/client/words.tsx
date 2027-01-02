@@ -16,6 +16,7 @@ import { Label, Link, Stack, VisuallyHidden, type LabelProps } from "@primer/rea
 import type { ReactNode } from "react";
 import type { BlockerReason, OpenPullRequest, PixelDiff, HunkKind, RenderRow, RenderState } from "../shared/api.ts";
 import { isLayoutOnly } from "../shared/hunks.ts";
+import type { Size } from "../shared/lineup.ts";
 import { plural } from "../shared/plural.ts";
 import { useRejected } from "./rejected.ts";
 import { AppLink, batchPath } from "./router.tsx";
@@ -133,9 +134,7 @@ export function DecisionLabel({ row }: { readonly row: Pick<RenderRow, "story" |
   );
 }
 
-type Size = { readonly width: number; readonly height: number };
-
-export const sizeChanged = ({ current, golden }: PixelDiff) => current.width !== golden.width || current.height !== golden.height;
+const sizeChanged = ({ current, golden }: PixelDiff) => current.width !== golden.width || current.height !== golden.height;
 
 export const sizeChangeWords = (from: Size, to: Size) => `${from.width}×${from.height} to ${to.width}×${to.height}`;
 

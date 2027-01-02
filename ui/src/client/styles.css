@@ -6,8 +6,8 @@
   --selfie-kind-spacing: #ffd666;
   /* A note's, on its box and wherever it's named. */
   --selfie-note: #bf00ff;
-  /* Room for what's above the images, so they and the buttons fit on a screen together. */
-  --selfie-images-height: max(360px, calc(100vh - var(--selfie-bar-height) - 162px));
+  /* However much is above them. */
+  --selfie-images-least: 360px;
   /* What the top bar covers, for what sticks under it and what's scrolled to. */
   --selfie-bar-height: 48px;
   scroll-padding-top: var(--selfie-bar-height);
@@ -646,30 +646,280 @@ code {
 }
 
 /* The detail */
-/* One scroller, so the images of a tall page stay level with each other. */
-.selfie-panes {
-  display: grid;
+/* As tall as the page has room for, and taller if what's above the images leaves them too little. */
+.selfie-story {
+  /* What Primer's layout keeps around a page's content. */
+  --around: var(--base-size-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-8);
+  min-height: calc(100vh - var(--selfie-bar-height) - 2 * var(--around));
+}
+
+@media (min-width: 1012px) {
+  .selfie-story {
+    --around: var(--base-size-24);
+  }
+}
+
+/* A flip has all of what the list and the top bar leave. */
+.selfie-story[data-filled] {
+  position: relative;
+  gap: 0;
+  height: calc(100vh - var(--selfie-bar-height));
+  min-height: 0;
+  margin: calc(-1 * var(--around));
+}
+
+/* What was just done, over a flip for long enough to read. */
+.selfie-said {
+  position: absolute;
+  z-index: 2;
+  top: var(--base-size-16);
+  left: 50%;
+  padding: var(--base-size-4) var(--base-size-12);
+  border-radius: var(--borderRadius-full);
+  background: var(--bgColor-default);
+  box-shadow: var(--shadow-floating-small);
+  transform: translateX(-50%);
+  animation: selfie-said 4s forwards;
+}
+
+.selfie-said:empty {
+  display: none;
+}
+
+@keyframes selfie-said {
+  0%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.selfie-images {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   gap: var(--base-size-12);
-  align-items: start;
-  max-height: var(--selfie-images-height);
-  overflow-y: auto;
+  min-height: var(--selfie-images-least);
 }
 
-.selfie-panes[data-count="1"] {
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 900px;
+.selfie-story[data-filled] .selfie-images {
+  min-height: 0;
 }
 
-.selfie-panes[data-count="2"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Always room for two lines, so the images are in the same place on every story. */
+.selfie-change-words {
+  display: flex;
+  flex: none;
+  gap: var(--base-size-16);
+  align-items: flex-start;
+  min-height: 42px;
 }
 
-.selfie-panes[data-count="3"] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.selfie-change-words p {
+  flex: 1;
+  max-width: 90ch;
+  margin: 0;
+  text-wrap: pretty;
 }
 
-.selfie-panes[data-count="4"] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.selfie-change-words span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.selfie-both {
+  display: flex;
+  flex: 1 1 0;
+  gap: 12px;
+  align-items: flex-start;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.selfie-both figure {
+  flex: none;
+  margin: 0;
+}
+
+.selfie-both figcaption {
+  display: flex;
+  gap: var(--base-size-8);
+  height: 28px;
+  overflow: hidden;
+  font-weight: var(--base-text-weight-semibold);
+  white-space: nowrap;
+}
+
+.selfie-both figcaption span {
+  font-weight: var(--base-text-weight-normal);
+}
+
+.selfie-crop {
+  position: relative;
+  overflow: hidden;
+  /* Over the image, which reaches its edges. */
+  outline: var(--borderWidth-thin) solid var(--borderColor-default);
+  outline-offset: -1px;
+  cursor: zoom-in;
+  touch-action: none;
+  user-select: none;
+}
+
+.selfie-lined {
+  display: block;
+}
+
+/* In the color least like what's there, with a light edge for where that's not enough. */
+.selfie-change {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 2px solid;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px #fffc,
+    inset 0 0 0 1px #fff8;
+}
+
+.selfie-change i {
+  position: absolute;
+  inset: -2px;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 260ms cubic-bezier(0.3, 0.7, 0.1, 1);
+}
+
+.selfie-change i span {
+  position: absolute;
+}
+
+.selfie-change:hover i {
+  clip-path: inset(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selfie-change i {
+    transition: none;
+  }
+}
+
+/* Neither white nor black, so an image's own edges show. */
+.selfie-flip {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bgColor-neutral-muted);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.selfie-flip > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.selfie-flip:focus-visible {
+  outline: var(--borderWidth-thick) solid var(--focus-outlineColor);
+  outline-offset: -2px;
+}
+
+.selfie-pill {
+  position: absolute;
+  bottom: var(--base-size-16);
+  left: 50%;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--bgColor-default) 92%, transparent);
+  box-shadow:
+    0 0 0 1px var(--borderColor-default),
+    0 8px 24px #0003;
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+  white-space: nowrap;
+  cursor: default;
+  transform: translateX(-50%);
+  transition: opacity 200ms;
+}
+
+.selfie-pill[data-quiet]:not(:focus-within) {
+  opacity: 0;
+  transition-duration: 600ms;
+}
+
+.selfie-pill-side {
+  display: inline-grid;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.selfie-pill-side[aria-pressed="true"] {
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+/* As wide bold as not, so nothing beside it moves on a flip. */
+.selfie-pill-side::after {
+  height: 0;
+  content: attr(data-words) / "";
+  font-weight: var(--base-text-weight-semibold);
+  visibility: hidden;
+}
+
+.selfie-pill-scale {
+  min-width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.selfie-map {
+  position: absolute;
+  top: var(--base-size-16);
+  right: var(--base-size-16);
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--bgColor-default);
+  box-shadow:
+    0 0 0 1px var(--borderColor-default),
+    0 4px 16px #0003;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.selfie-map .selfie-lined {
+  opacity: 0.55;
+}
+
+.selfie-map i {
+  position: absolute;
+  right: 0;
+  width: 5px;
+}
+
+.selfie-map b {
+  position: absolute;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--borderColor-accent-emphasis);
+  border-radius: 3px;
+  background: var(--bgColor-accent-muted);
 }
 
 .selfie-pane {
@@ -704,32 +954,9 @@ code {
   height: auto;
 }
 
-.selfie-pane-button:focus-visible,
-.selfie-viewport:focus-visible {
+.selfie-pane-button:focus-visible {
   outline: var(--borderWidth-thick) solid var(--focus-outlineColor);
   outline-offset: 1px;
-}
-
-.selfie-viewport {
-  overflow: auto;
-  height: var(--selfie-images-height);
-  border: var(--borderWidth-thin) solid var(--borderColor-default);
-  border-radius: var(--borderRadius-small);
-  background: var(--bgColor-muted);
-}
-
-.selfie-stack {
-  position: relative;
-  /* Room for the number of a hunk at the very top. */
-  margin-top: var(--base-size-24);
-}
-
-.selfie-layer {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: block;
-  max-width: none;
 }
 
 .selfie-outlines {
@@ -754,12 +981,6 @@ code {
   outline: 1px solid var(--bgColor-default);
 }
 
-/* Side by side, clicking an image stacks it, so there only a hunk's number selects it. */
-.selfie-stack .selfie-hunk {
-  cursor: pointer;
-  pointer-events: auto;
-}
-
 [data-kind="changed"] {
   --selfie-kind: var(--selfie-kind-changed);
 }
@@ -770,94 +991,6 @@ code {
 
 [data-kind="spacing"] {
   --selfie-kind: var(--selfie-kind-spacing);
-}
-
-.selfie-hunk[data-selected] {
-  border-style: solid;
-  background: color-mix(in srgb, var(--selfie-kind) 15%, transparent);
-}
-
-.selfie-hunk[data-focused] {
-  outline: 2px solid var(--focus-outlineColor);
-}
-
-.selfie-hunk-number {
-  display: inline-block;
-  min-width: 1.5em;
-  border-radius: var(--borderRadius-small);
-  background: var(--selfie-kind);
-  color: #fff;
-  font-size: var(--text-caption-size, 12px);
-  font-weight: var(--base-text-weight-semibold);
-  line-height: 1.5;
-  text-align: center;
-}
-
-.selfie-hunk-number[data-kind="spacing"] {
-  color: #1f2328;
-}
-
-/* Outside the box, so it never covers what changed. */
-.selfie-hunk > .selfie-hunk-number {
-  position: absolute;
-  bottom: calc(100% + 2px);
-  left: -2px;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.selfie-hunks {
-  border: var(--borderWidth-thin) solid var(--borderColor-default);
-  border-radius: var(--borderRadius-small);
-}
-
-.selfie-hunks-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--base-size-8);
-  padding: var(--base-size-4) var(--base-size-8);
-  background: var(--bgColor-muted);
-}
-
-.selfie-hunks-list {
-  max-height: 11em;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.selfie-hunks-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--base-size-8);
-  padding: 0 var(--base-size-8);
-  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
-}
-
-.selfie-hunks-list li[data-selected] {
-  background: var(--bgColor-accent-muted);
-}
-
-.selfie-hunks-list li[data-focused] {
-  box-shadow: inset 2px 0 0 var(--focus-outlineColor);
-}
-
-.selfie-hunk-go {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--base-size-8);
-  min-width: 0;
-  padding: var(--base-size-4) 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
 .selfie-shortcuts {
@@ -946,7 +1079,8 @@ code {
 .selfie-rejection-window,
 .selfie-unrecorded {
   position: fixed;
-  top: var(--base-size-16);
+  /* Below the top bar, which is over everything. */
+  top: calc(var(--selfie-bar-height) + var(--base-size-8));
   right: 0;
   left: 0;
   width: min(40rem, calc(100vw - 2 * var(--base-size-16)));
@@ -970,6 +1104,21 @@ code {
   border-radius: var(--borderRadius-medium);
   background: var(--bgColor-default);
   box-shadow: var(--shadow-floating-large);
+}
+
+/* Over a flip, in the corner away from what it's about. */
+.selfie-rejection-window[data-corner]:not([data-moved]) {
+  position: absolute;
+  top: auto;
+  right: var(--base-size-16);
+  bottom: var(--base-size-16);
+  left: auto;
+  width: min(28rem, calc(100% - 2 * var(--base-size-16)));
+}
+
+.selfie-rejection-window[data-corner="left"]:not([data-moved]) {
+  right: auto;
+  left: var(--base-size-16);
 }
 
 /* Dropped somewhere, so its left and top are its own. */
@@ -1148,6 +1297,7 @@ code {
 }
 
 .selfie-stack {
+  position: relative;
   cursor: crosshair;
   touch-action: none;
   user-select: none;

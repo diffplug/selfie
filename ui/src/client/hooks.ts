@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import type { ApprovedSinceView, SinceBaseView, DecisionKind, DecisionTarget, StoriesView, BatchView, RenderProgress, RenderRow } from "../shared/api.ts";
 import { fetchApprovedSince, fetchSinceBase, fetchRenderProgress, fetchStories, fetchBatch, fetchUnchanged, mightPassLater, postRender, postDecision, RequestError } from "./api.ts";
-import type { HunkGroup } from "../shared/hunks.ts";
 import { useWithApprovals, withApprovals } from "./approving.ts";
 import { reuseRows, withDecisionsOf } from "./filter.ts";
 import { replacingReads } from "./replacingReads.ts";
 import { asRequestError } from "./request-error.ts";
-import { toggled } from "./selection.ts";
 import { missed, recorded } from "./unrecorded.ts";
 import { isApproved } from "selfie-store";
 
@@ -245,32 +243,6 @@ export function useHotkeys(keys: Readonly<Record<string, () => void>>): void {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
-}
-
-export interface HunkSelection {
-  readonly selected: ReadonlySet<number>;
-  readonly focused: number | null;
-  readonly toggle: (index: number) => void;
-  readonly setSelected: (selected: ReadonlySet<number>) => void;
-  readonly setFocused: (focused: number) => void;
-}
-
-/** Hunks picked out by their place in `groups`, which last only as long as someone stays on `story` and that's its list. */
-export function useHunkSelection(story: string, groups: readonly HunkGroup[]): HunkSelection {
-  const nothing = () => ({ story, groups, selected: new Set<number>() as ReadonlySet<number>, focused: null as number | null });
-  const [held, setState] = useState(nothing);
-  // Forgotten on leaving, and not just hidden, so coming back can't bring it back. In this very render, since a
-  // place in one list says nothing of another, and a story's list changes with what its image is compared with.
-  const state = held.story === story && held.groups === groups ? held : nothing();
-  if (state !== held) setState(state);
-  return {
-    selected: state.selected,
-    focused: state.focused,
-    // From what's latest, since one click can set both.
-    toggle: (index) => setState((latest) => ({ ...latest, selected: toggled(latest.selected, index) })),
-    setSelected: (selected) => setState((latest) => ({ ...latest, selected })),
-    setFocused: (focused) => setState((latest) => ({ ...latest, focused })),
-  };
 }
 
 /** The story the rejection window is open on, which closes on leaving `story`, so coming back doesn't open it again. */

@@ -3,7 +3,7 @@
 import type { BoundingBox, BoxPair, ChangedHunk, PixelDiff, HunkKind } from "./api.ts";
 
 /** Hunks close enough to read as one change, and the box around them in each image. */
-export interface HunkGroup extends BoxPair {
+interface HunkGroup extends BoxPair {
   /** The most that any of them is: changed, then moved, then spacing. */
   readonly kind: HunkKind;
   readonly hunks: readonly ChangedHunk[];

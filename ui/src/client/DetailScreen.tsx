@@ -8,14 +8,16 @@ import { isApproved, isDecidable, isUndecided } from "selfie-store";
 import type { DecisionKind, OpenPullRequest, PixelDiff, BatchView, RenderRow } from "../shared/api.ts";
 import { imageUrl } from "./api.ts";
 import { useRecord } from "./records.ts";
+import { imageAt } from "./painting.ts";
+import { imagesOf, type Images } from "./sides.ts";
 import { prepareNext, usePatchedGolden, type CrosscutState, type PatchedGolden } from "./crosscuts.ts";
-import { prepareHighlight } from "./differ.ts";
+import { prepareLineup } from "./differ.ts";
 import { canDecide, onlookerSays, signInHref } from "./base.ts";
 import { approving } from "./approving.ts";
 import { decisionRowOf, parseFilter, readErrorFor, rowsFor, targetsOf, type StoryNavigation } from "./filter.ts";
-import { useHotkeys, useHunkSelection, useRejecting, useTitle, type BatchState } from "./hooks.ts";
+import { useHotkeys, useRejecting, useTitle, type BatchState } from "./hooks.ts";
 import type { FeedbackState } from "./keptNotes.ts";
-import { imagesOf, ImageCompare } from "./ImageCompare.tsx";
+import { ImageCompare } from "./ImageCompare.tsx";
 import { Keys, Keyed } from "./Keys.tsx";
 import { AppLink, batchPath, go, here, navigate, storyPath } from "./router.tsx";
 import { ActionFailure, ErrorText } from "./ActionFailure.tsx";
@@ -23,13 +25,13 @@ import { LiveStories, StorybookLinkTo, type LiveControl } from "./LiveStories.ts
 import { LoadFailure, Loading } from "./Status.tsx";
 import { InTopBar } from "./TopBar.tsx";
 import type { Crosscut } from "../shared/crosscuts.ts";
-import { describeBox, groupHunks, isLayoutOnly, mergeDistanceOf } from "../shared/hunks.ts";
+import { isLayoutOnly, mergeDistanceOf } from "../shared/hunks.ts";
 import { plural } from "../shared/plural.ts";
 import { comparedImage, newestNotedImage } from "../shared/notes.ts";
-import { BackToPullRequest, DecisionLabel, describePixels, Sha, sizeChanged, StateLabel } from "./words.tsx";
+import { BackToPullRequest, DecisionLabel, Sha, StateLabel } from "./words.tsx";
 
-/** What a story may have for a key to act on: an image, more than one, a diff, hunks, and the image a note is on. */
-type Need = "image" | "images" | "diff" | "hunks" | "noted";
+/** What a story may have for a key to act on: an image, more than one, and the image a note is on. */
+type Need = "image" | "images" | "noted";
 
 /** Each key, what it does, and what a story has to have for it to do anything. */
 const SHORTCUTS: readonly (readonly [string, string, Need | null])[] = [
@@ -37,16 +39,13 @@ const SHORTCUTS: readonly (readonly [string, string, Need | null])[] = [
   ["k", "Previous story", null],
   ["a", "Approve, then go to the next undecided", null],
   ["r", "Reject: write notes on what's wrong, for your agent, on the image, or on the live story the pointer is over, as it is", null],
-  ["s", "Side by side", "images"],
-  ["f", "Stacked at the current zoom, then flip between current and what it's compared with", "images"],
-  ["d", "Show the diff", "diff"],
-  ["z", "Next zoom: actual size, 1×, 2×, 4×, 8×", "image"],
-  ["c", "Center on the hunk being looked at, or else the change", "hunks"],
+  ["f", "Flip between golden and current, or hold it to look at the other one", "images"],
+  ["s", "Both images, beside each other", "images"],
+  ["z", "Closer, where the pointer is, and back to all of it", "image"],
+  ["n", "Next change, or next part of them", "images"],
+  ["p", "Previous change, or previous part", "images"],
   ["l", "Open or close the live stories", null],
   ["w", "Show the image a note was written on", "noted"],
-  ["n", "Next hunk", "hunks"],
-  ["p", "Previous hunk", "hunks"],
-  ["x", "Select the hunk being looked at, or the first", "hunks"],
   ["u", "Up to the batch, or to where this commit stands", null],
   ["?", "This list", null],
 ];
@@ -60,29 +59,11 @@ function ShortcutsDialog({ has, onClose }: { readonly has: Readonly<Record<Need,
             <dt>
               <Keys keys={key} />
             </dt>
-            <dd>{key === "z" && !has.images ? "Next zoom: fit, actual size, 1×, 2×, 4×, 8×" : words}</dd>
+            <dd>{words}</dd>
           </div>
         ))}
       </dl>
     </Dialog>
-  );
-}
-
-function PixelStats({ stats }: { stats: PixelDiff }) {
-  const box = stats.boundingBox;
-  const account = [
-    stats.movedPixels > 0 && `${stats.movedPixels.toLocaleString()} moved`,
-    stats.spacingPixels > 0 && `${stats.spacingPixels.toLocaleString()} spacing`,
-  ].filter(Boolean);
-  return (
-    <Text className="selfie-muted">
-      <strong>{describePixels(stats)}</strong>
-      {stats.changedPixels > 0 && ` of ${stats.totalPixels.toLocaleString()} changed`}
-      {box === null ? "" : `, within ${describeBox(box)}`}.
-      {account.length > 0 && ` ${account.join(", ")} pixels.`}
-      {stats.maxChannelDelta > 0 && ` The largest difference in a channel is ${stats.maxChannelDelta} of 255.`}
-      {account.length > 0 && " In the diff, pink changed, blue moved, and yellow is spacing that grew or shrank."}
-    </Text>
   );
 }
 
@@ -124,9 +105,6 @@ function Notes({ row, diff, renamedFrom, renamedTo, approvedIn }: { row: RenderR
       )}
       {diff !== null && isLayoutOnly(diff) && (
         <Banner variant="info" title="Moved and spacing only" description="Everything in this image is in the golden too, and only where it sits changed. That can still be a bug, so it needs a decision like any other." />
-      )}
-      {diff !== null && sizeChanged(diff) && (
-        <Banner variant="warning" title="The size changed" description="The images are different sizes, and they're shown from their top left corners, so what's below the change won't line up when flipping." />
       )}
     </>
   );
@@ -228,7 +206,7 @@ export function DetailScreen({
   const compared = row === null ? null : comparedImage(row, notedImage);
   const comparedWithNote = compared?.layer === "noted";
   const changedPair = row !== null && row.imageHash !== null && compared !== null && (row.state === "changed" || comparedWithNote);
-  const { record, error: diffError } = useRecord(changedPair ? { current: row.imageHash!, golden: compared.hash } : null);
+  const { record } = useRecord(changedPair ? { current: row.imageHash!, golden: compared.hash } : null);
   const recordedDiff = record?.diff ?? null;
   // Only what this batch lists takes a decision, which a row from another comparison of the very same image
   // goes to, and a crosscut is only ever accepted on the batch's own row.
@@ -236,7 +214,8 @@ export function DetailScreen({
   const decisionRow = ownDecidable ? row : row !== null && sinceRow !== undefined ? decisionRowOf(row, view.rows) : null;
   const decidable = decisionRow !== null;
   const accepted = crosscuts?.accepted ?? NOTHING_ACCEPTED;
-  const patched = usePatchedGolden(row, ownDecidable ? accepted : NOTHING_ACCEPTED);
+  const mergeDistance = mergeDistanceOf(view);
+  const patched = usePatchedGolden(row, ownDecidable ? accepted : NOTHING_ACCEPTED, mergeDistance);
   const offers = crosscuts?.offers ?? NO_OFFERS;
   const offered = useMemo(
     () => (ownDecidable && isUndecided(row) ? offers.filter(({ examples }) => examples.some((example) => example.story === row.story)) : NO_OFFERS),
@@ -250,11 +229,9 @@ export function DetailScreen({
   const [crosscutsShown, setCrosscutsShown] = useState(true);
   const applied = crosscutsShown ? patched : null;
   const diff = applied?.diff ?? recordedDiff;
-  const mergeDistance = mergeDistanceOf(view);
-  const groups = useMemo(() => (diff === null ? [] : groupHunks(diff.hunks, mergeDistance)), [diff, mergeDistance]);
-  const selection = useHunkSelection(story, groups);
+  const [flipping, setFlipping] = useState(false);
 
-  // The next story's images and highlight are likely wanted within seconds, so have them ready. Across many
+  // The next story's images and how they line up are likely wanted within seconds, so have them ready. Across many
   // batches, what comes next may not be in this one, and then it just loads when it's asked for.
   // Only where someone's likeliest to go has its pixels worked on, which is where deciding goes, while this one waits on
   // that. The worker does one pair at a time, so another's would hold that up.
@@ -263,15 +240,15 @@ export function DetailScreen({
   const alsoNext = useMemo(() => view.rows.find((candidate) => candidate.story === nextStory) ?? null, [view.rows, nextStory]);
   useEffect(() => {
     for (const hash of [preloading?.imageHash, preloading?.goldenHash, alsoNext?.imageHash, alsoNext?.goldenHash]) {
-      if (hash != null) new Image().src = imageUrl(hash);
+      if (hash != null) imageAt(imageUrl(hash)).catch(() => undefined);
     }
   }, [preloading, alsoNext]);
   useEffect(() => {
     if (preloading === null) return;
     const { imageHash, goldenHash } = preloading;
-    if (preloading.state === "changed" && imageHash !== null && goldenHash !== null) prepareHighlight(imageHash, goldenHash);
-    prepareNext(preloading, accepted);
-  }, [preloading, accepted]);
+    if (preloading.state === "changed" && imageHash !== null && goldenHash !== null) prepareLineup(imageHash, goldenHash, { patch: null, mergeDistance });
+    prepareNext(preloading, accepted, mergeDistance);
+  }, [preloading, accepted, mergeDistance]);
 
   const mayDecide = canDecide(view);
   // There's another undecided change to go to from deciding on this one.
@@ -304,7 +281,11 @@ export function DetailScreen({
     k: () => go(previous),
     a: () => void decide("approved"),
     u: () => navigate(listHref),
-    l: () => setLiveOpen(!liveOpen),
+    l: () => {
+      // They're with both images.
+      if (flipping) setFlipping(false);
+      setLiveOpen(flipping || !liveOpen);
+    },
     "?": () => setHelpOpen(true),
   });
 
@@ -323,9 +304,11 @@ export function DetailScreen({
     setMessage(movesOn ? `Rejected ${row.story}. On to the next.` : `Rejected ${row.story}.`);
     if (movesOn) go(nextUndecided.href);
   };
-  const images = imagesOf(row, notedImage);
+  const images = imagesOf(row, notedImage, applied?.golden ?? null);
+  // A flip has all of the page below the top bar, for the images.
+  const filled = flipping && images.others.length > 0;
   return (
-    <Stack gap="condensed">
+    <div className="selfie-story" data-filled={filled || undefined}>
       <InTopBar slot="actions">
         {row.state === "failed" && <Text className="selfie-muted">Fix it and render again</Text>}
         {decidable && (
@@ -355,27 +338,24 @@ export function DetailScreen({
         )}
       </InTopBar>
 
-      <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
-        <StateLabel state={row.state} />
-        <DecisionLabel row={row} />
-        {isDecidable(row.state) && row.decision !== null && (
-          <Text className="selfie-muted">
-            by {row.decision.actor}, <RelativeTime date={new Date(row.decision.at)} />.
-          </Text>
-        )}
-        {decisionRow?.state === "added" && !comparedWithNote && renamedFrom === undefined && <Text className="selfie-muted">Nothing has been approved for this story yet. Approving makes this image what later batches compare with.</Text>}
-        {decisionRow?.state === "removed" && <Text className="selfie-muted">This story was approved, and this batch doesn't have it. Approving says it's meant to be gone, so later batches stop asking.</Text>}
-        {diff !== null && <PixelStats stats={diff} />}
-        {changedPair && diff === null && diffError === null && (
-          <Text className="selfie-muted" data-pending>
-            Comparing pixels…
-          </Text>
-        )}
-        {diffError !== null && <Text className="selfie-muted">The pixels couldn't be compared: <ErrorText error={diffError} /></Text>}
-        {decidable && !mayDecide && view.onlooker !== null && <Text className="selfie-muted">{onlookerSays(view)}.</Text>}
-        <StorybookLinkTo row={row} view={view} />
-        <AriaStatus className="selfie-muted">{message}</AriaStatus>
-      </Stack>
+      {filled ? (
+        <AriaStatus key={message} className="selfie-said">{message}</AriaStatus>
+      ) : (
+        <Stack direction="horizontal" align="center" gap="condensed" wrap="wrap">
+          <StateLabel state={row.state} />
+          <DecisionLabel row={row} />
+          {isDecidable(row.state) && row.decision !== null && (
+            <Text className="selfie-muted">
+              by {row.decision.actor}, <RelativeTime date={new Date(row.decision.at)} />.
+            </Text>
+          )}
+          {decisionRow?.state === "added" && !comparedWithNote && renamedFrom === undefined && <Text className="selfie-muted">Nothing has been approved for this story yet. Approving makes this image what later batches compare with.</Text>}
+          {decisionRow?.state === "removed" && <Text className="selfie-muted">This story was approved, and this batch doesn't have it. Approving says it's meant to be gone, so later batches stop asking.</Text>}
+          {decidable && !mayDecide && view.onlooker !== null && <Text className="selfie-muted">{onlookerSays(view)}.</Text>}
+          <StorybookLinkTo row={row} view={view} />
+          <AriaStatus className="selfie-muted">{message}</AriaStatus>
+        </Stack>
+      )}
 
       <ActionFailure state={state} />
       {finished && (
@@ -396,37 +376,42 @@ export function DetailScreen({
           }
         />
       )}
-      {comparedWithNote ? (
-        <Banner variant="info" title="Compared with the image when noted" description="Nothing has been approved for this story yet, so what's shown is what's changed since its newest note. Approving makes this image what later batches compare with." />
-      ) : (
-        <Notes row={row} diff={diff} approvedIn={approvedIn} renamedFrom={renamedFrom} renamedTo={[...renames].find(([, from]) => from === row.story)?.[0]} />
+      {!filled && (
+        <>
+          {comparedWithNote ? (
+            <Banner variant="info" title="Compared with the image when noted" description="Nothing has been approved for this story yet, so what's shown is what's changed since its newest note. Approving makes this image what later batches compare with." />
+          ) : (
+            <Notes row={row} diff={diff} approvedIn={approvedIn} renamedFrom={renamedFrom} renamedTo={[...renames].find(([, from]) => from === row.story)?.[0]} />
+          )}
+          {sinceRow !== undefined && state.sinceBase?.base != null && (
+            <Text as="p" className="selfie-muted">
+              Compared with what {state.sinceBase.base.branch} rendered at <Sha sha={state.sinceBase.base.gitSha} />, where this commit started from, approved or not.
+              {decisionRow !== null && decisionRow.goldenHash !== row.goldenHash && " A decision here is on this image, as this batch compares it with what's approved."}
+            </Text>
+          )}
+          <OfferedBanner offered={offered} onLookThrough={lookThrough} />
+          {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
+          <LiveStories
+            row={row}
+            view={view}
+            open={liveOpen}
+            onToggle={() => setLiveOpen(!liveOpen)}
+            feedback={feedback}
+            control={live}
+            movesOn={movesOn}
+            onBegin={() => setRejectingStory(null)}
+            onRejected={rejected}
+          />
+        </>
       )}
-      {sinceRow !== undefined && state.sinceBase?.base != null && (
-        <Text as="p" className="selfie-muted">
-          Compared with what {state.sinceBase.base.branch} rendered at <Sha sha={state.sinceBase.base.gitSha} />, where this commit started from, approved or not.
-          {decisionRow !== null && decisionRow.goldenHash !== row.goldenHash && " A decision here is on this image, as this batch compares it with what's approved."}
-        </Text>
-      )}
-      <OfferedBanner offered={offered} onLookThrough={lookThrough} />
-      {patched !== null && <PatchedBanner patched={patched} shown={crosscutsShown} onShown={setCrosscutsShown} />}
-      <LiveStories
-        row={row}
-        view={view}
-        open={liveOpen}
-        onToggle={() => setLiveOpen(!liveOpen)}
-        feedback={feedback}
-        control={live}
-        movesOn={movesOn}
-        onBegin={() => setRejectingStory(null)}
-        onRejected={rejected}
-      />
       <ImageCompare
         row={row}
-        diff={diff}
-        patched={applied?.images ?? null}
+        images={images}
+        patched={applied}
         scale={view.batch.scale}
-        groups={groups}
-        selection={selection}
+        mergeDistance={mergeDistance}
+        flipping={flipping}
+        onFlipping={setFlipping}
         batchId={view.batch.id}
         feedback={feedback}
         rejecting={rejectingStory === story}
@@ -436,7 +421,7 @@ export function DetailScreen({
         movesOn={movesOn}
         onRejected={rejected}
       />
-      {helpOpen && <ShortcutsDialog has={{ image: images.length > 0, images: images.length > 1, diff: diff !== null, hunks: groups.length > 0, noted: images.includes("noted") }} onClose={() => setHelpOpen(false)} />}
-    </Stack>
+      {helpOpen && <ShortcutsDialog has={{ image: images.own !== null, images: images.others.length > 0, noted: images.others.some(({ layer }) => layer === "noted") }} onClose={() => setHelpOpen(false)} />}
+    </div>
   );
 }

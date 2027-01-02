@@ -9,7 +9,6 @@ import { imageUrl } from "./api.ts";
 import type { CrosscutState } from "./crosscuts.ts";
 import { showQuery, targetsOf } from "./filter.ts";
 import type { BatchState } from "./hooks.ts";
-import { Pane } from "./ImageCompare.tsx";
 import { placed, share } from "./NoteBoxes.tsx";
 import { useRejected } from "./rejected.ts";
 import { ReviewUndecided, type Undecided } from "./ReviewUndecided.tsx";
@@ -115,7 +114,7 @@ function CrosscutExamples({ crosscut, batchId }: { crosscut: Crosscut; batchId: 
             ["After", example.current],
           ] as const
         ).map(([label, side]) => (
-          <Pane key={`${label}-${side.hash}`} words={label} src={imageUrl(side.hash)} story={example.story} captioned openLabel={`Open ${example.story}`} onOpen={() => navigate(href)}>
+          <Pane key={`${label}-${side.hash}`} words={label} src={imageUrl(side.hash)} story={example.story} onOpen={() => navigate(href)}>
             <div className="selfie-outlines" aria-hidden="true">
               {side.boxes.map((box) => (
                 <div key={`${box.x},${box.y}`} className="selfie-hunk" data-kind={kind} style={placed(box, side.image)} />
@@ -125,6 +124,21 @@ function CrosscutExamples({ crosscut, batchId }: { crosscut: Crosscut; batchId: 
         ))}
       </div>
     </Stack>
+  );
+}
+
+/** One of a pair of whole images, under its name, that opens its story. */
+function Pane({ words, src, story, onOpen, children }: { words: string; src: string; story: string; onOpen: () => void; children: ReactNode }) {
+  return (
+    <figure className="selfie-pane">
+      <figcaption>{words}</figcaption>
+      <div className="selfie-pane-image">
+        <button type="button" className="selfie-pane-button" onClick={onOpen} aria-label={`Open ${story}`}>
+          <img src={src} alt={`${words} image of ${story}`} loading="lazy" decoding="async" />
+        </button>
+        {children}
+      </div>
+    </figure>
   );
 }
 

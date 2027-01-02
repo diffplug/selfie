@@ -62,9 +62,11 @@ export interface RejectionWindowProps {
   /** Rejecting nothing after all, with no note written. */
   readonly onCancel: () => void;
   readonly writing?: RefObject<HTMLTextAreaElement | null>;
+  /** The corner it opens in where the image fills the page, and there's nowhere clear of it. */
+  readonly corner?: "left" | "right" | undefined;
 }
 
-export function RejectionWindow({ story, live = false, words, notes, movesOn, onSave, onNext, onCancel, writing }: RejectionWindowProps) {
+export function RejectionWindow({ story, live = false, words, notes, movesOn, onSave, onNext, onCancel, writing, corner }: RejectionWindowProps) {
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const own = useRef<HTMLTextAreaElement>(null);
@@ -114,6 +116,7 @@ export function RejectionWindow({ story, live = false, words, notes, movesOn, on
       role="dialog"
       aria-label={words === undefined ? `Rejecting ${story}${live ? ", as it ran" : ""}` : `${words.title} ${story}`}
       data-moved={place === null ? undefined : ""}
+      data-corner={corner}
       style={place === null ? undefined : { left: place.left, top: place.top }}
     >
       <header className="selfie-rejection-window-title" {...handlers}>

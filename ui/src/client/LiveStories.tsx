@@ -9,7 +9,7 @@ import type { BatchView, LiveNote, RenderRow } from "../shared/api.ts";
 import { isOnImageOf } from "../shared/notes.ts";
 import { postCapture } from "./api.ts";
 import { isHosted } from "./base.ts";
-import { LAYER_WORDS } from "./ImageCompare.tsx";
+import { LAYER_WORDS } from "./sides.ts";
 import type { FeedbackState } from "./keptNotes.ts";
 import { Keys } from "./Keys.tsx";
 import { NoteBoxes } from "./NoteBoxes.tsx";

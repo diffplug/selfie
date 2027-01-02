@@ -1,13 +1,12 @@
-// The differ, off the page's own thread: decodes a pair, diffs it, and makes its record, lines it up, or draws its
-// highlight or its light, so a tall image never holds up scrolling or a keystroke. Uses nothing only a page has.
+// The differ, off the page's own thread: decodes a pair, diffs it, and makes its record, lines it up, or lights
+// where it differs, so a tall image never holds up scrolling or a keystroke. Uses nothing only a page has.
 import type { RawImage } from "selfie-store";
 import type { PixelDiff } from "../shared/api.ts";
 import { redrawGolden, type GoldenPatch } from "../shared/crosscuts.ts";
 import { recordOf, type DiffRecord } from "../shared/derived.ts";
-import { paintDiff } from "../shared/diff-image.ts";
 import { describeHunks, diffImages } from "../shared/differ/diff.ts";
 import { edgesOf, lineUp, paintLight, type Edges, type LinedUp, type Lineup } from "../shared/lineup.ts";
-import { pixelsOf, STRIP_ROWS } from "./pixels.ts";
+import { pixelsOf } from "./pixels.ts";
 import { RequestError } from "./request-error.ts";
 
 interface Fetched {
@@ -22,12 +21,11 @@ export interface LineupOf {
 }
 
 /**
- * A pair's record, its highlight, how it lines up, or what lights where it differs. Light is for the size it's shown at: `ratio` is
+ * A pair's record, how it lines up, or what lights where it differs. Light is for the size it's shown at: `ratio` is
  * device pixels to an image pixel, which past 1 is no sharper, `halo` how far its glow spreads in those, and `columns` how many the page is folded into.
  */
 export type Wanted =
   | { readonly kind: "record" }
-  | { readonly kind: "highlight"; readonly patch: GoldenPatch | null }
   | ({ readonly kind: "lineup" } & LineupOf)
   | ({ readonly kind: "light"; readonly ratio: number; readonly halo: number; readonly columns: number } & LineupOf);
 
@@ -49,12 +47,6 @@ export interface DifferFailure {
   readonly request?: { readonly code: string; readonly status: number | null };
 }
 
-/** A highlight, with the diff it draws. */
-export interface Highlighted {
-  readonly highlight: Blob;
-  readonly diff: PixelDiff;
-}
-
 /** Where a lineup differs, to draw over it stretched to its size. */
 export interface Light {
   /** Exactly the pixels that differ. */
@@ -70,27 +62,7 @@ export interface LinedUpAnswer {
   readonly diff: PixelDiff;
 }
 
-export type DifferReply = { readonly id: number; readonly record: DiffRecord } | ({ readonly id: number } & (Highlighted | LinedUpAnswer | Light)) | DifferFailure;
-
-/** `paintDiff`, a strip at a time so a tall image's highlight is never held whole as RGB beside the canvas it's drawn on, as a PNG. */
-async function highlightOf(current: RawImage, mask: Uint8Array): Promise<Blob> {
-  const { width, height } = current;
-  const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext("2d")!;
-  const strip = new ImageData(width, Math.min(height, STRIP_ROWS));
-  strip.data.fill(255);
-  for (let top = 0; top < height; top += STRIP_ROWS) {
-    const rows = Math.min(height - top, STRIP_ROWS);
-    const { pixels } = paintDiff({ width, height: rows, pixels: current.pixels.subarray(top * width * 3, (top + rows) * width * 3) }, mask.subarray(top * width, (top + rows) * width));
-    for (let from = 0, to = 0; from < pixels.length; from += 3, to += 4) {
-      strip.data[to] = pixels[from]!;
-      strip.data[to + 1] = pixels[from + 1]!;
-      strip.data[to + 2] = pixels[from + 2]!;
-    }
-    context.putImageData(strip, 0, top, 0, 0, width, rows);
-  }
-  return canvas.convertToBlob({ type: "image/png" });
-}
+export type DifferReply = { readonly id: number; readonly record: DiffRecord } | ({ readonly id: number } & (LinedUpAnswer | Light)) | DifferFailure;
 
 interface Diffed {
   readonly pair: string;
@@ -101,8 +73,8 @@ interface Diffed {
 }
 
 /**
- * The last pair diffed on screen, since its highlight usually comes right after its record, and redrawing it with
- * accepted crosscuts right after its own highlight. A record asked for ahead isn't kept, since no highlight follows most of them.
+ * The last pair diffed on screen, since lining it up usually comes right after its record, and again with accepted
+ * crosscuts redrawn right after that. A record asked for ahead isn't kept, since nothing follows most of them.
  */
 let last: Diffed | null = null;
 
@@ -129,11 +101,6 @@ async function diffedPair(request: DifferRequest, patch: GoldenPatch | null): Pr
   if (patch === null) return last;
   const golden = redrawGolden(last.current, last.golden, patch);
   return { ...last, golden, ...describeHunks(last.current, golden, patch.left) };
-}
-
-async function highlightAnswer(request: DifferRequest, patch: GoldenPatch | null): Promise<Highlighted> {
-  const { current, diff, mask } = await diffedPair(request, patch);
-  return { highlight: await highlightOf(current, mask), diff };
 }
 
 /**
@@ -184,8 +151,6 @@ async function answer(request: DifferRequest): Promise<Exclude<DifferReply, Diff
   switch (request.kind) {
     case "record":
       return { id, record: await recordAnswer(request) };
-    case "highlight":
-      return { id, ...(await highlightAnswer(request, request.patch)) };
     case "lineup": {
       const { diff, linedUp: { lineup } } = await linedUpPair(request, request);
       return { id, lineup, diff };
