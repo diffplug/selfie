@@ -14,9 +14,9 @@ Source of truth: `ui/`.
 | `ui/src/shared/api.ts` | The JSON on the wire, and `ReviewSource` |
 | `ui/src/shared/hunks.ts`, exported as `selfie-ui/hunks` | Grouping a diff's hunks for showing, for the client and the CLI's document |
 | `ui/src/shared/differ/`, exported as `selfie-ui/differ` | The differ: a pair's hunks, their kinds, and its mask (`docs/specs/cli.md` → Review), for the CLI and the browser's differ; tests in `ui/test/differ.test.ts`, and in `cli/test/hunks.test.ts`, `explain.test.ts`, and `units.test.ts` |
-| `ui/src/shared/diff-image.ts`, exported as `selfie-ui/diff-image` | How a diff image is drawn: `paintDiff` from a mask, what didn't change, and where something was taken away, for the CLI and the browser's differ |
+| `ui/src/shared/diff-image.ts`, exported as `selfie-ui/diff-image` | How a diff image is drawn: `paintDiff` from a mask, what didn't change, and where something was taken away, for the CLI |
 | `ui/src/shared/lineup.ts` | How a pair lines up: a gap wherever one image has rows the other hasn't, what's changed once they're open, each change's color, and the mask as light; tests in `ui/test/lineup.test.ts` |
-| `ui/src/client/differ.worker.ts`, `ui/src/client/differ.ts` | The browser's differ: a Vite module worker that decodes a pair through `ui/src/client/pixels.ts`, diffs it, and makes its record, lines it up, or paints its diff image or its light, and how a page asks it for each ([Screens](#screens)) |
+| `ui/src/client/differ.worker.ts`, `ui/src/client/differ.ts` | The browser's differ: a Vite module worker that decodes a pair through `ui/src/client/pixels.ts`, diffs it, and makes its record, lines it up, or paints its light, and how a page asks it for each ([Screens](#screens)) |
 | `ui/src/client/records.ts` | Where every page gets a pair's record ([Screens](#screens)); tests in `ui/test/records.test.ts` |
 | `ui/src/shared/crosscuts.ts`, exported as `selfie-ui/crosscuts` | What a [crosscut](#screens) is, each hunk's key, which to offer, and what redrawing one leaves; tests in `ui/test/crosscuts.test.ts`, in `cli/test/crosscuts.test.ts` against the real differ, and in `cli/test/hunk-keys.test.ts`, which pins a fixture's keys as `PartlyAccepted` in `ui/src/client/DetailScreen.crosscuts.stories.tsx` pins them from a browser |
 | `ui/src/shared/notes.ts`, exported as `selfie-ui/notes` | What a note says, and whether it's pending (`docs/specs/feedback.md`) |
@@ -196,7 +196,7 @@ Source of truth: `ui/src/client/`.
 - **Must read every record asked for at once in as few `derived/read` requests as `MAX_DERIVED_PAIRS` allows**, so a batch's records are one request, where its diffs were one a pair (rationale).
 - **Must work out, in the Web Worker, a pair the server holds no record of, or one `readRecord` can't make sense of, and every pair when the server answers the read with 404**, as one from before records does (rationale). It decodes both images, uses them only if they hash to the images they were fetched by, and makes the record with `recordOf`, so it's the record Node makes.
 - **Must keep a record it worked out on `selfie ui`'s server, and never in the cloud**, so no page on that machine works it out again (rationale). One past `SYNC_LIMITS.derivedBytes` isn't sent, and a refusal loses nothing but the keeping.
-- **Must ask for a list's records, and those crosscuts are looked for in, ahead of anything on screen**, so a story's own record and diff image never wait on a batch's.
+- **Must ask for a list's records, and those crosscuts are looked for in, ahead of anything on screen**, so a story's own record and lineup never wait on a batch's.
 
 - **Must say a story is renamed if it's added and a removed story's reference is its very image**, one to one, and the closest names first where several share an image (rationale). The list has it once, under its new name, or under its old one where Show leaves out the new one, as `undecided` does once that's approved. This is only to look at: to decisions they're still one added and one removed.
 
@@ -240,7 +240,7 @@ Source of truth: `ui/src/client/`.
 - **Must say on an undecided story's own page when its change is in an offered crosscut**, with how many other stories have it, and a way to go through that crosscut on the batch's page.
 - **Must say what's accepted, and let each be undone**, which brings its hunks back, the ones that joined it too, and undoes no approval. Accepting holds the key of every hunk it covers, so a story's page redraws the ones that joined it too, wherever it's opened.
 - **Must approve an image once every one of its hunks is an accepted crosscut, and only one not approved**, as part of accepting, without asking again, since pressing accept is the decision. **Never keep a crosscut accepted when that approval didn't go through**, so it's still offered to accept again.
-- **Must redraw only on a batch's own pages.** One render's golden and diff are drawn from a pair's images, the diff by the browser's differ, which explains the hunks left again against the redrawn golden, with its pixel stats, hunk list, and outlines all from those, and it says that it's redrawn, that the golden on record hasn't changed, and offers that golden instead (rationale).
+- **Must redraw only on a batch's own pages.** One render's golden is drawn from a pair's images, and the browser's differ explains the hunks left again against it, with what's marked, lit, and said all from those, and it says that it's redrawn, that the golden on record hasn't changed, and offers that golden instead (rationale).
 - **Must keep what's on the golden to a note on all of it while it's redrawn**, since a box on it is in pixels the golden on record doesn't have in that place. Its existing boxes aren't shown then.
 
 **One render** shows its state and decision, pixel stats, and images.
@@ -250,29 +250,31 @@ Source of truth: `ui/src/client/`.
 - **Must read a story as approved from when approving it moves on, in the list, the strip, and what's next, until what the page reads says so itself or the approval turns out not to have gone through** (rationale). What the batch counts and says blocks it wait for the answer. Source of truth: `ui/src/client/approving.ts`.
 - **Must say a decision that didn't go through on every page, wherever someone is by then, naming the story it was on, or how many, and why, with a way back to the one story it was on.** It stays until it's dismissed, or a later decision on the same stories goes through. Source of truth: `ui/src/client/unrecorded.ts`.
 
-- **Must offer the images side by side and stacked whenever a story has more than one to look at**, as an added story does with a note on an older image. Stacked, switching layers costs no scroll, and the zoom starts at actual size: the image's width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display, except a golden from an environment of another scale, which is shown by the batch's too.
-- **Must flip, with `f`, between the story's current image, or with none its golden, and that one's other image among those shown: its golden, or else the image its newest note is on**, so an unchanged story, whose golden is its current image, flips to the image when noted.
-- **Must show a story's only image alone, under its state, and offer only zoom** (rationale), which includes an unchanged story's, whose render and reference are one image: nothing side by side or stacked, no choice of layer, and no word of them. Fit, which is its width as side by side, comes first among the zooms. It has no caption unless the story failed, since then it isn't that story's render.
-- **Must fit an image's width side by side, and scroll all of them as one**, so a tall page's images stay level.
-- **Must also offer zoom at 1×, 2×, 4×, and 8×, where 1× is one image pixel to one device pixel** (rationale), following the display's `devicePixelRatio`.
-- **Must draw nearest-neighbor only at a whole number of device pixels per image pixel, and smooth anything else**, as with a 2× image on a 1× display or a 1.5× image on a 2× display at actual size, since uneven blocks would look like changes.
-- **Must center a change on stacking the images and on every zoom:** the hunk being looked at if there is one, or else the bounding box if it fits, or else the first changed pixel, since a large box's center may hold no change at all (rationale).
-- **Must list a changed render's hunks, however few, grouped by `hunkMergeDistance`, in reading order, each with its number, kind, how much it holds, and where it is on each side.** One hunk gets no special case (rationale).
-- **Must outline each hunk on every image, in that image's own coordinates, numbered as in the list, in its kind's color from the diff image**, side by side and stacked, and let the outlines be turned off.
-- **Must let someone select any set of hunks, from the list, from an outline, or with a key, and keep that only while they stay on the story and it lists the same hunks.** A list changes when a patched golden arrives or is shown or not, or a new note changes what the image is compared with, and a selection in one list means nothing in another. Clicking a stacked hunk's outline selects it, and side by side only its number does, since clicking an image there stacks it.
-- **Must keep the hunk being looked at still when flipping between images**, since it can be somewhere else in the other one (rationale).
+- **Must set a story's own image beside what it's compared with whenever it has more than one to look at**, as an added story does with a note on an older image, and let someone flip between the two in a view that fills everything under the top bar and beside the list, with nothing in it that changes height from story to story. Its own image is its current one, or with none, its golden. Source of truth: `ui/src/client/ImageCompare.tsx`, `ui/src/client/sides.ts`.
+- **Must line the two up wherever they're both in view**, with a hatched gap wherever one has rows the other hasn't, so what only shifted is level in both and isn't marked as a change (`ui/src/shared/lineup.ts`). This is for showing only: a decision, a crosscut, and every number a page says come from the differ on the images as they are.
+- **Must mark each change, in both views, in whichever of `LIGHTS` is least like its pixels in either image.**
+- **Must flip, with `f` or a click, at once**, and then light everything that changed for a moment. Rows that came or went open or shut first, so the light is where things are. Held, `f` shows the other image only until it's let go. Source of truth: `ui/src/client/flip.ts`.
+- **Must make the pointer, while flipping, a line with the current image to its left and the golden to its right**, with the gaps open, lit on the line at exactly the pixels that differ, which fade where it has just been. After a flip the pointer has to go `PICK_UP` before it's the line again, and off the image the line goes on to the nearer edge.
+- **Must draw along the top and the left of a flip where anything differs on that axis**, always in view.
+- **Must flip between a story's own image and its golden, or with no other golden, the image its newest note is on**, so an unchanged story, whose golden is its current image, flips to the image when noted. With both, `w` puts the noted image in the golden's place, and back.
+- **Must show a story's only image alone, under its state, and offer only to look closer** (rationale), which includes an unchanged story's, whose render and reference are one image: nothing beside it, no flip, and no word of them. It has no name unless the story failed, since then it isn't that story's render.
+- **Must show both images around what changed, at one scale and place, and no larger than their actual size**, with a box on each change that wipes just it to the other image while it's pointed at. Changes too far apart to be read at once are shown in parts, which `n` and `p` go through.
+- **Must show all of an image in a flip, at its actual size if that fits**, which is its width divided by `batch.scale`, in CSS pixels, so it's the size the page really was on every display. One that's too large is shown smaller, and a long page, which that would make too small to read, is folded into columns. `z` goes closer, where the pointer is, to actual size, or to the full width of a long page, with a map of it at the side, or larger than actual size from there, and back. Source of truth: `ui/src/client/looking.ts`.
+- **Must draw nearest-neighbor only at a whole number of device pixels per image pixel, or at 3 or more, and smooth anything else**, as with a 2× image on a 1× display or a 1.5× image on a 2× display at actual size, since uneven blocks would look like changes.
+- **Must keep any pixel that differs lit however small an image is drawn**, and light a change too small to notice as a spot, `SPOT` CSS pixels around.
+- **Must say what changed in a sentence and its numbers, in place of a list of hunks:** how many places, or where the one is, how large, whether the image's size changed and what only shifted, and whether it's too faint or too small to see easily. Source of truth: `ui/src/client/describeChange.ts`.
+- **Must go to each change in turn while flipping, with `n` and `p`**, closer, and flip on it once it's there. Changes within `hunkMergeDistance` of each other are one.
 - **Must link a render to its story in the very built Storybook that rendered its batch, if that's kept, or else the directory `selfie ui` hosts, and then say it may not match** (`BatchView.storybook`). A removed story has no link.
 - **Must offer the live stories, closed and loading nothing until opened, and stay open or closed from story to story**: the kept built Storybook of the batch behind its reference, beside the batch's own, in frames (`docs/specs/access.md` → Local review server), each at the size its own image rendered at, which is the story's own (`BatchView.storyViewports`) or else its batch's (`RenderBatch.viewport`), and for the reference `RenderRow.goldenViewport`, whose batch may be in another environment, and scaled to fit, each saying why if it has none (rationale).
 - **Must give a live story the keyboard only when it's clicked in**, taking focus back from one that focuses itself as it loads, so this page's keys keep working (rationale).
 - **Must let someone reject a live story as it is, with `r` while pointing at it, or under it** (`docs/specs/feedback.md` → Live notes).
 - **Must leave the browser's history alone when moving a live story along**, so Back leaves the screen as it does anywhere else (rationale).
-- **Must keep how someone is looking when moving between stories**, and must never show one story's image under another's name while it loads.
+- **Must go on flipping, or showing both images, when moving between stories**, where each starts with all of it in view, on its golden for a moment and then its current image, and must never show one story's image under another's name while it loads.
 - **Must say when every image in a batch has a decision, and send someone on to the open pull request from the batch's branch, on GitHub, where it's merged or talked about, if there is one**, from the story they decided last and from the batch's page, and with none, from a story back to the list. Only the cloud knows a pull request, by `batchContext(id)`'s `pullRequest` (`docs/specs/cloud.md` → Pages).
-- **Must draw a render's diff image in the browser, from the two images it shows, and never ask a server for one:** a Web Worker fetches and decodes both, uses them only if they hash to the images they were fetched by, runs `diffImages`, and paints its mask with `paintDiff`, off the page's own thread (rationale). It's drawn once the page has the pair's record, and for the next story in the list only once nothing on screen is waiting. **Must never wait on it**: until it's drawn the diff layer shows the current image with no highlight, and if it can't be drawn, the page says why.
-- **Must mark what a page is still working out for a render, a diff being drawn or pixels being compared, and a list's pixels whose record is still to come, `data-pending`**, so its stories can wait for it ([Stories](#stories)).
-- **Must explain each kind of render:** added has no reference, removed has no current and takes a decision on the story being gone, failed shows its message, and a changed size says so, and shows the images from their top left corners.
+- **Must line a pair up, and light it, in the browser, from the two images it shows, and never ask a server for either:** a Web Worker fetches and decodes both, uses them only if they hash to the images they were fetched by, and runs `diffImages`, off the page's own thread (rationale). The next story in the list is lined up once nothing on screen is waiting. **Must never wait on it for long**: past `LATE_MS`, both images show from their top left corners with nothing marked until it's done, and if it can't be, the page says why.
+- **Must mark what a page is still working out for a render, a pair being lined up or lit, or still moving, and a list's pixels whose record is still to come, `data-pending`**, so its stories can wait for it ([Stories](#stories)).
+- **Must explain each kind of render:** added has no reference, removed has no current and takes a decision on the story being gone, and failed shows its message.
 - **Must say when a changed render is only moves and spacing, in the list, the pixel stats, and a banner, and that it still needs a decision**, and offer those as a filter of the list, so they can be approved together (rationale).
-- **Must say what the diff image's colors mean wherever it has more than one.**
 - **Must not offer a decision on what `isDecidable` says can't take one.**
 
 **Every story** is the hosted Storybook's stories, nested and ordered as its own sidebar does them, and each with its newest render from the finished batches at HEAD in the project's environment, so several partial batches read as one (rationale). A story's page is that render's batch's, as it would be from that batch's own review.
@@ -311,19 +313,20 @@ Source of truth: `useHotkeys` in `ui/src/client/hooks.ts`.
 | `j`, `k` | The batch, a render | Next and previous, in the current filter |
 | `/` | The batch | Search |
 | `a` | A render | Approve, then go to the next undecided |
-| `s`, `f`, `d` | A render | Side by side, stacked then flip, diff |
-| `z`, `c` | A render | Next zoom, center on the hunk being looked at or else the change |
+| `f`, `s` | A render | Flip, or held, look at the other image; both images beside each other |
+| `z` | A render | Closer, where the pointer is, and back to all of it |
 | `l` | A render | Open or close the live stories |
 | `r` | A render | Reject, then go to the next undecided once it's saved. Over a live story, reject it as it is |
 | `c`, `r` | A story with no render | Render it, or render it to reject it |
 | `w` | A render | Show the image a note was written on, or go back |
-| `n`, `p` | A render | Next and previous hunk |
-| `x` | A render | Select the hunk being looked at, or the first |
+| `n`, `p` | A render | Next and previous change, or part of what changed |
+| `Esc` | A render | Back to all of it, and then to both images |
+| Arrows, Page Up, Page Down, Home, End | A flip, closer, with focus | Pan |
 | `u` | A render | Back to the list, with focus on that story |
 | `?` | A render | Lists these |
 
 - **Must show each key where it acts, on screen or on hover**, but for `?`, which lists them all.
-- **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `s` and `f`, with no diff `d`, with no hunks `c`, `n`, `p`, and `x`, with no image when noted `w`, and with no image at all `z` too. With one image, `z` starts from fit.
+- **Must leave a key out of `?`, and have it do nothing, when there's nothing for it to act on:** with one image `f`, `s`, `n`, and `p`, with no image when noted `w`, and with no image at all `z` too.
 - **Must ignore a key while someone is typing, a dialog is open, or a modifier is held, and ignore a held key's repeats**, so holding `a` can't approve one image after another unseen (rationale). A focused checkbox isn't typing.
 
 ## Stories

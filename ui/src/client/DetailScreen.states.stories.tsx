@@ -5,7 +5,7 @@ import { batchPath, storyPath } from "./router.tsx";
 import { NOTHING_REJECTED } from "./rejected.ts";
 import { navigationIn, rejectedIn, RenderedStory, StoriesLayout, UnrenderedStory } from "./StoriesScreen.tsx";
 import { approved, BATCH_ID, batchOf, crosscutFrom, failure, feedbackOf, note, OTHER_BATCH_ID, PULL_REQUEST, rows, stateOf, viewOf, undone } from "./stories/fixtures.ts";
-import { BUTTON, NEIGHBORS, StoryPage, moveRendered, press, stackedImagesLoaded } from "./stories/storyPage.tsx";
+import { BUTTON, NEIGHBORS, StoryPage, moveRendered, press, pressSettled, settled } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/States", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
@@ -15,12 +15,11 @@ const ADDED = rows.fresh("components-badge--new");
 const REMOVED = rows.removed("components-legacy--old");
 
 /** One image has nothing to compare it with, so nothing should offer to. */
-const expectNoComparing = (canvasElement: HTMLElement) => {
+const expectNoComparing = async (canvasElement: HTMLElement) => {
+  await settled(canvasElement);
   const canvas = within(canvasElement);
-  expect(canvas.queryByLabelText("How to compare the images")).toBeNull();
-  expect(canvas.queryByLabelText("Which image to show")).toBeNull();
-  expect(canvas.queryByText("Side by side")).toBeNull();
-  expect(canvas.queryByText("Stacked")).toBeNull();
+  for (const words of [/flip/i, "both", "Golden", "Current"]) await expect(canvas.queryByText(words)).toBeNull();
+  await expect(canvasElement.querySelector(".selfie-both")).toBeNull();
 };
 
 // Someone came straight to a story whose change the batch offers to accept everywhere at once.
@@ -95,32 +94,27 @@ export const ApprovingGoesToTheNextUndecided: Story = {
   },
 };
 
-export const AddedAtFit: Story = {
+export const Added: Story = {
   args: { row: ADDED },
   play: async ({ canvasElement }) => {
-    // Nothing here to flip, stack, or diff, so these change nothing, and zoom goes round to where it started.
-    await press("f", "s", "d", "z", "z", "z", "z", "z", "z")();
-    expectNoComparing(canvasElement);
-    expect(canvasElement.querySelector(".selfie-pane figcaption")).toBeNull();
-    expect(within(canvasElement).getByRole("button", { name: "Fit" })).toHaveAttribute("aria-pressed", "true");
+    // Nothing here to flip, or to set beside it, so these change nothing.
+    await pressSettled("f", "s", "n", "w")({ canvasElement });
+    await expectNoComparing(canvasElement);
   },
 };
-export const AddedZoomed: Story = {
+export const AddedCloser: Story = {
   args: { row: ADDED },
   play: async ({ canvasElement }) => {
-    await press("z", "z", "z")();
-    await stackedImagesLoaded(canvasElement);
-    expectNoComparing(canvasElement);
-    expect(within(canvasElement).getByRole("button", { name: "2×" })).toHaveAttribute("aria-pressed", "true");
+    await pressSettled("z")({ canvasElement });
+    await expectNoComparing(canvasElement);
+    await expect(canvasElement.querySelector(".selfie-flip[data-closer]")).not.toBeNull();
   },
 };
 export const AddedWithABoxOnIt: Story = {
   args: { row: ADDED, notes: [note(1, { story: ADDED.story, imageHash: ADDED.imageHash, box: { x: 32, y: 40, width: 160, height: 36 }, text: "Too quiet." })] },
   play: async ({ canvasElement }) => {
-    await press("z")();
-    await stackedImagesLoaded(canvasElement);
-    expectNoComparing(canvasElement);
-    expect(canvasElement.querySelector(".selfie-note-box")).not.toBeNull();
+    await expectNoComparing(canvasElement);
+    await expect(canvasElement.querySelector(".selfie-note-box")).not.toBeNull();
   },
 };
 export const AddedShortcuts: Story = { args: { row: ADDED }, play: press("?") };
@@ -191,7 +185,11 @@ export const RenderedAtTwoTimes: Story = {
     row: rows.double("components-button--primary"),
     view: viewOf([rows.double("components-button--primary")], { batch: { scale: 2 } }),
   },
-  play: press("f"),
+  play: async ({ canvasElement }) => {
+    await pressSettled("f", "z")({ canvasElement });
+    // The size the page was, which is half its pixels.
+    await expect(within(canvasElement).getByText("1:1")).toBeVisible();
+  },
 };
 export const ReusedPixels: Story = {
   args: { row: BUTTON, view: viewOf([BUTTON], { batch: { reusedFromBatch: OTHER_BATCH_ID } }) },

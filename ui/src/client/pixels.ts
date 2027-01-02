@@ -14,7 +14,7 @@ export async function decoded(url: string, fetchImage: FetchImage = fetchPlainly
 }
 
 /** Rows read back from a canvas, or painted onto one, at once, so a tall image is never held twice over while it's read or drawn. Fewer cost WebKit more: at 256, a 2400×9898 image took 2.5 times as long. */
-export const STRIP_ROWS = 1024;
+const STRIP_ROWS = 1024;
 
 /**
  * An image's pixels as the store has them, RGB. A canvas can disagree with the store's decoder, as on a

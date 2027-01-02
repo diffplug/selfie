@@ -20,7 +20,7 @@ const preview: Preview = {
     // In the order someone moves through the app.
     options: {
       storySort: {
-        order: ["Pages", ["Sign in", "Every story", "Batch", "Story", ["Comparing", "Notes", "Hunks", "Live", "States"], "Status"], "Parts", ["Story tree", "Top bar", "Feedback bar"], "Site"],
+        order: ["Pages", ["Sign in", "Every story", "Batch", "Story", ["Comparing", "Notes", "Live", "States"], "Status"], "Parts", ["Story tree", "Top bar", "Feedback bar"], "Site"],
       },
     },
   },

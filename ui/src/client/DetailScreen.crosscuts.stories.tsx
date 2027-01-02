@@ -1,12 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import type { RenderRow } from "../shared/api.ts";
 import { hunkKeysOfRow } from "./crosscuts.ts";
 import { computedRecord } from "./differ.ts";
 import { useFetched } from "./hooks.ts";
 import { rows } from "./stories/fixtures.ts";
 import { RECORDS } from "./stories/images.generated.ts";
-import { press, StoryPage } from "./stories/storyPage.tsx";
+import { pressSettled, settled, StoryPage } from "./stories/storyPage.tsx";
 
 /** A story with these of its hunks accepted, whose keys are what its images really hold. */
 function Accepted({ row, hunks }: { readonly row: RenderRow; readonly hunks: readonly number[] }) {
@@ -20,14 +20,11 @@ const meta = { title: "Pages/Story/Crosscuts", component: Accepted } satisfies M
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Stacked or not, a redrawn golden is only there once it's been drawn and loaded. */
+/** A redrawn golden is only there once it's been drawn and loaded. */
 const drawn = async (canvasElement: HTMLElement) => {
   await within(canvasElement).findByText(/^Accepted crosscuts account for/);
-  await waitFor(() => {
-    const images = [...canvasElement.querySelectorAll<HTMLImageElement>('img[src^="blob:"]')];
-    expect(images.length).toBeGreaterThan(0);
-    for (const image of images) expect(image.naturalWidth).toBeGreaterThan(0);
-  });
+  await within(canvasElement).findByText("Golden with crosscuts");
+  await settled(canvasElement);
 };
 
 const SEVERAL = rows.several("pages-home--rearranged");
@@ -61,11 +58,11 @@ export const AllAccepted: Story = {
   play: async ({ canvasElement }) => drawn(canvasElement),
 };
 export const GrewAndAccepted: Story = { args: { row: TALLER, hunks: [0] }, play: async ({ canvasElement }) => drawn(canvasElement) };
-export const DiffOfWhatsLeft: Story = {
+export const FlippingWhatsLeft: Story = {
   args: { row: SEVERAL, hunks: [0] },
   play: async ({ canvasElement }) => {
     await drawn(canvasElement);
-    await press("d")();
+    await pressSettled("f")({ canvasElement });
   },
 };
 export const GoldenOnRecord: Story = {
@@ -74,19 +71,5 @@ export const GoldenOnRecord: Story = {
     await drawn(canvasElement);
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Show the golden on record" }));
     await expect(within(canvasElement).getByRole("button", { name: "Show with crosscuts" })).toBeVisible();
-  },
-};
-/** The hunks left are another list than the ones on record, so a hunk selected in one isn't selected in the other. */
-export const SelectionForgottenWithTheCrosscuts: Story = {
-  args: { row: SEVERAL, hunks: [0] },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await drawn(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Show the golden on record" }));
-    await press("p", "x")();
-    await expect(canvas.getByText(/, 1 selected/)).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Show with crosscuts" }));
-    await expect(canvas.getByRole("region", { name: "Hunks" })).toBeVisible();
-    await expect(canvas.queryByText(/, \d selected/)).toBeNull();
   },
 };

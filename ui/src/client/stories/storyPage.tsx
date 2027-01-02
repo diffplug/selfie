@@ -82,11 +82,38 @@ export const press = (...keys: readonly string[]) => async () => {
   for (const key of keys) await userEvent.keyboard(key);
 };
 
-/** Stacking centers, and outlines are drawn, once every image has a size, so nothing's settled until then. */
-export const stackedImagesLoaded = (canvasElement: HTMLElement) =>
-  waitFor(() => {
-    for (const image of canvasElement.querySelectorAll<HTMLElement>(".selfie-layer")) expect(image.style.width).not.toBe("");
-  });
+/** Nothing's being worked out, drawn, or moved, so what's on screen stays. */
+export const settled = (canvasElement: HTMLElement) => waitFor(() => expect(canvasElement.querySelector("[data-pending]")).toBeNull(), { timeout: 15_000 });
+
+/** Each key once what the last one did is done, as someone watching it would press them. */
+export const pressSettled =
+  (...keys: readonly string[]) =>
+  async ({ canvasElement }: { readonly canvasElement: HTMLElement }) => {
+    await settled(canvasElement);
+    for (const key of keys) {
+      await userEvent.keyboard(key);
+      await settled(canvasElement);
+    }
+  };
+
+export const flipOf = (canvasElement: HTMLElement) => canvasElement.querySelector<HTMLElement>(".selfie-flip")!;
+/** Which image a flip has up, by its name. */
+export const showing = (canvasElement: HTMLElement) => flipOf(canvasElement).querySelector("canvas")!.getAttribute("aria-label")!.replace(/ image of .*/, "");
+
+const MOUSE = { pointerId: 1, button: 0 };
+/** Goes to a place in an element, by pixels from its corner, with no button down. */
+export const pointAt = async (element: HTMLElement, x: number, y: number) => {
+  const { left, top } = element.getBoundingClientRect();
+  await fireEvent.pointerMove(element, { ...MOUSE, buttons: 0, clientX: left + x, clientY: top + y });
+  await moveRendered();
+};
+/** Draws a box on an element, from and to places in it, and lifts at once unless it's to stay down. */
+export const drawOn = async (element: HTMLElement, [x, y]: readonly [number, number], [toX, toY]: readonly [number, number], { lift = true }: { readonly lift?: boolean } = {}) => {
+  const { left, top } = element.getBoundingClientRect();
+  await fireEvent.pointerDown(element, { ...MOUSE, buttons: 1, clientX: left + x, clientY: top + y });
+  await fireEvent.pointerMove(element, { ...MOUSE, buttons: 1, clientX: left + toX, clientY: top + toY });
+  if (lift) await fireEvent.pointerUp(element, { ...MOUSE, clientX: left + toX, clientY: top + toY });
+};
 
 export const SEVERAL = rows.several("pages-home--rearranged");
 export const BUTTON = rows.changed("components-button--primary");

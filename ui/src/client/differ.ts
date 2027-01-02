@@ -1,14 +1,11 @@
 // The differ, run in this browser in a Web Worker: a pair's record, how it lines up, and what lights where it
-// differs, or its highlight drawn from the mask by `paintDiff`, from the very images on screen. No diff image comes from a server.
-import type { GoldenPatch } from "../shared/crosscuts.ts";
+// differs, from the very images on screen. No diff image comes from a server.
+import { useEffect, useState } from "react";
 import type { DiffRecord } from "../shared/derived.ts";
 import { imageUrl, RequestError } from "./api.ts";
-import type { DifferFailure, DifferMessage, DifferReply, DifferRequest, Highlighted, Light, LinedUpAnswer, LineupOf, Wanted } from "./differ.worker.ts";
+import type { DifferFailure, DifferMessage, DifferReply, DifferRequest, Light, LinedUpAnswer, LineupOf, Wanted } from "./differ.worker.ts";
 import { useFetched } from "./hooks.ts";
 import { Known } from "./known.ts";
-
-/** Each holds one compressed diff image, and this is plenty for what's on screen, what's next, and going back a little. */
-const HIGHLIGHTS_KEPT = 16;
 
 let worker: Worker | null = null;
 let asked = 0;
@@ -55,7 +52,6 @@ const keyOf = (current: string, golden: string, wanted: Wanted) => `${current}/$
 
 interface Answers {
   readonly record: { readonly record: DiffRecord };
-  readonly highlight: Highlighted;
   readonly lineup: LinedUpAnswer;
   readonly light: Light;
 }
@@ -76,7 +72,7 @@ function ask<W extends Wanted>(current: string, golden: string, wanted: W, ahead
 }
 
 /** Someone's looking at what was asked for ahead, so it goes with what's on screen. */
-export function hurry(current: string, golden: string, wanted: Wanted = { kind: "highlight", patch: null }): void {
+export function hurry(current: string, golden: string, wanted: Wanted): void {
   const id = aheadIds.get(keyOf(current, golden, wanted));
   if (id === undefined) return;
   forgetAhead(id);
@@ -89,13 +85,6 @@ export function hurry(current: string, golden: string, wanted: Wanted = { kind: 
  */
 export const computedRecord = async (current: string, golden: string, { ahead = false }: { readonly ahead?: boolean } = {}): Promise<DiffRecord> =>
   (await ask(current, golden, { kind: "record" }, ahead)).record;
-
-/**
- * The diff image of two stored images, against the golden with a patch redrawn onto it if there is one, and the diff
- * it draws. `ahead` is for a story nobody's looking at yet, which is drawn only once nothing on screen is waiting.
- */
-export const highlightOf = (current: string, golden: string, { patch = null, ahead = false }: { readonly patch?: GoldenPatch | null; readonly ahead?: boolean } = {}): Promise<Highlighted> =>
-  ask(current, golden, { kind: "highlight", patch }, ahead);
 
 /** Each is a few boxes, so this is plenty for a batch. */
 const LINEUPS_KEPT = 200;
@@ -112,27 +101,31 @@ export function lineupOf(current: string, golden: string, { patch, mergeDistance
 export const lightOf = (current: string, golden: string, { patch, mergeDistance }: LineupOf, { ratio, halo, columns }: { readonly ratio: number; readonly halo: number; readonly columns: number }): Promise<Light> =>
   ask(current, golden, { kind: "light", patch, mergeDistance, ratio, halo, columns }, false);
 
-const knownHighlights = new Known<string>(HIGHLIGHTS_KEPT, (url) => URL.revokeObjectURL(url));
-
-const highlightUrl = (current: string, golden: string, ahead: boolean) => {
-  if (!ahead) hurry(current, golden);
-  return knownHighlights.of(`${current}/${golden}`, async () => URL.createObjectURL((await highlightOf(current, golden, { ahead })).highlight));
-};
-
-/** Has the story after this one's highlight drawn before someone gets to it, once what's on screen is. */
-export function prepareHighlight(current: string, golden: string): void {
-  highlightUrl(current, golden, true).catch(() => undefined);
+/** Has the story after this one lined up before someone gets to it, once what's on screen is. */
+export function prepareLineup(current: string, golden: string, of: LineupOf): void {
+  lineupOf(current, golden, of, true).catch(() => undefined);
 }
 
-/** The diff image's URL once it's drawn, or why it couldn't be. */
-export interface Highlight {
-  readonly url: string | null;
+/** How long a page waits to show a pair lined up, before it shows both as they are until it's known. */
+const LATE_MS = 400;
+
+export interface LineupState {
+  readonly linedUp: LinedUpAnswer | null;
   readonly error: Error | null;
+  /** It's taking long enough that nothing should wait for it. */
+  readonly late: boolean;
 }
 
-/** The diff image of these two, once it's drawn, or null for no pair. */
-export function useHighlight(current: string | null, golden: string | null): Highlight {
-  const id = current === null || golden === null ? null : `${current}/${golden}`;
-  const { data, error } = useFetched(id, () => highlightUrl(current!, golden!, false));
-  return { url: data ?? (id === null ? null : (knownHighlights.peek(id) ?? null)), error };
+/** How these two line up, or nothing for no pair. */
+export function useLineup(pair: { readonly current: string; readonly golden: string } | null, of: LineupOf): LineupState {
+  const id = pair === null ? null : keyOf(pair.current, pair.golden, { kind: "lineup", ...of });
+  const { data, error } = useFetched(id, () => lineupOf(pair!.current, pair!.golden, of));
+  const linedUp = data ?? (id === null ? null : (knownLineups.peek(id) ?? null));
+  const [late, setLate] = useState<string | null>(null);
+  useEffect(() => {
+    if (id === null || linedUp !== null) return;
+    const timer = setTimeout(() => setLate(id), LATE_MS);
+    return () => clearTimeout(timer);
+  }, [id, linedUp === null]);
+  return { linedUp, error, late: id !== null && late === id };
 }

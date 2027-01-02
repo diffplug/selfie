@@ -307,3 +307,21 @@ export function paintLight({ width, height, changes }: Lineup, mask: Uint8Array,
   }
   return { width: wide, height: high, pixels };
 }
+
+/** A box on an image, where it is once everything's lined up. */
+export function linedBox(lineup: Lineup, side: Side, { x, y, width, height }: BoundingBox): BoundingBox {
+  const middle = x + width / 2;
+  const top = linedRow(lineup, side, middle, y);
+  return { x, y: top, width, height: linedRow(lineup, side, middle, y + Math.max(1, height) - 1) + 1 - top };
+}
+
+type Size = { readonly width: number; readonly height: number };
+
+/** Two images from their top left corners, for when nothing's known of how they differ. The same one twice is an image alone. */
+export function asTheyAre(golden: Size, current: Size): Lineup {
+  const [width, height, rows] = [Math.max(golden.width, current.width), Math.max(golden.height, current.height), Math.min(golden.height, current.height)];
+  const whole = { x: 0, width };
+  const bands: Band[] = [{ ...whole, y: 0, goldenY: 0, goldenRows: rows, currentY: 0, currentRows: rows }];
+  if (height > rows) bands.push({ ...whole, y: rows, goldenY: rows, goldenRows: golden.height - rows, currentY: rows, currentRows: current.height - rows });
+  return { width, height, bands, shifted: height > rows, changes: [], moves: [] };
+}

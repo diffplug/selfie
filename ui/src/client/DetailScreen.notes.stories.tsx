@@ -7,7 +7,7 @@ import { flashNote } from "./hoveredNote.tsx";
 import { BatchFrame } from "./stories/BatchFrame.tsx";
 import { feedbackOf, note, rows, stateOf, viewOf } from "./stories/fixtures.ts";
 import { HASHES } from "./stories/images.generated.ts";
-import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, moveRendered, press, stackedImagesLoaded, writeIn } from "./stories/storyPage.tsx";
+import { BUTTON, NEIGHBORS, SEVERAL, StoryPage, drawOn, flipOf, moveRendered, press, pressSettled, settled, showing, writeIn } from "./stories/storyPage.tsx";
 
 const meta = { title: "Pages/Story/Notes", component: StoryPage } satisfies Meta<typeof StoryPage>;
 export default meta;
@@ -20,20 +20,21 @@ const SINCE_NOTED = { ...BUTTON, state: "added" as const, goldenHash: null };
 export const NewStoryComparedWithItsNote: Story = {
   args: { row: SINCE_NOTED, notes: [note(1, { story: BUTTON.story, imageHash: BUTTON.goldenHash })] },
 };
-export const NewStoryComparedWithItsNoteStacked: Story = {
+export const NewStoryComparedWithItsNoteFlipped: Story = {
   args: { row: SINCE_NOTED, notes: [note(1, { story: BUTTON.story, imageHash: BUTTON.goldenHash })] },
-  play: press("f", "f"),
+  play: pressSettled("f"),
 };
-/** The second round on an added story: once a note is on its current image, there's no older one to compare it with, and so no hunks. */
-export const NoteSavedOnTheSelectedHunksOfANewStory: Story = {
+/** The second round on an added story: once a note is on its current image, there's no older one to compare it with. */
+export const NoteSavedOnAChangeOfANewStory: Story = {
   args: { row: SINCE_NOTED, notes: [note(1, { story: BUTTON.story, imageHash: BUTTON.goldenHash })] },
   play: async ({ canvasElement }) => {
-    await press("x", "r")();
+    await pressSettled("n", "r")({ canvasElement });
     const rejecting = await rejectionWindow(canvasElement);
     writeIn(rejecting, "Still too quiet.");
     await userEvent.click(within(rejecting).getByRole("button", { name: /^Save note/ }));
     await expect(await within(rejecting).findByRole("list", { name: "Notes on this story" })).toBeVisible();
-    await expect(within(canvasElement).queryByRole("region", { name: "Hunks" })).toBeNull();
+    await settled(canvasElement);
+    await expect(canvasElement.querySelector(".selfie-both")).toBeNull();
   },
 };
 export const NewStoryWithANoteOnItself: Story = {
@@ -49,20 +50,19 @@ export const NotesOnThisStory: Story = {
     ],
   },
 };
-export const NotesOnThisStoryStacked: Story = { args: { row: BUTTON, notes: [note(11, onTheButton)] }, play: press("f") };
-/** Choosing a note on the shelf while stacked on the other image shows the image it's on, where its box is drawn. */
-export const ChoosingANoteStackedShowsItsImage: Story = {
+export const NotesOnThisStoryFlipped: Story = { args: { row: BUTTON, notes: [note(11, onTheButton)] }, play: pressSettled("f") };
+/** Choosing a note on the shelf while the other image is up shows the image it's on, where its box is drawn. */
+export const ChoosingANoteShowsItsImage: Story = {
   args: { row: BUTTON, notes: [note(11, onTheButton), note(12, { ...onTheButton, imageHash: BUTTON.goldenHash })] },
   play: async ({ canvasElement }) => {
-    await press("f", "f")();
-    await stackedImagesLoaded(canvasElement);
-    await expect(within(canvasElement).getByText(/Showing/).textContent).toContain("Showing golden");
+    await pressSettled("f", "f")({ canvasElement });
+    await expect(showing(canvasElement)).toBe("Golden");
     flashNote(11);
-    await waitFor(() => expect(within(canvasElement).getByText(/Showing/).textContent).toContain("Showing current"));
-    await expect(canvasElement.querySelector(".selfie-stack .selfie-note-box[data-hovered]")?.textContent).toBe("Note 11");
+    await waitFor(() => expect(showing(canvasElement)).toBe("Current"));
+    await expect(canvasElement.querySelector(".selfie-flip .selfie-note-box[data-hovered]")?.textContent).toBe("Note 11");
     flashNote(12);
-    await waitFor(() => expect(within(canvasElement).getByText(/Showing/).textContent).toContain("Showing golden"));
-    await expect(canvasElement.querySelector(".selfie-stack .selfie-note-box[data-hovered]")?.textContent).toBe("Note 12");
+    await waitFor(() => expect(showing(canvasElement)).toBe("Golden"));
+    await expect(canvasElement.querySelector(".selfie-flip .selfie-note-box[data-hovered]")?.textContent).toBe("Note 12");
   },
 };
 export const Rejecting: Story = {
@@ -92,67 +92,85 @@ export const RejectingARemovedStory: Story = {
     await expect(within(within(canvasElement).getAllByRole("main").at(-1)!).getAllByText("Rejected")[0]).toBeVisible();
   },
 };
-export const RejectingSelectedHunks: Story = {
-  args: { row: SEVERAL },
-  play: async ({ canvasElement }) => {
-    await press("x", "r")();
-    await rejectionWindow(canvasElement);
+export const RejectingAChange: Story = {
+  args: { row: SEVERAL, add: fn(async () => undefined) },
+  play: async ({ args, canvasElement }) => {
+    await pressSettled("f", "n", "r")({ canvasElement });
+    const window = await rejectionWindow(canvasElement);
+    await expect(canvasElement.querySelector(".selfie-note-box[data-drawing]")).not.toBeNull();
+    writeIn(window, "Put this back");
+    await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
+    await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ imageHash: SEVERAL.imageHash, box: expect.objectContaining({ width: expect.any(Number) }) }));
   },
 };
 /** A note on the golden also holds the story's own image, which is the one a later render is told apart from. */
 export const ANoteOnTheGoldenHoldsTheStorysOwnImage: Story = {
   args: { row: BUTTON, add: fn(async () => undefined) },
   play: async ({ args, canvasElement }) => {
-    await press("f", "f", "r")();
+    await pressSettled("f", "f")({ canvasElement });
+    await drawOn(flipOf(canvasElement), [100, 60], [400, 160]);
     const window = await rejectionWindow(canvasElement);
     writeIn(window, "The old label was clipped too");
     await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
-    await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ imageHash: BUTTON.goldenHash, renderedHash: BUTTON.imageHash }));
+    await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ imageHash: BUTTON.goldenHash, renderedHash: BUTTON.imageHash, box: expect.anything() }));
   },
 };
-/** Side by side shows every image, so a note there is on the story's own one, and not on what was last stacked, or on a box drawn there. */
-export const ANoteSideBySideIsOnTheStorysOwnImage: Story = {
+/** With nothing drawn, a note is about the story, so it's on the story's own image, whichever's up. */
+export const ANoteOnAllOfItIsOnTheStorysOwnImage: Story = {
   args: { row: BUTTON, add: fn(async () => undefined) },
   play: async ({ args, canvasElement }) => {
-    await press("f", "f")();
-    await stackedImagesLoaded(canvasElement);
-    const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
-    const { left, top } = stack.getBoundingClientRect();
-    await userEvent.pointer([
-      { keys: "[MouseLeft>]", target: stack, coords: { clientX: left + 100, clientY: top + 60 } },
-      { target: stack, coords: { clientX: left + 400, clientY: top + 160 } },
-      { keys: "[/MouseLeft]", target: stack, coords: { clientX: left + 400, clientY: top + 160 } },
-    ]);
+    await pressSettled("f", "f", "r")({ canvasElement });
     const window = await rejectionWindow(canvasElement);
-    await userEvent.click(within(canvasElement).getByRole("button", { name: "Side by side" }));
     writeIn(window, "The label is clipped");
     await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
     await expect(args.add).toHaveBeenCalledWith(expect.objectContaining({ imageHash: BUTTON.imageHash, box: null }));
   },
 };
+/** Drawn where the golden has a row less above it, a box is still on the pixels it was drawn around. */
+export const ABoxBelowAGapIsOnItsImagesOwnPixels: Story = {
+  args: { row: rows.taller("components-list--with-new-row"), add: fn(async () => undefined) },
+  play: async ({ args, canvasElement }) => {
+    await settled(canvasElement);
+    const crops = [...canvasElement.querySelectorAll<HTMLElement>(".selfie-crop")];
+    const boxes: { readonly y: number }[] = [];
+    for (const crop of crops) {
+      const { height } = crop.getBoundingClientRect();
+      await drawOn(crop, [20, height * 0.8], [120, height * 0.9]);
+      const window = await rejectionWindow(canvasElement);
+      writeIn(window, "This");
+      await userEvent.click(within(window).getByRole("button", { name: /^Save note/ }));
+      boxes.push((args.add as ReturnType<typeof fn>).mock.lastCall![0].box);
+      await moveRendered();
+    }
+    // The row the current image has and the golden hasn't is 90 tall.
+    await expect(boxes[1]!.y - boxes[0]!.y).toBe(90);
+  },
+};
 export const DrawingABox: Story = {
   args: { row: BUTTON },
   play: async ({ canvasElement }) => {
-    await press("f")();
-    await stackedImagesLoaded(canvasElement);
-    const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
-    const { left, top } = stack.getBoundingClientRect();
-    await userEvent.pointer([
-      { keys: "[MouseLeft>]", target: stack, coords: { clientX: left + 100, clientY: top + 60 } },
-      { target: stack, coords: { clientX: left + 400, clientY: top + 160 } },
-      { keys: "[/MouseLeft]", target: stack, coords: { clientX: left + 400, clientY: top + 160 } },
-    ]);
+    await pressSettled("f")({ canvasElement });
+    await drawOn(flipOf(canvasElement), [100, 60], [400, 160]);
     await rejectionWindow(canvasElement);
     await expect(canvasElement.querySelector(".selfie-note-box[data-drawing]")).not.toBeNull();
+    await settled(canvasElement);
+  },
+};
+export const DrawingABoxWithBothImages: Story = {
+  args: { row: BUTTON },
+  play: async ({ canvasElement }) => {
+    await settled(canvasElement);
+    await drawOn(canvasElement.querySelector<HTMLElement>('.selfie-crop[data-side="current"]')!, [30, 60], [300, 160]);
+    await rejectionWindow(canvasElement);
+    await expect(canvasElement.querySelectorAll(".selfie-note-box[data-drawing]")).toHaveLength(1);
   },
 };
 /** A second finger put down while a box is drawn neither starts it again nor finishes it. */
 export const DrawingABoxWithOnePointer: Story = {
   args: { row: BUTTON },
   play: async ({ canvasElement }) => {
-    await press("f")();
-    await stackedImagesLoaded(canvasElement);
-    const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
+    await pressSettled("f")({ canvasElement });
+    const stack = flipOf(canvasElement);
     const { left, top } = stack.getBoundingClientRect();
     // 1 is the mouse, which the browser lets an element capture. 7 is a made-up finger it would refuse, so it only
     // comes second, where nothing captures it.
@@ -254,36 +272,23 @@ export const RejectingAStoryWithNoImage: Story = {
 const FIXED = rows.changed("components-button--primary");
 const ON_THE_OLD_IMAGE = note(21, { story: FIXED.story, imageHash: HASHES.fresh, box: { x: 32, y: 360, width: 160, height: 36 }, text: "Make this green." });
 export const AgentChangedIt: Story = { args: { row: FIXED, notes: [ON_THE_OLD_IMAGE] } };
-export const WhenNotedLayer: Story = {
+export const WhenNoted: Story = {
   args: { row: FIXED, notes: [ON_THE_OLD_IMAGE] },
   play: async ({ canvasElement }) => {
-    await press("w")();
-    await stackedImagesLoaded(canvasElement);
-    await expect(within(canvasElement).getByText(/Showing/).textContent).toContain("when noted");
+    await pressSettled("w")({ canvasElement });
+    await expect(showing(canvasElement)).toBe("When noted");
     await expect(canvasElement.querySelector(".selfie-note-box")).not.toBeNull();
-  },
-};
-export const SelectedHunksMeanNothingOnTheImageWhenNoted: Story = {
-  args: { row: FIXED, notes: [ON_THE_OLD_IMAGE] },
-  play: async ({ canvasElement }) => {
-    await press("x", "w")();
-    await stackedImagesLoaded(canvasElement);
-    await expect(canvasElement.querySelector(".selfie-stack .selfie-hunk")).toBeNull();
   },
 };
 /** Rejected on an older image, and since rendered as what's approved: the golden is the current image, so the noted one is all there is to flip to. */
 const APPROVED_SINCE = { ...FIXED, state: "unchanged" as const, goldenHash: FIXED.imageHash };
-const showing = (canvasElement: HTMLElement) => within(canvasElement).getByText(/Showing/).textContent;
 export const UnchangedFlipsToTheImageWhenNoted: Story = {
   args: { row: APPROVED_SINCE, notes: [ON_THE_OLD_IMAGE] },
   play: async ({ canvasElement }) => {
-    await press("f")();
-    await stackedImagesLoaded(canvasElement);
-    await expect(showing(canvasElement)).toContain(" flips current and when noted.");
-    await press("f")();
-    await expect(showing(canvasElement)).toContain("Showing when noted");
-    await press("f")();
-    await expect(showing(canvasElement)).toContain("Showing current");
+    await pressSettled("f")({ canvasElement });
+    await expect(showing(canvasElement)).toBe("Current");
+    await pressSettled("f")({ canvasElement });
+    await expect(showing(canvasElement)).toBe("When noted");
   },
 };
 export const UnchangedWithANoteShortcuts: Story = {
@@ -292,31 +297,25 @@ export const UnchangedWithANoteShortcuts: Story = {
     await press("?")();
     // A dialog is outside the canvas.
     const shortcuts = within(await within(canvasElement.ownerDocument.body).findByRole("dialog", { name: "Keyboard shortcuts" }));
-    for (const words of [/flip between/, "Show the image a note was written on"]) await expect(shortcuts.queryByText(words)).not.toBeNull();
-    for (const words of ["Show the diff", /^Center on/, "Next hunk", "Previous hunk", /^Select the hunk/]) await expect(shortcuts.queryByText(words)).toBeNull();
+    for (const words of [/^Flip between/, "Show the image a note was written on"]) await expect(shortcuts.queryByText(words)).not.toBeNull();
   },
 };
 /** A story that's gone, with a note on an image from before its golden: there's no current image, so it's the golden that flips. */
 export const RemovedFlipsBetweenTheGoldenAndWhenNoted: Story = {
   args: { row: rows.removed("components-legacy--old"), notes: [note(31, { story: "components-legacy--old", imageHash: HASHES.fresh })] },
   play: async ({ canvasElement }) => {
-    await press("f")();
-    await stackedImagesLoaded(canvasElement);
-    await expect(showing(canvasElement)).toContain(" flips golden and when noted.");
-    await expect(showing(canvasElement)).toContain("Showing golden");
-    await press("f")();
-    await expect(showing(canvasElement)).toContain("Showing when noted");
-    await press("f")();
-    await expect(showing(canvasElement)).toContain("Showing golden");
+    await pressSettled("f")({ canvasElement });
+    await expect(showing(canvasElement)).toBe("Golden");
+    await pressSettled("f")({ canvasElement });
+    await expect(showing(canvasElement)).toBe("When noted");
   },
 };
 /** A lift that comes before the last move has rendered still finishes the box the pointer drew. */
 export const DrawingABoxLiftedBeforeItsMoveRendered: Story = {
   args: { row: BUTTON },
   play: async ({ canvasElement }) => {
-    await press("f")();
-    await stackedImagesLoaded(canvasElement);
-    const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
+    await pressSettled("f")({ canvasElement });
+    const stack = flipOf(canvasElement);
     const { left, top } = stack.getBoundingClientRect();
     const mouse = { pointerId: 1, button: 0 };
     await fireEvent.pointerDown(stack, { ...mouse, clientX: left + 100, clientY: top + 60 });
@@ -351,9 +350,8 @@ export const DragCarriedOntoTheNextStoryDrawsNothing: Story = {
   render: () => <OnToAnotherStoryMidDrag />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await press("f")();
-    await stackedImagesLoaded(canvasElement);
-    const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
+    await pressSettled("f")({ canvasElement });
+    const stack = flipOf(canvasElement);
     const { left, top } = stack.getBoundingClientRect();
     const mouse = { pointerId: 1, button: 0 };
     await fireEvent.pointerDown(stack, { ...mouse, clientX: left + 100, clientY: top + 60 });
@@ -361,8 +359,8 @@ export const DragCarriedOntoTheNextStoryDrawsNothing: Story = {
     await moveRendered();
     await fireEvent.click(canvas.getByRole("button", { name: "Go to the other story" }));
     await canvas.findByRole("heading", { name: SEVERAL.story });
-    await stackedImagesLoaded(canvasElement);
-    const next = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
+    await settled(canvasElement);
+    const next = flipOf(canvasElement);
     await fireEvent.pointerMove(next, { ...mouse, clientX: left + 400, clientY: top + 160 });
     await moveRendered();
     await expect(canvasElement.querySelector(".selfie-note-box[data-drawing]")).toBeNull();
@@ -371,7 +369,7 @@ export const DragCarriedOntoTheNextStoryDrawsNothing: Story = {
     await expect(canvas.queryByRole("dialog", { name: /^Rejecting/ })).toBeNull();
     await fireEvent.click(canvas.getByRole("button", { name: "Go to the other story" }));
     await canvas.findByRole("heading", { name: BUTTON.story });
-    await stackedImagesLoaded(canvasElement);
+    await settled(canvasElement);
     await expect(canvasElement.querySelector(".selfie-note-box[data-drawing]")).toBeNull();
   },
 };
@@ -379,9 +377,8 @@ export const DragCarriedOntoTheNextStoryDrawsNothing: Story = {
 export const AClickKeepsTheBoxDrawn: Story = {
   args: { row: BUTTON, add: fn(async () => undefined) },
   play: async ({ args, canvasElement }) => {
-    await press("f")();
-    await stackedImagesLoaded(canvasElement);
-    const stack = canvasElement.querySelector<HTMLElement>(".selfie-stack")!;
+    await pressSettled("f")({ canvasElement });
+    const stack = flipOf(canvasElement);
     const { left, top } = stack.getBoundingClientRect();
     const mouse = { pointerId: 1, button: 0 };
     await fireEvent.pointerDown(stack, { ...mouse, clientX: left + 100, clientY: top + 60 });

@@ -20,12 +20,13 @@ import {
   stragglersOf,
   type Comparable,
   type Crosscut,
+  type GoldenPatch,
   type Joins,
   type Sample,
   type ScannedRow,
 } from "../shared/crosscuts.ts";
 import { fetchImage, imageUrl, mightPassLater } from "./api.ts";
-import { highlightOf, hurry } from "./differ.ts";
+import { lineupOf } from "./differ.ts";
 import { isHosted } from "./base.ts";
 import { useFetched } from "./hooks.ts";
 import { Known } from "./known.ts";
@@ -70,21 +71,15 @@ export async function workThrough<Item>(
 
 const pairOf = (row: Comparable) => pairId(pairOfRow(row));
 
-export interface PatchedImages {
-  readonly golden: string;
-  readonly diff: string;
-}
-
 export interface PatchedGolden {
-  readonly images: PatchedImages;
-  /** What's left, against `images.golden`. */
+  /** The golden with what's accepted drawn onto it. */
+  readonly golden: string;
+  readonly patch: GoldenPatch;
+  /** What's left, against `golden`. */
   readonly diff: PixelDiff;
 }
 
-const knownPatches = new Known<PatchedGolden>(PATCHES_KEPT, ({ images }) => {
-  URL.revokeObjectURL(images.golden);
-  URL.revokeObjectURL(images.diff);
-});
+const knownPatches = new Known<PatchedGolden>(PATCHES_KEPT, ({ golden }) => URL.revokeObjectURL(golden));
 
 async function withImages<T>({ imageHash, goldenHash }: Comparable, work: (current: ImageBitmap, golden: ImageBitmap) => Promise<T>): Promise<T> {
   const [current, golden] = await Promise.all([decoded(imageUrl(imageHash), fetchImage), decoded(imageUrl(goldenHash), fetchImage)]);
@@ -147,16 +142,17 @@ export const hunkKeysOfRow = async (row: RenderRow): Promise<readonly (string | 
 const patchId = (row: Comparable, hunks: readonly number[]) => `${pairOf(row)}:${hunks.join()}`;
 
 /** `ahead` is for a story nobody's looking at yet. */
-async function patchFor(row: Comparable, accepted: ReadonlySet<string>, ahead = false): Promise<PatchedGolden | null> {
+async function patchFor(row: Comparable, accepted: ReadonlySet<string>, mergeDistance: number, ahead = false): Promise<PatchedGolden | null> {
   const { diff, keys } = await recordOfRow(row, ahead);
   const hunks = hunksAccepted(keys, accepted);
   if (hunks.length === 0) return null;
   const patch = patchGolden(diff, hunks);
-  if (!ahead) hurry(row.imageHash, row.goldenHash, { kind: "highlight", patch });
+  // Here too, since a patch on its way already asked for it as one for later.
+  const left = lineupOf(row.imageHash, row.goldenHash, { patch, mergeDistance }, ahead);
+  left.catch(() => undefined);
   return knownPatches.of(patchId(row, hunks), async () => {
-    // The diff image is asked for first, so it's posted as soon as the patch starts, and `hurry` can find it from then on.
-    const [{ highlight, diff: left }, goldenBlob] = await Promise.all([
-      highlightOf(row.imageHash, row.goldenHash, { patch, ahead }),
+    const [{ diff }, golden] = await Promise.all([
+      left,
       withImages(row, (current, golden) => {
         const canvas = new OffscreenCanvas(patch.golden.width, patch.golden.height);
         const context = canvas.getContext("2d")!;
@@ -167,15 +163,15 @@ async function patchFor(row: Comparable, accepted: ReadonlySet<string>, ahead = 
         return canvas.convertToBlob({ type: "image/png" });
       }),
     ]);
-    return { images: { golden: URL.createObjectURL(goldenBlob), diff: URL.createObjectURL(highlight) }, diff: left };
+    return { golden: URL.createObjectURL(golden), patch, diff };
   });
 }
 
 /** A story's golden with what's been accepted drawn onto it, or null with nothing to draw, or until it's drawn. */
-export function usePatchedGolden(row: RenderRow | null, accepted: ReadonlySet<string>): PatchedGolden | null {
+export function usePatchedGolden(row: RenderRow | null, accepted: ReadonlySet<string>, mergeDistance: number): PatchedGolden | null {
   const comparable = row !== null && accepted.size > 0 && isComparable(row) ? row : null;
   const id = comparable === null ? null : `${pairOf(comparable)}:${[...accepted].sort().join()}`;
-  const { data } = useFetched(id, () => patchFor(comparable!, accepted));
+  const { data } = useFetched(id, () => patchFor(comparable!, accepted, mergeDistance));
   return useMemo(() => {
     if (data !== null || comparable === null) return data;
     // Already drawn, so moving to a story that has been shown or got ready never shows what it looked like before.
@@ -185,8 +181,8 @@ export function usePatchedGolden(row: RenderRow | null, accepted: ReadonlySet<st
 }
 
 /** Has the story after this one drawn before someone gets to it. */
-export function prepareNext(row: RenderRow, accepted: ReadonlySet<string>): void {
-  if (accepted.size > 0 && isComparable(row)) patchFor(row, accepted, true).catch(() => undefined);
+export function prepareNext(row: RenderRow, accepted: ReadonlySet<string>, mergeDistance: number): void {
+  if (accepted.size > 0 && isComparable(row)) patchFor(row, accepted, mergeDistance, true).catch(() => undefined);
 }
 
 export interface CrosscutState {
