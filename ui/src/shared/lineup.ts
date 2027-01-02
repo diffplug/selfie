@@ -113,6 +113,8 @@ function stillColumns(golden: RawImage, current: RawImage): readonly [left: numb
   let [left, right] = [0, 0];
   while (left < width && still(left)) left++;
   while (right < width - left && still(width - 1 - right)) right++;
+  // Every one of them, so the page only grew by more of its last row, which isn't beside anything.
+  if (left === width) return [0, 0];
   return [left < STILL_COLUMNS ? 0 : left, right < STILL_COLUMNS ? 0 : right];
 }
 
