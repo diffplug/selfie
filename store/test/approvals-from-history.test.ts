@@ -304,6 +304,7 @@ describe("on a store", () => {
       const counted = answered();
       expect(await counted.batches.compareWithBaseReached(feature.id, "topic")).toBeNull();
       expect(await counted.batches.compareWithBaseReached(base.id, "main")).toBeNull();
+      expect(counted.requests).toHaveLength(2);
       for (const [batchRows, ...rest] of counted.requests) {
         expect(batchRows).toHaveLength(1);
         expect(rest).toEqual([[], [{ total: 0 }], [], []]);

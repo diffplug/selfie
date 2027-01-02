@@ -13,9 +13,7 @@ import {
   type SqlStatement,
   type DecisionKind,
 } from "../../src/core/index.ts";
-import { hashOf, withParamMode, type ParamMode } from "../support/sql-params.ts";
-
-const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
+import { hashOf, ON, withParamMode, type ParamMode } from "../support/sql-params.ts";
 
 /** One database, shared by a whole batch of the contract. */
 export interface BatchTestDatabase {

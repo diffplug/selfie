@@ -12,11 +12,9 @@ import {
 } from "../src/core/index.ts";
 import { image } from "./support/colliding-hash.ts";
 import { pngOf } from "./support/png-builder.ts";
-import { hashOf } from "./support/sql-params.ts";
+import { hashOf, ON } from "./support/sql-params.ts";
 import { createTempStore } from "./support/temp-store.ts";
 import { sharpCodec } from "../src/adapters/sharp-codec.ts";
-
-const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
 
 const TOKEN = "test-token-abc123";
 

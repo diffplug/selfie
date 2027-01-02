@@ -8,9 +8,7 @@ import { RenderBatches, Sql, type RecordedRender, type SqlStatement } from "../s
 import { describeBatchContract } from "./contract/render-batches-contract.ts";
 import type { D1Harness } from "./support/d1-harness.ts";
 import { d1Harness } from "./support/real-d1.ts";
-import { hashOf } from "./support/sql-params.ts";
-
-const ON = { batchId: "00000000-0000-4000-8000-000000000001", gitSha: "e".repeat(40) };
+import { hashOf, ON } from "./support/sql-params.ts";
 
 const ENABLED = process.env.SELFIE_D1_CONTRACT === "1";
 
